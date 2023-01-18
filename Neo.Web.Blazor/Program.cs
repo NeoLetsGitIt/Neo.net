@@ -4,8 +4,8 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI;
 using Microsoft.EntityFrameworkCore;
-using Neo.Blazor.Areas.Identity;
-using Neo.Blazor.Data;
+using Neo.Web.Blazor.Areas.Identity;
+using Neo.Web.Blazor.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 

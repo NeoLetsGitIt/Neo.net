@@ -1,4 +1,4 @@
-namespace Neo.Blazor.Data
+namespace Neo.Web.Blazor.Data
 {
     public class WeatherForecastService
     {

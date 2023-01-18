@@ -1,7 +1,7 @@
 ﻿using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
-namespace Neo.Blazor.Data
+namespace Neo.Web.Blazor.Data
 {
     public class ApplicationDbContext : IdentityDbContext
     {

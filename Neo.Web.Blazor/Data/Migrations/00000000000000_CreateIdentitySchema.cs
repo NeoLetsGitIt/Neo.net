@@ -2,7 +2,7 @@
 using Microsoft.EntityFrameworkCore.Migrations;
 using System;
 
-namespace Neo.Blazor.Data.Migrations
+namespace Neo.Web.Blazor.Data.Migrations
 {
     public partial class CreateIdentitySchema : Migration
     {
