@@ -3,11 +3,15 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.4.33122.133
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Neo.Library", "Neo.Library\Neo.Library.csproj", "{8A1750D8-D56C-49B8-8A84-D21ED98B8AE2}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Neo.Library", "Neo.Library\Neo.Library.csproj", "{8A1750D8-D56C-49B8-8A84-D21ED98B8AE2}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Neo.Web.Blazor", "Neo.Web.Blazor\Neo.Web.Blazor.csproj", "{71687D47-BD63-4E28-BF40-2F1E898A0F13}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Neo.Services", "Neo.Services\Neo.Services.csproj", "{9C865007-9C73-4D80-AF50-6127E7396E22}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Neo.Services", "Neo.Services\Neo.Services.csproj", "{9C865007-9C73-4D80-AF50-6127E7396E22}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Neo.Web.Blazor.Server", "Neo.Web.Blazor\Server\Neo.Web.Blazor.Server.csproj", "{0EB8C19E-A9BD-443D-9F14-8333D06DDD3F}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Neo.Web.Blazor.Client", "Neo.Web.Blazor\Client\Neo.Web.Blazor.Client.csproj", "{35EE5A8C-1A5B-464B-A89F-68269724EA95}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Neo.Web.Blazor.Shared", "Neo.Web.Blazor\Shared\Neo.Web.Blazor.Shared.csproj", "{F1CC3548-4160-4689-912E-B0B44E9C21F0}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -19,14 +23,22 @@ Global
 		{8A1750D8-D56C-49B8-8A84-D21ED98B8AE2}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8A1750D8-D56C-49B8-8A84-D21ED98B8AE2}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8A1750D8-D56C-49B8-8A84-D21ED98B8AE2}.Release|Any CPU.Build.0 = Release|Any CPU
-		{71687D47-BD63-4E28-BF40-2F1E898A0F13}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{71687D47-BD63-4E28-BF40-2F1E898A0F13}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{71687D47-BD63-4E28-BF40-2F1E898A0F13}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{71687D47-BD63-4E28-BF40-2F1E898A0F13}.Release|Any CPU.Build.0 = Release|Any CPU
 		{9C865007-9C73-4D80-AF50-6127E7396E22}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{9C865007-9C73-4D80-AF50-6127E7396E22}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9C865007-9C73-4D80-AF50-6127E7396E22}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9C865007-9C73-4D80-AF50-6127E7396E22}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0EB8C19E-A9BD-443D-9F14-8333D06DDD3F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0EB8C19E-A9BD-443D-9F14-8333D06DDD3F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0EB8C19E-A9BD-443D-9F14-8333D06DDD3F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0EB8C19E-A9BD-443D-9F14-8333D06DDD3F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{35EE5A8C-1A5B-464B-A89F-68269724EA95}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{35EE5A8C-1A5B-464B-A89F-68269724EA95}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{35EE5A8C-1A5B-464B-A89F-68269724EA95}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{35EE5A8C-1A5B-464B-A89F-68269724EA95}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F1CC3548-4160-4689-912E-B0B44E9C21F0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F1CC3548-4160-4689-912E-B0B44E9C21F0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F1CC3548-4160-4689-912E-B0B44E9C21F0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F1CC3548-4160-4689-912E-B0B44E9C21F0}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
