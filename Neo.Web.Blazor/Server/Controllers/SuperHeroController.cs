@@ -10,33 +10,6 @@ namespace Neo.Web.Blazor.Server.Controllers
     [ApiController]
     public class SuperHeroController : ControllerBase
     {
-        /*
-        public static List<Comic> comics = new List<Comic> { 
-            new Comic { Id = 1, Name = "Marvel"},
-            new Comic { Id = 2, Name = "DC"},
-        };
-
-        public static List<SuperHero> heroes = new List<SuperHero>
-        {
-            new SuperHero {
-                Id = 1,
-                FirstName = "Peter",
-                LastName = "Parker",
-                HeroName = "SpiderMan",
-                Comic = comics[0],
-                ComicId= 1,
-            },
-            new SuperHero {
-                Id = 2,
-                FirstName = "Bruce",
-                LastName = "Wayne",
-                HeroName = "BatMan",
-                Comic = comics[1],
-                ComicId= 2,
-            },
-        };
-        */
-
         private readonly DataContext _context;
 
         public SuperHeroController(DataContext context) 
