@@ -6,7 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Neo.Sample.Domain\Neo.Sample.Domain.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Business\Neo.Business.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Business\Neo.Business\Neo.Business.csproj" />
   </ItemGroup>
 
   <ItemGroup>

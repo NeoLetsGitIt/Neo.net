@@ -1,0 +1,10 @@
+{
+    "solution": {
+        "path": "Neo.net.sln",
+        "projects": [
+            "database\\CommonDB.MariaDB\\CommonDB.MariaDB.csproj",
+            "database\\CommonDB.MySql\\CommonDB.MySql.csproj",
+            "database\\CommonDB.PostgreSQL\\CommonDB.PostgreSQL.csproj"
+        ]
+    }
+}

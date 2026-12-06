@@ -6,14 +6,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Neo.Sample.Application\Neo.Sample.Application.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Data.MariaDB\Neo.Data.MariaDB.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Data.PostgreSql\Neo.Data.PostgreSql.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Data.MySql\Neo.Data.MySql.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Data.InMemory\Neo.Data.InMemory.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Data.Files\Neo.Data.Files.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Infrastructure\Neo.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Infrastructure.Redis\Neo.Infrastructure.Redis.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.MariaDB\Neo.Data.MariaDB.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.PostgreSql\Neo.Data.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.MySql\Neo.Data.MySql.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.InMemory\Neo.Data.InMemory.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.Files\Neo.Data.Files.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure\Neo.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure.Redis\Neo.Infrastructure.Redis.csproj" />
   </ItemGroup>
 
   <ItemGroup>

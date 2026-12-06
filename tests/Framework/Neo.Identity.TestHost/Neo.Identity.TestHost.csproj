@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    프레임워크 회원·웹 기능 테스트용 최소 호스트 (샘플 서비스와 무관).
+    Neo.Identity.Tests 가 WebApplicationFactory<Program> 으로 띄운다. 프레임워크 프로젝트만 참조한다.
+  -->
+  <PropertyGroup>
+    <IsTestProject>false</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- tests/Directory.Build.props 의 테스트 패키지는 호스트에 필요 없다 (Test SDK 가 Main 을 만들지 않도록) -->
+    <PackageReference Remove="Microsoft.NET.Test.Sdk" />
+    <PackageReference Remove="xunit" />
+    <PackageReference Remove="xunit.runner.visualstudio" />
+    <Using Remove="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Framework\Identity\Neo.Identity.Blazor\Neo.Identity.Blazor.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.InMemory\Neo.Data.InMemory.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Integration\Neo.Infrastructure\Neo.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

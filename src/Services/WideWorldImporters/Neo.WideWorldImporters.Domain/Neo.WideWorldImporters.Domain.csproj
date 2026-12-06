@@ -5,7 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\Framework\Neo.Core\Neo.Core.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Core\Neo.Core\Neo.Core.csproj" />
   </ItemGroup>
 
 </Project>

@@ -5,8 +5,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\Framework\Neo.Identity\Neo.Identity.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity\Neo.Identity.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
   </ItemGroup>
 
 </Project>

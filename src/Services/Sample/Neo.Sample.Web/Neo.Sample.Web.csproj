@@ -11,7 +11,7 @@
     <ProjectReference Include="..\Neo.Sample.Migrations.MariaDb\Neo.Sample.Migrations.MariaDb.csproj" />
     <ProjectReference Include="..\Neo.Sample.Migrations.PostgreSql\Neo.Sample.Migrations.PostgreSql.csproj" />
     <ProjectReference Include="..\Neo.Sample.Migrations.MySql\Neo.Sample.Migrations.MySql.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Web\Neo.Web.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Presentation\Neo.Web\Neo.Web.csproj" />
   </ItemGroup>
 
 </Project>

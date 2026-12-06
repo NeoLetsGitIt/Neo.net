@@ -115,7 +115,7 @@ jobs:
       - name: Build & test generated services
         run: |
           dotnet build Neo.net.Server.slnf -c Release -p:TreatWarningsAsErrors=true
-          for t in Smoke Smokeblazor Smokeapi; do dotnet test "tests/Neo.$t.Tests" -c Release --no-build; done
+          for t in Smoke Smokeblazor Smokeapi; do dotnet test "tests/Services/Neo.$t.Tests" -c Release --no-build; done
 
       - name: Generated TS clients
         working-directory: clients
@@ -174,8 +174,8 @@ jobs:
         run: |
           source scripts/integration-env.sh
           # 프레임워크 (테스트 전용 DbContext) + 서비스별 실제 DB 마이그레이션 (Category=Integration)
-          dotnet test tests/Neo.Integration.Tests -c Release --logger "console;verbosity=normal" --logger "trx;LogFileName=framework.trx" --results-directory TestResults
-          dotnet test tests/Neo.Heroes.Tests -c Release --filter Category=Integration --logger "console;verbosity=normal" --logger "trx;LogFileName=heroes.trx" --results-directory TestResults
+          dotnet test tests/Framework/Neo.Integration.Tests -c Release --logger "console;verbosity=normal" --logger "trx;LogFileName=framework.trx" --results-directory TestResults
+          dotnet test tests/Services/Neo.Heroes.Tests -c Release --filter Category=Integration --logger "console;verbosity=normal" --logger "trx;LogFileName=heroes.trx" --results-directory TestResults
           # 하나라도 건너뛰면(환경 변수 누락) 실패로 본다
           if grep -q 'outcome="NotExecuted"' TestResults/*.trx; then echo "::error::건너뛴 통합 테스트가 있습니다."; exit 1; fi
 

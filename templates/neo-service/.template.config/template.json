@@ -181,7 +181,7 @@
           "condition": "(!useTsClients)",
           "exclude": [
             "clients/**",
-            "tests/Neo.Starter.Tests/OpenApiContractTests.cs",
+            "tests/Services/Neo.Starter.Tests/OpenApiContractTests.cs",
             "src/Services/Starter/Neo.Starter.Contracts/Localization/**"
           ]
         }
@@ -217,11 +217,12 @@
       "path": "src/Services/Starter/Neo.Starter.Web/Neo.Starter.Web.csproj"
     },
     {
-      "path": "tests/Neo.Starter.Tests/Neo.Starter.Tests.csproj"
+      "path": "tests/Services/Neo.Starter.Tests/Neo.Starter.Tests.csproj"
     }
   ],
   "postActions": [
     {
+      "condition": "(framework != \"source\")",
       "description": "Neo.net.sln 에 프로젝트 추가",
       "manualInstructions": [
         {

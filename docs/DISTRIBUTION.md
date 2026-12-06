@@ -4,7 +4,7 @@ Neo.net 프레임워크는 이 저장소에서 개발합니다. 다른 저장소
 
 | 배포본 | 내용 | 받는 곳 |
 |---|---|---|
-| NuGet `Neo.*` (24개) | `src/Framework/*` 각 프로젝트 (Core, Data, Business, Identity, Web, Blazor …) | `https://nuget.pkg.github.com/neoletsgitit/index.json` |
+| NuGet `Neo.*` (27개) | `src/Framework/<그룹>/*` 각 프로젝트 — 그룹(Core · Data · Business · Integration · Presentation · Identity · Testing)은 폴더 정리일 뿐 패키지 ID 는 `Neo.<이름>` 그대로 | `https://nuget.pkg.github.com/neoletsgitit/index.json` |
 | npm `@neoletsgitit/client`, `i18n`, `ui`, `react`, `react-native` | `clients/packages/neo-client`, `neo-i18n`, `ui`, `neo-react`, `neo-react-native` (JS + 타입 선언) | `https://npm.pkg.github.com` |
 | NuGet `Neo.Templates` | `dotnet new neo-solution` (새 저장소), `dotnet new neo-service` (서비스) | NuGet 과 같은 피드 |
 
@@ -12,7 +12,7 @@ Neo.net 프레임워크는 이 저장소에서 개발합니다. 다른 저장소
 
 ```text
 Neo.net 저장소                                      다른 저장소 (dotnet new neo-solution)
-  src/Framework/*  ──dotnet pack──▶ Neo.*  ─────────▶ <PackageReference Include="Neo.Web" />
+  src/Framework/** ──dotnet pack──▶ Neo.*  ─────────▶ <PackageReference Include="Neo.Web" />
   clients/packages ──pack-shared──▶ @neoletsgitit/* ─▶ "@neo/client": "npm:@neoletsgitit/client@^1.2.0"
   templates/*      ──dotnet pack──▶ Neo.Templates ──▶ dotnet new neo-solution / neo-service
               framework-v1.2.0 태그 → publish-framework.yml → GitHub Packages
@@ -162,7 +162,7 @@ CI 의 `Framework packages` 작업이 PR 마다 이 시험을 실행합니다.
 | `templates/neo-service/*` | 그대로 (`framework` 선택지로 소스/패키지 참조) |
 | `src/Framework/PACKAGE.md` | NuGet 패키지의 README |
 
-새 프레임워크 프로젝트를 추가하면 `templates/neo-solution/Directory.Packages.props` 에 `PackageVersion` 줄을 추가해야 합니다. 빠뜨리면 `pack-framework.ps1` 이 실패하며 알려 줍니다. `Neo.Framework.slnf` 에도 추가합니다. 프레임워크 테스트는 샘플 서비스(`src/Services`)를 참조하지 않습니다 — 웹·회원 동작은 `tests/Neo.Identity.TestHost` 로 검증합니다.
+새 프레임워크 프로젝트는 `src/Framework/<그룹>/` 에 두고 `templates/neo-solution/Directory.Packages.props` 에 `PackageVersion` 줄을 추가해야 합니다 (빠뜨리면 `pack-framework.ps1` 이 실패하며 알려 줍니다). `Neo.Framework.slnf` 에도 추가합니다 (빠뜨리면 `FrameworkStructureTests` 가 실패). 전체 절차는 [ARCHITECTURE §1.2](ARCHITECTURE.md#12-프레임워크에-기능-추가하기). 프레임워크 테스트(`tests/Framework`)는 샘플 서비스(`src/Services`)를 참조하지 않습니다 — 웹·회원 동작은 `tests/Framework/Neo.Identity.TestHost` 로 검증합니다.
 
 ---
 

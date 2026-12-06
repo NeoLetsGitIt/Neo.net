@@ -6,8 +6,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Neo.AdventureWorks.Infrastructure\Neo.AdventureWorks.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Identity.Blazor\Neo.Identity.Blazor.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Observability\Neo.Observability.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity.Blazor\Neo.Identity.Blazor.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Observability\Neo.Observability.csproj" />
   </ItemGroup>
 
 </Project>

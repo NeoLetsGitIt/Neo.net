@@ -8,8 +8,8 @@
     <ProjectReference Include="..\Neo.Starter.Domain\Neo.Starter.Domain.csproj" />
     <ProjectReference Include="..\Neo.Starter.Contracts\Neo.Starter.Contracts.csproj" />
 <!--#if (frameworkSource) -->
-    <ProjectReference Include="..\..\..\Framework\Neo.Business\Neo.Business.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Infrastructure\Neo.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Business\Neo.Business\Neo.Business.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure\Neo.Infrastructure.csproj" />
 <!--#else -->
     <PackageReference Include="Neo.Business" />
     <PackageReference Include="Neo.Infrastructure" />

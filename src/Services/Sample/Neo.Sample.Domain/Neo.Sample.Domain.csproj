@@ -5,8 +5,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\Framework\Neo.Core\Neo.Core.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Utilities\Neo.Utilities.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Core\Neo.Core\Neo.Core.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Core\Neo.Utilities\Neo.Utilities.csproj" />
   </ItemGroup>
 
 </Project>

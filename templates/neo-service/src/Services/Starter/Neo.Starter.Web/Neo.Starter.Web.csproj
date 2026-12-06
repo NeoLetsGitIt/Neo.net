@@ -12,15 +12,15 @@
     <ProjectReference Include="..\Neo.Starter.Migrations.PostgreSql\Neo.Starter.Migrations.PostgreSql.csproj" />
     <ProjectReference Include="..\Neo.Starter.Migrations.MySql\Neo.Starter.Migrations.MySql.csproj" />
 <!--#if (frameworkSource) -->
-    <ProjectReference Include="..\..\..\Framework\Neo.Web\Neo.Web.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Observability\Neo.Observability.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Presentation\Neo.Web\Neo.Web.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Observability\Neo.Observability.csproj" />
 <!--#else -->
     <PackageReference Include="Neo.Web" />
     <PackageReference Include="Neo.Observability" />
 <!--#endif -->
 <!--#if (useBlazor) -->
 <!--#if (frameworkSource) -->
-    <ProjectReference Include="..\..\..\Framework\Neo.Identity.Blazor\Neo.Identity.Blazor.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity.Blazor\Neo.Identity.Blazor.csproj" />
 <!--#else -->
     <PackageReference Include="Neo.Identity.Blazor" />
 <!--#endif -->

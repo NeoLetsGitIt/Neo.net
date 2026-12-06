@@ -15,7 +15,7 @@
       그 밖의 저장소   → NuGet·npm 패키지로 참조 (framework=package, 버전은 Directory.Packages.props 의 NeoVersion)
     만들어지는 것:
       src/Services/<Name>/Neo.<Name>.{Domain,Contracts,Application,Infrastructure,Migrations.*,Web}
-      tests/Neo.<Name>.Tests
+      tests/Services/Neo.<Name>.Tests
       clients/apps/<name>-web | <name>-mobile, clients/packages/<name>-api, clients/openapi/<name>.json  (React/Expo 선택 시)
 #>
 param(
@@ -45,7 +45,7 @@ function Invoke-Step([string]$title, [scriptblock]$action) {
     if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "$title 실패 (exit $LASTEXITCODE)" }
 }
 
-$frameworkSource = Test-Path 'src/Framework/Neo.Core/Neo.Core.csproj'
+$frameworkSource = Test-Path 'src/Framework/Core/Neo.Core/Neo.Core.csproj'
 $templateArgs = @('-n', $Name, '--web', $Web, '--mobile', $Mobile, '--httpPort', $HttpPort, '--httpsPort', $HttpsPort)
 
 if ($frameworkSource) {
@@ -67,17 +67,30 @@ Invoke-Step "서비스 생성: $Name (web=$Web, mobile=$Mobile)" {
     dotnet new neo-service @templateArgs -o .
 }
 
+# 템플릿의 솔루션 등록(post action)은 .NET 10 의 'dotnet sln add' 기본값(--include-references true) 때문에
+# 이미 솔루션에 있는 프레임워크 프로젝트(Neo.Core 등)를 다시 넣으려다 실패할 수 있다.
+# 그래서 빠진 프로젝트만 참조 따라가기 없이 다시 등록한다.
+$sln = Get-ChildItem -Filter *.sln | Select-Object -First 1
+if ($sln) { Invoke-Step "$($sln.Name) 에 등록" {
+    $listed = dotnet sln $sln.Name list | ForEach-Object { $_.Trim().Replace('/', '\') }
+    $missing = Get-ChildItem "src/Services/$Name", "tests/Services/Neo.$Name.Tests" -Recurse -Filter *.csproj |
+        Where-Object { $listed -notcontains $_.FullName.Substring("$root".TrimEnd('\').Length + 1) } | ForEach-Object FullName
+    if ($missing) { dotnet sln $sln.Name add --include-references false @missing | Out-Null }
+} }
+
 # 서버 전용 솔루션 필터(CI 가 빌드)에도 등록한다 — MAUI 워크로드 없이 빌드되는 목록. 필터가 없는 저장소는 .sln 만 쓴다.
 if (Test-Path Neo.net.Server.slnf) { Invoke-Step 'Neo.net.Server.slnf 에 등록' {
     $slnf = Get-Content Neo.net.Server.slnf -Raw | ConvertFrom-Json
     $projects = [System.Collections.Generic.List[string]]::new()
     $slnf.solution.projects | ForEach-Object { $projects.Add($_) }
-    Get-ChildItem "src/Services/$Name", "tests/Neo.$Name.Tests" -Recurse -Filter *.csproj | ForEach-Object {
+    Get-ChildItem "src/Services/$Name", "tests/Services/Neo.$Name.Tests" -Recurse -Filter *.csproj | ForEach-Object {
         $relative = $_.FullName.Substring("$root".TrimEnd('\').Length + 1)   # PowerShell 5.1 에는 GetRelativePath 가 없다
         if (-not $projects.Contains($relative)) { $projects.Add($relative) }
     }
-    $slnf.solution.projects = @($projects | Sort-Object)
-    $slnf | ConvertTo-Json -Depth 5 | Set-Content Neo.net.Server.slnf -Encoding utf8
+    # ConvertTo-Json(5.1) 은 들여쓰기가 들쭉날쭉하므로 원래 모양(4칸, CRLF)으로 직접 쓴다
+    $items = ($projects | Sort-Object | ForEach-Object { '            "' + $_.Replace('\', '\\') + '"' }) -join ",`r`n"
+    $json = "{`r`n    `"solution`": {`r`n        `"path`": `"$($slnf.solution.path)`",`r`n        `"projects`": [`r`n$items`r`n        ]`r`n    }`r`n}`r`n"
+    [IO.File]::WriteAllText((Join-Path $root 'Neo.net.Server.slnf'), $json, [Text.UTF8Encoding]::new($false))
 } }
 
 Invoke-Step '빌드' { dotnet build "src/Services/$Name/Neo.$Name.Web" -v quiet -nologo }
@@ -95,7 +108,7 @@ if (-not $SkipMigrations) {
 if ($Web -eq 'react' -or $Mobile -eq 'expo') {
     Invoke-Step 'API 계약(OpenAPI) 만들기' {
         $env:NEO_UPDATE_OPENAPI = '1'
-        try { dotnet test "tests/Neo.$Name.Tests" --filter Openapi_contract -nologo -v quiet }
+        try { dotnet test "tests/Services/Neo.$Name.Tests" --filter Openapi_contract -nologo -v quiet }
         finally { Remove-Item Env:NEO_UPDATE_OPENAPI }
     }
     Invoke-Step 'npm install + TS 클라이언트 생성' {
@@ -128,4 +141,4 @@ Write-Host "완료: src/Services/$Name" -ForegroundColor Green
 Write-Host "  서버:  dotnet run --project src/Services/$Name/Neo.$Name.Web   (http://localhost:$HttpPort)"
 if ($Web -eq 'react') { Write-Host "  웹:    cd clients; npm run dev -w @neo/$lower-web   (http://localhost:5173/app/)" }
 if ($Mobile -eq 'expo') { Write-Host "  앱:    cd clients; npm run dev -w @neo/$lower-mobile" }
-Write-Host "  테스트: dotnet test tests/Neo.$Name.Tests"
+Write-Host "  테스트: dotnet test tests/Services/Neo.$Name.Tests"

@@ -55,7 +55,7 @@ dotnet build; dotnet test
 | 경로 | 내용 |
 |---|---|
 | `src/Services/<Name>/` | 서비스 (Domain, Contracts, Application, Infrastructure, Migrations, Web) |
-| `tests/` | 서비스 테스트 |
+| `tests/Services/Neo.<Name>.Tests/` | 서비스 테스트 (`new-service.ps1` 이 만듦) |
 | `clients/` | React 웹, Expo 앱, 서버 계약(OpenAPI)에서 만든 TS SDK |
 | `build/` | 공통 빌드 설정. 직접 고치지 않습니다. `update-neo.ps1` 이 덮어씁니다 |
 | `scripts/` | `new-service.ps1`, `update-neo.ps1` |

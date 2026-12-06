@@ -12,7 +12,7 @@
 .env
 docs/
 tests/
-CommonDB/
+database/
 Neo.DB.SQLSERVER/
 **/dist/
 **/.turbo/

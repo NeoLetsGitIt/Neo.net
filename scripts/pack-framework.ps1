@@ -48,8 +48,9 @@ New-Item -ItemType Directory -Force $nugetOut, $npmOut | Out-Null
 
 # 0) 받는 저장소의 버전 목록(neo-solution/Directory.Packages.props)에 모든 프레임워크 패키지가 있는지
 $solutionProps = Get-Content templates/neo-solution/Directory.Packages.props -Raw
+#    프로젝트는 기능 그룹 폴더(src/Framework/<그룹>/<프로젝트>) 아래에 있다.
 #    (IsPackable=false 인 프로젝트 — 예: MAUI 워크로드가 필요한 Neo.Maui — 는 NuGet 묶음이 아니라서 뺀다)
-$missing = Get-ChildItem src/Framework -Directory | Where-Object { Test-Path (Join-Path $_.FullName "$($_.Name).csproj") } |
+$missing = Get-ChildItem src/Framework -Directory -Recurse -Depth 1 | Where-Object { Test-Path (Join-Path $_.FullName "$($_.Name).csproj") } |
     Where-Object { (Get-Content (Join-Path $_.FullName "$($_.Name).csproj") -Raw) -notmatch '<IsPackable>false</IsPackable>' } |
     Where-Object { $solutionProps -notmatch "Include=""$([regex]::Escape($_.Name))""" } | ForEach-Object Name
 if ($missing) { throw "templates/neo-solution/Directory.Packages.props 에 PackageVersion 이 없습니다: $($missing -join ', ')" }

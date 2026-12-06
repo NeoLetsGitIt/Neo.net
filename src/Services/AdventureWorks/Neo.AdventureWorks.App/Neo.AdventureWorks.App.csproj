@@ -6,8 +6,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Neo.AdventureWorks.Contracts\Neo.AdventureWorks.Contracts.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.App\Neo.App.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Identity.Contracts\Neo.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Presentation\Neo.App\Neo.App.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity.Contracts\Neo.Identity.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

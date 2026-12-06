@@ -46,7 +46,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Neo.AdventureWorks.App\Neo.AdventureWorks.App.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Neo.Maui\Neo.Maui.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Presentation\Neo.Maui\Neo.Maui.csproj" />
   </ItemGroup>
 
   <!--

@@ -6,7 +6,7 @@
 
   <ItemGroup>
 <!--#if (frameworkSource) -->
-    <ProjectReference Include="..\..\..\Framework\Neo.Core\Neo.Core.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Core\Neo.Core\Neo.Core.csproj" />
 <!--#else -->
     <PackageReference Include="Neo.Core" />
 <!--#endif -->

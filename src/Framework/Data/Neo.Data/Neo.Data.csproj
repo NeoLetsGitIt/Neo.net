@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net 데이터 접근 추상화: Repository / UnitOfWork / 연결 팩토리 / Dapper 기반 SQL 실행기</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\Neo.Core\Neo.Core.csproj" />
+    <ProjectReference Include="..\..\Core\Neo.Utilities\Neo.Utilities.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" />
+  </ItemGroup>
+
+</Project>

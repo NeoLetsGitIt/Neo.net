@@ -18,6 +18,24 @@
 
 자세한 설계는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 를 참고하세요.
 
+## 구조
+
+| 폴더 | 내용 |
+|---|---|
+| `src/Framework/<그룹>/` | 재사용 프레임워크 — 기능별 그룹: **Core** · **Data** · **Business** · **Integration** · **Presentation** · **Identity** · **Testing**. 의존은 Core 쪽으로만 흐르고 서비스 코드를 참조하지 않습니다 (ARCHITECTURE §1.1, `FrameworkStructureTests` 가 검사) |
+| `src/Services/<서비스>/` | 실구현 — 프레임워크 위의 서비스·샘플 (Heroes, Sample, AdventureWorks, WideWorldImporters) |
+| `database/` | 공통 DB(CommonDB) — SQL Server(SSDT) · PostgreSQL · MySQL · MariaDB (Atlas + DbUp) |
+| `clients/` | TS 화면 (React 웹 · Expo 앱) 과 npm 패키지 |
+| `tests/Framework` · `tests/Services` | 프레임워크 테스트 (서비스 미참조) · 서비스별 테스트 |
+| `templates/` · `scripts/` · `deploy/` · `.github/workflows/` | 새 서비스·새 저장소 템플릿 / 생성·패키징 스크립트 / 운영 배포 / CI·릴리스 |
+
+| 솔루션 | 범위 |
+|---|---|
+| `Neo.net.sln` | 전체 (Visual Studio — MAUI 워크로드·SSDT 필요) |
+| `Neo.net.Server.slnf` | MAUI·SQL 프로젝트를 뺀 전체 (CI) |
+| `Neo.Framework.slnf` | 프레임워크 + 프레임워크 테스트 (프레임워크 배포) |
+| `Neo.Database.slnf` | DB 배포 실행기 3개 |
+
 ## 빠른 시작
 
 ```powershell
@@ -49,6 +67,9 @@ npm run dev -w @neo/heroes-mobile
 # 기존 DB 샘플 (로컬 SQL Server 의 AdventureWorks2017 / WideWorldImporters, Windows 인증) — ARCHITECTURE §10.1
 dotnet run --project src/Services/AdventureWorks/Neo.AdventureWorks.Web          # :7210 · React :5174 · Expo
 dotnet run --project src/Services/WideWorldImporters/Neo.WideWorldImporters.Web  # :7220 · React :5175 · Expo
+
+# 공통 DB 배포 + 스모크 테스트 (로컬 PostgreSQL / MySQL / MariaDB) — ARCHITECTURE §1.3
+./database/scripts/verify.ps1 -Engine All
 ```
 
 | 서비스 | 화면 | API 문서 |
@@ -69,4 +90,4 @@ dotnet run --project src/Services/WideWorldImporters/Neo.WideWorldImporters.Web 
   - 쿠버네티스: 저장소 변수 `DEPLOY_TARGET=kubernetes` → `deploy/k8s` + `deploy-k8s.yml` (§9.5)
 - 앱 스토어: `app-v*` 태그 → `.github/workflows/mobile-release.yml` (§9.4). iOS/macOS 빌드는 Mac 필요 (Windows 에서 컴파일 확인만: `-p:NeoAppleTargets=true`)
 - Expo 앱: `expo-<앱>-v*` 태그 (예 `expo-heroes-mobile-v1.0.0`) → `.github/workflows/expo-release.yml` → EAS Build·Submit (§9.4.1, 처음 설정은 `docs/DISTRIBUTION.md` §3)
-- `CommonDB` 는 SQL Server 데이터베이스 프로젝트(.sqlproj)로 Visual Studio(SSDT)에서 빌드합니다
+- `database/CommonDB` 는 SQL Server 데이터베이스 프로젝트(.sqlproj)로 Visual Studio(SSDT)에서 빌드합니다 (`dotnet build Neo.net.sln` 은 이 프로젝트에서 실패 — VS 또는 VS MSBuild 사용). PostgreSQL·MySQL·MariaDB 판은 `dotnet` 만으로 빌드·배포합니다 (각 폴더 README)
