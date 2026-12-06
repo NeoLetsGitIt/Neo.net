@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <Description>Heroes 웹: Blazor Web App (Interactive Server) + 회원 + REST API</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Heroes.Infrastructure\Neo.Heroes.Infrastructure.csproj" />
+    <!-- 공급자별 마이그레이션 (런타임에 MigrationsAssembly 이름으로 로드) -->
+    <ProjectReference Include="..\Neo.Heroes.Migrations.SqlServer\Neo.Heroes.Migrations.SqlServer.csproj" />
+    <ProjectReference Include="..\Neo.Heroes.Migrations.MariaDb\Neo.Heroes.Migrations.MariaDb.csproj" />
+    <ProjectReference Include="..\Neo.Heroes.Migrations.PostgreSql\Neo.Heroes.Migrations.PostgreSql.csproj" />
+    <ProjectReference Include="..\Neo.Heroes.Migrations.MySql\Neo.Heroes.Migrations.MySql.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Identity.Blazor\Neo.Identity.Blazor.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Observability\Neo.Observability.csproj" />
+  </ItemGroup>
+
+</Project>

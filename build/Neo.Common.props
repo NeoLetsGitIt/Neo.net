@@ -1,0 +1,27 @@
+<Project>
+  <!--
+    Neo.net 프레임워크 / 서비스 / 테스트 프로젝트 공통 설정.
+    src/Directory.Build.props, tests/Directory.Build.props 에서 import 한다.
+    (루트에 두지 않은 이유: 기존 net6.0 레거시 프로젝트에 영향을 주지 않기 위해)
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- 루트 Directory.Packages.props 의 중앙 패키지 버전 관리(CPM)를 켠다 -->
+    <NeoCentralPackages>true</NeoCentralPackages>
+
+    <Authors>Neo</Authors>
+    <Company>Neo</Company>
+    <Product>Neo.net</Product>
+    <VersionPrefix>0.1.0</VersionPrefix>
+
+    <!-- 패키지는 src/Framework 만 만든다 (src/Framework/Directory.Build.props 에서 켬). 서비스·테스트는 패키지가 아니다 -->
+    <IsPackable>false</IsPackable>
+
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+</Project>

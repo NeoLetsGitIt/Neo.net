@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>AdventureWorks 인프라: 기존 AdventureWorks2017 스키마 매핑(DbContext), 별도 회원 DB 연결</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.AdventureWorks.Application\Neo.AdventureWorks.Application.csproj" />
+    <ProjectReference Include="..\..\Samples.Common\Neo.Samples.Common\Neo.Samples.Common.csproj" />
+  </ItemGroup>
+
+</Project>

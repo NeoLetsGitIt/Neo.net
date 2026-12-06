@@ -1,0 +1,129 @@
+# Expo 앱 배포 (EAS Build → EAS Submit)
+#   expo-<앱 폴더>-v<버전> 태그 푸시 (예: expo-heroes-mobile-v1.2.0)
+#       → clients/apps/heroes-mobile 를 production 프로필로 Android·iOS 빌드하고, 끝나면 스토어로 올린다
+#         (Android → Google Play internal 트랙 초안, iOS → TestFlight). 태그 버전은 app.json 의 version 과 같아야 한다.
+#   수동 실행 → 앱·플랫폼·프로필(preview = 내부 배포용 APK/Ad hoc, production = 스토어용)·제출 여부 선택
+#
+# 빌드는 Expo 클라우드(EAS)에서 돈다. 이 워크플로는 빌드를 맡기고 바로 끝난다(--no-wait) —
+# 진행·결과·설치 링크는 expo.dev 대시보드에서 본다. 빌드 번호는 EAS 가 올린다(eas.json appVersionSource: remote).
+#
+# 처음 한 번 (앱마다, docs/DISTRIBUTION.md "Expo 앱 배포" 참고):
+#   cd clients/apps/<앱> && npx eas-cli init        → app.json 에 extra.eas.projectId 가 생긴다 (커밋)
+#   npx eas-cli credentials                          → 서명 키(Android 키스토어·iOS 인증서)를 EAS 가 만들고 보관
+#   npx eas-cli env:create --environment production --name EXPO_PUBLIC_API_URL --value https://api.example.com
+#   Google Play 서비스 계정 키 / App Store Connect API 키를 EAS 에 등록 (eas credentials → submit)
+#   GitHub secrets  EXPO_TOKEN   expo.dev → Account settings → Access tokens
+name: Expo release
+
+on:
+  push:
+    tags: ["expo-*-v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      app:
+        description: clients/apps 아래 Expo 앱 폴더 이름 (예 heroes-mobile)
+        required: true
+      platform:
+        description: 빌드할 플랫폼
+        type: choice
+        options: [all, android, ios]
+        default: all
+      profile:
+        description: eas.json 빌드 프로필
+        type: choice
+        options: [preview, production]
+        default: preview
+      submit:
+        description: 빌드가 끝나면 스토어로 올린다 (production 프로필만)
+        type: boolean
+        default: false
+
+concurrency:
+  group: expo-release-${{ github.ref }}-${{ inputs.app }}
+  cancel-in-progress: false
+
+env:
+  # 공용 TS 패키지(@neoletsgitit/*)를 GitHub Packages 에서 받는 저장소면 clients/.npmrc 가 읽는다
+  NEO_PACKAGES_TOKEN: ${{ secrets.NEO_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+
+jobs:
+  build:
+    name: EAS build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Resolve target
+        id: target
+        env:
+          INPUT_APP: ${{ inputs.app }}
+          INPUT_PLATFORM: ${{ inputs.platform }}
+          INPUT_PROFILE: ${{ inputs.profile }}
+          INPUT_SUBMIT: ${{ inputs.submit }}
+          HAS_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            rest="${GITHUB_REF_NAME#expo-}"          # heroes-mobile-v1.2.0
+            app="${rest%-v*}"                         # heroes-mobile
+            version="${rest##*-v}"                    # 1.2.0
+            platform=all; profile=production; submit=true
+          else
+            app="$INPUT_APP"; version=""
+            platform="$INPUT_PLATFORM"; profile="$INPUT_PROFILE"; submit="$INPUT_SUBMIT"
+          fi
+          if ! echo "$app" | grep -Eq '^[a-z0-9][a-z0-9-]*$'; then echo "::error::앱 폴더 이름이 잘못됐습니다: '$app'"; exit 1; fi
+          if [ -n "$version" ] && ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "::error::태그 버전이 잘못됐습니다: '$version' (예 expo-$app-v1.2.0)"; exit 1; fi
+          if [ "$profile" != "production" ]; then submit=false; fi
+          if [ "$HAS_TOKEN" != "true" ]; then echo "::error::저장소 비밀값 EXPO_TOKEN 이 없습니다 (expo.dev → Access tokens)."; exit 1; fi
+          {
+            echo "app=$app"; echo "dir=clients/apps/$app"; echo "version=$version"
+            echo "platform=$platform"; echo "profile=$profile"; echo "submit=$submit"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+
+      - name: Check app
+        env:
+          DIR: ${{ steps.target.outputs.dir }}
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          [ -f "$DIR/eas.json" ] || { echo "::error::$DIR/eas.json 이 없습니다 — Expo 앱 폴더가 맞는지 확인하세요."; exit 1; }
+          [ -f "$DIR/app.json" ] || { echo "::error::$DIR/app.json 이 없습니다."; exit 1; }
+          project=$(node -p "require('./$DIR/app.json').expo?.extra?.eas?.projectId ?? ''")
+          [ -n "$project" ] || { echo "::error::app.json 에 extra.eas.projectId 가 없습니다 — '$DIR' 에서 npx eas-cli init 을 한 번 실행하고 커밋하세요."; exit 1; }
+          if [ -n "$VERSION" ]; then
+            current=$(node -p "require('./$DIR/app.json').expo.version")
+            [ "$current" = "$VERSION" ] || { echo "::error::태그 버전($VERSION)과 app.json 의 version($current)이 다릅니다."; exit 1; }
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/package-lock.json
+
+      - name: Install
+        working-directory: clients
+        run: npm ci
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Start EAS build
+        working-directory: ${{ steps.target.outputs.dir }}
+        env:
+          PLATFORM: ${{ steps.target.outputs.platform }}
+          PROFILE: ${{ steps.target.outputs.profile }}
+          SUBMIT: ${{ steps.target.outputs.submit }}
+        run: |
+          args=(--platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait --json)
+          if [ "$SUBMIT" = "true" ]; then args+=(--auto-submit); fi
+          eas build "${args[@]}" > builds.json
+          {
+            echo "### EAS build 시작: ${{ steps.target.outputs.app }} ($PROFILE, $PLATFORM, submit=$SUBMIT)"
+            node -e 'for (const b of require("./builds.json")) console.log(`- ${b.platform}: https://expo.dev/accounts/${b.project?.ownerAccount?.name}/projects/${b.project?.slug}/builds/${b.id}`)' || true
+          } >> "$GITHUB_STEP_SUMMARY"

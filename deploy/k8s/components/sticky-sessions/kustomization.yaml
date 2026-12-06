@@ -1,0 +1,17 @@
+# Heroes(Blazor Server)를 여러 파드로 띄울 때: 같은 사용자의 연결을 같은 파드로 보낸다 (쿠키 기반 고정 세션).
+# Gateway API sessionPersistence 를 지원하는 구현체/CRD(실험 채널 포함)가 필요하다.
+# 지원하지 않으면 이 컴포넌트를 빼고 heroes-web 을 1개로 두거나 Azure SignalR Service 를 쓴다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target:
+      kind: HTTPRoute
+      name: heroes-web
+    patch: |-
+      - op: add
+        path: /spec/rules/0/sessionPersistence
+        value:
+          sessionName: heroes-affinity
+          type: Cookie
+          cookieConfig:
+            lifetimeType: Session

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Heroes 서비스 도메인: 히어로/코믹스 엔터티와 규칙</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Framework\Neo.Core\Neo.Core.csproj" />
+  </ItemGroup>
+
+</Project>

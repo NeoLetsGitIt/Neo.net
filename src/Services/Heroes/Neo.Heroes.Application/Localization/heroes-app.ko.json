@@ -1,0 +1,6 @@
+{
+  "hero.name_required": "히어로 이름을 입력하세요.",
+  "hero.comic_required": "출판사를 선택하세요.",
+  "hero.comic_not_found": "존재하지 않는 출판사입니다.",
+  "hero.duplicate_name": "'{0}' 은(는) 이미 등록된 히어로입니다."
+}

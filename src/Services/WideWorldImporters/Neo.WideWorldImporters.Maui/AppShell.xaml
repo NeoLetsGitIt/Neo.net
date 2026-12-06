@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Shell xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+       xmlns:neo="clr-namespace:Neo.Maui;assembly=Neo.Maui"
+       xmlns:pages="clr-namespace:Neo.WideWorldImporters.Maui.Pages"
+       x:Class="Neo.WideWorldImporters.Maui.AppShell"
+       Shell.FlyoutBehavior="Disabled">
+
+    <!-- 라우트 이름은 Neo.WideWorldImporters.App.ViewModels.AppRoutes 와 일치해야 한다 -->
+    <ShellContent Route="login" Title="로그인" ContentTemplate="{DataTemplate neo:LoginPage}" />
+    <ShellContent Route="stock-items" Title="Stock items" ContentTemplate="{DataTemplate pages:StockItemsPage}" />
+
+</Shell>

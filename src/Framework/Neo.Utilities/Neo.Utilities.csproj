@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net 유틸리티: 문자열/날짜/컬렉션/변환 확장, 해시, 파일, 재시도, ID 생성, 한국 특화 헬퍼</Description>
+  </PropertyGroup>
+
+</Project>

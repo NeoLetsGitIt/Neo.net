@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<neo:ViewModelPage x:TypeArguments="vm:HeroListViewModel"
+                     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                     xmlns:neo="clr-namespace:Neo.Maui;assembly=Neo.Maui"
+                     xmlns:vm="clr-namespace:Neo.Heroes.App.ViewModels;assembly=Neo.Heroes.App"
+                     xmlns:dto="clr-namespace:Neo.Heroes.Contracts;assembly=Neo.Heroes.Contracts"
+                     x:Class="Neo.Heroes.Maui.Pages.HeroesPage"
+                     x:DataType="vm:HeroListViewModel"
+                     Shell.BackButtonBehavior="{BackButtonBehavior IsVisible=False}">
+
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="{neo:T app.heroes.add}" Command="{Binding AddCommand}" />
+        <ToolbarItem Text="{neo:T app.heroes.logout}" Command="{Binding LogoutCommand}" />
+    </ContentPage.ToolbarItems>
+
+    <Grid RowDefinitions="Auto,Auto,*" Padding="16" RowSpacing="10">
+        <SearchBar Placeholder="{neo:T app.heroes.search}" Text="{Binding SearchText}" SearchCommand="{Binding LoadCommand}" />
+        <Label Grid.Row="1" Text="{Binding ErrorMessage}" Style="{StaticResource Error}" IsVisible="{Binding HasError}" />
+
+        <RefreshView Grid.Row="2" IsRefreshing="{Binding IsBusy, Mode=OneWay}" Command="{Binding LoadCommand}">
+            <CollectionView ItemsSource="{Binding Heroes}" SelectionMode="None">
+                <CollectionView.EmptyView>
+                    <Label Text="{neo:T app.heroes.empty}" HorizontalOptions="Center" Margin="0,40" TextColor="{StaticResource Muted}" />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="dto:HeroDto">
+                        <Border Padding="14" Margin="0,4" StrokeShape="RoundRectangle 8" Stroke="#DEE2E6">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:HeroListViewModel}}, Path=OpenCommand, x:DataType=vm:HeroListViewModel}"
+                                                      CommandParameter="{Binding .}" />
+                            </Border.GestureRecognizers>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <VerticalStackLayout>
+                                    <Label Text="{Binding HeroName}" FontSize="17" FontAttributes="Bold" />
+                                    <Label TextColor="{StaticResource Muted}">
+                                        <Label.FormattedText>
+                                            <FormattedString>
+                                                <Span Text="{Binding FirstName}" />
+                                                <Span Text=" " />
+                                                <Span Text="{Binding LastName}" />
+                                            </FormattedString>
+                                        </Label.FormattedText>
+                                    </Label>
+                                </VerticalStackLayout>
+                                <Label Grid.Column="1" Text="{Binding ComicName}" VerticalOptions="Center" TextColor="{StaticResource Primary}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </RefreshView>
+    </Grid>
+</neo:ViewModelPage>

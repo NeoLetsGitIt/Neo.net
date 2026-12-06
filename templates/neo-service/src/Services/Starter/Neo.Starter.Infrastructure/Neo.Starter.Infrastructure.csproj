@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Starter 인프라: DbContext(+회원), DB 공급자 선택, 외부 서비스(Redis/RabbitMQ/SMTP) 연결</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Starter.Application\Neo.Starter.Application.csproj" />
+<!--#if (frameworkSource) -->
+    <ProjectReference Include="..\..\..\Framework\Neo.Identity\Neo.Identity.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Data.MariaDB\Neo.Data.MariaDB.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Data.PostgreSql\Neo.Data.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Data.MySql\Neo.Data.MySql.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Data.InMemory\Neo.Data.InMemory.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Infrastructure.Redis\Neo.Infrastructure.Redis.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Infrastructure.RabbitMQ\Neo.Infrastructure.RabbitMQ.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Infrastructure.Smtp\Neo.Infrastructure.Smtp.csproj" />
+<!--#else -->
+    <PackageReference Include="Neo.Identity" />
+    <PackageReference Include="Neo.Data.SqlServer" />
+    <PackageReference Include="Neo.Data.MariaDB" />
+    <PackageReference Include="Neo.Data.PostgreSql" />
+    <PackageReference Include="Neo.Data.MySql" />
+    <PackageReference Include="Neo.Data.InMemory" />
+    <PackageReference Include="Neo.Infrastructure.Redis" />
+    <PackageReference Include="Neo.Infrastructure.RabbitMQ" />
+    <PackageReference Include="Neo.Infrastructure.Smtp" />
+<!--#endif -->
+  </ItemGroup>
+
+</Project>

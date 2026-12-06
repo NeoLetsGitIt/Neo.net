@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Mac App Store 는 샌드박스가 필수다. 이 앱은 서버 API 호출(나가는 연결)만 필요하다.
+  파일 선택·카메라 등을 쓰게 되면 해당 권한(com.apple.security.files.user-selected.read-write 등)을 추가할 것.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+</dict>
+</plist>

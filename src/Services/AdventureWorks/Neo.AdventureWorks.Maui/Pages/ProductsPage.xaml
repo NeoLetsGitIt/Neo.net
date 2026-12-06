@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<neo:ViewModelPage x:TypeArguments="vm:ProductListViewModel"
+                     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                     xmlns:neo="clr-namespace:Neo.Maui;assembly=Neo.Maui"
+                     xmlns:vm="clr-namespace:Neo.AdventureWorks.App.ViewModels;assembly=Neo.AdventureWorks.App"
+                     xmlns:dto="clr-namespace:Neo.AdventureWorks.Contracts;assembly=Neo.AdventureWorks.Contracts"
+                     x:Class="Neo.AdventureWorks.Maui.Pages.ProductsPage"
+                     x:DataType="vm:ProductListViewModel"
+                     Shell.BackButtonBehavior="{BackButtonBehavior IsVisible=False}">
+
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="{neo:T app.products.add}" Command="{Binding AddCommand}" />
+        <ToolbarItem Text="{neo:T app.products.logout}" Command="{Binding LogoutCommand}" />
+    </ContentPage.ToolbarItems>
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Padding="16" RowSpacing="10">
+        <Grid ColumnDefinitions="*,200" ColumnSpacing="10">
+            <SearchBar Placeholder="{neo:T app.products.search}" Text="{Binding SearchText}" SearchCommand="{Binding LoadCommand}" />
+            <Picker Grid.Column="1" ItemsSource="{Binding Categories}" ItemDisplayBinding="{Binding Name, x:DataType=vm:CategoryOption}"
+                    SelectedItem="{Binding SelectedCategory}" Title="{neo:T app.product.category}" />
+        </Grid>
+        <Label Grid.Row="1" Text="{Binding PageText}" TextColor="{StaticResource Muted}" FontSize="13" />
+        <Label Grid.Row="2" Text="{Binding ErrorMessage}" Style="{StaticResource Error}" IsVisible="{Binding HasError}" />
+
+        <RefreshView Grid.Row="3" IsRefreshing="{Binding IsBusy, Mode=OneWay}" Command="{Binding LoadCommand}">
+            <CollectionView ItemsSource="{Binding Products}" SelectionMode="None">
+                <CollectionView.EmptyView>
+                    <Label Text="{neo:T app.products.empty}" HorizontalOptions="Center" Margin="0,40" TextColor="{StaticResource Muted}" />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="dto:ProductDto">
+                        <Border Padding="14" Margin="0,4" StrokeShape="RoundRectangle 8" Stroke="#DEE2E6">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ProductListViewModel}}, Path=OpenCommand, x:DataType=vm:ProductListViewModel}"
+                                                      CommandParameter="{Binding .}" />
+                            </Border.GestureRecognizers>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <VerticalStackLayout>
+                                    <Label Text="{Binding Name}" FontSize="16" FontAttributes="Bold" />
+                                    <Label TextColor="{StaticResource Muted}" FontSize="13">
+                                        <Label.FormattedText>
+                                            <FormattedString>
+                                                <Span Text="{Binding ProductNumber}" />
+                                                <Span Text="  " />
+                                                <Span Text="{Binding SubcategoryName}" />
+                                            </FormattedString>
+                                        </Label.FormattedText>
+                                    </Label>
+                                </VerticalStackLayout>
+                                <Label Grid.Column="1" Text="{Binding ListPrice, StringFormat='${0:N2}'}" VerticalOptions="Center" TextColor="{StaticResource Primary}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </RefreshView>
+
+        <HorizontalStackLayout Grid.Row="4" HorizontalOptions="Center" Spacing="12">
+            <Button Text="‹" Command="{Binding PreviousCommand}" WidthRequest="56" />
+            <Button Text="›" Command="{Binding NextCommand}" WidthRequest="56" />
+        </HorizontalStackLayout>
+    </Grid>
+</neo:ViewModelPage>

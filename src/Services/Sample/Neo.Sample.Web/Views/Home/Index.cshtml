@@ -1,0 +1,10 @@
+@{
+    ViewData["Title"] = T["home.title"];
+}
+<h1 class="h3">@T["home.heading"]</h1>
+<p class="text-muted">@T["home.lead"]</p>
+<ul>
+    <li><a asp-controller="Products" asp-action="Index">@T["home.products"]</a></li>
+    <li><a href="/swagger">@T["home.api"]</a></li>
+    <li><a href="/health">@T["home.health"]</a></li>
+</ul>

@@ -361,3 +361,23 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Neo.net
+.env
+App_Data/
+logs/
+
+# 쿠버네티스 비밀 값 (deploy/k8s/secrets/*.env.example 만 커밋)
+deploy/k8s/secrets/*.env
+.env.production
+deploy/*.env
+
+# clients/ (npm 워크스페이스)
+clients/**/node_modules/
+clients/**/dist/
+clients/**/.turbo/
+clients/**/.expo/
+clients/.turbo/
+clients/.publish/
+artifacts/
+# SPA 빌드 결과 (NEO_SPA_OUT=…/wwwroot/app) — 이미지 빌드 때 다시 만든다
+src/Services/*/Neo.*.Web/wwwroot/app/

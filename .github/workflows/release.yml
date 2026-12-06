@@ -1,0 +1,209 @@
+# 릴리스 파이프라인
+#   master/main 푸시  → 이미지 빌드·푸시(GHCR) → 취약점 검사 → staging 배포
+#   v* 태그 푸시      → 이미지 빌드·푸시 → 취약점 검사 → production 배포(승인) + GitHub Release(마이그레이션 SQL 첨부)
+#   수동 실행          → 원하는 환경에 배포
+#   배포 방식: 저장소 변수 DEPLOY_TARGET = compose(기본, deploy.yml) | kubernetes(deploy-k8s.yml)
+name: Release
+
+on:
+  push:
+    branches: [master, main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 배포 환경
+        type: choice
+        options: [staging, production]
+        default: staging
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  # ── 1) 배포 전 품질 확인 (CI 와 같은 빌드·테스트) ───────────────────
+  verify:
+    name: Build & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build Neo.net.Server.slnf -c Release -p:TreatWarningsAsErrors=true
+      - run: dotnet test Neo.net.Server.slnf -c Release --no-build
+
+  # ── 2) 컨테이너 이미지: 빌드 → GHCR 푸시 (SBOM·출처 증명 포함) → 취약점 검사 ──
+  images:
+    name: Image ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    needs: verify
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - service: heroes-web
+            dockerfile: src/Services/Heroes/Neo.Heroes.Web/Dockerfile
+          - service: sample-web
+            dockerfile: src/Services/Sample/Neo.Sample.Web/Dockerfile
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: vars
+        run: |
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.vars.outputs.owner }}/neo-${{ matrix.service }}
+          # 배포에는 변하지 않는 sha 태그를 쓰고, 버전·브랜치·latest 는 사람이 보기 위한 태그
+          tags: |
+            type=sha,format=long
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=ref,event=branch
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+          provenance: true
+          sbom: true
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-name: ghcr.io/${{ steps.vars.outputs.owner }}/neo-${{ matrix.service }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Vulnerability scan (CRITICAL/HIGH, 수정 가능 항목만 차단)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ steps.vars.outputs.owner }}/neo-${{ matrix.service }}@${{ steps.build.outputs.digest }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+
+  # ── 3) 운영 DB 용 멱등 마이그레이션 SQL (DBA 검토용 산출물) ────────────
+  migration-scripts:
+    name: Migration scripts
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet tool restore
+      - name: Generate idempotent scripts
+        run: |
+          mkdir -p migrations
+          for project in src/Services/*/Neo.*.Migrations.*; do
+            name=$(basename "$project")
+            dotnet ef migrations script --idempotent --project "$project" --startup-project "$project" -o "migrations/$name.sql"
+          done
+          ls -l migrations
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migration-scripts
+          path: migrations/*.sql
+
+  # ── 4) 배포 ─────────────────────────────────────────────────────────
+  # 저장소 변수 DEPLOY_TARGET: compose(기본, SSH + docker compose → deploy.yml) | kubernetes(→ deploy-k8s.yml)
+  deploy-staging:
+    needs: [images, migration-scripts]
+    if: vars.DEPLOY_TARGET != 'kubernetes' && (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging'))
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+      image_tag: ${{ needs.images.outputs.tag }}
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+
+  deploy-production:
+    needs: [images, migration-scripts]
+    if: vars.DEPLOY_TARGET != 'kubernetes' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.environment == 'production'))
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      image_tag: ${{ needs.images.outputs.tag }}
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+
+  deploy-staging-k8s:
+    needs: [images, migration-scripts]
+    if: vars.DEPLOY_TARGET == 'kubernetes' && (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging'))
+    uses: ./.github/workflows/deploy-k8s.yml
+    with:
+      environment: staging
+      image_tag: ${{ needs.images.outputs.tag }}
+    secrets: inherit
+    permissions:
+      contents: read
+
+  deploy-production-k8s:
+    needs: [images, migration-scripts]
+    if: vars.DEPLOY_TARGET == 'kubernetes' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.environment == 'production'))
+    uses: ./.github/workflows/deploy-k8s.yml
+    with:
+      environment: production
+      image_tag: ${{ needs.images.outputs.tag }}
+    secrets: inherit
+    permissions:
+      contents: read
+
+  # ── 5) 태그 릴리스: 변경 내역 + 마이그레이션 SQL 첨부 ─────────────────
+  github-release:
+    name: GitHub Release
+    needs: [deploy-production, deploy-production-k8s]
+    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.deploy-production.result == 'success' || needs.deploy-production-k8s.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: migration-scripts
+          path: migrations
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: migrations/*.sql

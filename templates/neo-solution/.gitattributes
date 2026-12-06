@@ -1,0 +1,7 @@
+* text=auto
+
+# 리눅스 컨테이너/CI 에서 실행되는 파일은 항상 LF
+*.sh text eol=lf
+Dockerfile text eol=lf
+.env.example text eol=lf
+docker-compose.yml text eol=lf

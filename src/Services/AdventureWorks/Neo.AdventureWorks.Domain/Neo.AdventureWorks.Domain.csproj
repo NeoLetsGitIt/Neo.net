@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>AdventureWorks 샘플 도메인: 제품(Production.Product)과 카테고리 규칙</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Framework\Neo.Core\Neo.Core.csproj" />
+  </ItemGroup>
+
+</Project>

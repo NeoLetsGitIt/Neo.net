@@ -1,0 +1,12 @@
+@* 권한이 필요한 페이지로 가면 로그인 페이지로 보낸다 (전체 새로고침 — 로그인은 쿠키를 쓰는 정적 SSR 페이지).
+   Routes.razor: <AuthorizeRouteView ...><NotAuthorized><NeoRedirectToLogin /></NotAuthorized></AuthorizeRouteView> *@
+@inject NavigationManager Navigation
+@inject NeoIdentityOptions Paths
+
+@code {
+    protected override void OnInitialized()
+    {
+        var returnUrl = Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri));
+        Navigation.NavigateTo($"{Paths.LoginPath.TrimStart('/')}?ReturnUrl={returnUrl}", forceLoad: true);
+    }
+}

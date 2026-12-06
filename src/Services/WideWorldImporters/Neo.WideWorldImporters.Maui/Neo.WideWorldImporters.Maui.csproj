@@ -1,0 +1,98 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    .NET MAUI 앱 (Android / Windows / iOS / macOS(Mac Catalyst) - iOS·macOS 는 Mac 에서 빌드, 스토어 배포는 mobile-release.yml).
+    공통 빌드 설정(단일 net10.0, C# 14, 중앙 패키지 관리)은 이 프로젝트에서만 해제하고 플랫폼별 net10.0-* 로 빌드한다.
+  -->
+  <PropertyGroup>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net10.0-android</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+    <!-- Windows 에서 iOS/macOS 코드 컴파일만 확인하려면 -p:NeoAppleTargets=true (앱 패키지 생성은 Mac 필요) -->
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('osx')) Or '$(NeoAppleTargets)' == 'true'">$(TargetFrameworks);net10.0-ios;net10.0-maccatalyst</TargetFrameworks>
+
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <LangVersion>latest</LangVersion>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <RootNamespace>Neo.WideWorldImporters.Maui</RootNamespace>
+    <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
+
+    <ApplicationTitle>Neo WideWorldImporters</ApplicationTitle>
+    <ApplicationId>com.neo.wideworldimporters</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+
+    <!-- Windows: 패키지(MSIX) 없이 바로 실행 -->
+    <WindowsPackageType>None</WindowsPackageType>
+
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#212529" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#212529" BaseSize="128,128" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.WideWorldImporters.App\Neo.WideWorldImporters.App.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Maui\Neo.Maui.csproj" />
+  </ItemGroup>
+
+  <!--
+    운영 API 주소: 빌드 시 -p:WideWorldImportersApiBaseAddress=https://wideworldimporters.example.com/ 로 넣는다 (MauiProgram 이 읽음).
+    비워 두면 개발용 주소(localhost / 에뮬레이터 10.0.2.2)를 쓴다.
+  -->
+  <ItemGroup Condition="'$(WideWorldImportersApiBaseAddress)' != ''">
+    <AssemblyMetadata Include="WideWorldImportersApiBaseAddress" Value="$(WideWorldImportersApiBaseAddress)" />
+  </ItemGroup>
+
+  <!-- ===== iOS / Mac Catalyst ===== -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <BundleResource Include="Platforms\iOS\PrivacyInfo.xcprivacy" LogicalName="PrivacyInfo.xcprivacy" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">
+    <BundleResource Include="Platforms\MacCatalyst\PrivacyInfo.xcprivacy" LogicalName="PrivacyInfo.xcprivacy" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">
+    <!-- Mac App Store 는 샌드박스 필수 -->
+    <CodesignEntitlements>Platforms\MacCatalyst\Entitlements.plist</CodesignEntitlements>
+  </PropertyGroup>
+
+  <!--
+    스토어 배포 빌드 (dotnet publish -c Release). 서명 값은 커밋하지 않고 CI 가 넘긴다 (.github/workflows/mobile-release.yml):
+      iOS         -p:CodesignKey="Apple Distribution: ..." -p:CodesignProvision="<프로필 이름>"            → .ipa
+      Mac Catalyst  위 두 값 + -p:PackageSigningKey="3rd Party Mac Developer Installer: ..."            → .pkg
+      Android     -p:AndroidSigningKeyStore=... -p:AndroidSigningKeyAlias=... + 비밀번호(env:)             → .aab
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
+    <ArchiveOnBuild Condition="'$(CodesignProvision)' != ''">true</ArchiveOnBuild>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">
+    <RuntimeIdentifiers>maccatalyst-x64;maccatalyst-arm64</RuntimeIdentifiers>
+    <CreatePackage>true</CreatePackage>
+    <EnableCodeSigning Condition="'$(CodesignProvision)' != ''">true</EnableCodeSigning>
+    <EnablePackageSigning Condition="'$(PackageSigningKey)' != ''">true</EnablePackageSigning>
+  </PropertyGroup>
+
+  <!-- ===== Android ===== -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <!-- Google Play 는 App Bundle(.aab)만 받는다 -->
+    <AndroidPackageFormats>aab;apk</AndroidPackageFormats>
+    <AndroidKeyStore Condition="'$(AndroidSigningKeyStore)' != ''">true</AndroidKeyStore>
+  </PropertyGroup>
+
+</Project>

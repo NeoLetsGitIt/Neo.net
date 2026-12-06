@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Heroes 샘플 서비스 테스트 (화면·API·앱 ViewModel·마이그레이션). 프레임워크 회원·웹 기능은 Neo.Identity.Tests 에서 검증한다. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Services\Heroes\Neo.Heroes.Web\Neo.Heroes.Web.csproj" />
+    <ProjectReference Include="..\..\src\Services\Heroes\Neo.Heroes.App\Neo.Heroes.App.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Testing\Neo.Testing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,12 @@
+{
+  "stock_item.name_required": "Enter an item name.",
+  "stock_item.supplier_required": "Select a supplier.",
+  "stock_item.supplier_not_found": "That supplier does not exist.",
+  "stock_item.color_not_found": "That color does not exist.",
+  "stock_item.non_negative": "Must be 0 or more.",
+  "stock_item.quantity_positive": "Must be 1 or more.",
+  "stock_item.tax_rate_range": "Must be between 0 and 100.",
+  "stock_item.prices_non_negative": "Unit price, retail price and tax rate must be 0 or more.",
+  "stock_item.duplicate_name": "An item named '{0}' already exists.",
+  "stock_item.in_use": "'{0}' is used in {1} and can't be deleted."
+}

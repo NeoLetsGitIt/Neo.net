@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Starter 서비스 도메인: 엔터티와 규칙</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+<!--#if (frameworkSource) -->
+    <ProjectReference Include="..\..\..\Framework\Neo.Core\Neo.Core.csproj" />
+<!--#else -->
+    <PackageReference Include="Neo.Core" />
+<!--#endif -->
+  </ItemGroup>
+
+</Project>

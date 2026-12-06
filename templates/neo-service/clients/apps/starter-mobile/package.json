@@ -1,0 +1,50 @@
+{
+  "name": "@neo/starter-mobile",
+  "version": "0.0.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "dev": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "export:web": "expo export --platform web"
+  },
+  "dependencies": {
+//#if (frameworkSource)
+    "@neo/client": "*",
+//#else
+    "@neo/client": "npm:@neoletsgitit/client@^0.0.0-neo",
+//#endif
+    "@neo/starter-api": "*",
+//#if (frameworkSource)
+    "@neo/i18n": "*",
+    "@neo/react": "*",
+    "@neo/react-native": "*",
+//#else
+    "@neo/i18n": "npm:@neoletsgitit/i18n@^0.0.0-neo",
+    "@neo/react": "npm:@neoletsgitit/react@^0.0.0-neo",
+    "@neo/react-native": "npm:@neoletsgitit/react-native@^0.0.0-neo",
+//#endif
+    "@tanstack/react-query": "^5.108.4",
+    "expo": "~58.1.0",
+    "expo-constants": "~58.0.16",
+    "expo-linking": "~58.0.17",
+    "expo-localization": "~58.0.5",
+    "expo-router": "~58.0.32",
+    "expo-secure-store": "~58.0.3",
+    "expo-status-bar": "~58.0.5",
+    "expo-web-browser": "~58.1.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.30.1",
+    "react-native-web": "^0.21.4"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  }
+}

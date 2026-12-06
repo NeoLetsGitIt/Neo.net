@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Framework\Neo.Business\Neo.Business.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Data.InMemory\Neo.Data.InMemory.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Data.Files\Neo.Data.Files.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Data.Files.Azure\Neo.Data.Files.Azure.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Data.Files.S3\Neo.Data.Files.S3.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Security\Neo.Security.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Network\Neo.Network.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.App\Neo.App.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Infrastructure.Redis\Neo.Infrastructure.Redis.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Infrastructure.RabbitMQ\Neo.Infrastructure.RabbitMQ.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Infrastructure.Smtp\Neo.Infrastructure.Smtp.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Neo.Testing\Neo.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<neo:ViewModelPage x:TypeArguments="vm:ProductDetailViewModel"
+                     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                     xmlns:neo="clr-namespace:Neo.Maui;assembly=Neo.Maui"
+                     xmlns:vm="clr-namespace:Neo.AdventureWorks.App.ViewModels;assembly=Neo.AdventureWorks.App"
+                     x:Class="Neo.AdventureWorks.Maui.Pages.ProductDetailPage"
+                     x:DataType="vm:ProductDetailViewModel">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="10" MaximumWidthRequest="640">
+            <Label Text="{neo:T app.products.discontinued}" TextColor="{StaticResource Muted}" FontAttributes="Bold" IsVisible="{Binding IsDiscontinued}" />
+
+            <Label Text="{neo:T app.product.name}" />
+            <Entry Text="{Binding Name}" />
+
+            <Label Text="{neo:T app.product.number}" />
+            <Entry Text="{Binding ProductNumber}" />
+
+            <Label Text="{neo:T app.product.category}" />
+            <Picker ItemsSource="{Binding Subcategories}" ItemDisplayBinding="{Binding Name, x:DataType=vm:SubcategoryOption}" SelectedItem="{Binding SelectedSubcategory}" />
+
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6">
+                <Label Text="{neo:T app.product.color}" />
+                <Entry Grid.Row="1" Text="{Binding Color}" />
+                <Label Grid.Column="1" Text="{neo:T app.product.size}" />
+                <Entry Grid.Row="1" Grid.Column="1" Text="{Binding Size}" />
+
+                <Label Grid.Row="2" Text="{neo:T app.product.standard_cost}" />
+                <Entry Grid.Row="3" Text="{Binding StandardCost}" Keyboard="Numeric" />
+                <Label Grid.Row="2" Grid.Column="1" Text="{neo:T app.product.list_price}" />
+                <Entry Grid.Row="3" Grid.Column="1" Text="{Binding ListPrice}" Keyboard="Numeric" />
+
+                <Label Grid.Row="4" Text="{neo:T app.product.safety_stock}" />
+                <Entry Grid.Row="5" Text="{Binding SafetyStockLevel}" Keyboard="Numeric" />
+                <Label Grid.Row="4" Grid.Column="1" Text="{neo:T app.product.reorder_point}" />
+                <Entry Grid.Row="5" Grid.Column="1" Text="{Binding ReorderPoint}" Keyboard="Numeric" />
+            </Grid>
+
+            <Label Text="{Binding ErrorMessage}" Style="{StaticResource Error}" IsVisible="{Binding HasError}" />
+
+            <Button Text="{neo:T app.product.save}" Command="{Binding SaveCommand}" />
+            <Button Text="{Binding ToggleSaleText}" Command="{Binding ToggleSaleCommand}" BackgroundColor="{StaticResource Muted}" IsVisible="{Binding IsNew, Converter={StaticResource InvertBool}}" />
+            <Button Text="{neo:T app.product.delete}" Command="{Binding DeleteCommand}" BackgroundColor="{StaticResource Danger}" IsVisible="{Binding IsNew, Converter={StaticResource InvertBool}}" />
+            <Label Text="{Binding Footnote}" FontSize="12" TextColor="{StaticResource Muted}" />
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</neo:ViewModelPage>

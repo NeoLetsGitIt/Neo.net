@@ -1,0 +1,115 @@
+@page "/heroes/new"
+@page "/heroes/{Id:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits NeoComponentBase
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsNew ? T["hero.new_title"] : T["hero.edit_page_title"])</PageTitle>
+
+<h1 class="h3 mb-3">@(IsNew ? T["hero.new_title"] : T["hero.edit_title", model.HeroName])</h1>
+
+@if (loading)
+{
+    <p class="text-muted">@T["ui.loading"]</p>
+}
+else
+{
+    <ResultAlert Message="@ErrorMessage" OnDismiss="ClearError" />
+
+    <EditForm Model="model" OnValidSubmit="SaveAsync" class="col-lg-6">
+        <NeoServerValidator Error="LastError" />
+
+        <div class="mb-3">
+            <label class="form-label" for="heroName">@T["hero.field.hero_name"]</label>
+            <InputText id="heroName" class="form-control" @bind-Value="model.HeroName" />
+            <ValidationMessage For="() => model.HeroName" class="text-danger small" />
+        </div>
+        <div class="row">
+            <div class="col mb-3">
+                <label class="form-label" for="firstName">@T["hero.field.first_name"]</label>
+                <InputText id="firstName" class="form-control" @bind-Value="model.FirstName" />
+                <ValidationMessage For="() => model.FirstName" class="text-danger small" />
+            </div>
+            <div class="col mb-3">
+                <label class="form-label" for="lastName">@T["hero.field.last_name"]</label>
+                <InputText id="lastName" class="form-control" @bind-Value="model.LastName" />
+                <ValidationMessage For="() => model.LastName" class="text-danger small" />
+            </div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="comic">@T["hero.field.publisher"]</label>
+            <InputSelect id="comic" class="form-select" @bind-Value="model.ComicId">
+                <option value="0">@T["hero.select"]</option>
+                @foreach (var comic in comics)
+                {
+                    <option value="@comic.Id">@comic.Name</option>
+                }
+            </InputSelect>
+            <ValidationMessage For="() => model.ComicId" class="text-danger small" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@IsBusy">@(IsNew ? T["hero.create"] : T["hero.save"])</button>
+        <a class="btn btn-link" href="heroes">@T["hero.back"]</a>
+
+        @if (!IsNew)
+        {
+            @if (confirmDelete)
+            {
+                <span class="ms-3">@T["hero.delete_confirm"]</span>
+                <button type="button" class="btn btn-danger btn-sm ms-2" @onclick="DeleteAsync" disabled="@IsBusy">@T["hero.delete"]</button>
+                <button type="button" class="btn btn-secondary btn-sm ms-1" @onclick="() => confirmDelete = false">@T["ui.cancel"]</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-outline-danger float-end" @onclick="() => confirmDelete = true">@T["hero.delete"]</button>
+            }
+        }
+    </EditForm>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private SaveHeroRequest model = new();
+    private IReadOnlyList<ComicDto> comics = Array.Empty<ComicDto>();
+    private bool loading = true;
+    private bool confirmDelete;
+
+    private bool IsNew => Id is null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loading = true;
+        comics = await Use<IHeroService>().GetAsync(s => s.ListComicsAsync());
+
+        if (Id is { } id)
+        {
+            var hero = await Use<IHeroService>().GetAsync(s => s.GetAsync(id));
+            if (hero.IsFailure)
+            {
+                Navigation.NavigateTo("heroes");
+                return;
+            }
+
+            model = SaveHeroRequest.From(hero.Value);
+        }
+
+        loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        var result = Id is { } id
+            ? await Use<IHeroService>().RunAsync(s => s.UpdateAsync(id, model))
+            : await Use<IHeroService>().RunAsync(s => s.CreateAsync(model));
+
+        if (result.IsSuccess) Navigation.NavigateTo("heroes");
+    }
+
+    private async Task DeleteAsync()
+    {
+        var result = await Use<IHeroService>().RunAsync(s => s.DeleteAsync(Id!.Value));
+        if (result.IsSuccess) Navigation.NavigateTo("heroes");
+    }
+}

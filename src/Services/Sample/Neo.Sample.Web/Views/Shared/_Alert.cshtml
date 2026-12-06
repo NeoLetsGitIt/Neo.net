@@ -1,0 +1,11 @@
+@{
+    var message = TempData[NeoMvcControllerBase.AlertMessageKey] as string;
+    var type = TempData[NeoMvcControllerBase.AlertTypeKey] as string ?? "success";
+}
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert alert-@type alert-dismissible fade show" role="alert">
+        @message
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="@T["neo.ui.close"]"></button>
+    </div>
+}

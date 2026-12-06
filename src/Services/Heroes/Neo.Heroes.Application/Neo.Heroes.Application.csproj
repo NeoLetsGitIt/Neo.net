@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Heroes 애플리케이션 계층: 유스케이스, 검증, 이벤트 처리</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Heroes.Domain\Neo.Heroes.Domain.csproj" />
+    <ProjectReference Include="..\Neo.Heroes.Contracts\Neo.Heroes.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Business\Neo.Business.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Infrastructure\Neo.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Localization\*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
+
+</Project>

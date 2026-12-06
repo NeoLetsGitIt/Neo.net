@@ -1,0 +1,35 @@
+@page "/account/confirm-email"
+@* 인증 메일의 링크가 여는 화면 *@
+@inject IAccountService Accounts
+
+<PageTitle>@T["neo.account.confirm.title"]</PageTitle>
+
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <h1 class="h3 mb-3">@T["neo.account.confirm.title"]</h1>
+        @if (result is null)
+        {
+            <p class="text-muted">@T["neo.account.confirm.checking"]</p>
+        }
+        else if (result.IsSuccess)
+        {
+            <div class="alert alert-success">@T["neo.account.confirm.done"]</div>
+            <a class="btn btn-primary" href="account/login">@T["neo.account.login.submit"]</a>
+        }
+        else
+        {
+            <div class="alert alert-danger">@result.Error.Message</div>
+            <a href="account/resend-confirmation">@T["neo.account.confirm.resend"]</a>
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] private string? UserId { get; set; }
+    [SupplyParameterFromQuery] private string? Code { get; set; }
+
+    private Neo.Core.Results.Result? result;
+
+    protected override async Task OnInitializedAsync()
+        => result = await Accounts.ConfirmEmailAsync(new ConfirmEmailRequest { UserId = UserId ?? string.Empty, Code = Code ?? string.Empty });
+}

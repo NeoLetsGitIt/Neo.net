@@ -1,0 +1,12 @@
+{
+  "product.name_required": "제품 이름을 입력하세요.",
+  "product.number_required": "제품 번호를 입력하세요.",
+  "product.price_non_negative": "0 이상이어야 합니다.",
+  "product.level_positive": "1 이상이어야 합니다.",
+  "product.stock_levels_positive": "안전 재고와 재주문 시점은 1 이상이어야 합니다.",
+  "product.prices_non_negative": "원가와 판매가는 0 이상이어야 합니다.",
+  "product.subcategory_not_found": "존재하지 않는 하위 카테고리입니다.",
+  "product.duplicate_name": "'{0}' 은(는) 이미 있는 제품 이름입니다.",
+  "product.duplicate_number": "'{0}' 은(는) 이미 있는 제품 번호입니다.",
+  "product.in_use": "'{0}' 은(는) {1} 에서 쓰고 있어 삭제할 수 없습니다. 대신 판매 중단하세요."
+}

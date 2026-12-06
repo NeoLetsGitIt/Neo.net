@@ -1,0 +1,164 @@
+@page "/stock-items/new"
+@page "/stock-items/{Id:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits NeoComponentBase
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsNew ? T["item.new_title"] : T["item.edit_page_title"])</PageTitle>
+
+<h1 class="h3 mb-3">@(IsNew ? T["item.new_title"] : T["item.edit_title", title])</h1>
+
+@if (loading)
+{
+    <p class="text-muted">@T["ui.loading"]</p>
+}
+else
+{
+    <ResultAlert Message="@ErrorMessage" OnDismiss="ClearError" />
+
+    <EditForm Model="model" OnValidSubmit="SaveAsync" class="col-lg-8">
+        <NeoServerValidator Error="LastError" />
+
+        <div class="mb-3">
+            <label class="form-label" for="name">@T["item.field.name"]</label>
+            <InputText id="name" class="form-control" @bind-Value="model.Name" />
+            <ValidationMessage For="() => model.Name" class="text-danger small" />
+        </div>
+        <div class="row">
+            <div class="col-md-8 mb-3">
+                <label class="form-label" for="supplier">@T["item.field.supplier"]</label>
+                <InputSelect id="supplier" class="form-select" @bind-Value="model.SupplierId">
+                    <option value="0">@T["item.select"]</option>
+                    @foreach (var s in lookups?.Suppliers ?? [])
+                    {
+                        <option value="@s.Id">@s.Name</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => model.SupplierId" class="text-danger small" />
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label" for="color">@T["item.field.color"]</label>
+                <InputSelect id="color" class="form-select" @bind-Value="model.ColorId">
+                    <option value="">@T["item.no_color"]</option>
+                    @foreach (var c in lookups?.Colors ?? [])
+                    {
+                        <option value="@c.Id">@c.Name</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => model.ColorId" class="text-danger small" />
+            </div>
+        </div>
+        <div class="row">
+            <div class="col mb-3">
+                <label class="form-label" for="brand">@T["item.field.brand"]</label>
+                <InputText id="brand" class="form-control" @bind-Value="model.Brand" />
+                <ValidationMessage For="() => model.Brand" class="text-danger small" />
+            </div>
+            <div class="col mb-3">
+                <label class="form-label" for="size">@T["item.field.size"]</label>
+                <InputText id="size" class="form-control" @bind-Value="model.Size" />
+                <ValidationMessage For="() => model.Size" class="text-danger small" />
+            </div>
+        </div>
+        <div class="row">
+            <div class="col mb-3">
+                <label class="form-label" for="price">@T["item.field.unit_price"]</label>
+                <InputNumber id="price" class="form-control" @bind-Value="model.UnitPrice" step="0.01" />
+                <ValidationMessage For="() => model.UnitPrice" class="text-danger small" />
+            </div>
+            <div class="col mb-3">
+                <label class="form-label" for="retail">@T["item.field.retail_price"]</label>
+                <InputNumber id="retail" class="form-control" @bind-Value="model.RecommendedRetailPrice" step="0.01" />
+                <ValidationMessage For="() => model.RecommendedRetailPrice" class="text-danger small" />
+            </div>
+            <div class="col mb-3">
+                <label class="form-label" for="tax">@T["item.field.tax_rate"]</label>
+                <InputNumber id="tax" class="form-control" @bind-Value="model.TaxRate" step="0.001" />
+                <ValidationMessage For="() => model.TaxRate" class="text-danger small" />
+            </div>
+        </div>
+        <div class="row">
+            <div class="col mb-3">
+                <label class="form-label" for="lead">@T["item.field.lead_time"]</label>
+                <InputNumber id="lead" class="form-control" @bind-Value="model.LeadTimeDays" />
+                <ValidationMessage For="() => model.LeadTimeDays" class="text-danger small" />
+            </div>
+            <div class="col mb-3">
+                <label class="form-label" for="qty">@T["item.field.quantity_per_outer"]</label>
+                <InputNumber id="qty" class="form-control" @bind-Value="model.QuantityPerOuter" />
+                <ValidationMessage For="() => model.QuantityPerOuter" class="text-danger small" />
+            </div>
+        </div>
+        <div class="form-check mb-3">
+            <InputCheckbox id="chiller" class="form-check-input" @bind-Value="model.IsChillerStock" />
+            <label class="form-check-label" for="chiller">@T["item.field.chiller"]</label>
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@IsBusy">@(IsNew ? T["item.create"] : T["item.save"])</button>
+        <a class="btn btn-link" href="stock-items">@T["item.back"]</a>
+
+        @if (!IsNew)
+        {
+            @if (confirmDelete)
+            {
+                <span class="ms-3 small">@T["item.delete_confirm"]</span>
+                <button type="button" class="btn btn-danger btn-sm ms-2" @onclick="DeleteAsync" disabled="@IsBusy">@T["item.delete"]</button>
+                <button type="button" class="btn btn-secondary btn-sm ms-1" @onclick="() => confirmDelete = false">@T["ui.cancel"]</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-outline-danger float-end" @onclick="() => confirmDelete = true">@T["item.delete"]</button>
+            }
+        }
+    </EditForm>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private SaveStockItemRequest model = new();
+    private StockItemLookupsDto? lookups;
+    private string title = string.Empty;
+    private bool loading = true;
+    private bool confirmDelete;
+
+    private bool IsNew => Id is null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loading = true;
+        lookups = await Use<IStockItemService>().GetAsync(s => s.GetLookupsAsync());
+
+        if (Id is { } id)
+        {
+            var item = await Use<IStockItemService>().GetAsync(s => s.GetAsync(id));
+            if (item.IsFailure)
+            {
+                Navigation.NavigateTo("stock-items");
+                return;
+            }
+
+            title = item.Value.Name;
+            model = SaveStockItemRequest.From(item.Value);
+        }
+
+        loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        var result = Id is { } id
+            ? await Use<IStockItemService>().RunAsync(s => s.UpdateAsync(id, model))
+            : await Use<IStockItemService>().RunAsync(s => s.CreateAsync(model));
+
+        if (result.IsSuccess) Navigation.NavigateTo("stock-items");
+    }
+
+    private async Task DeleteAsync()
+    {
+        confirmDelete = false;
+        var result = await Use<IStockItemService>().RunAsync(s => s.DeleteAsync(Id!.Value));
+        if (result.IsSuccess) Navigation.NavigateTo("stock-items");
+    }
+}

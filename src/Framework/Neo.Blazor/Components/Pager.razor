@@ -1,0 +1,34 @@
+@* PagedResult 의 페이지 이동. 대화형(Interactive) 컴포넌트에서 사용한다. *@
+@if (TotalPages > 1)
+{
+    <nav aria-label="pages">
+        <ul class="pagination mb-0">
+            <li class="page-item @(Page <= 1 ? "disabled" : "")">
+                <button class="page-link" @onclick="() => GoAsync(Page - 1)">@NeoText.Get("neo.ui.previous")</button>
+            </li>
+            @for (var i = StartPage; i <= EndPage; i++)
+            {
+                var target = i;
+                <li class="page-item @(i == Page ? "active" : "")">
+                    <button class="page-link" @onclick="() => GoAsync(target)">@i</button>
+                </li>
+            }
+            <li class="page-item @(Page >= TotalPages ? "disabled" : "")">
+                <button class="page-link" @onclick="() => GoAsync(Page + 1)">@NeoText.Get("neo.ui.next")</button>
+            </li>
+        </ul>
+    </nav>
+}
+
+@code {
+    [Parameter] public int Page { get; set; } = 1;
+    [Parameter] public int TotalPages { get; set; }
+    [Parameter] public int Window { get; set; } = 5;
+    [Parameter] public EventCallback<int> OnPageChanged { get; set; }
+
+    private int StartPage => Math.Max(1, Math.Min(Page - Window / 2, TotalPages - Window + 1));
+    private int EndPage => Math.Min(TotalPages, StartPage + Window - 1);
+
+    private Task GoAsync(int page)
+        => page < 1 || page > TotalPages || page == Page ? Task.CompletedTask : OnPageChanged.InvokeAsync(page);
+}

@@ -1,0 +1,46 @@
+{
+  "name": "@neo/starter-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+//#if (frameworkSource)
+    "@neo/client": "*",
+//#else
+    "@neo/client": "npm:@neoletsgitit/client@^0.0.0-neo",
+//#endif
+    "@neo/starter-api": "*",
+//#if (frameworkSource)
+    "@neo/i18n": "*",
+    "@neo/react": "*",
+    "@neo/ui": "*",
+//#else
+    "@neo/i18n": "npm:@neoletsgitit/i18n@^0.0.0-neo",
+    "@neo/react": "npm:@neoletsgitit/react@^0.0.0-neo",
+    "@neo/ui": "npm:@neoletsgitit/ui@^0.0.0-neo",
+//#endif
+    "@tanstack/react-query": "^5.108.4",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-router": "^8.5.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "jsdom": "^31.0.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

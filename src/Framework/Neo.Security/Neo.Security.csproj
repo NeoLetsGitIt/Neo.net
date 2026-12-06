@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net 보안: 비밀번호 해시(PBKDF2), AES-GCM 암호화, 보안 난수 토큰</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Core\Neo.Core.csproj" />
+  </ItemGroup>
+
+</Project>

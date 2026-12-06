@@ -1,0 +1,41 @@
+# staging: 파드 1개씩, 자동 배포 (master 푸시 → release.yml → deploy-k8s.yml)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: neo-staging
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+configMapGenerator:
+  - name: heroes-config
+    behavior: merge
+    literals:
+      - Neo__Identity__PublicBaseUrl=https://heroes.staging.example.com
+
+patches:
+  # ── 호스트 이름 (실제 도메인으로 바꾼다) ──
+  - target: { kind: Gateway, name: neo }
+    patch: |-
+      - op: replace
+        path: /spec/listeners/1/hostname
+        value: heroes.staging.example.com
+      - op: replace
+        path: /spec/listeners/2/hostname
+        value: sample.staging.example.com
+  - target: { kind: HTTPRoute, name: heroes-web }
+    patch: |-
+      - op: replace
+        path: /spec/hostnames/0
+        value: heroes.staging.example.com
+  - target: { kind: HTTPRoute, name: sample-web }
+    patch: |-
+      - op: replace
+        path: /spec/hostnames/0
+        value: sample.staging.example.com
+  # ── 규모: 1개 고정 ──
+  - target: { kind: HorizontalPodAutoscaler }
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicas
+        value: 1

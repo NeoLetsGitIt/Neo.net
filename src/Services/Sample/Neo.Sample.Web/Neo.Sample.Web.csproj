@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <Description>샘플 서비스 웹 계층: ASP.NET Core MVC 화면 + REST API</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Sample.Infrastructure\Neo.Sample.Infrastructure.csproj" />
+    <!-- 공급자별 마이그레이션 (런타임에 MigrationsAssembly 이름으로 로드) -->
+    <ProjectReference Include="..\Neo.Sample.Migrations.SqlServer\Neo.Sample.Migrations.SqlServer.csproj" />
+    <ProjectReference Include="..\Neo.Sample.Migrations.MariaDb\Neo.Sample.Migrations.MariaDb.csproj" />
+    <ProjectReference Include="..\Neo.Sample.Migrations.PostgreSql\Neo.Sample.Migrations.PostgreSql.csproj" />
+    <ProjectReference Include="..\Neo.Sample.Migrations.MySql\Neo.Sample.Migrations.MySql.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Web\Neo.Web.csproj" />
+  </ItemGroup>
+
+</Project>

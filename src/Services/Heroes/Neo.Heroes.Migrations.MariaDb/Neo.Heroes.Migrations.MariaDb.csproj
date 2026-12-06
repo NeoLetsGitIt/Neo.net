@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Heroes 서비스 EF Core 마이그레이션 (MariaDb). 생성: dotnet ef migrations add &lt;이름&gt; --project src/Services/Heroes/Neo.Heroes.Migrations.MariaDb</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Heroes.Infrastructure\Neo.Heroes.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

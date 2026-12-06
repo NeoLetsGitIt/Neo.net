@@ -1,0 +1,31 @@
+@model UpdateProductRequest
+@{
+    ViewData["Title"] = T["product.edit_title"];
+    var id = (Guid)ViewData["Id"]!;
+}
+<h1 class="h3 mb-3">@T["product.edit_title"]</h1>
+
+<form asp-action="Edit" asp-route-id="@id" method="post" class="col-lg-6">
+    <div asp-validation-summary="ModelOnly" class="text-danger mb-2"></div>
+    <div class="mb-3">
+        <label asp-for="Name" class="form-label">@T["product.name"]</label>
+        <input asp-for="Name" class="form-control" />
+        <span asp-validation-for="Name" class="text-danger small"></span>
+    </div>
+    <div class="mb-3">
+        <label asp-for="Description" class="form-label">@T["product.description"]</label>
+        <textarea asp-for="Description" class="form-control" rows="3"></textarea>
+        <span asp-validation-for="Description" class="text-danger small"></span>
+    </div>
+    <div class="mb-3">
+        <label asp-for="Stock" class="form-label">@T["product.stock"]</label>
+        <input asp-for="Stock" class="form-control" />
+        <span asp-validation-for="Stock" class="text-danger small"></span>
+    </div>
+    @if (ViewData["Price"] is decimal price)
+    {
+        <p class="text-muted small">@T["product.current_price", T["product.price_value", price].Value]</p>
+    }
+    <button type="submit" class="btn btn-primary">@T["form.save"]</button>
+    <a asp-action="Index" class="btn btn-link">@T["form.cancel"]</a>
+</form>

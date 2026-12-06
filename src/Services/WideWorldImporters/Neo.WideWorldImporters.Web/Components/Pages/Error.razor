@@ -1,0 +1,16 @@
+@page "/Error"
+@using System.Diagnostics
+
+<PageTitle>@T["error.page_title"]</PageTitle>
+
+<h1 class="h3 text-danger">@T["error.title"]</h1>
+<p>@T["error.text"]</p>
+<p><code>@requestId</code></p>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    private string? requestId;
+
+    protected override void OnInitialized() => requestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

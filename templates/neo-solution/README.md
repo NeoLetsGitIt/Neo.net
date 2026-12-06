@@ -1,0 +1,61 @@
+# NeoApp
+
+[Neo.net](https://github.com/NeoLetsGitIt/Neo.net) 프레임워크로 만든 저장소입니다. 프레임워크는 NuGet(`Neo.*`)과 npm(`@neoletsgitit/*`) 패키지로 받습니다. 버전은 `Directory.Packages.props` 의 `NeoVersion` 에 있습니다.
+
+## 처음 한 번: 패키지 토큰
+
+Neo.net 패키지는 GitHub Packages 에 있습니다. GitHub Packages 는 패키지를 받을 때도 토큰이 필요합니다.
+
+1. GitHub → Settings → Developer settings → Personal access tokens (classic) 에서 `read:packages` 권한으로 토큰을 만듭니다.
+2. 환경 변수 `NEO_PACKAGES_TOKEN` 에 넣습니다. `nuget.config` 와 `clients/.npmrc` 가 이 값을 읽습니다.
+
+```powershell
+[Environment]::SetEnvironmentVariable('NEO_PACKAGES_TOKEN', '<토큰>', 'User')   # 새 터미널부터 적용
+```
+
+CI 는 `.github/workflows/ci.yml` 이 토큰을 넣어 줍니다. 같은 조직의 저장소라면, 패키지 설정의 **Manage Actions access** 에 이 저장소를 추가하면 됩니다.
+
+Expo 앱은 `.github/workflows/expo-release.yml` 로 배포합니다: `expo-<앱 폴더>-v1.0.0` 태그를 푸시하면 EAS 가 빌드해 스토어로 올립니다. 처음 한 번 할 일(`eas init`, 서명 키, `EXPO_TOKEN`, EAS 환경 변수 `NEO_PACKAGES_TOKEN`)은 Neo.net 의 `docs/DISTRIBUTION.md` "Expo 앱 배포"를 보세요.
+
+## 서비스 만들기
+
+```powershell
+./scripts/new-service.ps1 -Name Orders                          # React 웹 (기본)
+./scripts/new-service.ps1 -Name Orders -Web blazor              # C# 화면
+./scripts/new-service.ps1 -Name Orders -Web react -Mobile expo  # 웹 + 앱
+./scripts/new-service.ps1 -Name Orders -Web none                # API 만
+```
+
+실행에 필요한 것: .NET 10 SDK, Node 22 이상 (React/Expo 를 쓸 때), PowerShell.
+
+## 실행
+
+```powershell
+cp .env.example .env
+docker compose up -d sqlserver redis mailpit aspire-dashboard   # 쓰는 인프라만 골라서 띄운다
+dotnet run --project src/Services/Orders/Neo.Orders.Web
+```
+
+서비스의 기본 DB 설정(`appsettings.json`)은 SQLite 메모리 DB 입니다. 그래서 처음에는 docker 없이도 실행됩니다. SQL Server, PostgreSQL, MySQL, MariaDB 로 바꾸는 예시는 같은 파일의 주석에 있습니다.
+
+## 프레임워크 버전 올리기
+
+```powershell
+./scripts/update-neo.ps1 -Version 1.3.0
+dotnet build; dotnet test
+```
+
+이 스크립트가 함께 갱신하는 것:
+- NuGet 버전
+- npm 버전
+- 공통 빌드 설정(`build/`)
+
+## 폴더
+
+| 경로 | 내용 |
+|---|---|
+| `src/Services/<Name>/` | 서비스 (Domain, Contracts, Application, Infrastructure, Migrations, Web) |
+| `tests/` | 서비스 테스트 |
+| `clients/` | React 웹, Expo 앱, 서버 계약(OpenAPI)에서 만든 TS SDK |
+| `build/` | 공통 빌드 설정. 직접 고치지 않습니다. `update-neo.ps1` 이 덮어씁니다 |
+| `scripts/` | `new-service.ps1`, `update-neo.ps1` |

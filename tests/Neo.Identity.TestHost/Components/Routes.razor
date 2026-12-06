@@ -1,0 +1,9 @@
+<Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="NeoAccountPages.Assemblies">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)">
+            <NotAuthorized>
+                <NeoRedirectToLogin />
+            </NotAuthorized>
+        </AuthorizeRouteView>
+    </Found>
+</Router>

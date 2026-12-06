@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>기존 DB(AdventureWorks, WideWorldImporters)에 붙는 샘플 서비스 공용: 별도 회원 DB, 참조 여부 검사</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Framework\Neo.Identity\Neo.Identity.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
+  </ItemGroup>
+
+</Project>

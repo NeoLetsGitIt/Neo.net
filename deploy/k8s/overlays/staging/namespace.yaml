@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: neo-staging
+  labels:
+    # 파드 보안 표준: 가장 엄격한 수준 (비루트, 권한 상승 금지, seccomp)
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
