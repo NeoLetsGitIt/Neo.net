@@ -146,7 +146,7 @@ model/<DB>/<도메인>/*.entity.xml   ← 진실의 원천 (사람이 작성)
 
 `<Api>` 의 `read` · `write` 를 생략하면 `authenticated` (로그인 필요) 다 (§7.3).
 
-`notBlank` · `minLength` 는 문자열 필드에만 (`NEO2010`), `minLength` 는 최대 길이 이하. 요청 검증이라 `api=write` 가 아니면 경고.
+`notBlank` · `minLength` 는 문자열 필드에만 (`NEO2010`), `minLength` 는 최대 길이 이하. 요청 검증이라 `api=write` 가 아니면 경고. 오류 메시지는 요청의 언어(Accept-Language)로 나간다 — `ValidationErrors.AddDataAnnotations` 가 DataAnnotations 기본 메시지를 `neo.validation.value_*` (예: "값을 입력하세요." · "50자 이하로 입력하세요.", 필드 이름 없이 — 화면이 필드 옆에 보여 준다)로 바꾼다. 특성에 `ErrorMessage` 를 직접 준 손코드 요청은 그 메시지를 쓴다.
 
 **목록 (`<List>`)**: `search` (검색어 `q` 로 찾을 문자열 필드 — 대소문자 무시 부분 일치), `sort` (정렬, `필드 desc`), `filter` (거르기). `filter="list_id,is_done,priority"` 면 목록 API 에 쿼리 매개변수 `?listId=&isDone=&priority=` 가 생기고 값을 준 것만 **같은 값**으로 거른다 (생략하면 거르지 않는다 — 그래서 nullable 열의 `IS NULL` 은 거를 수 없다). 서비스 · 저장소 `ListAsync(search, listId, isDone, priority, page)` 와 SP 파라미터 (`@ListId … = NULL` / `p_list_id … DEFAULT NULL` / MySQL 은 search 뒤 · offset 앞 순서) 까지 같이 만든다. 쓸 수 있는 타입: 정수 · bool · enum · guid · date · 길이가 정해진 문자열 (계산 컬럼 · 소유자 필드 · `q` · `page` · `size` 같은 목록 매개변수와 겹치는 이름 불가, `NEO2016`). 범위 · 여러 값 조건은 손코드 엔드포인트로
 
