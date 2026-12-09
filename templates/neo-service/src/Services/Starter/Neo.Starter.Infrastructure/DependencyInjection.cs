@@ -6,14 +6,18 @@ using Neo.Data.InMemory;
 using Neo.Data.MariaDB;
 using Neo.Data.MySql;
 using Neo.Data.PostgreSql;
+#if (useSample)
 using Neo.Data.Repositories;
+#endif
 using Neo.Data.SqlServer;
 using Neo.Identity;
 using Neo.Infrastructure;
 using Neo.Infrastructure.RabbitMQ;
 using Neo.Infrastructure.Redis;
 using Neo.Infrastructure.Smtp;
+#if (useSample)
 using Neo.Starter.Domain;
+#endif
 using Neo.Starter.Infrastructure.Persistence;
 
 namespace Neo.Starter.Infrastructure;
@@ -79,13 +83,18 @@ public static class DependencyInjection
         return services;
     }
 
+#if (useSample)
     /// <summary>DB 생성/마이그레이션, 역할, 예시 데이터를 준비한다.</summary>
+#else
+    /// <summary>DB 생성/마이그레이션, 역할을 준비한다.</summary>
+#endif
     public static async Task InitializeStarterAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         var db = services.GetRequiredService<DatabaseOptions>();
         await services.InitializeNeoDatabaseAsync<StarterDbContext>(db.InitializeMode, cancellationToken);
         await services.EnsureRolesAsync("Admin");
 
+#if (useSample)
         if (!db.Seed) return;
 
         await using var scope = services.CreateAsyncScope();
@@ -94,6 +103,9 @@ public static class DependencyInjection
 
         await items.AddAsync(Item.Create("First item", "Created by the neo-service template."), cancellationToken);
         await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(cancellationToken);
+#else
+        // 처음 데이터(기본 코드 · 예시 행)가 필요하면 여기서 넣는다: if (!db.Seed) return; 다음에 저장소로 비어 있을 때만 추가
+#endif
     }
 
     private static string Require(DatabaseOptions db)

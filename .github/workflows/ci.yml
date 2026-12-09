@@ -105,23 +105,24 @@ jobs:
           cache: npm
           cache-dependency-path: clients/package-lock.json
 
-      - name: Generate services (react+expo, blazor, api only)
+      - name: Generate services (react+expo, blazor, api only, react without sample)
         shell: pwsh
         run: |
           ./scripts/new-service.ps1 -Name Smoke -Web react -Mobile expo -HttpPort 5291 -HttpsPort 7291
           ./scripts/new-service.ps1 -Name Smokeblazor -Web blazor -HttpPort 5292 -HttpsPort 7292 -SkipMigrations
           ./scripts/new-service.ps1 -Name Smokeapi -Web none -HttpPort 5293 -HttpsPort 7293 -SkipMigrations
+          ./scripts/new-service.ps1 -Name Smokeempty -Web react -HttpPort 5294 -HttpsPort 7294 -SkipMigrations -NoSample
 
       - name: Build & test generated services
         run: |
           dotnet build Neo.net.Server.slnf -c Release -p:TreatWarningsAsErrors=true
-          for t in Smoke Smokeblazor Smokeapi; do dotnet test "tests/Services/Neo.$t.Tests" -c Release --no-build; done
+          for t in Smoke Smokeblazor Smokeapi Smokeempty; do dotnet test "tests/Services/Neo.$t.Tests" -c Release --no-build; done
 
       - name: Generated TS clients
         working-directory: clients
         run: |
           npm run lint
-          npx turbo run typecheck build --filter=@neo/smoke-web --filter=@neo/smoke-mobile --filter=@neo/smoke-api
+          npx turbo run typecheck build --filter=@neo/smoke-web --filter=@neo/smoke-mobile --filter=@neo/smoke-api --filter=@neo/smokeempty-web --filter=@neo/smokeempty-api
 
   # ── 1-3) 배포본 (NuGet·npm·템플릿) 으로 다른 저장소를 만들어 빌드·테스트 — 올리지는 않는다 ──────
   #       실제 배포는 publish-framework.yml (framework-v* 태그)

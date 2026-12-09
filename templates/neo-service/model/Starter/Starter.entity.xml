@@ -9,12 +9,13 @@
 <!--
   Starter 서비스의 엔티티 정의 (docs/ENTITY_CODEGEN.md). 이 파일을 고친 뒤 생성기를 다시 돌린다 (neo-codegen.json 의 주석 참고).
   생성: Contracts(Dto · 요청 · 경로) · Application(서비스 · 저장소 인터페이스) · Infrastructure(저장 프로시저 저장소) · Web(Minimal API)
-        + 4개 엔진의 테이블 · CRUD 저장 프로시저 (database/Starter). 템플릿의 Item(EF)과 같은 DB 를 쓰지만 스키마는 생성 SQL 로 배포한다.
+        + 4개 엔진의 테이블 · CRUD 저장 프로시저 (database/Starter). 회원(EF) 테이블과 같은 DB 를 쓰지만 스키마는 생성 SQL 로 배포한다.
 -->
 <!--#endif -->
 <Model xmlns="urn:neo:entity:1">
   <Domain name="Starter" errorPrefix="NEO_ERROR_PREFIX" description="Starter 서비스">
 
+<!--#if (useSample) -->
     <Entity id="1" name="Note" plural="Notes" description="메모 (엔티티 모델 예시)">
       <Field id="1" name="note_id"      type="int32" key="true" identity="true" />
       <Field id="2" name="title"        type="string(100)" />
@@ -29,6 +30,23 @@
 
       <Api mode="crud" route="notes" read="public" write="authenticated" />
     </Entity>
+<!--#else -->
+    <!--
+      엔티티를 여기에 더한다 (docs/ENTITY_CODEGEN.md). 예:
+      <Entity id="1" name="Note" plural="Notes" description="메모">
+        <Field id="1" name="note_id"      type="int32" key="true" identity="true" />
+        <Field id="2" name="title"        type="string(100)" />
+        <Field id="3" name="created_time" type="datetime(0)" default="now" api="read" />
+        <Field id="4" name="row_version"  type="rowversion" />
+        <Procedures>
+          <Crud ops="Get,List,Insert,Update,Delete" />
+          <List search="title" sort="created_time desc" />
+        </Procedures>
+        <Api mode="crud" route="notes" read="authenticated" write="authenticated" />
+      </Entity>
+      생성한 뒤 Program.cs 에 app.MapNoteApi(); 를 더한다.
+    -->
+<!--#endif -->
 
   </Domain>
 </Model>

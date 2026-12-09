@@ -101,8 +101,8 @@ public sealed partial class CSharpEmitter(
                     yield return File(InfrastructureOutput, EfEntity(entity), EfEntityFile(entity));
             }
 
-            if (entities.Count == 0 && procs.Count == 0) continue;
-
+            // CRUD 엔티티 · SP 가 없는 도메인(빈 모델로 시작한 서비스 등)도 도메인 단위 파일(등록 메서드 · DataSource …)은 만든다 —
+            // 손코드(Add<이름>Application / Add<이름>Infrastructure)가 처음부터 부르기 때문이다.
             var apiProcs = procs.Where(p => p.HasApi).ToList();
             if (entities.Any(HasApi) || apiProcs.Count > 0)
                 yield return File(ContractsOutput, $"{domain.Name}Routes", RoutesFile(domain, entities.Where(HasApi).ToList(), apiProcs));

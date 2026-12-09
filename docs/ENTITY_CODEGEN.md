@@ -598,9 +598,11 @@ cd clients; npm run generate -w @neo/config-api                                 
 ./scripts/new-service.ps1 -Name Orders -Model                    # 오류 접두어: 이름 앞 두 글자 (OR)
 ./scripts/new-service.ps1 -Name Orders -Model -ErrorPrefix OD    # 직접 지정 (대문자 + 대문자·숫자)
 ./scripts/new-service.ps1 -Name Orders -Model -Data ef           # EF 저장소 모드 (§11.5) — 아래 SP · database/ 설명 대신
+./scripts/new-service.ps1 -Name Orders -Model -Data ef -NoSample # 예시 Note 없이 빈 모델로 시작 (엔티티를 더한 뒤 생성 · Program.cs 에 app.Map<엔티티>Api())
 ```
 
 - 템플릿(`dotnet new neo-service --model true --errorPrefix …`)이 `model/<이름>/` (`neo-codegen.json` · 예시 `<이름>.entity.xml` — `Note` 엔티티: 문자열 · 긴 글 · UTC 시각 · `rowversion`, CRUD + API (읽기 공개 · 쓰기 로그인)) 를 만들고, 스크립트가 바로 생성기를 돌린다
+- `-NoSample`(템플릿 `--sample false`)이면 `<이름>.entity.xml` 에 엔티티가 없다 (주석으로 예시만). 엔티티가 없는 도메인도 생성기가 등록 메서드(`Add<이름>Generated*`, SP 모드는 `<이름>DataSource` · 스키마 버전 확인)를 만들므로 처음부터 빌드된다
 - 연결 코드는 템플릿에 들어 있다: Application `DependencyInjection` → `Add<이름>GeneratedApplication()`, Infrastructure → `new <이름>DataSource(DbConnectionNames.Default)` + `Add<이름>GeneratedInfrastructure()` (EF 공급자 등록이 같은 연결 이름과 `IProcedureExecutor` 를 이미 등록한다), Web → `app.MapNoteApi()`
 - 테스트 `NotesApiTests` 는 가짜 저장소로 실제 파이프라인(인증 · 검증 · ETag/If-Match → 412)을 확인한다 — SqliteMemory 에서는 생성 SP 를 부를 수 없다
 - **DB 스크립트는 EF 마이그레이션과 따로 배포한다**: `database/<이름>/SQLServer` (`*.g.sql`), `database/<이름>/{PostgreSQL,MySql,MariaDB}` (`schema/` · `programmable/`). EF 예시(`Neo.<이름>.Migrations.*`)와 같은 DB 에 공존한다

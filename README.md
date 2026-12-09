@@ -10,7 +10,7 @@
 - **앱 스토어**: Google Play(.aab) · TestFlight(.ipa) · Mac App Store(.pkg) 업로드 워크플로
 - **웹/앱**: MVC·Minimal API·Blazor 기반 클래스, 전역 예외 → ProblemDetails / MVVM, 인증 세션, MAUI 샘플(Android·iOS·macOS·Windows)
 - **화면 선택**: 서버는 ASP.NET Core 하나, 화면은 서비스마다 C# (Blazor·MAUI) 또는 TS (React·Expo) — 같은 API·회원·문구 카탈로그, C# DTO 에서 TS SDK 자동 생성(OpenAPI → orval), React 기반 코드는 `@neo/react` (Blazor 의 `Neo.Blazor` 에 해당), Expo 앱 공통은 `@neo/react-native`. 회원 화면(로그인·가입·2단계 인증)은 화면 종류마다 프레임워크가 제공 — `Neo.Identity.Blazor`, `Neo.Maui`, `NeoLoginPage`, `NeoLoginForm`
-- **새 서비스**: `scripts/new-service.ps1 -Name Orders -Web react|blazor|none -Mobile expo|none` (`dotnet new neo-service`)
+- **새 서비스**: `scripts/new-service.ps1 -Name Orders -Web react|blazor|none -Mobile expo|none [-Model [-Data ef]] [-NoSample]` (`dotnet new neo-service`)
 - **다른 프로젝트에서 쓰기**: NuGet `Neo.*` + npm `@neoletsgitit/*` + 템플릿 `Neo.Templates` 를 GitHub Packages 로 배포 (`framework-v*` 태그) → `dotnet new neo-solution` 으로 새 저장소 시작 — [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)
 - **외부 서비스**: Redis(캐시·분산 잠금), RabbitMQ(이벤트 버스), SMTP(MailKit)
 - **관측성**: Serilog 구조화 로그 + OpenTelemetry 추적/메트릭 (OTLP)

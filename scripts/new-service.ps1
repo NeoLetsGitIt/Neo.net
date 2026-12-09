@@ -10,6 +10,7 @@
     ./scripts/new-service.ps1 -Name Orders -LocalPackages D:/Neo.net/artifacts   # 아직 올리지 않은 배포본으로 시험 (패키지 모드)
     ./scripts/new-service.ps1 -Name Orders -Model                 # + 엔티티 모델(model/Orders) → 생성 코드 · SQL
     ./scripts/new-service.ps1 -Name Orders -Model -Data ef        # + 엔티티 모델 → 생성 코드 (EF Core 저장소, 테이블은 EF 마이그레이션)
+    ./scripts/new-service.ps1 -Name Orders -Model -Data ef -NoSample   # 예시 없이: 회원 기능 · 빈 첫 화면 · 빈 모델로 시작
 
 .NOTES
     저장소 루트에서 실행한다. Neo.net 저장소와 dotnet new neo-solution 으로 만든 저장소 양쪽에서 쓴다.
@@ -19,7 +20,7 @@
       src/Services/<Name>/Neo.<Name>.{Domain,Contracts,Application,Infrastructure,Migrations.*,Web}
       tests/Services/Neo.<Name>.Tests
       clients/apps/<name>-web | <name>-mobile, clients/packages/<name>-api, clients/openapi/<name>.json  (React/Expo 선택 시)
-      model/<Name> (neo-codegen.json · 예시 엔티티 Note), 각 프로젝트의 Generated/, database/<Name>/<엔진>  (-Model 선택 시, database 는 -Data procedures 만)
+      model/<Name> (neo-codegen.json · 예시 엔티티 Note — -NoSample 이면 빈 모델), 각 프로젝트의 Generated/, database/<Name>/<엔진>  (-Model 선택 시, database 는 -Data procedures 만)
 #>
 param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Z][A-Za-z0-9]+$')][string]$Name,
@@ -36,7 +37,9 @@ param(
     # -Model 의 오류 SQLSTATE 접두어 (기본: 이름의 앞 두 글자를 대문자로, Orders → OR)
     [ValidatePattern('^[A-Z][A-Z0-9]$')][string]$ErrorPrefix,
     # -Model 의 데이터 접근 (§11.5): procedures = 생성 저장 프로시저 + DB 스크립트(database/<Name>), ef = EF Core 저장소 (테이블은 EF 마이그레이션)
-    [ValidateSet('procedures', 'ef')][string]$Data = 'procedures'
+    [ValidateSet('procedures', 'ef')][string]$Data = 'procedures',
+    # 예시(손코드 Item 화면 · API · 테스트, -Model 이면 생성 예시 Note)를 빼고 회원 기능 · 빈 첫 화면만 만든다 — 실제 서비스를 바로 시작할 때
+    [switch]$NoSample
 )
 
 $ErrorActionPreference = 'Stop'
@@ -83,9 +86,10 @@ else {
     $templateArgs += @('--framework', 'package', '--neoVersion', $neoVersion, '--packageOwner', $owner)
 }
 
+if ($NoSample) { $templateArgs += @('--sample', 'false') }
 if ($Model) { $templateArgs += @('--model', 'true', '--errorPrefix', $ErrorPrefix, '--modelData', $Data) }
 
-Invoke-Step "서비스 생성: $Name (web=$Web, mobile=$Mobile$(if ($Model) { ", model=$Data" }))" {
+Invoke-Step "서비스 생성: $Name (web=$Web, mobile=$Mobile$(if ($Model) { ", model=$Data" })$(if ($NoSample) { ', 예시 없음' }))" {
     dotnet new neo-service @templateArgs -o .
 }
 

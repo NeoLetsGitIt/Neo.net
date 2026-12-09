@@ -30,7 +30,7 @@ export function LoginPage() {
 
   const signedIn = async () => {
     await queryClient.resetQueries();
-    navigate("/items");
+    navigate("/");   // 첫 화면 (App.tsx 의 index 경로)
   };
 
   const login = useCookieLogin({ mutation: { ...errors.handlers, onSuccess: signedIn } });

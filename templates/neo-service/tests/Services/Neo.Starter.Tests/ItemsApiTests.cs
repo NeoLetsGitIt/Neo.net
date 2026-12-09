@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Neo.Core.Paging;
 using Neo.Identity.Contracts;
@@ -9,14 +8,7 @@ using Neo.Starter.Contracts;
 
 namespace Neo.Starter.Tests;
 
-/// <summary>테스트 클래스마다 독립된 SQLite 메모리 DB 를 쓴다 (병렬 실행 시 충돌 방지).</summary>
-public sealed class StarterFactory : WebApplicationFactory<Program>
-{
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
-        => builder.UseSetting("Neo:Database:DatabaseName", "starter-test-" + Guid.NewGuid().ToString("N"));
-}
-
-/// <summary>REST API + 회원(JWT·쿠키)을 실제 파이프라인으로 검증한다.</summary>
+/// <summary>예시 Item REST API 를 JWT 로그인으로 검증한다.</summary>
 public class ItemsApiTests : IClassFixture<StarterFactory>
 {
     private const string Password = "Passw0rd!";
@@ -66,18 +58,5 @@ public class ItemsApiTests : IClassFixture<StarterFactory>
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/" + ItemRoutes.Item(item.Id))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/" + ItemRoutes.Item(item.Id))).StatusCode);
-    }
-
-    [Fact]
-    public async Task Json_cookie_login_works_for_same_origin_web_clients()
-    {
-        var browser = Client();
-        var email = NewEmail();
-        await browser.PostAsJsonAsync("/" + AccountRoutes.Register, new RegisterRequest { Email = email, Password = Password });
-
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsJsonAsync("/" + AccountRoutes.Login, new LoginRequest { Email = email, Password = Password })).StatusCode);
-        Assert.Equal(email, (await browser.GetFromJsonAsync<UserDto>("/" + AccountRoutes.Me))!.Email);
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/" + AccountRoutes.SignOut, null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/" + AccountRoutes.Me)).StatusCode);
     }
 }

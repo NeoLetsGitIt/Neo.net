@@ -1,4 +1,8 @@
+//#if (useSample)
 import { currentUserQueryOptions, queryKeyStartsWith } from "@neo/react";
+//#else
+import { currentUserQueryOptions } from "@neo/react";
+//#endif
 import { type UserDto, useGetMe } from "@neo/starter-api";
 
 export interface Session {
@@ -12,5 +16,7 @@ export function useSession(): Session {
   return { user: me.data ?? null, isLoading: me.isPending && !me.isError };
 }
 
+//#if (useSample)
 /** 항목 목록·상세 캐시를 모두 무효화하는 조건 (쿼리 키가 "/api/items" 로 시작). */
 export const isItemsQuery = queryKeyStartsWith("/api/items");
+//#endif

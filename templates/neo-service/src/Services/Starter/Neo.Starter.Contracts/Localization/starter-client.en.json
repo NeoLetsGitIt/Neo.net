@@ -11,6 +11,7 @@
   "app.login.two_factor": "Verification code (6 digits)",
   "app.login.two_factor_hint": "Two-factor authentication is on. Enter the code from your authenticator app.",
   "app.login.logout": "Sign out",
+//#if (useSample)
   "app.items.title": "Items",
   "app.items.search": "Search",
   "app.items.empty": "No items yet.",
@@ -23,6 +24,10 @@
   "app.item.save": "Save",
   "app.item.delete": "Delete",
   "app.item.delete_confirm": "Delete '{0}'?",
+//#else
+  "app.home.title": "Neo Starter",
+  "app.home.text": "No screens yet. Build the first screen of your service here.",
+//#endif
   "app.dialog.cancel": "Cancel",
   "app.dialog.notice": "Notice"
 }

@@ -4,8 +4,12 @@ import { useCookieLogout } from "@neo/starter-api";
 import { Button } from "@neo/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, Route, Routes } from "react-router";
+//#if (useSample)
 import { ItemEditPage } from "./pages/ItemEditPage";
 import { ItemsPage } from "./pages/ItemsPage";
+//#else
+import { HomePage } from "./pages/HomePage";
+//#endif
 import { LoginPage } from "./pages/LoginPage";
 import { useSession } from "./session";
 
@@ -13,12 +17,16 @@ export function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
+//#if (useSample)
         <Route index element={<Navigate to="/items" replace />} />
         <Route path="items" element={<ItemsPage />} />
         <Route path="items/new" element={<ItemEditPage />} />
         <Route path="items/:id" element={<ItemEditPage />} />
+//#else
+        <Route index element={<HomePage />} />
+//#endif
         <Route path="login" element={<LoginPage />} />
-        <Route path="*" element={<Navigate to="/items" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   );
@@ -34,7 +42,7 @@ function Layout() {
     <div className="min-h-screen">
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-3xl items-center gap-4 px-4 py-3">
-          <Link to="/items" className="font-bold">
+          <Link to="/" className="font-bold">
             Neo Starter
           </Link>
           <span className="flex-1" />

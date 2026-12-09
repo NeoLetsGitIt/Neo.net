@@ -10,7 +10,8 @@
     임시 폴더에서:
       1) artifacts/nuget 의 Neo.Templates 를 설치하고 dotnet new neo-solution 으로 새 저장소를 만든다
       2) nuget.config 의 Neo 피드를 artifacts/nuget 폴더로 바꾼다 (GitHub Packages 대신)
-      3) new-service.ps1 로 React+Expo 서비스, Blazor 서비스(-Model: 생성기 도구 neo-codegen, SP 저장소), 웹 없는 서비스(-Model -Data ef: EF 저장소)를 만든다 (npm 은 artifacts/npm 묶음 사용)
+      3) new-service.ps1 로 React+Expo 서비스, Blazor 서비스(-Model: 생성기 도구 neo-codegen, SP 저장소), 웹 없는 서비스(-Model -Data ef: EF 저장소),
+         예시 없는 서비스 둘(-NoSample: React+Expo+EF 빈 모델, Blazor+SP 빈 모델)을 만든다 (npm 은 artifacts/npm 묶음 사용)
       4) 마이그레이션 도우미 add-migration.ps1 (EF 서비스: 빈 마이그레이션 막기 · 필드 추가 → 4개 엔진 AddColumn · -Remove 로 되돌리기)
       5) .NET 빌드(경고=오류)·테스트, TS lint·typecheck·test·build
     끝나면 임시 폴더와 설치한 템플릿을 지운다 (-Keep 이면 남긴다).
@@ -51,7 +52,20 @@ try {
     Invoke-Step '서비스: Orders (React + Expo)' { & $newService -Name Orders -Web react -Mobile expo -HttpPort 5310 -HttpsPort 7310 -LocalPackages $artifacts }
     Invoke-Step '서비스: Billing (Blazor + 엔티티 모델)' { & $newService -Name Billing -Web blazor -HttpPort 5311 -HttpsPort 7311 -SkipMigrations -Model -LocalPackages $artifacts }
     Invoke-Step '서비스: Memos (웹 없음 + 엔티티 모델, EF 저장소)' { & $newService -Name Memos -Web none -HttpPort 5312 -HttpsPort 7312 -Model -Data ef -LocalPackages $artifacts }
-    Invoke-Step '생성기 도구: 다시 생성해도 같음' { dotnet neo-codegen generate model/Billing --check; if ($LASTEXITCODE -eq 0) { dotnet neo-codegen generate model/Memos --check } }
+    Invoke-Step '서비스: Tasks (React + Expo + 빈 엔티티 모델 EF, 예시 없음)' { & $newService -Name Tasks -Web react -Mobile expo -HttpPort 5313 -HttpsPort 7313 -Model -Data ef -NoSample -LocalPackages $artifacts }
+    Invoke-Step '서비스: Notices (Blazor + 빈 엔티티 모델 SP, 예시 없음)' { & $newService -Name Notices -Web blazor -HttpPort 5314 -HttpsPort 7314 -SkipMigrations -Model -NoSample -LocalPackages $artifacts }
+    Invoke-Step '생성기 도구: 다시 생성해도 같음' {
+        foreach ($m in 'Billing', 'Memos', 'Tasks', 'Notices') {
+            dotnet neo-codegen generate "model/$m" --check
+            if ($LASTEXITCODE -ne 0) { break }
+        }
+    }
+    Invoke-Step '예시 없음: Item · Note 가 없다' {
+        $leftovers = Get-ChildItem src/Services/Tasks, src/Services/Notices, tests/Services/Neo.Tasks.Tests, tests/Services/Neo.Notices.Tests, clients/apps/tasks-web, clients/apps/tasks-mobile -Recurse -File -Include *.cs, *.razor, *.tsx, *.ts |
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj|node_modules|Migrations)[\\/]' } |
+            Select-String -CaseSensitive -List -Pattern '\bItem(s|Dto|Service|Routes)?\b|\bNote(s|Dto|Api|Service)?\b|/api/items'
+        if ($leftovers) { throw "예시 코드가 남았습니다: $(($leftovers | ForEach-Object { $_.Path }) -join ', ')" }
+    }
     Invoke-Step 'EF 저장소: 초기 마이그레이션에 생성 엔티티 테이블' {
         $missing = Get-ChildItem src/Services/Memos -Directory -Filter 'Neo.Memos.Migrations.*' | Where-Object { -not (Get-ChildItem $_.FullName -Recurse -Filter '*.cs' | Select-String -Pattern 'name: "Note"' -SimpleMatch -Quiet) }
         if ($missing) { throw "Note 테이블이 없는 마이그레이션: $($missing.Name -join ', ')" }

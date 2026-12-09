@@ -3,8 +3,10 @@ using Neo.Identity;
 using Neo.Observability;
 using Neo.Starter.Application;
 using Neo.Starter.Infrastructure;
+#if (useSample)
 using Neo.Starter.Web.Api;
-#if (useModel)
+#endif
+#if (useModel && useSample)
 using Neo.Starter.Web;
 #endif
 #if (useBlazor)
@@ -48,9 +50,15 @@ app.UseNeoRequestLogging();
 app.UseNeoWeb();
 
 app.MapNeoAccountEndpoints();   // /api/account/* (쿠키 로그인·JWT 발급·회원 가입 …)
+#if (useSample)
 app.MapItemsApi();              // /api/items
 #if (useModel)
 app.MapNoteApi();               // /api/starter/notes — model/Starter 에서 생성 (Generated/)
+#endif
+#elif (useModel)
+// model/Starter 에 엔티티를 더하고 생성하면 Generated/ 에 <엔티티>Api 가 생긴다. 여기서 등록한다: app.Map<엔티티>Api(); (using Neo.Starter.Web;)
+#else
+// 서비스 API 를 여기서 등록한다 (예: app.MapGroup("api/starter").MapGet(...)). 엔티티 모델로 만들려면 scripts/new-service.ps1 -Model
 #endif
 #if (useBlazor)
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().AddNeoAccountPages();

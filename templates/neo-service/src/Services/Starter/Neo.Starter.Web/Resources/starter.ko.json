@@ -1,11 +1,14 @@
 {
+//#if (useSample)
   "nav.items": "항목",
+//#endif
   "nav.login": "로그인",
   "nav.register": "회원 가입",
   "nav.logout": "로그아웃",
   "ui.error_ui": "오류가 발생했습니다.",
   "ui.reload": "새로고침",
   "ui.loading": "불러오는 중...",
+//#if (useSample)
   "items.title": "항목",
   "items.add": "추가",
   "items.search": "검색",
@@ -18,6 +21,10 @@
   "item.save": "저장",
   "item.delete": "삭제",
   "item.back": "목록으로",
+//#else
+  "home.title": "Neo Starter",
+  "home.text": "아직 화면이 없습니다. 서비스의 첫 화면을 여기에 만드세요.",
+//#endif
   "error.page_title": "오류",
   "error.title": "요청을 처리하지 못했습니다.",
   "error.text": "잠시 후 다시 시도하세요. 문제가 계속되면 아래 요청 번호를 알려 주세요."

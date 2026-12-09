@@ -46,6 +46,19 @@ public sealed class EfModeTests
     }
 
     [Fact]
+    public void Empty_domain_still_generates_the_registration_methods_the_service_calls()
+    {
+        // new-service.ps1 -Model -NoSample: 엔티티가 없어도 손코드가 부르는 Add<도메인>Generated* 가 있어야 빌드된다
+        var files = Generate("");
+
+        Assert.Equal(
+            ["Application/Generated/TestGeneratedServices.g.cs", "Infrastructure/Generated/TestGeneratedServices.g.cs"],
+            files.Keys.Order(StringComparer.Ordinal));
+        Assert.Contains("AddTestGeneratedApplication(this IServiceCollection services)", files["Application/Generated/TestGeneratedServices.g.cs"]);
+        Assert.Contains("AddTestGeneratedInfrastructure(this IServiceCollection services)", files["Infrastructure/Generated/TestGeneratedServices.g.cs"]);
+    }
+
+    [Fact]
     public void Generates_entity_and_ef_repository_without_procedures_or_sql()
     {
         var files = Generate();

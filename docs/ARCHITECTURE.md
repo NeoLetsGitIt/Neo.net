@@ -630,7 +630,7 @@ docker compose up -d --build
 | Build & test | `Neo.net.Server.slnf` Release 빌드(**경고 = 오류**), 취약 패키지 검사, 전체 테스트(마이그레이션 누락 검사 포함) |
 | Integration | `docker compose` 로 SQL Server·MariaDB·PostgreSQL·MySQL·Redis·RabbitMQ·MinIO·Azurite·Mailpit 를 띄워 `Neo.Integration.Tests`(프레임워크) + `Neo.Heroes.Tests --filter Category=Integration`(서비스 마이그레이션) 실행 (하나라도 건너뛰면 실패) |
 | TS clients | `clients/` 에서 `npm ci` → 생성 SDK 가 계약과 같은지(`npm run generate` 후 diff) → Biome → typecheck·test·build → Expo 웹 번들 |
-| Service template | `scripts/new-service.ps1` 로 서비스 3개(react+expo / blazor / API 만)를 만들어 경고=오류 빌드·테스트·TS 검사 — 템플릿이 프레임워크 변경을 따라오는지 확인 |
+| Service template | `scripts/new-service.ps1` 로 서비스 4개(react+expo / blazor / API 만 / react 예시 없음)를 만들어 경고=오류 빌드·테스트·TS 검사 — 템플릿이 프레임워크 변경을 따라오는지 확인 |
 | (테스트 분리) | `tests/Framework` 의 프레임워크 테스트(`Neo.Framework.Tests`·`Neo.Identity.Tests`·`Neo.Integration.Tests`)는 샘플 서비스를 참조하지 않고, 서비스 테스트는 `tests/Services/Neo.<서비스>.Tests` 에 둔다. 프레임워크 동작은 `Neo.Identity.TestHost`(프레임워크만 쓰는 최소 앱)로, 서비스 동작은 서비스 테스트로 검증한다. `publish-framework.yml` 은 `Neo.Framework.slnf`(프레임워크 + 프레임워크 테스트)만 빌드·테스트하므로 샘플이 깨져도 프레임워크 배포는 막히지 않는다 |
 | Framework packages | `scripts/pack-framework.ps1` 로 NuGet·npm·템플릿 배포본을 만들고 `scripts/test-consumer.ps1` 로 임시 `neo-solution` 저장소에 서비스 2개(react+expo / blazor)를 만들어 경고=오류 빌드·테스트·TS 검사 — 올리지는 않음 (배포는 `publish-framework.yml`, `framework-v*` 태그) |
 | Docker & e2e | 두 이미지 빌드(Heroes 는 React 화면 빌드 단계 포함) → 전체 스택 기동 → `scripts/e2e-smoke.sh` (마이그레이션·시드, `/app` 화면, 가입→메일 도착→토큰→등록, 401, RabbitMQ 소비자, MariaDB) |
@@ -766,6 +766,7 @@ dotnet test tests/Services/Neo.Heroes.Tests --filter Category=Integration   # He
 ./scripts/new-service.ps1 -Name Orders -Web blazor             # 서버 + Blazor 화면
 ./scripts/new-service.ps1 -Name Orders -Web react -Mobile expo -HttpPort 5230
 ./scripts/new-service.ps1 -Name Orders -Web none               # API 만
+./scripts/new-service.ps1 -Name Orders -NoSample               # 예시(Item · Note) 없이 회원 기능 · 빈 첫 화면만
 ```
 
 스크립트가 하는 일: `dotnet new neo-service`(템플릿 `templates/neo-service`) → `Neo.net.sln`·`Neo.net.Server.slnf` 등록 → 빌드 →
@@ -776,6 +777,9 @@ dotnet test tests/Services/Neo.Heroes.Tests --filter Category=Integration   # He
 만들어지는 것: `src/Services/Orders/Neo.Orders.{Domain,Contracts,Application,Infrastructure,Migrations.SqlServer,Migrations.MariaDb,Migrations.PostgreSql,Migrations.MySql,Web}`,
 `tests/Services/Neo.Orders.Tests`(CRUD·JWT·쿠키 로그인·계약 테스트), 선택에 따라 `clients/apps/orders-web`·`orders-mobile`·`clients/packages/orders-api`.
 예시 엔터티 `Item`(이름·설명, 감사·소프트 삭제)을 실제 개념으로 바꾸며 시작한다.
+`-NoSample` 이면 예시가 없다: 서버는 회원 API 만, 화면은 빈 첫 화면(React `HomePage` · Blazor `Home.razor` · Expo `index.tsx`), 테스트는 쿠키 로그인 · 계약 테스트, `-Model` 이면 엔티티 없는 모델 — 실제 서비스를 바로 만들 때 쓴다.
+테스트 팩토리(`<이름>Factory`)는 DB 를 SqliteMemory 로 고정한다 — `appsettings.Development.json` 에 개발 DB 를 설정해도 테스트는 그 DB 에 붙지 않는다.
+개발 DB 연결 문자열에는 비밀번호를 쓰지 않는다 (`appsettings.json` 의 주석: SQL Server 는 Windows 인증, PostgreSQL 은 pgpass, MySQL · MariaDB 는 환경 변수 `Neo__Database__ConnectionString`).
 MAUI 앱은 템플릿에 없다 — 필요하면 Heroes 의 `Neo.Heroes.App`(ViewModel·API 클라이언트) + `Neo.Heroes.Maui` 를 참고한다 (로그인·플랫폼 구현은 `Neo.App.Account` + `Neo.Maui` 에 있어 서비스 화면만 만들면 된다).
 
 ### 11.1 다른 저장소에서 (패키지)

@@ -43,7 +43,7 @@ dotnet new install Neo.Templates          # 최신 버전 (특정 버전: Neo.Te
 dotnet new neo-solution -n Acme           # ./Acme 폴더에 새 저장소
 cd Acme
 git init
-./scripts/new-service.ps1 -Name Orders    # React 웹 (기본). -Web blazor|none, -Mobile expo, -Model (엔티티 모델 → 생성 코드, ENTITY_CODEGEN.md §11.4) [-Data ef (EF 저장소, §11.5)]
+./scripts/new-service.ps1 -Name Orders    # React 웹 (기본). -Web blazor|none, -Mobile expo, -Model (엔티티 모델 → 생성 코드, ENTITY_CODEGEN.md §11.4) [-Data ef (EF 저장소, §11.5)], -NoSample (예시 없이 빈 첫 화면 · 빈 모델)
 dotnet build; dotnet test
 ```
 

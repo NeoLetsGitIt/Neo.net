@@ -24,7 +24,12 @@ Expo 앱은 `.github/workflows/expo-release.yml` 로 배포합니다: `expo-<앱
 ./scripts/new-service.ps1 -Name Orders -Web blazor              # C# 화면
 ./scripts/new-service.ps1 -Name Orders -Web react -Mobile expo  # 웹 + 앱
 ./scripts/new-service.ps1 -Name Orders -Web none                # API 만
+./scripts/new-service.ps1 -Name Orders -Model -Data ef -NoSample # 예시 없이: 회원 기능 · 빈 첫 화면 · 빈 엔티티 모델
 ```
+
+`-NoSample` 이 없으면 예시(Item 목록 · 편집 화면, `-Model` 이면 생성 예시 Note)가 들어갑니다 — 구조를 익힐 때 쓰고, 실제 서비스는 `-NoSample` 로 시작하면 예시를 지울 필요가 없습니다.
+
+개발 DB 는 `src/Services/<Name>/Neo.<Name>.Web/appsettings.Development.json` 에 설정하고 연결 문자열에 비밀번호를 쓰지 않습니다 (`appsettings.json` 의 주석: SQL Server Windows 인증, PostgreSQL pgpass, MySQL · MariaDB 환경 변수 `Neo__Database__ConnectionString`). 테스트는 SqliteMemory 로 고정되어 개발 DB 설정과 무관합니다.
 
 실행에 필요한 것: .NET 10 SDK, Node 22 이상 (React/Expo 를 쓸 때), PowerShell.
 

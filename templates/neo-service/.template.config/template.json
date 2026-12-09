@@ -120,6 +120,12 @@
       ],
       "defaultValue": "procedures"
     },
+    "sample": {
+      "type": "parameter",
+      "datatype": "bool",
+      "description": "예시(손코드 Item 목록·편집 화면 · API · 테스트, model=true 면 생성 예시 Note)를 넣는다. false 면 회원 기능과 빈 첫 화면만 — 실제 서비스를 바로 시작할 때 (scripts/new-service.ps1 -NoSample)",
+      "defaultValue": "true"
+    },
     "addToSolution": {
       "type": "parameter",
       "datatype": "bool",
@@ -163,6 +169,10 @@
       "type": "computed",
       "value": "(framework == \"source\")"
     },
+    "useSample": {
+      "type": "computed",
+      "value": "(sample)"
+    },
     "useModel": {
       "type": "computed",
       "value": "(model)"
@@ -177,6 +187,36 @@
     }
   },
   "SpecialCustomOperations": {
+    "**/*.ts": {
+      "operations": [
+        {
+          "type": "conditional",
+          "configuration": {
+            "if": [ "//#if" ],
+            "else": [ "//#else" ],
+            "elseif": [ "//#elseif" ],
+            "endif": [ "//#endif" ],
+            "trim": true,
+            "wholeLine": true
+          }
+        }
+      ]
+    },
+    "**/*.tsx": {
+      "operations": [
+        {
+          "type": "conditional",
+          "configuration": {
+            "if": [ "//#if" ],
+            "else": [ "//#else" ],
+            "elseif": [ "//#elseif" ],
+            "endif": [ "//#endif" ],
+            "trim": true,
+            "wholeLine": true
+          }
+        }
+      ]
+    },
     "**/Dockerfile": {
       "operations": [
         {
@@ -230,6 +270,35 @@
             "model/**",
             "tests/Services/Neo.Starter.Tests/NotesApiTests.cs"
           ]
+        },
+        {
+          "condition": "(useSample)",
+          "exclude": [
+            "src/Services/Starter/Neo.Starter.Web/Components/Pages/Home.razor",
+            "clients/apps/starter-web/src/pages/HomePage.tsx",
+            "clients/apps/starter-mobile/src/app/index.empty.tsx"
+          ]
+        },
+        {
+          "condition": "(!useSample)",
+          "exclude": [
+            "src/Services/Starter/Neo.Starter.Domain/Items.cs",
+            "src/Services/Starter/Neo.Starter.Contracts/ItemContracts.cs",
+            "src/Services/Starter/Neo.Starter.Application/ItemService.cs",
+            "src/Services/Starter/Neo.Starter.Infrastructure/NoteEntityConfiguration.cs",
+            "src/Services/Starter/Neo.Starter.Web/Api/**",
+            "src/Services/Starter/Neo.Starter.Web/Components/Pages/Items.razor",
+            "src/Services/Starter/Neo.Starter.Web/Components/Pages/ItemEdit.razor",
+            "clients/apps/starter-web/src/pages/ItemsPage.tsx",
+            "clients/apps/starter-web/src/pages/ItemEditPage.tsx",
+            "clients/apps/starter-mobile/src/app/index.tsx",
+            "clients/apps/starter-mobile/src/app/item/**",
+            "tests/Services/Neo.Starter.Tests/ItemsApiTests.cs",
+            "tests/Services/Neo.Starter.Tests/NotesApiTests.cs"
+          ],
+          "rename": {
+            "clients/apps/starter-mobile/src/app/index.empty.tsx": "clients/apps/starter-mobile/src/app/index.tsx"
+          }
         },
         {
           "condition": "(!useModelProcs)",

@@ -1,11 +1,14 @@
 {
+//#if (useSample)
   "nav.items": "Items",
+//#endif
   "nav.login": "Sign in",
   "nav.register": "Sign up",
   "nav.logout": "Sign out",
   "ui.error_ui": "An error occurred.",
   "ui.reload": "Reload",
   "ui.loading": "Loading...",
+//#if (useSample)
   "items.title": "Items",
   "items.add": "Add",
   "items.search": "Search",
@@ -18,6 +21,10 @@
   "item.save": "Save",
   "item.delete": "Delete",
   "item.back": "Back to list",
+//#else
+  "home.title": "Neo Starter",
+  "home.text": "No screens yet. Build the first screen of your service here.",
+//#endif
   "error.page_title": "Error",
   "error.title": "We couldn't process your request.",
   "error.text": "Please try again later. If the problem continues, share the request ID below."

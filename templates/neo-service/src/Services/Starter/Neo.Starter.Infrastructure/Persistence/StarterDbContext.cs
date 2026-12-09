@@ -1,7 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+#if (useSample)
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+#endif
 using Neo.Identity;
+#if (useSample)
 using Neo.Starter.Domain;
+#endif
 
 namespace Neo.Starter.Infrastructure.Persistence;
 
@@ -11,9 +15,12 @@ public sealed class StarterDbContext : NeoIdentityDbContext<NeoUser>
     public StarterDbContext(DbContextOptions<StarterDbContext> options) : base(options)
     {
     }
+#if (useSample)
 
     public DbSet<Item> Items => Set<Item>();
+#endif
 }
+#if (useSample)
 
 internal sealed class ItemConfiguration : IEntityTypeConfiguration<Item>
 {
@@ -28,3 +35,4 @@ internal sealed class ItemConfiguration : IEntityTypeConfiguration<Item>
         b.HasIndex(i => i.Name);
     }
 }
+#endif
