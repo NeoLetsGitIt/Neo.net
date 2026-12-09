@@ -524,6 +524,8 @@ C# DTO (Neo.Heroes.Contracts) ──► Swagger ──► clients/openapi/heroes
 - API 를 바꾸면: `NEO_UPDATE_OPENAPI=1 dotnet test --filter Openapi_contract` → `cd clients && npm run generate` → 둘 다 커밋 (CI 가 어긋남을 잡는다).
 - 엔드포인트에 `.WithName("GetHeroes")` 를 붙이면 그 이름이 함수·훅 이름이 된다(`useGetHeroes`). `.Produces<T>()` 가 응답 타입이 된다.
 - Swagger 는 C# 의 null 허용 여부를 그대로 따른다 (`string` → 필수, `string?` → 선택) — `RequiredPropertiesSchemaFilter`.
+- 숫자로 주고받는 enum 은 `x-enum-varnames` 로 C# 이름을 함께 내보낸다 — orval 이 `NUMBER_0` 대신 `Priority.High` 같은 상수를 만든다 (`EnumNamesSchemaFilter`).
+- 헤더 매개변수(If-Match)는 orval `headers: true` 로 함수 · 훅 인자가 된다: `updateNote(id, data, { "If-Match": ifMatch(note.rowVersion) })` (`ifMatch` · `isVersionMismatch` 는 `@neo/client`).
 - 업무 검증 규칙(필수·길이·중복)은 OpenAPI 에 담기지 않으므로 화면에서 다시 만들지 않는다. 서버의 ProblemDetails(`errors` 는 필드별, 이미 번역됨)를 `@neo/react` 의 `useServerErrors` 로 입력 아래에 보여 준다.
 
 **패키지**

@@ -162,10 +162,20 @@ public sealed record EntityDef(
     public FieldDef? RowVersion => Fields.FirstOrDefault(f => f.IsRowVersion);
 
     /// <summary>
-    /// 만들 인덱스 전부: 적은 Index + 외래 키 열의 자동 인덱스 (<c>IX_&lt;테이블&gt;_&lt;필드…&gt;</c>).
-    /// 외래 키 열이 이미 키 · 유니크 · 인덱스의 앞 열이면 만들지 않는다 (SQL Server 는 외래 키에 인덱스를 만들지 않고, 삭제 검사 · 조인이 느려진다).
+    /// 소유자 필드 (<c>owner="true"</c>, 엔티티에 하나까지) — 추가할 때 로그인 사용자 ID 를 넣고, 조회 · 수정 · 삭제는 그 사용자의 행만 다룬다.
     /// </summary>
-    public IEnumerable<IndexDef> AllIndexes => Indexes.Concat(References.Where(r => !IsCovered(r.Fields)).Select(ReferenceIndex));
+    public FieldDef? Owner => Fields.FirstOrDefault(f => f.Owner);
+
+    /// <summary>
+    /// 만들 인덱스 전부: 적은 Index + 외래 키 열의 자동 인덱스 (<c>IX_&lt;테이블&gt;_&lt;필드…&gt;</c>).
+    /// 소유자 필드도 같은 규칙으로 자동 인덱스를 만든다. 외래 키 열이 이미 키 · 유니크 · 인덱스의 앞 열이면 만들지 않는다 (SQL Server 는 외래 키에 인덱스를 만들지 않고, 삭제 검사 · 조인이 느려진다).
+    /// </summary>
+    public IEnumerable<IndexDef> AllIndexes => Indexes.Concat(References.Where(r => !IsCovered(r.Fields)).Select(ReferenceIndex)).Concat(OwnerIndex);
+
+    /// <summary>소유자 필드의 자동 인덱스 (<c>IX_&lt;테이블&gt;_&lt;필드&gt;</c>) — 모든 조회가 소유자로 거른다. 키 · 유니크 · 인덱스의 앞 열이면 만들지 않는다.</summary>
+    private IEnumerable<IndexDef> OwnerIndex => Owner is { } owner && !IsCovered([owner.Name])
+        ? [new IndexDef($"IX_{TableName}_{owner.Name}", [new IndexColumn(owner.Name, false)], [], owner.Location)]
+        : [];
 
     /// <summary>외래 키의 자동 인덱스 (덮는 인덱스가 있어도 이름 계산용으로 쓴다).</summary>
     public IndexDef ReferenceIndex(ReferenceDef reference)
@@ -217,7 +227,10 @@ public sealed record FieldDef(
     string? Description,
     ExpressionDef? Computed,
     IReadOnlyDictionary<Engine, string> DbTypes,
-    SourceLocation Location)
+    SourceLocation Location,
+    bool Owner = false,
+    bool NotBlank = false,
+    int? MinLength = null)
 {
     public bool IsComputed => Computed is not null;
 
@@ -237,7 +250,11 @@ public sealed record CrudDef(IReadOnlySet<CrudOp> Ops, SourceLocation Location);
 
 public sealed record SortColumn(string Field, bool Descending);
 
-public sealed record ListDef(IReadOnlyList<string> Search, IReadOnlyList<SortColumn> Sort, SourceLocation Location);
+/// <param name="Filter">목록을 거르는 필드 — 쿼리 매개변수 (값이 없으면 거르지 않는다, 같은 값만).</param>
+public sealed record ListDef(IReadOnlyList<string> Search, IReadOnlyList<SortColumn> Sort, SourceLocation Location, IReadOnlyList<string>? Filter = null)
+{
+    public IReadOnlyList<string> Filters => Filter ?? [];
+}
 
 /// <summary>접근 규칙: public · authenticated · policy:이름</summary>
 public sealed record AccessRule(string Kind, string? Policy)

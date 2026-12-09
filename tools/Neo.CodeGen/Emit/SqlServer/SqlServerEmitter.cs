@@ -196,6 +196,15 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
             sb.Append($"\t\tDECLARE @Pattern NVARCHAR({patternLength}) = N'%' + REPLACE(REPLACE(REPLACE(@Search, N'[', N'[[]'), N'%', N'[%]'), N'_', N'[_]') + N'%';{Nl}{Nl}");
             where = $"(@Search IS NULL OR {string.Join(" OR ", search.Select(f => $"{Quote(f.Name)} LIKE @Pattern"))})";
         }
+        // 거르기 (List filter): NULL 이면 거르지 않는다
+        var conditions = where is null ? new List<string>() : [where];
+        foreach (var f in CrudShape.FilterFields(entity))
+        {
+            var p = "@" + Naming.SqlServerParam(f.Name);
+            parameters.Add(Param(f) + "\t= NULL");
+            conditions.Add($"({p} IS NULL OR {Quote(f.Name)} = {p})");
+        }
+        where = conditions.Count == 0 ? null : string.Join($"{Nl}\t\tAND\t\t", conditions);
         parameters.Add("@Offset\t\tINT\t\t= 0");
         parameters.Add("@Fetch\t\tINT\t\t= 20");
         parameters.Add("@TotalCount\tINT\t\t= NULL OUTPUT");
@@ -212,7 +221,7 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
         sb.Append($"{Nl}\t\tORDER BY {string.Join(", ", order)}");
         sb.Append($"{Nl}\t\tOFFSET @Offset ROWS FETCH NEXT @Fetch ROWS ONLY;{Nl}");
 
-        return Proc(domain, entity, CrudOp.List, $"{entity.Name} 목록 (검색 · 페이지)", parameters, sb.ToString());
+        return Proc(domain, entity, CrudOp.List, $"{entity.Name} 목록 ({(CrudShape.FilterFields(entity).Count > 0 ? "검색 · 거르기 · 페이지" : "검색 · 페이지")})", parameters, sb.ToString());
     }
 
     private string Insert(DomainDef domain, EntityDef entity)

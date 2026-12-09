@@ -184,6 +184,21 @@ public static partial class ModelValidator
 
         foreach (var extra in entity.Fields.Where(f => f.IsRowVersion).Skip(1))
             d.Error(Codes.RowVersionRule, $"'{entity.Name}' 에 rowversion 필드는 하나만 둘 수 있습니다 ('{extra.Name}').", extra.Location);
+        foreach (var extra in entity.Fields.Where(f => f.Owner).Skip(1))
+            d.Error(Codes.OwnerRule, $"'{entity.Name}' 에 소유자 필드는 하나만 둘 수 있습니다 ('{extra.Name}').", extra.Location);
+        if (entity.Owner is not null && entity.Api is { Mode: not ApiMode.None } ownedApi && (ownedApi.Read == AccessRule.Public || ownedApi.Write == AccessRule.Public))
+            d.Error(Codes.OwnerRule, $"'{entity.Name}' 에 소유자 필드가 있으면 API 에 로그인이 필요합니다 (read · write 에 public 을 쓸 수 없습니다).", ownedApi.Location);
+        if (entity.Owner is { } ownerField)
+        {
+            foreach (var u in entity.Uniques.Where(u => u.Lookup && u.Fields.Contains(ownerField.Name)))
+                d.Error(Codes.OwnerRule, $"Unique '{u.Name}': lookup 조회에 소유자 필드 '{ownerField.Name}' 를 넣을 수 없습니다 (조회는 이미 로그인 사용자의 행만 본다) — lookup 을 빼거나 소유자 필드 없는 유니크로 조회하세요.", u.Location);
+        }
+        else
+        {
+            // 부모만 사용자별이면 자식 목록 · 조회는 모두에게 보이고, 남의 부모에 자식을 붙일 수 있다
+            foreach (var r in entity.References.Where(r => domain.Entities.FirstOrDefault(x => x.Name == r.Entity)?.Owner is not null))
+                d.Warning(Codes.OwnerRule, $"'{entity.Name}' 이(가) 소유자 필드가 있는 '{r.Entity}' 를 가리키지만 자신에게는 소유자 필드가 없습니다 — 자식도 owner 필드를 두어야 사용자별로 걸러집니다.", r.Location);
+        }
 
         // 키 · identity
         var keys = entity.KeyFields.ToList();
@@ -237,6 +252,23 @@ public static partial class ModelValidator
                 if (entity.FindField(name) is { } f && !f.Type.IsText)
                     d.Error(Codes.ListRule, $"List search 필드 '{name}' 는 문자열 타입이어야 합니다 ({f.Type}).", list.Location);
             }
+            CheckFieldRefs(entity, list.Filters, "List filter", list.Location, d);
+            if (list.Filters.Distinct().Count() != list.Filters.Count)
+                d.Error(Codes.ListRule, "List filter 에 같은 필드가 두 번 있습니다.", list.Location);
+            foreach (var name in list.Filters)
+            {
+                if (entity.FindField(name) is not { } f) continue;
+                var filterable = f.Type.Kind is TypeKind.Bool or TypeKind.UInt8 or TypeKind.Int16 or TypeKind.Int32 or TypeKind.Int64
+                    or TypeKind.Enum or TypeKind.Guid or TypeKind.Date or TypeKind.String or TypeKind.SysName;
+                if (!filterable || f.Type.Length == LogicalType.Max || f.IsComputed)
+                    d.Error(Codes.ListRule, $"List filter 필드 '{name}' 는 정수 · bool · enum · guid · date · 길이가 정해진 문자열이어야 합니다 (계산 컬럼 불가, 지금 {f.Type}).", list.Location);
+                if (f.Owner)
+                    d.Error(Codes.ListRule, $"List filter 에 소유자 필드 '{name}' 를 넣을 수 없습니다 (목록은 이미 로그인 사용자의 행만 본다).", list.Location);
+                // 생성 코드의 쿼리 매개변수 · SP 파라미터와 겹치는 이름
+                var arg = char.ToLowerInvariant(Naming.CsName(f)[0]) + Naming.CsName(f)[1..];
+                if (ReservedListNames.Contains(arg) || ReservedListNames.Contains(name))
+                    d.Error(Codes.ListRule, $"List filter 필드 '{name}' 의 이름이 목록 매개변수와 겹칩니다 ({string.Join(", ", ReservedListNames)}).", list.Location);
+            }
         }
 
         if (ops.Contains(CrudOp.List) && entity.Plural is null)
@@ -257,6 +289,22 @@ public static partial class ModelValidator
                 d.Warning(Codes.ApiRule, $"'{entity.Name}' 의 Api mode=crud 인데 Insert / Update / Delete 가 없습니다 (readonly 를 쓰세요).", apiDef.Location);
         }
     }
+
+    /// <summary>
+    /// 저장 프로시저 모드(<c>"data": "ef"</c> 가 아님)에서 아직 만들지 않는 정의. 소유자 필드는 SP 에 사용자 ID 파라미터 · 조건이 필요하다 (EF 만 지원).
+    /// </summary>
+    public static void ValidateProcedureMode(EntityModel model, DiagnosticBag d)
+    {
+        foreach (var entity in model.Entities)
+        {
+            if (entity.Owner is { } owner)
+                d.Error(Codes.OwnerRule, $"'{entity.Name}.{owner.Name}': 소유자 필드(owner)는 지금 data 'ef' 에서만 쓸 수 있습니다 — 저장 프로시저 모드는 서비스 훅 · 손코드로 사용자별로 거르세요.", owner.Location);
+        }
+    }
+
+    /// <summary>목록 API · 저장소 · SP 가 이미 쓰는 매개변수 이름 — filter 필드가 쓸 수 없다.</summary>
+    private static readonly string[] ReservedListNames =
+        ["q", "search", "page", "size", "offset", "fetch", "total_count", "totalCount", "service", "http", "ct", "transaction", "cancellationToken"];
 
     private static void ValidateField(EntityDef entity, FieldDef f, Dictionary<string, EnumDef> enums, DiagnosticBag d)
     {
@@ -308,6 +356,34 @@ public static partial class ModelValidator
                 d.Error(Codes.RowVersionRule, $"{where} rowversion 의 DB 타입은 바꿀 수 없습니다 (SQL Server ROWVERSION · 그 밖 BIGINT).", f.Location);
             if (f.Api.HasFlag(ApiAccess.Write))
                 d.Error(Codes.ApiRule, $"{where} rowversion 은 api=write 일 수 없습니다 (요청에서는 If-Match 헤더로 받는다).", f.Location);
+        }
+
+        if (f.NotBlank || f.MinLength is not null)
+        {
+            if (f.Type.Kind is not (TypeKind.String or TypeKind.SysName))
+                d.Error(Codes.ApiRule, $"{where} notBlank · minLength 는 문자열 타입에만 쓸 수 있습니다 ({f.Type}).", f.Location);
+            if (f.NotBlank && f.Nullable)
+                d.Error(Codes.ApiRule, $"{where} notBlank 는 nullable 이 아닌 필드에만 쓸 수 있습니다 (null 이면 값이 없는 것 — 비어 있지 않아야 하면 nullable 을 빼세요).", f.Location);
+            var max = f.Type.Kind == TypeKind.SysName ? LogicalType.SysNameLength : f.Type.Length;
+            if (f.MinLength is { } min && max is > 0 && max != LogicalType.Max && min > max)
+                d.Error(Codes.ApiRule, $"{where} minLength {min} 가 최대 길이 {max} 보다 깁니다.", f.Location);
+            if (!f.Api.HasFlag(ApiAccess.Write))
+                d.Warning(Codes.ApiRule, $"{where} notBlank · minLength 는 요청 검증이라 api=write 필드에서만 쓰입니다.", f.Location);
+        }
+
+        if (f.Owner)
+        {
+            // 값은 저장소가 로그인 사용자 ID(ICurrentUser.UserId, 문자열)로 정한다 — 다른 출처와 섞지 않는다
+            if (f.Type.Kind is not (TypeKind.String or TypeKind.SysName))
+                d.Error(Codes.OwnerRule, $"{where} 소유자 필드는 문자열 타입이어야 합니다 (로그인 사용자 ID, 지금 {f.Type}).", f.Location);
+            else if (f.Type.Length == LogicalType.Max)
+                d.Error(Codes.OwnerRule, $"{where} 소유자 필드에 (max) 타입은 쓸 수 없습니다 (인덱스를 만든다) — string(450) 처럼 길이를 정하세요.", f.Location);
+            if (f.Key || f.Identity || f.Nullable || f.IsComputed || f.IsRowVersion)
+                d.Error(Codes.OwnerRule, $"{where} 소유자 필드는 key · identity · nullable · 계산 컬럼 · rowversion 일 수 없습니다.", f.Location);
+            if (f.Default is not null || f.DefaultValue is not null)
+                d.Error(Codes.OwnerRule, $"{where} 소유자 필드에는 기본값을 줄 수 없습니다 (로그인 사용자 ID 가 들어간다).", f.Location);
+            if (f.Api.HasFlag(ApiAccess.Write))
+                d.Error(Codes.ApiRule, $"{where} 소유자 필드는 api=write 일 수 없습니다 (요청이 아니라 로그인 사용자가 정한다).", f.Location);
         }
 
         if (f.Default is not null && f.DefaultValue is not null)

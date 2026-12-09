@@ -1,0 +1,30 @@
+{
+  "name": "@neo/starter-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./i18n": "./src/i18n.ts"
+  },
+  "scripts": {
+    "generate": "orval --config orval.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+//#if (frameworkSource)
+    "@neo/client": "*",
+    "@neo/i18n": "*"
+//#else
+    "@neo/client": "npm:@neoletsgitit/client@^0.0.0-neo",
+    "@neo/i18n": "npm:@neoletsgitit/i18n@^0.0.0-neo"
+//#endif
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.90.0"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "^5.108.4",
+    "orval": "^8.50.0"
+  }
+}

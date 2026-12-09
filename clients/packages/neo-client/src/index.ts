@@ -55,6 +55,19 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
+/**
+ * If-Match 헤더 값 — 조회한 행 버전(rowVersion, 응답의 ETag 와 같은 값)을 넘긴다. 그 사이 다른 곳에서 바뀌었으면 서버가 412 를 돌려준다.
+ * 생성 함수 · 훅의 headers 인자로: `updateNote(id, data, { "If-Match": ifMatch(note.rowVersion) })`.
+ */
+export function ifMatch(rowVersion: number | string): string {
+  return `"${rowVersion}"`;
+}
+
+/** 412: 수정 · 삭제하려는 행을 그 사이 다른 곳에서 바꿨다 (If-Match 불일치). */
+export function isVersionMismatch(error: unknown): boolean {
+  return isApiError(error) && error.status === 412;
+}
+
 /** 오류를 화면에 보여 줄 한 줄 문구로 바꾼다. */
 export function errorMessage(error: unknown, fallback = "Request failed"): string {
   if (isApiError(error)) return error.message;

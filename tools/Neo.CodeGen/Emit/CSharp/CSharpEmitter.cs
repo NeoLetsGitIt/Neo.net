@@ -171,6 +171,11 @@ public sealed partial class CSharpEmitter(
         "using", "virtual", "void", "volatile", "while",
     ];
 
+    /// <summary>목록 거르기 매개변수 (<c>int? listId, bool? isDone, </c>) — null 이면 거르지 않는다.</summary>
+    private string FilterParams(EntityDef e) => string.Concat(CrudShape.FilterFields(e).Select(f => $"{Type(f.Type, model)}? {Arg(f)}, "));
+
+    private static string FilterArgs(EntityDef e) => string.Concat(CrudShape.FilterFields(e).Select(f => $"{Arg(f)}, "));
+
     private static string Identifier(string name) => Keywords.Contains(name) ? "@" + name : name;
 
     private static string RoutePrefix(DomainDef d) => "api/" + KebabFromPascal(d.Name);
@@ -223,7 +228,8 @@ public sealed partial class CSharpEmitter(
         {
             sb.Append(Summary(f.Description, "    "));
             var resolved = CrudShape.Resolve(f.Type, model);
-            if (!f.Nullable && IsReference(resolved)) sb.Append($"    [Required(AllowEmptyStrings = true)]{Nl}");
+            if (!f.Nullable && IsReference(resolved)) sb.Append(f.NotBlank ? $"    [Required]{Nl}" : $"    [Required(AllowEmptyStrings = true)]{Nl}");   // notBlank: 빈 문자열 · 공백만 → 400
+            if (f.MinLength is { } minLength) sb.Append($"    [MinLength({minLength})]{Nl}");
             if (resolved.Kind is TypeKind.String && resolved.Length is > 0 and var length) sb.Append($"    [StringLength({length})]{Nl}");
             if (resolved.Kind is TypeKind.SysName) sb.Append($"    [StringLength({LogicalType.SysNameLength})]{Nl}");
             if (f.Type.Kind == TypeKind.Enum) sb.Append($"    [EnumDataType(typeof({CrudShape.FindEnum(f.Type, model).Name}))]{Nl}");
@@ -368,6 +374,7 @@ public sealed partial class CSharpEmitter(
         var list = new List<string>();
         if (CrudShape.SearchFields(e).Count > 0)
             list.Add($"new(\"search\", DbType.String, Size: {CrudShape.SearchLength(e, model)})");
+        list.AddRange(CrudShape.FilterFields(e).Select(f => Param(f)));   // SP 파라미터 순서와 같게 (MySQL 은 위치로 부른다)
         list.Add("new(\"offset\", DbType.Int32)");
         list.Add("new(\"fetch\", DbType.Int32)");
         list.Add("new(\"total_count\", DbType.Int32, Direction: ProcParamDirection.Output)");
@@ -411,11 +418,12 @@ public sealed partial class CSharpEmitter(
         if (ops.Contains(CrudOp.List))
         {
             var body = new StringBuilder($"    {{{Nl}");
-            body.Append($"        var args = new ProcArgs {{ {(hasSearch ? "[\"search\"] = string.IsNullOrWhiteSpace(search) ? null : search.Trim(), " : "")}[\"offset\"] = page.Skip, [\"fetch\"] = page.Size }};{Nl}");
+            var filterArgs = string.Concat(CrudShape.FilterFields(e).Select(f => $"[\"{f.Name}\"] = {Arg(f)}, "));
+            body.Append($"        var args = new ProcArgs {{ {(hasSearch ? "[\"search\"] = string.IsNullOrWhiteSpace(search) ? null : search.Trim(), " : "")}{filterArgs}[\"offset\"] = page.Skip, [\"fetch\"] = page.Size }};{Nl}");
             body.Append($"        var rows = await executor.QueryAsync({procs}.{ProcMember(d, Naming.CrudProcedure(d, e, CrudOp.List))}, args, Map, source.Options(transaction), cancellationToken).ConfigureAwait(false);{Nl}");
             body.Append($"        return rows.Map(items => new PagedResult<{dto}>(items, page.Page, page.Size, args.Get<int>(\"total_count\")));{Nl}");
             body.Append($"    }}{Nl}");
-            members.Add(new(CrudOp.List, null, $"Task<Result<PagedResult<{dto}>>> ListAsync({(hasSearch ? "string? search, " : "")}PageRequest page, {tail})", body.ToString()));
+            members.Add(new(CrudOp.List, null, $"Task<Result<PagedResult<{dto}>>> ListAsync({(hasSearch ? "string? search, " : "")}{FilterParams(e)}PageRequest page, {tail})", body.ToString()));
         }
         if (ops.Contains(CrudOp.Insert))
         {
@@ -455,7 +463,9 @@ public sealed partial class CSharpEmitter(
                 File(ApplicationOutput, $"I{e.Name}Repository",
                     Header(e.Location) + Usings("System.Data.Common", ContractsNs, "Neo.Core.Paging", "Neo.Core.Results") + $"{Nl}namespace {AppNs};{Nl}{Nl}" + contract),
                 File(InfrastructureOutput, $"{e.Name}Repository",
-                    Header(e.Location) + Usings("System.Data.Common", "Microsoft.EntityFrameworkCore", ContractsNs, AppNs, "Neo.Core.Paging", "Neo.Core.Results", "Neo.Data.EntityFramework")
+                    Header(e.Location) + Usings([
+                        "System.Data.Common", "Microsoft.EntityFrameworkCore", ContractsNs, AppNs, "Neo.Core.Paging", "Neo.Core.Results", "Neo.Data.EntityFramework",
+                        .. e.Owner is null ? [] : new[] { "Neo.Core.Abstractions" }])
                     + $"{Nl}namespace {InfraNs};{Nl}{Nl}" + EfRepositoryClass(e, members)),
             ];
         }
@@ -507,8 +517,8 @@ public sealed partial class CSharpEmitter(
 
         var members = new List<(string Signature, string Body)>();
         if (ops.Contains(CrudOp.List))
-            members.Add(($"Task<Result<PagedResult<{dto}>>> ListAsync({(hasSearch ? "string? search, " : "")}PageRequest page, {ct})",
-                $"        => repository.ListAsync({(hasSearch ? "search, " : "")}page, cancellationToken: cancellationToken);{Nl}"));
+            members.Add(($"Task<Result<PagedResult<{dto}>>> ListAsync({(hasSearch ? "string? search, " : "")}{FilterParams(e)}PageRequest page, {ct})",
+                $"        => repository.ListAsync({(hasSearch ? "search, " : "")}{FilterArgs(e)}page, cancellationToken: cancellationToken);{Nl}"));
         if (ops.Contains(CrudOp.Get))
             members.Add(($"Task<Result<{dto}>> GetAsync({keyParam}, {ct})",
                 $"        => repository.GetAsync({Arg(key)}, cancellationToken: cancellationToken);{Nl}"));
@@ -703,8 +713,8 @@ public sealed partial class CSharpEmitter(
 
         if (ops.Contains(CrudOp.List))
         {
-            sb.Append($"{Nl}        group.MapGet(\"\", async ({(hasSearch ? "string? q, " : "")}int? page, int? size, I{e.Name}Service service, HttpContext http, CancellationToken ct){Nl}");
-            sb.Append($"            => NeoResults.From(await service.ListAsync({(hasSearch ? "q, " : "")}new PageRequest(page ?? 1, size ?? 20), ct), http)){Nl}");
+            sb.Append($"{Nl}        group.MapGet(\"\", async ({(hasSearch ? "string? q, " : "")}{FilterParams(e)}int? page, int? size, I{e.Name}Service service, HttpContext http, CancellationToken ct){Nl}");
+            sb.Append($"            => NeoResults.From(await service.ListAsync({(hasSearch ? "q, " : "")}{FilterArgs(e)}new PageRequest(page ?? 1, size ?? 20), ct), http)){Nl}");
             sb.Append($"            .WithName(\"Get{Plural(e)}\"){Access(api.Read)}{Nl}");
             sb.Append($"            .Produces<PagedResult<{dto}>>().ProducesValidationProblem(){Problems(api.Read)};{Nl}");
         }

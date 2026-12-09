@@ -32,6 +32,7 @@ public static class Pipeline
 
         ModelValidator.Validate(model, d);
         if (config?.IsEf == true) EfModelValidator.Validate(model, d);
+        else ModelValidator.ValidateProcedureMode(model, d);
         var signatures = d.HasErrors ? none : ProcSignatureBinder.Bind(model, config?.SqlServerSource(modelDirectory), d);
         var lockFile = ModelLock.Load(modelDirectory, d);
         var changes = d.HasErrors ? [] : LockDiff.Compare(model, lockFile, allowDrop, d);

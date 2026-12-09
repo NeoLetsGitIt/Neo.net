@@ -128,8 +128,13 @@ public sealed partial class CSharpEmitter
         var entity = EfEntity(e);
         var dto = Dto(e);
         var sb = new StringBuilder();
-        sb.Append($"/// <summary>{Doc(e.Name)} EF 저장소. 쓰기는 바로 저장한다 (SaveChanges) — 프로시저 저장소와 같은 동작.</summary>{Nl}");
-        sb.Append($"internal sealed partial class {e.Name}Repository(DbContext db) : I{e.Name}Repository{Nl}{{{Nl}");
+        sb.Append(e.Owner is { } owner
+            ? $"/// <summary>{Nl}/// {Doc(e.Name)} EF 저장소. 쓰기는 바로 저장한다 (SaveChanges) — 프로시저 저장소와 같은 동작.{Nl}" +
+              $"/// 소유자 필드 {Doc(owner.Name)}: 추가할 때 로그인 사용자 ID 를 넣고, 조회 · 수정 · 삭제는 그 사용자의 행만 다룬다 (남의 행은 없는 행과 같게 404).{Nl}/// </summary>{Nl}"
+            : $"/// <summary>{Doc(e.Name)} EF 저장소. 쓰기는 바로 저장한다 (SaveChanges) — 프로시저 저장소와 같은 동작.</summary>{Nl}");
+        sb.Append(e.Owner is null
+            ? $"internal sealed partial class {e.Name}Repository(DbContext db) : I{e.Name}Repository{Nl}{{{Nl}"
+            : $"internal sealed partial class {e.Name}Repository(DbContext db, ICurrentUser user) : I{e.Name}Repository{Nl}{{{Nl}");
         sb.Append($"    private DbSet<{entity}> Rows => db.Set<{entity}>();{Nl}{Nl}");
 
         foreach (var m in members)
@@ -160,13 +165,27 @@ public sealed partial class CSharpEmitter
         var dto = Dto(e);
         var version = e.RowVersion;
         var notFound = $"EfStore.NotFound(\"{e.Name}\", {Arg(key)})";
-        var findByKey = $"x => x.{Prop(key)} == {Arg(key)}";
+        var owner = e.Owner;
+        var mine = owner is null ? "" : $" && x.{Prop(owner)} == {CurrentUserId}";   // 소유자: 로그인 사용자의 행만
+        var findByKey = $"x => x.{Prop(key)} == {Arg(key)}{mine}";
 
-        var sb = new StringBuilder($"{i}await db.UseTransactionAsync(transaction, cancellationToken){cfg};{Nl}");
+        var sb = new StringBuilder();
+        if (owner is not null)
+        {
+            // 로그인하지 않은 호출(백그라운드 작업 등) — API 는 로그인을 요구하므로 여기까지 오지 않는다
+            var resultType = m.Op switch
+            {
+                CrudOp.List => $"<PagedResult<{dto}>>",
+                CrudOp.Delete => "",
+                _ => $"<{dto}>",
+            };
+            sb.Append($"{i}if (user.UserId is not {{ }} {CurrentUserId}) return Result.Failure{resultType}(Error.Unauthorized());{Nl}");
+        }
+        sb.Append($"{i}await db.UseTransactionAsync(transaction, cancellationToken){cfg};{Nl}");
 
         if (m.Lookup is { } u)
         {
-            var predicate = string.Join(" && ", u.Fields.Select(n => e.FindField(n)!).Select(f => $"x.{Prop(f)} == {Arg(f)}"));
+            var predicate = string.Join(" && ", u.Fields.Select(n => e.FindField(n)!).Select(f => $"x.{Prop(f)} == {Arg(f)}")) + mine;
             sb.Append($"{i}var row = await Rows.AsNoTracking().FirstOrDefaultAsync(x => {predicate}, cancellationToken){cfg};{Nl}");
             sb.Append($"{i}return row is null{Nl}");
             sb.Append($"{i}    ? Result.Failure<{dto}>(EfStore.NotFound(\"{e.Name}\", {string.Join(", ", u.Fields.Select(n => Arg(e.FindField(n)!)))})){Nl}");
@@ -183,7 +202,9 @@ public sealed partial class CSharpEmitter
 
             case CrudOp.List:
             {
-                sb.Append($"{i}var query = Rows.AsNoTracking();{Nl}");
+                sb.Append(owner is null
+                    ? $"{i}var query = Rows.AsNoTracking();{Nl}"
+                    : $"{i}var query = Rows.AsNoTracking().Where(x => x.{Prop(owner)} == {CurrentUserId});{Nl}");
                 var search = CrudShape.SearchFields(e);
                 if (search.Count > 0)
                 {
@@ -195,6 +216,8 @@ public sealed partial class CSharpEmitter
                     sb.Append($"{i}    var term = search.Trim().ToLower();{Nl}");
                     sb.Append($"{i}    query = query.Where(x => {string.Join(" || ", terms)});{Nl}{i}}}{Nl}");
                 }
+                foreach (var f in CrudShape.FilterFields(e))
+                    sb.Append($"{i}if ({Arg(f)} is not null) query = query.Where(x => x.{Prop(f)} == {Arg(f)});{Nl}");
                 sb.Append($"{i}var total = await query.CountAsync(cancellationToken){cfg};{Nl}");
                 sb.Append($"{i}var rows = await query{Order(e)}.Skip(page.Skip).Take(page.Size).ToListAsync(cancellationToken){cfg};{Nl}");
                 sb.Append($"{i}return Result.Success(new PagedResult<{dto}>(rows.ConvertAll(Map), page.Page, page.Size, total));{Nl}");
@@ -203,6 +226,7 @@ public sealed partial class CSharpEmitter
 
             case CrudOp.Insert:
             {
+                sb.Append(OwnedParentChecks(e, CrudShape.WriteFields(e), dto));
                 sb.Append($"{i}var row = new {EfEntity(e)}{Nl}{i}{{{Nl}");
                 foreach (var (field, value) in InsertValues(e))
                     sb.Append($"{i}    {Prop(field)} = {value},{Nl}");
@@ -219,6 +243,7 @@ public sealed partial class CSharpEmitter
                 sb.Append($"{i}if (row is null) return Result.Failure<{dto}>({notFound});{Nl}");
                 if (version is not null)
                     sb.Append($"{i}if ({Arg(version)} is not null && row.{Prop(version)} != {Arg(version)}) return Result.Failure<{dto}>(Error.VersionMismatch());{Nl}");
+                sb.Append(OwnedParentChecks(e, CrudShape.UpdateFields(e), dto));
                 foreach (var f in CrudShape.UpdateFields(e))
                     sb.Append($"{i}row.{Prop(f)} = request.{Prop(f)};{Nl}");
                 if (version is not null)
@@ -240,6 +265,34 @@ public sealed partial class CSharpEmitter
         return sb.ToString();
     }
 
+    /// <summary>소유자 필드가 있는 저장소에서 로그인 사용자 ID 를 담는 지역 변수 (필드 인자 이름과 겹치지 않게).</summary>
+    private const string CurrentUserId = "currentUserId";
+
+    /// <summary>
+    /// 소유자 필드가 있는 엔티티가 요청으로 받은 외래 키로 부모를 가리킬 때, 부모에도 소유자 필드가 있으면 로그인 사용자의 행인지 확인한다.
+    /// 아니면 외래 키 위반과 같은 409 (남의 행이 있는지 알려 주지 않는다). 외래 키 열이 null 이면 검사하지 않는다.
+    /// </summary>
+    private string OwnedParentChecks(EntityDef e, IEnumerable<FieldDef> written, string dto)
+    {
+        if (e.Owner is null) return "";
+        const string i = "        ";
+        var names = written.Select(f => f.Name).ToHashSet();
+        var sb = new StringBuilder();
+        foreach (var r in e.References.Where(r => r.Fields.All(names.Contains)))
+        {
+            var target = model.Domains.SelectMany(x => x.Entities).First(x => x.Name == r.Entity);
+            if (target.Owner is not { } parentOwner) continue;
+
+            var fields = r.Fields.Select(n => e.FindField(n)!).ToList();
+            var keys = target.KeyFields.ToList();
+            var present = string.Concat(fields.Where(f => f.Nullable).Select(f => $"request.{Prop(f)} != null && "));
+            var match = string.Join(" && ", fields.Select((f, n) => $"p.{Prop(keys[n])} == request.{Prop(f)}").Append($"p.{Prop(parentOwner)} == {CurrentUserId}"));
+            sb.Append($"{i}if ({present}!await db.Set<{EfEntity(target)}>().AnyAsync(p => {match}, cancellationToken).ConfigureAwait(false)){Nl}");
+            sb.Append($"{i}    return Result.Failure<{dto}>(EfStore.ReferenceViolation());   // {Doc(r.Name)}: 남의 {Doc(target.Name)}{Nl}");
+        }
+        return sb.ToString();
+    }
+
     /// <summary>목록 정렬: List sort 순서, 마지막에 키 (페이지가 흔들리지 않게). sort 가 없으면 키.</summary>
     private static string Order(EntityDef e)
     {
@@ -251,7 +304,7 @@ public sealed partial class CSharpEmitter
     }
 
     /// <summary>
-    /// 추가할 때 채우는 값: 요청 필드, 기본값 now · newid (DB 기본값 대신 앱이 넣는다), 동시성 토큰 1.
+    /// 추가할 때 채우는 값: 요청 필드, 기본값 now · newid (DB 기본값 대신 앱이 넣는다), 동시성 토큰 1, 소유자 = 로그인 사용자 ID.
     /// 고정 기본값(defaultValue)은 엔티티 초기값이 채운다. identity · 계산 컬럼은 DB 가 만든다.
     /// </summary>
     private IEnumerable<(FieldDef Field, string Value)> InsertValues(EntityDef e)
@@ -262,6 +315,11 @@ public sealed partial class CSharpEmitter
             if (f.IsRowVersion)
             {
                 yield return (f, "1");
+                continue;
+            }
+            if (f.Owner)
+            {
+                yield return (f, CurrentUserId);
                 continue;
             }
             if (write.Contains(f.Name))

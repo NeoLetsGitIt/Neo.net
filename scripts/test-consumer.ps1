@@ -66,6 +66,154 @@ try {
             Select-String -CaseSensitive -List -Pattern '\bItem(s|Dto|Service|Routes)?\b|\bNote(s|Dto|Api|Service)?\b|/api/items'
         if ($leftovers) { throw "예시 코드가 남았습니다: $(($leftovers | ForEach-Object { $_.Path }) -join ', ')" }
     }
+    Invoke-Step '생성 기능 (EF): 소유자 필드 · 목록 거르기 · notBlank · enum 이름 · If-Match 훅 — 마이그레이션 · API 등록 · API 테스트 · TS 클라이언트' {
+        $model = Join-Path $repo 'model/Tasks/Tasks.entity.xml'
+        $xml = [IO.File]::ReadAllText($model)
+        $entities = @'
+    <Enum name="CardPriority" type="uint8">
+      <Value name="Low" value="0" />
+      <Value name="Normal" value="1" />
+      <Value name="High" value="2" />
+    </Enum>
+    <Entity id="1" name="Board" plural="Boards" description="보드 (사용자별)">
+      <Field id="1" name="board_id"    type="int32" key="true" identity="true" />
+      <Field id="2" name="owner_id"    type="string(450)" owner="true" />
+      <Field id="3" name="name"        type="string(100)" notBlank="true" />
+      <Field id="4" name="row_version" type="rowversion" />
+      <Procedures>
+        <Crud ops="Get,List,Insert,Update,Delete" />
+        <List search="name" />
+      </Procedures>
+      <Api mode="crud" route="boards" />
+    </Entity>
+    <Entity id="2" name="Card" plural="Cards" description="카드 (사용자별, 보드에 속함)">
+      <Field id="1" name="card_id"  type="int32" key="true" identity="true" />
+      <Field id="2" name="board_id" type="int32" />
+      <Field id="3" name="owner_id" type="string(450)" owner="true" />
+      <Field id="4" name="title"    type="string(200)" notBlank="true" minLength="2" />
+      <Field id="5" name="is_done"  type="bool" />
+      <Field id="6" name="priority" type="enum:CardPriority" />
+      <Reference name="FK_Card_board" fields="board_id" entity="Board" onDelete="cascade" />
+      <Procedures>
+        <Crud ops="Get,List,Insert,Update,Delete" />
+        <List filter="board_id,is_done,priority" />
+      </Procedures>
+      <Api mode="crud" route="cards" />
+    </Entity>
+
+'@
+        if (-not $xml.Contains('  </Domain>')) { throw 'Tasks.entity.xml 에 </Domain> 이 없습니다.' }
+        [IO.File]::WriteAllText($model, $xml.Replace('  </Domain>', "$entities  </Domain>"), [Text.UTF8Encoding]::new($false))
+        & (Join-Path $repo 'scripts/add-migration.ps1') -Service Tasks -Name AddBoards
+
+        $program = Join-Path $repo 'src/Services/Tasks/Neo.Tasks.Web/Program.cs'
+        $code = [IO.File]::ReadAllText($program)
+        $mapAnchor = 'app.MapNeoAccountEndpoints();'
+        if (-not $code.Contains($mapAnchor)) { throw "Program.cs 에 '$mapAnchor' 가 없습니다." }
+        $usingAnchor = 'using Neo.Tasks.Infrastructure;'
+        if (-not $code.Contains($usingAnchor)) { throw "Program.cs 에 '$usingAnchor' 가 없습니다." }
+        $code = $code.Replace($usingAnchor, "$usingAnchor`nusing Neo.Tasks.Web;").Replace($mapAnchor, "$mapAnchor`napp.MapBoardApi();`napp.MapCardApi();")
+        [IO.File]::WriteAllText($program, $code, [Text.UTF8Encoding]::new($false))
+
+        $test = @'
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Neo.Core.Paging;
+using Neo.Identity.Contracts;
+using Neo.Tasks.Contracts;
+
+namespace Neo.Tasks.Tests;
+
+/// <summary>
+/// 소유자 필드(owner="true"): 다른 사용자의 행은 보이지 않고 (404), 남의 보드에 카드를 붙일 수 없다 (409).
+/// 목록 거르기(List filter) · notBlank · minLength.
+/// </summary>
+public class OwnerApiTests : IClassFixture<TasksFactory>
+{
+    private readonly TasksFactory _factory;
+
+    public OwnerApiTests(TasksFactory factory) => _factory = factory;
+
+    private async Task<HttpClient> LoggedInClientAsync()
+    {
+        var client = _factory.CreateClient();
+        var email = $"user-{Guid.NewGuid():N}@neo.test";
+        await client.PostAsJsonAsync("/" + AccountRoutes.Register, new RegisterRequest { Email = email, Password = "Passw0rd!" });
+        var token = await (await client.PostAsJsonAsync("/" + AccountRoutes.Token, new LoginRequest { Email = email, Password = "Passw0rd!" }))
+            .Content.ReadFromJsonAsync<TokenResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
+        return client;
+    }
+
+    [Fact]
+    public async Task Each_user_sees_only_their_own_rows()
+    {
+        var alice = await LoggedInClientAsync();
+        var bob = await LoggedInClientAsync();
+
+        var created = await alice.PostAsJsonAsync("/" + TasksRoutes.Boards, new SaveBoardRequest { Name = "alice board" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var board = (await created.Content.ReadFromJsonAsync<BoardDto>())!;
+        Assert.Equal(HttpStatusCode.Created, (await alice.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = board.BoardId, Title = "first" })).StatusCode);
+
+        Assert.Equal(1, (await alice.GetFromJsonAsync<PagedResult<BoardDto>>("/" + TasksRoutes.Boards))!.TotalCount);
+        Assert.Equal(0, (await bob.GetFromJsonAsync<PagedResult<BoardDto>>("/" + TasksRoutes.Boards))!.TotalCount);
+        Assert.Equal(0, (await bob.GetFromJsonAsync<PagedResult<CardDto>>("/" + TasksRoutes.Cards))!.TotalCount);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync("/" + TasksRoutes.Board(board.BoardId))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.PutAsJsonAsync("/" + TasksRoutes.Board(board.BoardId), new SaveBoardRequest { Name = "taken" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync("/" + TasksRoutes.Board(board.BoardId))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await bob.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = board.BoardId, Title = "sneaky" })).StatusCode);
+
+        Assert.Equal("alice board", (await alice.GetFromJsonAsync<BoardDto>("/" + TasksRoutes.Board(board.BoardId)))!.Name);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().GetAsync("/" + TasksRoutes.Boards)).StatusCode);
+    }
+
+    [Fact]
+    public async Task List_filters_and_request_validation()
+    {
+        var client = await LoggedInClientAsync();
+        var first = (await (await client.PostAsJsonAsync("/" + TasksRoutes.Boards, new SaveBoardRequest { Name = "first" })).Content.ReadFromJsonAsync<BoardDto>())!;
+        var second = (await (await client.PostAsJsonAsync("/" + TasksRoutes.Boards, new SaveBoardRequest { Name = "second" })).Content.ReadFromJsonAsync<BoardDto>())!;
+        await client.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = first.BoardId, Title = "a1", Priority = CardPriority.High });
+        await client.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = first.BoardId, Title = "a2", IsDone = true });
+        await client.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = second.BoardId, Title = "b1" });
+
+        async Task<long> CountAsync(string query) => (await client.GetFromJsonAsync<PagedResult<CardDto>>($"/{TasksRoutes.Cards}{query}"))!.TotalCount;
+        Assert.Equal(3, await CountAsync(""));
+        Assert.Equal(2, await CountAsync($"?boardId={first.BoardId}"));
+        Assert.Equal(1, await CountAsync($"?boardId={first.BoardId}&isDone=false"));
+        Assert.Equal(1, await CountAsync("?priority=2"));
+        Assert.Equal(1, await CountAsync($"?boardId={second.BoardId}"));
+
+        // notBlank: 빈 문자열 · 공백만 → 400, minLength
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/" + TasksRoutes.Boards, new SaveBoardRequest { Name = "   " })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = first.BoardId, Title = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = first.BoardId, Title = "x" })).StatusCode);
+    }
+}
+'@
+        [IO.File]::WriteAllText((Join-Path $repo 'tests/Services/Neo.Tasks.Tests/OwnerApiTests.cs'), $test, [Text.UTF8Encoding]::new($false))
+
+        # API 가 바뀌었다 — 계약 파일을 갱신하고 (이때 사용자 분리 테스트도 돈다) TS 클라이언트를 다시 만든다
+        $env:NEO_UPDATE_OPENAPI = '1'
+        try { dotnet test tests/Services/Neo.Tasks.Tests -nologo -v minimal } finally { Remove-Item Env:NEO_UPDATE_OPENAPI }
+        if ($LASTEXITCODE -ne 0) { throw 'Neo.Tasks.Tests 실패' }
+        Push-Location clients
+        try {
+            npm run generate -w '@neo/tasks-api'
+            if ($LASTEXITCODE -ne 0) { throw 'npm run generate 실패' }
+            npx biome check --write packages/tasks-api | Out-Null
+            # enum 이름 (x-enum-varnames) · If-Match 헤더 인자 (orval headers) · 거르기 쿼리 매개변수
+            $ts = Get-Content packages/tasks-api/src/generated/tasks.ts -Raw
+            foreach ($expected in 'Low: 0', 'High: 2', 'UpdateBoardHeaders', "'If-Match'?: string", 'boardId?: number', 'isDone?: boolean') {
+                if (-not $ts.Contains($expected)) { throw "생성 TS 클라이언트에 '$expected' 가 없습니다." }
+            }
+            if ($ts.Contains('NUMBER_0')) { throw '생성 TS enum 이 NUMBER_0 … 이름입니다 (x-enum-varnames 없음).' }
+        }
+        finally { Pop-Location }
+    }
     Invoke-Step 'EF 저장소: 초기 마이그레이션에 생성 엔티티 테이블' {
         $missing = Get-ChildItem src/Services/Memos -Directory -Filter 'Neo.Memos.Migrations.*' | Where-Object { -not (Get-ChildItem $_.FullName -Recurse -Filter '*.cs' | Select-String -Pattern 'name: "Note"' -SimpleMatch -Quiet) }
         if ($missing) { throw "Note 테이블이 없는 마이그레이션: $($missing.Name -join ', ')" }

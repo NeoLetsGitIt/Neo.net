@@ -35,16 +35,20 @@
       엔티티를 여기에 더한다 (docs/ENTITY_CODEGEN.md). 예:
       <Entity id="1" name="Note" plural="Notes" description="메모">
         <Field id="1" name="note_id"      type="int32" key="true" identity="true" />
-        <Field id="2" name="title"        type="string(100)" />
-        <Field id="3" name="created_time" type="datetime(0)" default="now" api="read" />
-        <Field id="4" name="row_version"  type="rowversion" />
+        <Field id="2" name="title"        type="string(100)" notBlank="true" />
+        <Field id="3" name="is_done"      type="bool" />
+        <Field id="4" name="created_time" type="datetime(0)" default="now" api="read" />
+        <Field id="5" name="row_version"  type="rowversion" />
         <Procedures>
           <Crud ops="Get,List,Insert,Update,Delete" />
-          <List search="title" sort="created_time desc" />
+          <List search="title" sort="created_time desc" filter="is_done" />
         </Procedures>
         <Api mode="crud" route="notes" read="authenticated" write="authenticated" />
       </Entity>
       생성한 뒤 Program.cs 에 app.MapNoteApi(); 를 더한다.
+      로그인한 사람마다 따로인 데이터면 소유자 필드를 둔다 (EF 저장소만, docs/ENTITY_CODEGEN.md §3.4):
+        <Field id="6" name="owner_id" type="string(450)" owner="true" />
+      → 추가할 때 로그인 사용자 ID 가 들어가고, 조회 · 수정 · 삭제는 그 사람의 행만 다룬다.
     -->
 <!--#endif -->
 

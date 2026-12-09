@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, configureNeoClient, neoFetch } from "./index";
+import { ApiError, configureNeoClient, ifMatch, isVersionMismatch, neoFetch } from "./index";
 
 function respond(status: number, body?: unknown, contentType = "application/json") {
   return vi.fn(async (_url: string, _init: RequestInit) =>
@@ -89,5 +89,24 @@ describe("neoFetch", () => {
 
     await expect(neoFetch("/api/account/me")).rejects.toThrow("인증 필요");
     expect(onUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it("formats If-Match and detects 412", async () => {
+    expect(ifMatch(7)).toBe('"7"');
+    vi.stubGlobal(
+      "fetch",
+      respond(
+        412,
+        { title: "버전 불일치", status: 412, code: "version_mismatch" },
+        "application/problem+json",
+      ),
+    );
+
+    const error = await neoFetch("/api/notes/1", {
+      method: "PUT",
+      headers: { "If-Match": ifMatch(1) },
+    }).catch((e: unknown) => e);
+
+    expect(isVersionMismatch(error)).toBe(true);
   });
 });

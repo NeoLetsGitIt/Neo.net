@@ -293,6 +293,9 @@
               <xs:complexType>
                 <xs:attribute name="search" type="FieldList" />
                 <xs:attribute name="sort" type="OrderedFieldList" />
+                <xs:attribute name="filter" type="FieldList">
+                  <xs:annotation><xs:documentation>목록을 거르는 필드 (정수 · bool · enum · guid · date · 문자열) → 쿼리 매개변수. 값을 주면 같은 값만, 생략하면 거르지 않는다</xs:documentation></xs:annotation>
+                </xs:attribute>
               </xs:complexType>
             </xs:element>
           </xs:sequence>
@@ -332,8 +335,17 @@
     <xs:attribute name="default" type="DefaultKeyword" />
     <xs:attribute name="defaultValue" type="xs:string" />
     <xs:attribute name="collation" type="Collation" />
+    <xs:attribute name="notBlank" type="xs:boolean" default="false">
+      <xs:annotation><xs:documentation>문자열: 빈 문자열 · 공백만인 값을 요청 검증에서 막는다 (400). nullable 이 아닌 필드만</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="minLength" type="xs:positiveInteger">
+      <xs:annotation><xs:documentation>문자열 최소 길이 (요청 검증, 400). 값이 없는(null) 경우는 검사하지 않는다</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="owner" type="xs:boolean" default="false">
+      <xs:annotation><xs:documentation>소유자 필드 (문자열, 엔티티에 하나, data "ef" 만): 추가할 때 로그인 사용자 ID 를 넣고, 조회 · 수정 · 삭제는 그 사용자의 행만. API 는 로그인이 필요하다</xs:documentation></xs:annotation>
+    </xs:attribute>
     <xs:attribute name="api" type="ApiAccess">
-      <xs:annotation><xs:documentation>생략하면 identity · 계산 컬럼은 read, 나머지는 read,write</xs:documentation></xs:annotation>
+      <xs:annotation><xs:documentation>생략하면 identity · 계산 컬럼은 read, 소유자 필드는 none, 나머지는 read,write</xs:documentation></xs:annotation>
     </xs:attribute>
     <xs:attribute name="apiName" type="PascalName" />
     <xs:attribute name="csName" type="PascalName" />

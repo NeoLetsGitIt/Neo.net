@@ -48,9 +48,15 @@ public static class EfStore
         catch (DbUpdateException ex) when (IsReferenceViolation(ex))
         {
             Detach(ex);
-            return Error.Conflict("reference", NeoText.Get("neo.error.reference"));
+            return ReferenceViolation();
         }
     }
+
+    /// <summary>
+    /// 외래 키 위반과 같은 오류 (Conflict, <c>reference</c>) — 참조할 행이 없을 때. 소유자 필드가 있는 부모를 다른 사용자가 가리키면
+    /// 생성 저장소가 이 오류를 돌려준다 (남의 행이 있는지 알려 주지 않도록 없는 행과 같게).
+    /// </summary>
+    public static Error ReferenceViolation() => Error.Conflict("reference", NeoText.Get("neo.error.reference"));
 
     /// <summary>행이 없을 때의 오류 — 저장 프로시저 저장소와 같은 문구 (<c>neo.error.not_found</c>: 대상, 키 값).</summary>
     public static Error NotFound(string subject, params object?[] keys)

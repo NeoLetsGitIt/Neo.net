@@ -218,6 +218,8 @@ public sealed class MySqlEmitter(EntityModel model, Func<SourceLocation, string>
             parameters.Add($"IN p_search  {(length == LogicalType.Max ? "LONGTEXT" : $"VARCHAR({length})")}");
             sb.Append($"  DECLARE v_pattern LONGTEXT;{Nl}{Nl}");
         }
+        var filters = CrudShape.FilterFields(entity);
+        parameters.AddRange(filters.Select(Param));   // 거르기: NULL 이면 거르지 않는다 (C# 기술자와 같은 순서 — 위치로 부른다)
         parameters.Add("IN p_offset  INT");
         parameters.Add("IN p_fetch   INT");
 
@@ -233,8 +235,12 @@ public sealed class MySqlEmitter(EntityModel model, Func<SourceLocation, string>
         // total_count = OUTPUT @TotalCount 대신 (페이지와 상관없는 전체 건수)
         var order = string.Join(", ", Order(entity).Select(o => $"t.{Quote(o.Field)} {(o.Descending ? "DESC" : "ASC")}"));
         sb.Append($"  SELECT t.*, CAST(COUNT(*) OVER () AS SIGNED) AS total_count{Nl}  FROM   {Table(entity)} AS t{Nl}");
+        var conditions = new List<string>();
         if (search.Count > 0)
-            sb.Append($"  WHERE  (p_search IS NULL OR {string.Join(" OR ", search.Select(f => $"t.{Quote(f.Name)} LIKE v_pattern"))}){Nl}");
+            conditions.Add($"(p_search IS NULL OR {string.Join(" OR ", search.Select(f => $"t.{Quote(f.Name)} LIKE v_pattern"))})");
+        conditions.AddRange(filters.Select(f => $"({SnakeSql.Param(f.Name)} IS NULL OR t.{Quote(f.Name)} = {SnakeSql.Param(f.Name)})"));
+        if (conditions.Count > 0)
+            sb.Append($"  WHERE  {string.Join($"{Nl}  AND    ", conditions)}{Nl}");
         sb.Append($"  ORDER  BY {order}{Nl}  LIMIT  p_offset, p_fetch;{Nl}");
 
         return Wrap(domain, entity, name, $"{entity.Name} 목록 (검색 · 페이지)", parameters, sb.ToString());

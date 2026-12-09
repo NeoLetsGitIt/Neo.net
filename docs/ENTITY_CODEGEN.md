@@ -138,10 +138,17 @@ model/<DB>/<도메인>/*.entity.xml   ← 진실의 원천 (사람이 작성)
 | `collation` | `binary` — 대소문자 구분 바이트 비교 (BIN2 / `COLLATE "C"` / utf8mb4_bin) |
 | `<Computed engine?>` | 계산 컬럼 식. `{필드}` 자리표시자. 엔진마다 다르면 `engine` 을 붙여 여러 개 |
 | `<DbType engine>` | 그 엔진에서만 물리 타입을 덮어쓴다 |
-| `api` | `read` · `write` · `read,write` · `none` — Dto / Request 에 넣을지. 생략하면 identity · 계산 컬럼은 `read`, 나머지는 `read,write` |
+| `notBlank` | 문자열: 빈 문자열 · 공백만인 값을 요청 검증에서 막는다 (400, `[Required]` — 생략하면 `""` 도 통과하는 `[Required(AllowEmptyStrings = true)]`). nullable 이 아닌 필드만 |
+| `minLength` | 문자열 최소 길이 (요청 검증 400, `[MinLength(n)]`). null 은 검사하지 않는다. OpenAPI 의 `minLength` 로도 나간다 |
+| `owner` | `true` 면 **소유자 필드** — 로그인 사용자별 데이터 (§3.4, `"data": "ef"` 만) |
+| `api` | `read` · `write` · `read,write` · `none` — Dto / Request 에 넣을지. 생략하면 identity · 계산 컬럼은 `read`, 소유자 필드는 `none`, 나머지는 `read,write` |
 | `apiName` / `csName` | 규칙과 다른 이름이 필요할 때만 덮어쓴다 (DB 를 rename 해도 JSON 이름 유지 등) |
 
 `<Api>` 의 `read` · `write` 를 생략하면 `authenticated` (로그인 필요) 다 (§7.3).
+
+`notBlank` · `minLength` 는 문자열 필드에만 (`NEO2010`), `minLength` 는 최대 길이 이하. 요청 검증이라 `api=write` 가 아니면 경고.
+
+**목록 (`<List>`)**: `search` (검색어 `q` 로 찾을 문자열 필드 — 대소문자 무시 부분 일치), `sort` (정렬, `필드 desc`), `filter` (거르기). `filter="list_id,is_done,priority"` 면 목록 API 에 쿼리 매개변수 `?listId=&isDone=&priority=` 가 생기고 값을 준 것만 **같은 값**으로 거른다 (생략하면 거르지 않는다 — 그래서 nullable 열의 `IS NULL` 은 거를 수 없다). 서비스 · 저장소 `ListAsync(search, listId, isDone, priority, page)` 와 SP 파라미터 (`@ListId … = NULL` / `p_list_id … DEFAULT NULL` / MySQL 은 search 뒤 · offset 앞 순서) 까지 같이 만든다. 쓸 수 있는 타입: 정수 · bool · enum · guid · date · 길이가 정해진 문자열 (계산 컬럼 · 소유자 필드 · `q` · `page` · `size` 같은 목록 매개변수와 겹치는 이름 불가, `NEO2016`). 범위 · 여러 값 조건은 손코드 엔드포인트로
 
 ### 3.3 외래 키 (`<Reference>`)
 
@@ -166,6 +173,37 @@ model/<DB>/<도메인>/*.entity.xml   ← 진실의 원천 (사람이 작성)
   - SP 모드: dialect 가 바꾼다 (§9 표). SQL Server 547 은 CHECK 위반과 같은 번호라 메시지(`FOREIGN KEY` · `REFERENCE`)로 가른다. 생성 SP 의 CATCH 는 참조하거나 참조되는 엔티티에서만 547 을 오류 로그 없이 다시 던진다 (관계없는 엔티티의 SP 는 그대로)
   - EF 모드: `EfStore.IsReferenceViolation` 이 같은 오류 + SQLite (확장 코드 787, `ON DELETE RESTRICT` 는 1811 + `FOREIGN KEY` 메시지) 를 알아본다
 - **EF 모드**: 탐색 속성 없이 `b.HasOne<FolderEntity>().WithMany().HasForeignKey(x => x.FolderId).HasConstraintName("FK_Note_Folder").OnDelete(DeleteBehavior.Restrict)` — 엔티티는 Dto 와 같은 평평한 모양 그대로. 추가 · 변경은 `add-migration.ps1` 로 (§11.5)
+
+### 3.4 사용자별 데이터 (소유자 필드 `owner`)
+
+```xml
+<Entity id="1" name="TodoList" plural="TodoLists">
+  <Field id="1" name="list_id"  type="int32" key="true" identity="true" />
+  <Field id="2" name="owner_id" type="string(450)" owner="true" />
+  <Field id="3" name="name"     type="string(100)" />
+  ...
+</Entity>
+<Entity id="2" name="TodoItem" plural="TodoItems">
+  <Field id="1" name="item_id"  type="int32" key="true" identity="true" />
+  <Field id="2" name="list_id"  type="int32" />
+  <Field id="3" name="owner_id" type="string(450)" owner="true" />
+  <Reference name="FK_TodoItem_list" fields="list_id" entity="TodoList" onDelete="cascade" />
+  ...
+</Entity>
+```
+
+필드 하나에 `owner="true"` 를 두면 그 엔티티의 데이터는 **로그인한 사람마다 따로** 다. 생성 EF 저장소가 `ICurrentUser.UserId` (회원 ID — JWT `sub` · 쿠키의 NameIdentifier 클레임)로:
+
+- **추가**: 소유자 필드에 로그인 사용자 ID 를 넣는다 (요청에는 없다)
+- **조회 · 목록 · 유니크 조회 · 수정 · 삭제**: 그 사용자의 행만 다룬다. 남의 행은 **없는 행과 같게 404** (있는지 알려 주지 않는다)
+- **부모도 소유자 필드가 있는 외래 키**: 추가 · 수정할 때 요청의 외래 키가 로그인 사용자의 부모를 가리키는지 확인한다. 남의 부모면 **외래 키 위반과 같은 409** `reference` (`EfStore.ReferenceViolation()`). null 이면 검사하지 않는다
+- 로그인하지 않은 호출(백그라운드 작업 등)은 `Unauthorized` — API 는 로그인을 요구하므로 HTTP 로는 401 이 먼저 난다
+- **자동 인덱스** `IX_<테이블>_<필드>` — 모든 조회가 소유자로 거르므로. 소유자 필드로 시작하는 키 · 유니크 · 인덱스가 있으면 만들지 않는다 (예: 사용자마다 이름이 겹치지 않게 `<Unique fields="owner_id,name">`)
+- 응답(Dto)에는 기본으로 넣지 않는다 (`api="none"`) — 호출한 사람 자신이므로. 필요하면 `api="read"`
+
+**검사** (`NEO2024`): 문자열 타입 (`string(450)` 권장 — ASP.NET Identity 회원 ID 길이, `(max)` 불가) · key · identity · nullable · 계산 컬럼 · `rowversion` · 기본값 불가 · 엔티티에 하나 · `api="write"` 불가 (`NEO2010`) · `<Api>` 의 `read` / `write` 에 `public` 불가 (로그인이 필요하다) · `lookup` 유니크에 소유자 필드 불가 (조회가 이미 거른다). 소유자 필드가 있는 부모를 가리키는데 자신에게 없으면 경고 — 자식 목록이 모두에게 보이고 남의 부모에 붙일 수 있다.
+
+**저장 프로시저 모드에서는 아직 쓸 수 없다** (오류 `NEO2024`) — SP 에 사용자 ID 파라미터 · 조건이 필요하다. SP 서비스는 서비스 훅 · 손코드로 거른다. 관리자가 모든 사용자의 행을 봐야 하면 손코드 저장소 · 엔드포인트를 따로 둔다 (생성 저장소는 언제나 로그인 사용자로 거른다).
 
 ---
 
@@ -336,7 +374,7 @@ builder.Services.Configure<WorkerSettings>(builder.Configuration.GetSection("wor
 | SP | Update · Delete 의 마지막 파라미터 `@RowVersion BIGINT = NULL` / `p_row_version bigint DEFAULT NULL` / `IN p_row_version BIGINT`. NULL 이면 검사하지 않는다. 바뀐 행이 없을 때 행이 있으면 **412** (`RETURN 412` / SQLSTATE `<접두어>412`, `MYSQL_ERRNO 50412`), 없으면 지금처럼 3 · 0행 |
 | C# | Dto 에 `long RowVersion`. Repository · Service 의 `UpdateAsync(key, request, long? rowVersion = null, …)` · `DeleteAsync(key, long? rowVersion = null, …)`. 불일치는 `Error.VersionMismatch()` (`ErrorType.PreconditionFailed`, 코드 `version_mismatch`) |
 | HTTP | GET (PK · 유니크 조회) · POST 응답에 `ETag: "<rowVersion>"`. PUT · DELETE 는 `If-Match` 헤더: 맞으면 처리, 다르면 **412** ProblemDetails, 형식이 틀리면 400, `W/"n"` 도 받는다 |
-| 클라이언트 | orval 은 `headers: true` 로 헤더 인자를 만든다: ``updateConfigServer(id, body, { 'If-Match': `"${dto.rowVersion}"` })``. 응답 본문의 `rowVersion` 이 곧 ETag 다 |
+| 클라이언트 | orval 은 `headers: true` 로 헤더 인자를 만든다 (모든 SDK · 템플릿 `orval.config.ts` 에 켜져 있다): `updateConfigServer(id, body, { "If-Match": ifMatch(dto.rowVersion) })` — `ifMatch` · `isVersionMismatch` (412) 는 `@neo/client`. 훅은 `mutate({ id, data, headers })`. 응답 본문의 `rowVersion` 이 곧 ETag 다 |
 
 - **`If-Match` 는 선택이다.** 없거나 `*` 면 검사하지 않아 기존 클라이언트는 그대로 동작한다 (마지막에 쓴 쪽이 이긴다). 반드시 요구하려면 (428) 손코드 필터로 더한다
 - 버전 값은 불투명하다: SQL Server 는 DB 전체 카운터라 1 씩 늘지 않는다. 같음 · 다름만 비교한다
@@ -351,7 +389,7 @@ builder.Services.Configure<WorkerSettings>(builder.Configuration.GetSection("wor
 
 | 작업 | HTTP | operationId → orval 훅 |
 |---|---|---|
-| List | `GET /api/config/servers?q=&page=&size=` → `PagedResult<ConfigServerDto>` | `GetConfigServers` → `useGetConfigServers` |
+| List | `GET /api/config/servers?q=&page=&size=` (+ `<List filter>` 필드) → `PagedResult<ConfigServerDto>` | `GetConfigServers` → `useGetConfigServers` |
 | Get | `GET /{id}` | `GetConfigServer` |
 | Get by unique | `GET /by-host-name-server-type/{hostName}/{serverType}` | `GetConfigServerByHostNameServerType` |
 | Create | `POST` → 201 + Location | `CreateConfigServer` |
@@ -628,9 +666,10 @@ cd clients; npm run generate -w @neo/config-api                                 
   - `rowversion` → 모든 엔진에서 `BIGINT` 동시성 토큰. 저장소가 추가 때 1, 수정 때 +1 로 올리고 `If-Match` 값과 다르면 `VersionMismatch` (412). 저장 중 동시성 예외도 412
   - 유니크 위반 → `Conflict("duplicate")` (409) — `EfStore.IsDuplicateKey` 가 엔진별 오류 (SQL Server 2601/2627, SQLSTATE 23505, MySQL/MariaDB 1062, SQLite 2067/1555) 를 알아본다
   - 외래 키 (`<Reference>`, §3.3) → `HasOne<대상>().WithMany()` (탐색 속성 없음), 위반은 `Conflict("reference")` (409, `EfStore.IsReferenceViolation`)
+  - 소유자 필드 (`owner="true"`, §3.4) → 저장소가 `ICurrentUser` 를 받아 추가 때 채우고 모든 조회를 거른다. 남의 부모를 가리키는 외래 키는 409
   - 기본값 `now` / `newid` 는 저장소가 채운다 (UTC). 읽을 때 시각은 `DateTimeKind.Utc`
   - 목록: 검색 열은 소문자 `Contains`, 정렬 + 키로 순서 고정, `Skip`/`Take` + 전체 개수
-  - 프레임워크 도우미: `Neo.Data.EntityFramework.EfStore` (`UseTransactionAsync` · `TrySaveChangesAsync` · `NotFound` · `IsDuplicateKey`)
+  - 프레임워크 도우미: `Neo.Data.EntityFramework.EfStore` (`UseTransactionAsync` · `TrySaveChangesAsync` · `NotFound` · `ReferenceViolation` · `IsDuplicateKey`)
 - **쓸 수 없는 정의** (`NEO2022`, EF 모델 하나로 4개 엔진을 표현할 수 없는 것): `<Proc>` (손으로 쓴 SP), `<Check>`, 계산 컬럼, `<DbType>`, `collation`, 기본값 `current_user` / `client_host` — 오류. 인덱스 `include` 열은 경고 (만들지 않음). 필요하면 아래 손코드 훅에서 더한다
 - **손코드 훅 `ConfigureCustom`**: 생성 구성은 `Configure` 의 마지막에 `partial void ConfigureCustom(EntityTypeBuilder<<엔티티>Entity> b)` 를 부른다. Infrastructure 에 같은 이름의 `partial class <엔티티>EntityConfiguration` 를 두고 구현하면 XML 로 쓸 수 없는 것(CHECK 제약 · 계산 컬럼 · 엔진별 타입 · collation)을 EF API 로 더할 수 있다 — 구현하지 않으면 호출은 컴파일러가 지운다. 엔진마다 SQL 이 다르면 `NeoModelConventions.CurrentProvider` (`DbProvider.SqlServer` · `PostgreSql` · `MySql` · `MariaDb` · `SqliteMemory`) 로 고른다 — 엔진별 마이그레이션 프로젝트도 이 값으로 만들어지므로 4개 엔진 마이그레이션에 각자의 식이 들어간다. 템플릿 `--modelData ef` 는 빈 구현(`NoteEntityConfiguration.cs`, 주석 예시)을 둔다:
 
@@ -675,6 +714,8 @@ cd clients; npm run generate -w @neo/config-api                                 
 | 후속 | EF 저장소 모드 (§11.5) — **완료** (`"data": "ef"`: `<엔티티>Entity` · `IEntityTypeConfiguration` · EF 저장소, `EfStore`, `NEO2022`, 템플릿 `--modelData ef` · `new-service.ps1 -Data ef`, 테스트: 생성기 155개) | `-Data ef` 서비스가 생성 · 빌드 · 4개 엔진 초기 마이그레이션 생성, 실제 SQL Server · PostgreSQL 17 · MySQL 8.4 · MariaDB 11.4 에서 `Migrate` 후 API 테스트 6개 통과 (CRUD · 검색 · ETag 412 · 삭제). `test-consumer.ps1`: 패키지로 만든 neo-solution 저장소에서도 `-Data ef` 서비스가 생성 · 마이그레이션(4개 엔진에 `Note` 테이블) · 빌드 · 테스트 통과, 다시 생성해도 같음 |
 | 후속 | 마이그레이션 도우미 `scripts/add-migration.ps1` (§11.5) — **완료** (생성 → 4개 엔진 `migrations add`, 빈 마이그레이션 막기 · `-AllowEmpty` · `-AllowDrop` · `-Engines`, `-Remove` (DB 접속 없음), neo-solution 에 배포 · `update-neo.ps1` 이 갱신) | EF 서비스에서 필드 추가 → 4개 엔진 `AddColumn` 마이그레이션, 실제 4개 엔진에서 `Migrate` 후 테스트 통과. `-Remove` 뒤 스냅숏이 모델과 같음 (다시 추가하면 빈 마이그레이션), 추가 → 되돌리기 후 스냅숏 바이트 단위 동일. 모델 없는 Heroes 에서 빈 마이그레이션 막힘. `test-consumer.ps1`: 패키지로 만든 neo-solution 저장소의 EF 서비스에서도 빈 마이그레이션 막힘 · 필드 추가 → 4개 엔진 `AddColumn` · `-Remove` 뒤 Migrations 폴더 바이트 단위 동일 |
 | 후속 | 외래 키 `<Reference>` (§3.3) — **완료** (같은 도메인 · `onDelete` restrict/cascade/setNull, `NEO2023` (cascade 경로 · 1785 포함), 자동 `IX_` 인덱스, SQL Server `FK_*.g.sql` · 다른 엔진 `zz_<도메인>_foreign_keys.g.sql`, SP · EF 모드 모두 위반 → 409 `reference`, 테스트: 생성기 168개) | 생성 SQL 을 실제 4개 엔진에 배포 → 위반 오류 (547 · 23503 · 1452/1451) · cascade 확인, Atlas 가 `zz_` 파일까지 읽어 외래 키 · 인덱스 해석 (PostgreSQL · MySQL). 시험 서비스로 API 끝까지: SP 모드 4개 엔진, EF 모드 SqliteMemory + 4개 엔진 — 없는 폴더 · 메모가 있는 폴더 삭제 → 409, 비운 뒤 삭제 → 204 |
+| 후속 | 목록 거르기 `<List filter>` · 요청 검증 `notBlank` · `minLength` (§3.2) — **완료** (쿼리 매개변수 → 서비스 → EF 저장소 `Where` · SP 3개 엔진 파라미터, `NEO2016` · `NEO2010`, TS: enum 이름 `x-enum-varnames` (`EnumNamesSchemaFilter`) · orval `headers: true` + `@neo/client` `ifMatch`, 테스트: 생성기 195개) | `test-consumer.ps1`: 패키지로 만든 저장소의 EF 서비스에서 `?boardId=&isDone=&priority=` 거르기 · 공백 이름 · 짧은 제목 400, 생성 TS 에 `Low: 0` · `'If-Match'` 헤더 인자 · 거르기 매개변수 |
+| 후속 | 사용자별 데이터 — 소유자 필드 `owner` (§3.4) — **완료** (EF 모드: 추가 때 로그인 사용자 ID, 조회 · 수정 · 삭제를 소유자로 거름 (남의 행 404), 남의 부모를 가리키는 외래 키 409, 자동 `IX_` 인덱스, `NEO2024`, SP 모드는 오류, 테스트: 생성기 185개) | `test-consumer.ps1`: 패키지로 만든 neo-solution 저장소의 EF 서비스에 소유자 엔티티 2개 (보드 · 카드) → `add-migration.ps1` · API 등록 · 빌드(`-warnaserror`), 두 사용자 API 테스트 — 남의 목록 0건 · 조회 · 수정 · 삭제 404 · 남의 보드에 카드 409 · 로그인 없이 401 |
 | 후속 | EF 모드 손코드 확장 지점 (§11.5) — **완료** (생성 구성 `partial` + `ConfigureCustom` 훅, `NeoModelConventions.CurrentProvider` (MySQL · MariaDB 구분), `NEO2022` 메시지가 훅을 안내, 템플릿 `--modelData ef` 에 빈 구현 · 주석 예시, 테스트: 생성기 171개) | 시험 EF 서비스에서 훅으로 엔진별 CHECK 제약 → `add-migration.ps1` 의 4개 엔진 마이그레이션에 각자의 식 (MySQL · MariaDB 도 다름), SqliteMemory + 실제 4개 엔진에서 공백 제목이 CHECK 위반으로 거부됨 |
 
 ---

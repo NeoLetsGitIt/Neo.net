@@ -226,7 +226,8 @@ public static class ModelLoader
                 list is null ? null : new ListDef(
                     List(Attr(list, "search")),
                     [.. List(Attr(list, "sort")).Select(ParseOrdered).Select(o => new SortColumn(o.Field, o.Descending))],
-                    Loc(list)),
+                    Loc(list),
+                    List(Attr(list, "filter"))),
                 api is null ? null : new ApiDef(
                     Attr(api, "mode") switch { "crud" => ApiMode.Crud, "readonly" => ApiMode.ReadOnly, _ => ApiMode.None },
                     Attr(api, "route"),
@@ -241,12 +242,14 @@ public static class ModelLoader
             var computed = e.Elements(Ns + "Computed").ToList();
             var identity = Bool(e, "identity");
             var type = Type(e, "type");
+            var owner = Bool(e, "owner");
             var api = Attr(e, "api") switch
             {
                 "read" => ApiAccess.Read,
                 "write" => ApiAccess.Write,
                 "read,write" => ApiAccess.ReadWrite,
                 "none" => ApiAccess.None,
+                _ when owner => ApiAccess.None,   // 소유자 = 호출한 사람 자신 — 응답에 넣지 않는다 (필요하면 api="read")
                 _ => identity || computed.Count > 0 || type.Kind == TypeKind.RowVersion ? ApiAccess.Read : ApiAccess.ReadWrite,
             };
 
@@ -274,7 +277,10 @@ public static class ModelLoader
                 Attr(e, "description"),
                 computed.Count == 0 ? null : Expression(computed),
                 Unique(e.Elements(Ns + "DbType").Select(d => (ParseEngine(Req(d, "engine")), d.Value.Trim(), Loc(d))), "DbType 엔진"),
-                Loc(e));
+                Loc(e),
+                owner,
+                Bool(e, "notBlank"),
+                Attr(e, "minLength") is { } minLength ? int.Parse(minLength, System.Globalization.CultureInfo.InvariantCulture) : null);
         }
 
         /// <summary>키가 겹치면 진단을 남기고 첫 값을 쓴다 (ToDictionary 예외 대신).</summary>

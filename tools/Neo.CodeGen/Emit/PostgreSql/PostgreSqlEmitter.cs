@@ -204,6 +204,8 @@ public sealed class PostgreSqlEmitter(EntityModel model, Func<SourceLocation, st
             var length = CrudShape.SearchLength(entity, model);
             parameters.Add($"p_search  {(length == LogicalType.Max ? "text" : $"varchar({length})")} DEFAULT NULL");
         }
+        var filters = CrudShape.FilterFields(entity);
+        parameters.AddRange(filters.Select(f => Param(f) + " DEFAULT NULL"));   // 거르기: NULL 이면 거르지 않는다
         parameters.Add("p_offset  integer DEFAULT 0");
         parameters.Add("p_fetch   integer DEFAULT 20");
 
@@ -220,8 +222,12 @@ public sealed class PostgreSqlEmitter(EntityModel model, Func<SourceLocation, st
         sb.Append($"    RAISE EXCEPTION 'p_offset(0 이상) · p_fetch(1~1000) 가 잘못되었습니다.' USING ERRCODE = '{domain.ErrorPrefix}002';{Nl}");
         sb.Append($"  END IF;{Nl}{Nl}");
         sb.Append($"  RETURN QUERY{Nl}  SELECT t.*, (count(*) OVER ())::integer{Nl}  FROM   {table} AS t{Nl}");
+        var conditions = new List<string>();
         if (search.Count > 0)
-            sb.Append($"  WHERE  (p_search IS NULL OR {string.Join(" OR ", search.Select(f => $"t.{Quote(f.Name)} ILIKE v_pattern"))}){Nl}");
+            conditions.Add($"(p_search IS NULL OR {string.Join(" OR ", search.Select(f => $"t.{Quote(f.Name)} ILIKE v_pattern"))})");
+        conditions.AddRange(filters.Select(f => $"({SnakeSql.Param(f.Name)} IS NULL OR t.{Quote(f.Name)} = {SnakeSql.Param(f.Name)})"));
+        if (conditions.Count > 0)
+            sb.Append($"  WHERE  {string.Join($"{Nl}  AND    ", conditions)}{Nl}");
         sb.Append($"  ORDER  BY {order}{Nl}  OFFSET p_offset LIMIT p_fetch;{Nl}END;{Nl}");
 
         return PlpgsqlFunction(domain, entity, name, $"{entity.Name} 목록 (검색 · 페이지)", parameters,

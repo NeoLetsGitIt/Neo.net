@@ -100,6 +100,7 @@ public static class NeoWebExtensions
                 // TS 클라이언트 생성(orval)이 C# 의 null 허용 여부를 그대로 따르도록 한다 (string → 필수, string? → null 허용).
                 swagger.SupportNonNullableReferenceTypes();
                 swagger.SchemaFilter<OpenApi.RequiredPropertiesSchemaFilter>();
+                swagger.SchemaFilter<OpenApi.EnumNamesSchemaFilter>();   // enum 이름 → TS 상수 이름 (x-enum-varnames)
                 swagger.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
                 {
                     Type = SecuritySchemeType.Http,

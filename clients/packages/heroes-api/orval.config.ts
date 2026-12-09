@@ -13,6 +13,8 @@ export default defineConfig({
       client: "react-query",
       httpClient: "fetch",
       mode: "single",
+      // 헤더 매개변수(If-Match 등)를 함수 · 훅 인자로 — 예: updateX(id, data, { "If-Match": ifMatch(rowVersion) })
+      headers: true,
       clean: true,
       override: {
         mutator: { path: "src/fetcher.ts", name: "heroesFetch" },
