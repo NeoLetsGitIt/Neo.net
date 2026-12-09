@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Neo.Data.Procedures;
 using Neo.Data.EntityFramework;
 using Neo.Data.Sql;
 using Npgsql;
@@ -31,10 +33,13 @@ public static class PostgreSqlServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Dapper 용 PostgreSQL 연결만 등록한다 (추가 DB 연결 시 name 지정).</summary>
+    /// <summary>Dapper · 저장 프로시저 기술자(IProcedureExecutor) 용 PostgreSQL 연결만 등록한다 (추가 DB 연결 시 name 지정).</summary>
     public static IServiceCollection AddNeoPostgreSqlConnection(
         this IServiceCollection services,
         string connectionString,
         string name = DbConnectionNames.Default)
-        => services.AddNeoDbConnection(name, DbProvider.PostgreSql, connectionString, cs => new NpgsqlConnection(cs));
+    {
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IProcedureDialect, PostgreSqlProcedureDialect>());
+        return services.AddNeoDbConnection(name, DbProvider.PostgreSql, connectionString, cs => new NpgsqlConnection(cs));
+    }
 }

@@ -28,6 +28,13 @@ Expo 앱은 `.github/workflows/expo-release.yml` 로 배포합니다: `expo-<앱
 
 실행에 필요한 것: .NET 10 SDK, Node 22 이상 (React/Expo 를 쓸 때), PowerShell.
 
+DB 구조를 바꾼 뒤 (EF 엔티티 · `model/<Name>` XML) 4개 엔진 마이그레이션을 한 번에 추가합니다:
+
+```powershell
+./scripts/add-migration.ps1 -Service Orders -Name AddOrderNote   # 모델이 있으면 먼저 생성 → 엔진마다 dotnet ef migrations add
+./scripts/add-migration.ps1 -Service Orders -Remove              # 엔진마다 마지막 마이그레이션 지우기 (DB 에 적용 전)
+```
+
 ## 실행
 
 ```powershell
@@ -58,4 +65,4 @@ dotnet build; dotnet test
 | `tests/Services/Neo.<Name>.Tests/` | 서비스 테스트 (`new-service.ps1` 이 만듦) |
 | `clients/` | React 웹, Expo 앱, 서버 계약(OpenAPI)에서 만든 TS SDK |
 | `build/` | 공통 빌드 설정. 직접 고치지 않습니다. `update-neo.ps1` 이 덮어씁니다 |
-| `scripts/` | `new-service.ps1`, `update-neo.ps1` |
+| `scripts/` | `new-service.ps1`, `add-migration.ps1`, `update-neo.ps1` |

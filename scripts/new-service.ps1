@@ -8,6 +8,8 @@
     ./scripts/new-service.ps1 -Name Orders -Web react -Mobile expo -HttpPort 5230
     ./scripts/new-service.ps1 -Name Orders -Web none              # API 만
     ./scripts/new-service.ps1 -Name Orders -LocalPackages D:/Neo.net/artifacts   # 아직 올리지 않은 배포본으로 시험 (패키지 모드)
+    ./scripts/new-service.ps1 -Name Orders -Model                 # + 엔티티 모델(model/Orders) → 생성 코드 · SQL
+    ./scripts/new-service.ps1 -Name Orders -Model -Data ef        # + 엔티티 모델 → 생성 코드 (EF Core 저장소, 테이블은 EF 마이그레이션)
 
 .NOTES
     저장소 루트에서 실행한다. Neo.net 저장소와 dotnet new neo-solution 으로 만든 저장소 양쪽에서 쓴다.
@@ -17,6 +19,7 @@
       src/Services/<Name>/Neo.<Name>.{Domain,Contracts,Application,Infrastructure,Migrations.*,Web}
       tests/Services/Neo.<Name>.Tests
       clients/apps/<name>-web | <name>-mobile, clients/packages/<name>-api, clients/openapi/<name>.json  (React/Expo 선택 시)
+      model/<Name> (neo-codegen.json · 예시 엔티티 Note), 각 프로젝트의 Generated/, database/<Name>/<엔진>  (-Model 선택 시, database 는 -Data procedures 만)
 #>
 param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Z][A-Za-z0-9]+$')][string]$Name,
@@ -26,7 +29,14 @@ param(
     [int]$HttpsPort = 7200,
     [switch]$SkipMigrations,
     # 패키지 모드에서 GitHub Packages 대신 pack-framework.ps1 결과(artifacts/)의 npm 묶음을 쓴다. 배포 전 시험용
-    [string]$LocalPackages
+    [string]$LocalPackages,
+    # 엔티티 모델 폴더(model/<Name>)와 생성 코드 연결 (docs/ENTITY_CODEGEN.md §11.4).
+    # 생성기: Neo.net 저장소는 tools/Neo.CodeGen 소스, 그 밖은 dotnet-tools.json 의 도구 neo-codegen (프레임워크와 같은 버전)
+    [switch]$Model,
+    # -Model 의 오류 SQLSTATE 접두어 (기본: 이름의 앞 두 글자를 대문자로, Orders → OR)
+    [ValidatePattern('^[A-Z][A-Z0-9]$')][string]$ErrorPrefix,
+    # -Model 의 데이터 접근 (§11.5): procedures = 생성 저장 프로시저 + DB 스크립트(database/<Name>), ef = EF Core 저장소 (테이블은 EF 마이그레이션)
+    [ValidateSet('procedures', 'ef')][string]$Data = 'procedures'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +45,15 @@ Set-Location $root
 $lower = $Name.ToLowerInvariant()
 
 if (Test-Path "src/Services/$Name") { throw "src/Services/$Name 이 이미 있습니다." }
+if ($Model -and (Test-Path "model/$Name")) { throw "model/$Name 이 이미 있습니다." }
+$codegenProject = 'tools/Neo.CodeGen/Neo.CodeGen.csproj'
+$codegenSource = Test-Path $codegenProject
+$codegenCommand = if ($codegenSource) { "dotnet run --project $codegenProject --" } else { 'dotnet neo-codegen' }
+if ($Model -and -not $codegenSource -and -not ((Test-Path dotnet-tools.json) -and ((Get-Content dotnet-tools.json -Raw) -match '"neo\.codegen"'))) {
+    throw "-Model 에는 생성기 neo-codegen 이 필요한데 dotnet-tools.json 에 neo.codegen 이 없습니다. ./scripts/update-neo.ps1 로 Neo.net 을 올리면 들어옵니다."
+}
+if (-not $ErrorPrefix) { $ErrorPrefix = $Name.Substring(0, 2).ToUpperInvariant() }
+if ($PSBoundParameters.ContainsKey('Data') -and -not $Model) { throw "-Data 는 -Model 과 함께 씁니다." }
 
 function Invoke-Step([string]$title, [scriptblock]$action) {
     Write-Host "==> $title" -ForegroundColor Cyan
@@ -46,7 +65,8 @@ function Invoke-Step([string]$title, [scriptblock]$action) {
 }
 
 $frameworkSource = Test-Path 'src/Framework/Core/Neo.Core/Neo.Core.csproj'
-$templateArgs = @('-n', $Name, '--web', $Web, '--mobile', $Mobile, '--httpPort', $HttpPort, '--httpsPort', $HttpsPort)
+# 솔루션 등록은 아래에서 이 스크립트가 한다 — 템플릿의 등록 단계(post action)는 끈다 (.NET 10 에서 실패 메시지를 낸다)
+$templateArgs = @('-n', $Name, '--web', $Web, '--mobile', $Mobile, '--httpPort', $HttpPort, '--httpsPort', $HttpsPort, '--addToSolution', 'false')
 
 if ($frameworkSource) {
     # Neo.net 저장소: 작업 중인 템플릿 폴더를 그대로 설치한다
@@ -63,13 +83,26 @@ else {
     $templateArgs += @('--framework', 'package', '--neoVersion', $neoVersion, '--packageOwner', $owner)
 }
 
-Invoke-Step "서비스 생성: $Name (web=$Web, mobile=$Mobile)" {
+if ($Model) { $templateArgs += @('--model', 'true', '--errorPrefix', $ErrorPrefix, '--modelData', $Data) }
+
+Invoke-Step "서비스 생성: $Name (web=$Web, mobile=$Mobile$(if ($Model) { ", model=$Data" }))" {
     dotnet new neo-service @templateArgs -o .
 }
 
-# 템플릿의 솔루션 등록(post action)은 .NET 10 의 'dotnet sln add' 기본값(--include-references true) 때문에
-# 이미 솔루션에 있는 프레임워크 프로젝트(Neo.Core 등)를 다시 넣으려다 실패할 수 있다.
-# 그래서 빠진 프로젝트만 참조 따라가기 없이 다시 등록한다.
+# 모델 → 생성 코드 (Contracts · Application · Infrastructure · Web 의 Generated/) + database/<Name> 의 엔진별 SQL. 연결 코드가 생성 타입을 쓰므로 빌드 전에
+if ($Model) {
+    if ($codegenSource) {
+        Invoke-Step "엔티티 모델 생성: model/$Name" { dotnet run --project $codegenProject -- generate "model/$Name" }
+    }
+    else {
+        Invoke-Step 'dotnet tool restore (neo-codegen)' { dotnet tool restore }
+        Invoke-Step "엔티티 모델 생성: model/$Name" { dotnet neo-codegen generate "model/$Name" }
+    }
+}
+
+# 솔루션 등록: 템플릿의 등록 단계(post action)는 .NET 10 의 'dotnet sln add' 기본값(--include-references true) 때문에
+# 이미 솔루션에 있는 프로젝트를 다시 넣으려다 실패하므로 끄고(--addToSolution false),
+# 여기서 빠진 프로젝트만 참조 따라가기 없이 등록한다.
 $sln = Get-ChildItem -Filter *.sln | Select-Object -First 1
 if ($sln) { Invoke-Step "$($sln.Name) 에 등록" {
     $listed = dotnet sln $sln.Name list | ForEach-Object { $_.Trim().Replace('/', '\') }
@@ -142,3 +175,8 @@ Write-Host "  서버:  dotnet run --project src/Services/$Name/Neo.$Name.Web   (
 if ($Web -eq 'react') { Write-Host "  웹:    cd clients; npm run dev -w @neo/$lower-web   (http://localhost:5173/app/)" }
 if ($Mobile -eq 'expo') { Write-Host "  앱:    cd clients; npm run dev -w @neo/$lower-mobile" }
 Write-Host "  테스트: dotnet test tests/Services/Neo.$Name.Tests"
+if ($Model) {
+    Write-Host "  모델:  model/$Name/$Name.entity.xml 을 고친 뒤 $codegenCommand generate model/$Name"
+    if ($Data -eq 'ef') { Write-Host "         EF 저장소 — 엔티티를 바꾼 뒤 ./scripts/add-migration.ps1 -Service $Name -Name <이름> (생성 + 4개 엔진, docs/ENTITY_CODEGEN.md §11.5)" }
+    else { Write-Host "         생성 SQL(database/$Name)은 EF 마이그레이션과 따로 배포한다 (docs/ENTITY_CODEGEN.md §11.4)" }
+}

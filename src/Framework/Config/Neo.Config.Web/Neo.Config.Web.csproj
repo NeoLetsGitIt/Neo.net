@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net 설정 REST API (Minimal API 엔드포인트 · 권한 정책). Generated/ 는 neo-codegen 이 만든다 (model/CommonDB/Config)</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Config\Neo.Config.csproj" />
+    <ProjectReference Include="..\..\Presentation\Neo.Web\Neo.Web.csproj" />
+  </ItemGroup>
+
+</Project>

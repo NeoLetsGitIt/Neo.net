@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net 설정 API 계약 (DTO · 요청 · 경로 · enum). 서버와 앱(Blazor · MAUI 등)이 함께 참조한다 — 의존성 없음. Generated/ 는 neo-codegen 이 만든다 (model/CommonDB/Config)</Description>
+  </PropertyGroup>
+
+</Project>

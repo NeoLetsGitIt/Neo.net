@@ -4,6 +4,8 @@ DELIMITER //
 --   p_host_name 지정       → 그 서버의 지역 값 (전역 노드를 복사해서 덮어씀, 미등록 호스트면 자동 등록).
 --   값은 노드 타입에 맞아야 한다:  number = JSON 숫자,  bool = true/false,  list = JSON 배열,  string = 아무 문자열
 --   null 노드는 값 모양으로 타입을 정한다.  json(객체) 노드는 바꿀 수 없다.
+--   비밀(secret, 6) 노드: 값은 아무 문자열. p_secret TRUE = 비밀로 표시, FALSE = 해제(값 모양으로 타입), NULL = 지금 상태 유지.
+--     전역에서 표시 · 해제하면 남아 있는 지역 값도 같이 바꾼다 (해제하면 string). 비밀 값은 로그 · 결과(old_value / new_value)에 남기지 않는다.
 --   오류: CF002 잘못된 인자, CF003 경로 없음, CF004 타입 불일치, CF005 채널 모호 (MYSQL_ERRNO 5000x)
 --   트랜잭션: usp_config_import_json 과 같음 (@@in_transaction + SAVEPOINT).
 CREATE OR REPLACE PROCEDURE usp_config_set_value(
@@ -12,7 +14,8 @@ CREATE OR REPLACE PROCEDURE usp_config_set_value(
   IN p_value        LONGTEXT,
   IN p_host_name    VARCHAR(100),
   IN p_channel      VARCHAR(100),
-  IN p_reset_local  BOOLEAN
+  IN p_reset_local  BOOLEAN,
+  IN p_secret       BOOLEAN   -- TRUE = 비밀로 표시, FALSE = 해제, NULL = 지금 상태 유지
 )
 BEGIN
   DECLARE v_is_global  BOOLEAN DEFAULT COALESCE(TRIM(p_host_name), '') IN ('', '*');
@@ -76,7 +79,9 @@ BEGIN
   IF v_type = 5 THEN
     SET v_msg = LEFT(CONCAT('json(객체) 노드는 바꿀 수 없습니다 (usp_config_import_json 사용): ', p_config_path), 128);
     SIGNAL SQLSTATE 'CF004' SET MESSAGE_TEXT = v_msg, MYSQL_ERRNO = 50004;
-  ELSEIF v_type = 0 THEN
+  ELSEIF p_secret OR (p_secret IS NULL AND v_type = 6) THEN
+    SET v_new_type = 6;
+  ELSEIF v_type IN (0, 6) THEN
     SET v_new_type = COALESCE(NULLIF(v_json_type, 5), 1);
   ELSEIF (v_type = 2 AND NOT (v_json_type <=> 2))
       OR (v_type = 3 AND LOWER(TRIM(p_value)) NOT IN ('true', 'false'))
@@ -95,13 +100,19 @@ BEGIN
 
   IF v_is_global THEN
     UPDATE config_key_value
-    SET    `value` = v_val, `type` = v_new_type, updated = CURRENT_TIMESTAMP(3), updated_by = USER()
+    SET    `value` = v_val, `type` = v_new_type, updated = UTC_TIMESTAMP(3), updated_by = USER()
     WHERE  config_server_id = 0 AND server_type = p_server_type AND channel = v_chan AND full_key = p_config_path;
 
     IF COALESCE(p_reset_local, TRUE) THEN
       DELETE FROM config_key_value
       WHERE  config_server_id <> 0 AND server_type = p_server_type AND channel = v_chan AND full_key = p_config_path;
       SET v_reset = ROW_COUNT();
+    ELSEIF (v_new_type = 6) <> (v_type = 6) THEN
+      -- 남아 있는 지역 값도 비밀 표시를 따른다 (가려지지 않은 사본이 남지 않게)
+      UPDATE config_key_value
+      SET    `type` = IF(v_new_type = 6, 6, 1), updated = UTC_TIMESTAMP(3), updated_by = USER()
+      WHERE  config_server_id <> 0 AND server_type = p_server_type AND channel = v_chan AND full_key = p_config_path
+      AND    `type` IN (1, 2, 3, 4, 6);
     END IF;
   ELSE
     IF v_id IS NULL THEN
@@ -111,7 +122,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM config_key_value
                WHERE config_server_id = v_id AND server_type = p_server_type AND channel = v_chan AND full_key = p_config_path) THEN
       UPDATE config_key_value
-      SET    `value` = v_val, `type` = v_new_type, updated = CURRENT_TIMESTAMP(3), updated_by = USER()
+      SET    `value` = v_val, `type` = v_new_type, updated = UTC_TIMESTAMP(3), updated_by = USER()
       WHERE  config_server_id = v_id AND server_type = p_server_type AND channel = v_chan AND full_key = p_config_path;
     ELSE
       INSERT INTO config_key_value (config_server_id, server_type, channel, full_key, parent_key, depth, `key`, `type`, `value`, ordinal, updated_by)
@@ -122,14 +133,15 @@ BEGIN
   END IF;
 
   INSERT INTO log_config_request (config_server_id, server_type, channel, config_path, procedure_name, login_name, client_host, `value`)
-  VALUES (v_id, p_server_type, v_chan, p_config_path, 'usp_config_set_value', USER(), SUBSTRING_INDEX(USER(), '@', -1), p_value);
+  VALUES (v_id, p_server_type, v_chan, p_config_path, 'usp_config_set_value', USER(), SUBSTRING_INDEX(USER(), '@', -1),
+          IF(6 IN (v_type, v_new_type), NULL, p_value));   -- 비밀 값은 로그에 남기지 않는다
 
   IF v_own_tx THEN COMMIT; ELSE RELEASE SAVEPOINT sp_config; END IF;
 
   SELECT v_id AS config_server_id, p_server_type AS server_type, v_chan AS channel, p_config_path AS full_key,
-         v_source AS old_source, v_old AS old_value, v_val AS new_value,
+         v_source AS old_source, IF(v_type = 6, NULL, v_old) AS old_value, IF(v_new_type = 6, NULL, v_val) AS new_value,
          CASE v_new_type WHEN 0 THEN 'null' WHEN 1 THEN 'string' WHEN 2 THEN 'number'
-                         WHEN 3 THEN 'bool' WHEN 4 THEN 'list' END AS type_desc,
+                         WHEN 3 THEN 'bool' WHEN 4 THEN 'list' WHEN 6 THEN 'secret' END AS type_desc,
          v_reset AS local_reset;
 END //
 DELIMITER ;

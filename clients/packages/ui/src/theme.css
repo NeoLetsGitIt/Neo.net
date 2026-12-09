@@ -1,0 +1,16 @@
+/* Tailwind v4 테마: 디자인 토큰(tokens.css)을 bg-primary, text-muted, rounded-neo 같은 클래스로 쓰게 한다. */
+@import "./tokens.css";
+
+@theme inline {
+  --color-primary: var(--neo-color-primary);
+  --color-primary-hover: var(--neo-color-primary-hover);
+  --color-danger: var(--neo-color-danger);
+  --color-success: var(--neo-color-success);
+  --color-warning: var(--neo-color-warning);
+  --color-ink: var(--neo-color-text);
+  --color-muted: var(--neo-color-muted);
+  --color-line: var(--neo-color-border);
+  --color-surface: var(--neo-color-surface);
+  --color-canvas: var(--neo-color-background);
+  --radius-neo: var(--neo-radius);
+}

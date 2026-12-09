@@ -2,6 +2,7 @@
 --   값 노드면 그 값, json(객체) 노드면 그 아래 전체를 JSON 문자열로 조립 ('/' = 문서 전체).
 --   등록되지 않은 호스트는 전역 설정을 받는다.  경로가 없으면 오류 없이 0행.
 --   결과: channel, value_type, value, source
+--   비밀(secret) 값은 p_reveal_secrets = TRUE 가 아니면 NULL (객체 JSON 안에서는 null) — value_type 은 'secret'.
 --   오류: CF002 잘못된 인자, CF005 채널 모호
 --   객체 조립: 가장 깊은 곳부터 한 단계씩 GROUP_CONCAT. MySQL 임시 테이블은 한 문장에서 두 번 참조할 수 없어
 --   (Can't reopen table) 자식 집계를 tmp_config_json_agg 에 따로 담는다.
@@ -12,7 +13,8 @@ CREATE PROCEDURE usp_config_get_value(
   IN p_server_type  INT,
   IN p_config_path  VARCHAR(500),
   IN p_host_name    VARCHAR(100),
-  IN p_channel      VARCHAR(100)
+  IN p_channel      VARCHAR(100),
+  IN p_reveal_secrets  BOOLEAN   -- TRUE = 비밀 값도 그대로 (서버 내부 · 워커 전용, API 는 넘기지 않는다). NULL = FALSE
 )
 proc: BEGIN
   DECLARE v_id         INT;
@@ -105,6 +107,7 @@ proc: BEGIN
                                     WHEN 5 THEN COALESCE(c.doc, '{}')
                                     WHEN 1 THEN JSON_QUOTE(COALESCE(c.`value`, ''))
                                     WHEN 0 THEN 'null'
+                                    WHEN 6 THEN IF(COALESCE(p_reveal_secrets, FALSE), JSON_QUOTE(COALESCE(c.`value`, '')), 'null')
                                     ELSE COALESCE(c.`value`, 'null')
                                   END)
                            ORDER BY c.ordinal, c.full_key SEPARATOR ','), '}')
@@ -123,6 +126,8 @@ proc: BEGIN
 
     SELECT doc INTO v_value FROM tmp_config_json WHERE full_key = p_config_path;
     SET SESSION group_concat_max_len = v_gc_len;
+  ELSEIF v_type = 6 AND NOT COALESCE(p_reveal_secrets, FALSE) THEN
+    SET v_value = NULL;   -- 비밀 값은 가린다
   END IF;
 
   SELECT v_chan AS channel, v_type_desc AS value_type, v_value AS `value`, v_source AS source;

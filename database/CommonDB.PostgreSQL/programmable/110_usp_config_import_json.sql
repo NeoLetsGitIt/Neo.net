@@ -3,6 +3,7 @@
 --   거부하는 입력 (CF002):
 --     JSON 객체가 아님 / 빈 키 / '/' 가 들어간 키 / 키 200자·경로 700자 초과 / 깊이 30 초과 / 같은 객체 안의 중복 키
 --   지역 문서가 전역과 같은 경로에서 객체↔값으로 타입이 다르면 거부한다 (CF004).
+--   지금 비밀(secret)인 경로(이 서버 또는 전역)의 값은 다시 등록해도 비밀로 남는다. 비밀이 든 문서는 로그에 원문을 남기지 않는다.
 --   전역 문서를 바꾸면 새 전역에 없는 경로(또는 객체↔값 타입이 달라진 경로)의 지역 값은 지운다 (p_keep_orphan_local = true 면 유지).
 --   @Debug = 1 은 없앴다 → SELECT * FROM ufn_config_flatten_json(json) 로 확인.
 --   트랜잭션: 함수 하나가 호출한 문장(또는 호출자 트랜잭션) 안에서 원자적으로 실행된다. 오류면 전부 되돌린다.
@@ -107,6 +108,14 @@ BEGIN
     END IF;
   END IF;
 
+  -- 비밀 표시 유지: 지금 이 서버(또는 전역)에서 비밀인 경로의 값 노드는 다시 등록해도 비밀 (JSON 에는 표시할 방법이 없다)
+  UPDATE tmp_config_node AS n
+  SET    type = 6
+  WHERE  n.type IN (1, 2, 3, 4)
+  AND    EXISTS (SELECT 1 FROM config_key_value AS k
+                 WHERE k.config_server_id IN (0, coalesce(v_id, 0)) AND k.server_type = p_server_type AND k.channel = p_channel
+                 AND k.full_key = n.full_key AND k.type = 6);
+
   -- 4) 교체
   DELETE FROM config_key_value AS k
   WHERE  k.config_server_id = v_id AND k.server_type = p_server_type AND k.channel = p_channel;
@@ -128,7 +137,8 @@ BEGIN
   END IF;
 
   INSERT INTO log_config_request (config_server_id, server_type, channel, config_path, procedure_name, value)
-  VALUES (v_id, p_server_type, p_channel, '/', 'usp_config_import_json', p_json::text);
+  VALUES (v_id, p_server_type, p_channel, '/', 'usp_config_import_json',
+          CASE WHEN EXISTS (SELECT 1 FROM tmp_config_node AS n WHERE n.type = 6) THEN NULL ELSE p_json::text END);   -- 비밀이 든 문서는 로그에 남기지 않는다
 
   RETURN QUERY SELECT v_id, p_server_type, p_channel, v_deleted, v_inserted, v_orphans;
 END;

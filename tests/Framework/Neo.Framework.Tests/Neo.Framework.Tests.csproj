@@ -13,6 +13,11 @@
     <ProjectReference Include="..\..\..\src\Framework\Integration\Neo.Infrastructure.RabbitMQ\Neo.Infrastructure.RabbitMQ.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Integration\Neo.Infrastructure.Smtp\Neo.Infrastructure.Smtp.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Testing\Neo.Testing\Neo.Testing.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Presentation\Neo.Web\Neo.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
 
 </Project>

@@ -83,7 +83,7 @@ dotnet run --project src/Services/WideWorldImporters/Neo.WideWorldImporters.Web 
 
 - .NET 10 SDK (MAUI 앱은 MAUI 워크로드 추가), Node.js 22+ (TS 화면 — `clients/`)
 - 솔루션 전체(`Neo.net.sln`) 빌드에는 MAUI 워크로드가 필요합니다 — 없으면 `Neo.net.Server.slnf` 를 사용하세요
-- EF 마이그레이션 추가: `dotnet tool restore` 후 `dotnet ef migrations add <이름> --project src/Services/<서비스>/Neo.<서비스>.Migrations.<SqlServer|MariaDb|PostgreSql|MySql>` (네 공급자 모두)
+- EF 마이그레이션 추가: `./scripts/add-migration.ps1 -Service <서비스> -Name <이름>` (네 공급자 한 번에, 엔티티 모델이 있으면 먼저 생성 · `-Remove` 로 되돌리기). 직접: `dotnet tool restore` 후 `dotnet ef migrations add <이름> --project src/Services/<서비스>/Neo.<서비스>.Migrations.<SqlServer|MariaDb|PostgreSql|MySql>` (네 공급자 모두)
 - CI: `.github/workflows/ci.yml` — 빌드·테스트·취약점 검사 / TS 클라이언트 / 서비스 템플릿 / 배포본으로 만든 소비자 저장소 시험 / 실제 서버 통합 테스트 / Docker e2e / MAUI 빌드
 - 배포: `.github/workflows/release.yml` — `master` 푸시 → staging, `v*` 태그 → production(승인). 서버·GitHub 설정은 [docs/ARCHITECTURE.md §9.3](docs/ARCHITECTURE.md) 참고
   - 프레임워크 패키지: `framework-v*` 태그 → `.github/workflows/publish-framework.yml` (NuGet·npm·템플릿 → GitHub Packages). 로컬 시험: `scripts/pack-framework.ps1` + `scripts/test-consumer.ps1`

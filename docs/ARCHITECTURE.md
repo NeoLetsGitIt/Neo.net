@@ -66,6 +66,10 @@ Neo.net/
 │  │  │  ├─ Neo.Identity.Contracts # 회원 API DTO (서버·앱 공유, 의존성 없음)
 │  │  │  ├─ Neo.Identity           # ASP.NET Core Identity, 쿠키+JWT 동시 인증, 회원 API, 한국어 오류
 │  │  │  └─ Neo.Identity.Blazor    # 회원 화면(로그인·가입·이메일 인증·비밀번호 재설정·2단계 인증·계정 관리)
+│  │  ├─ Config/                   # 서버 설정 기능 — model/CommonDB/Config 에서 neo-codegen 이 Generated/ 를 만든다 (docs/ENTITY_CODEGEN.md)
+│  │  │  ├─ Neo.Config.Contracts   # 설정 API DTO · 요청 · 경로 (서버·앱 공유, 의존성 없음)
+│  │  │  ├─ Neo.Config             # 저장 프로시저 기반 Repository · Service (ASP.NET 없이 워커에서도 사용)
+│  │  │  └─ Neo.Config.Web         # 설정 REST API (Minimal API) · 권한 정책
 │  │  └─ Testing/
 │  │     └─ Neo.Testing            # FakeClock, TestCurrentUser, 테스트 DI 빌더 (서비스 테스트용 패키지)
 │  │
@@ -94,13 +98,14 @@ Neo.net/
 │
 ├─ clients/                       # ── TS 클라이언트 (npm 워크스페이스 + Turborepo + Biome) ── §6.4
 │  ├─ openapi/                     # 서비스별 API 계약(OpenAPI) — 서버 테스트가 만들고 검사한다
-│  ├─ packages/                    # @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/react-native, @neo/ui, @neo/heroes-api(orval 생성 SDK)
+│  ├─ packages/                    # @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
 │  └─ apps/                        # heroes-web(React, 서버 /app 에서 제공), heroes-mobile(Expo) …
 │
 ├─ tests/
 │  ├─ Directory.Build.props        # xunit 공통 참조, IsPackable=false
 │  ├─ Framework/                   # ── 프레임워크만 (샘플 서비스를 참조하지 않음 — Neo.Framework.slnf) ──
 │  │  ├─ Neo.Framework.Tests       # 프레임워크 단위/통합 테스트 + 구조 규칙(FrameworkStructureTests, §1.1)
+│  │  ├─ Neo.Config.Tests          # 설정 생성 코드: dialect · 검증 · API 권한 + 실제 SQL Server CRUD (NEO_IT_SQLSERVER 있을 때)
 │  │  ├─ Neo.Identity.TestHost     # 프레임워크만으로 만든 최소 웹 앱 (회원·회원 화면·SPA 폴백·다국어) — 아래 테스트의 호스트
 │  │  ├─ Neo.Identity.Tests        # 회원(쿠키/JWT/이메일/2단계/소셜·앱 소셜)·회원 화면·SPA·다국어 + LoginViewModel ↔ 서버
 │  │  └─ Neo.Integration.Tests     # 실제 서버 테스트 (SQL Server, MariaDB, PostgreSQL, MySQL, Redis, RabbitMQ, MinIO, Azurite, Mailpit) — 환경 변수 없으면 건너뜀
@@ -142,6 +147,8 @@ flowchart BT
     Identity[Identity<br/>기능 모듈] --> Presentation
     Identity --> Data
     Identity --> Integration
+    Config[Config<br/>기능 모듈] --> Presentation
+    Config --> Data
     Testing[Testing] --> Business
 ```
 
@@ -153,6 +160,7 @@ flowchart BT
 | **Integration** | 캐시·메시지·메일·관측성·네트워크 — 추상화(`Neo.Infrastructure`) + 교체 구현 | Core |
 | **Presentation** | 웹·Blazor·앱(MVVM)·MAUI 기반 | Core, Data, Integration |
 | **Identity** | 회원 기능 전체 (DB·외부 연결·화면을 묶는 수직 모듈) | Core, Data, Integration, Presentation |
+| **Config** | 서버 설정 기능 (엔티티 XML 에서 생성한 저장 프로시저 · Repository · API) | Core, Data, Presentation |
 | **Testing** | 서비스 테스트 도우미 | Core, Data, Business |
 
 추가 규칙:
@@ -268,7 +276,11 @@ EF Core 는 한 어셈블리에 같은 DbContext 의 마이그레이션을 공�
 각 프로젝트의 `DesignTimeDbContextFactory` 덕분에 **마이그레이션 생성에는 DB 가 필요 없습니다.**
 
 ```powershell
-# 엔터티를 바꾼 뒤 — 두 공급자 모두 추가한다 (dotnet tool restore 로 dotnet-ef 설치)
+# 엔터티를 바꾼 뒤 — 네 공급자 모두 한 번에 (모델이 있으면 먼저 생성, 바뀐 것이 없으면 빈 마이그레이션을 지우고 멈춘다)
+./scripts/add-migration.ps1 -Service Heroes -Name AddHeroPower
+./scripts/add-migration.ps1 -Service Heroes -Remove          # 마지막 마이그레이션 되돌리기 (DB 에 적용 전, DB 접속 없음)
+
+# 직접 하려면 공급자마다 (dotnet tool restore 로 dotnet-ef 설치)
 dotnet ef migrations add AddHeroPower --project src/Services/Heroes/Neo.Heroes.Migrations.SqlServer
 dotnet ef migrations add AddHeroPower --project src/Services/Heroes/Neo.Heroes.Migrations.MariaDb
 dotnet ef migrations add AddHeroPower --project src/Services/Heroes/Neo.Heroes.Migrations.PostgreSql
@@ -520,6 +532,7 @@ C# DTO (Neo.Heroes.Contracts) ──► Swagger ──► clients/openapi/heroes
 | `@neo/client` | `neoFetch`: 기준 주소, 쿠키(웹) 또는 `Authorization: Bearer`(앱), `Accept-Language`, 오류 → `ApiError`(ProblemDetails·`code`·필드 오류), 401 알림. 회원 API `neoAccount`(쿠키 로그인·2단계·JWT 발급·가입 — 서비스 SDK 와 무관하게 프레임워크 화면이 쓴다) |
 | `@neo/i18n` | Neo 카탈로그(`*.ko.json`/`*.en.json`, `{0}` 자리표시자)를 그대로 쓰는 작은 번역기 — 없는 키는 기본 언어 → 키 (NeoText 와 같은 규칙) |
 | `@neo/heroes-api` | orval 생성 SDK + 앱 문구 카탈로그(`Neo.Heroes.App/Localization` — MAUI 앱과 같은 파일) |
+| `@neo/config-api` | 설정 API(`api/config/…`, Neo.Config) 의 orval 생성 SDK — 계약 `clients/openapi/neo-config.json` 은 `ConfigOpenApiContractTests` 가 만들고 검사한다 (서버 쪽은 엔티티 XML 에서 생성, docs/ENTITY_CODEGEN.md) |
 | `@neo/react` | React 기반 코드 — Blazor 의 `Neo.Blazor` 에 해당. 루트는 웹·Expo 공통(`NeoI18nProvider`, `useServerErrors`, `currentUserQueryOptions` …), `@neo/react/web` 은 웹 컴포넌트(`Field`, `Alert`, `Pager` …)와 로그인 화면 `NeoLoginPage` |
 | `@neo/react-native` | Expo 앱 공통 — `NeoSessionProvider`/`useNeoSession`(JWT 를 SecureStore 에, 401 이면 로그아웃), `useSocialLogin`(서버 `account/mobile-login/{공급자}` → 앱 주소로 복귀), `devServerApiUrl`, RN 컴포넌트(`Field`, `Button`, `Alert`, `Loading`, `Pager`), 로그인 화면 `NeoLoginForm`(비밀번호·2단계·가입·소셜)과 `colors`(= `tokens.css`) |
 | `@neo/ui` | 디자인 토큰(`tokens.css`) → Tailwind 테마(`bg-primary`, `rounded-neo` …), `Button` |
@@ -758,7 +771,7 @@ dotnet test tests/Services/Neo.Heroes.Tests --filter Category=Integration   # He
 스크립트가 하는 일: `dotnet new neo-service`(템플릿 `templates/neo-service`) → `Neo.net.sln`·`Neo.net.Server.slnf` 등록 → 빌드 →
 공급자별 첫 마이그레이션(`InitialCreate`) → (React/Expo 를 고르면) API 계약 생성 + `npm install` + TS SDK 생성 + Biome 정리.
 
-> 솔루션 등록은 스크립트가 `dotnet sln add --include-references false` 로 한다. .NET 10 의 `dotnet sln add` 는 참조한 프로젝트까지 따라 넣으려 해서(기본값 `--include-references true`) 이미 들어 있는 프레임워크 프로젝트와 충돌하기 때문이다. 템플릿 자체의 등록(post action)은 패키지 모드(`framework=package`)에서만 동작한다.
+> 솔루션 등록은 스크립트가 `dotnet sln add --include-references false` 로 한다. .NET 10 의 `dotnet sln add` 는 참조한 프로젝트까지 따라 넣으려 해서(기본값 `--include-references true`) 이미 들어 있는 프레임워크 프로젝트와 충돌하기 때문이다. 템플릿 자체의 등록(post action)은 패키지 모드(`framework=package`)에서 `dotnet new neo-service` 를 직접 쓸 때만 동작한다 — `new-service.ps1` 은 `--addToSolution false` 로 끄고 직접 등록한다 (실패 메시지가 두 번 나지 않게).
 
 만들어지는 것: `src/Services/Orders/Neo.Orders.{Domain,Contracts,Application,Infrastructure,Migrations.SqlServer,Migrations.MariaDb,Migrations.PostgreSql,Migrations.MySql,Web}`,
 `tests/Services/Neo.Orders.Tests`(CRUD·JWT·쿠키 로그인·계약 테스트), 선택에 따라 `clients/apps/orders-web`·`orders-mobile`·`clients/packages/orders-api`.

@@ -10,8 +10,9 @@
     임시 폴더에서:
       1) artifacts/nuget 의 Neo.Templates 를 설치하고 dotnet new neo-solution 으로 새 저장소를 만든다
       2) nuget.config 의 Neo 피드를 artifacts/nuget 폴더로 바꾼다 (GitHub Packages 대신)
-      3) new-service.ps1 로 React+Expo 서비스와 Blazor 서비스를 만든다 (npm 은 artifacts/npm 묶음 사용)
-      4) .NET 빌드(경고=오류)·테스트, TS lint·typecheck·test·build
+      3) new-service.ps1 로 React+Expo 서비스, Blazor 서비스(-Model: 생성기 도구 neo-codegen, SP 저장소), 웹 없는 서비스(-Model -Data ef: EF 저장소)를 만든다 (npm 은 artifacts/npm 묶음 사용)
+      4) 마이그레이션 도우미 add-migration.ps1 (EF 서비스: 빈 마이그레이션 막기 · 필드 추가 → 4개 엔진 AddColumn · -Remove 로 되돌리기)
+      5) .NET 빌드(경고=오류)·테스트, TS lint·typecheck·test·build
     끝나면 임시 폴더와 설치한 템플릿을 지운다 (-Keep 이면 남긴다).
 #>
 param(
@@ -48,7 +49,44 @@ try {
 
     $newService = Join-Path $repo 'scripts/new-service.ps1'
     Invoke-Step '서비스: Orders (React + Expo)' { & $newService -Name Orders -Web react -Mobile expo -HttpPort 5310 -HttpsPort 7310 -LocalPackages $artifacts }
-    Invoke-Step '서비스: Billing (Blazor)' { & $newService -Name Billing -Web blazor -HttpPort 5311 -HttpsPort 7311 -SkipMigrations -LocalPackages $artifacts }
+    Invoke-Step '서비스: Billing (Blazor + 엔티티 모델)' { & $newService -Name Billing -Web blazor -HttpPort 5311 -HttpsPort 7311 -SkipMigrations -Model -LocalPackages $artifacts }
+    Invoke-Step '서비스: Memos (웹 없음 + 엔티티 모델, EF 저장소)' { & $newService -Name Memos -Web none -HttpPort 5312 -HttpsPort 7312 -Model -Data ef -LocalPackages $artifacts }
+    Invoke-Step '생성기 도구: 다시 생성해도 같음' { dotnet neo-codegen generate model/Billing --check; if ($LASTEXITCODE -eq 0) { dotnet neo-codegen generate model/Memos --check } }
+    Invoke-Step 'EF 저장소: 초기 마이그레이션에 생성 엔티티 테이블' {
+        $missing = Get-ChildItem src/Services/Memos -Directory -Filter 'Neo.Memos.Migrations.*' | Where-Object { -not (Get-ChildItem $_.FullName -Recurse -Filter '*.cs' | Select-String -Pattern 'name: "Note"' -SimpleMatch -Quiet) }
+        if ($missing) { throw "Note 테이블이 없는 마이그레이션: $($missing.Name -join ', ')" }
+    }
+    Invoke-Step '마이그레이션 도우미 (add-migration.ps1): 빈 마이그레이션 막기 · 필드 추가 · -Remove' {
+        $addMigration = Join-Path $repo 'scripts/add-migration.ps1'
+        $migrationFiles = { @(Get-ChildItem src/Services/Memos -Recurse -Filter '*.cs' | Where-Object { $_.FullName -match '[\\/]Migrations[\\/]' }) }
+        $state = { & $migrationFiles | ForEach-Object { "$($_.FullName)|$((Get-FileHash $_.FullName).Hash)" } | Sort-Object }
+        $before = & $state
+
+        $blocked = $false
+        try { & $addMigration -Service Memos -Name Nothing } catch { $blocked = $true }
+        if (-not $blocked) { throw '바뀐 것이 없는데 마이그레이션이 만들어졌습니다.' }
+        if (Compare-Object $before (& $state)) { throw '빈 마이그레이션을 막은 뒤 Migrations 폴더가 처음과 다릅니다.' }
+
+        $model = Join-Path $repo 'model/Memos/Memos.entity.xml'
+        $original = [IO.File]::ReadAllBytes($model); $xml = [IO.File]::ReadAllText($model)
+        $anchor = 'description="동시성 토큰 — API 는 ETag / If-Match" />'
+        if (-not $xml.Contains($anchor)) { throw "Memos.entity.xml 에 '$anchor' 가 없습니다 (템플릿이 바뀌었으면 이 단계를 고친다)." }
+        [IO.File]::WriteAllText($model, $xml.Replace($anchor, "$anchor`n      <Field id=`"6`" name=`"tag`" type=`"string(20)`" nullable=`"true`" />"), [Text.UTF8Encoding]::new($false))
+        & $addMigration -Service Memos -Name AddNoteTag
+        foreach ($project in Get-ChildItem src/Services/Memos -Directory -Filter 'Neo.Memos.Migrations.*') {
+            $added = Get-ChildItem (Join-Path $project.FullName 'Migrations') -Filter '*_AddNoteTag.cs'
+            if (-not $added -or -not (Select-String -Path $added.FullName -Pattern 'AddColumn' -Quiet) -or -not (Select-String -Path $added.FullName -Pattern 'name: "tag"' -SimpleMatch -Quiet)) {
+                throw "$($project.Name): AddNoteTag 마이그레이션에 tag 열 추가가 없습니다."
+            }
+        }
+
+        & $addMigration -Service Memos -Remove
+        if (Compare-Object $before (& $state)) { throw '-Remove 뒤 Migrations 폴더(스냅숏 포함)가 추가 전과 다릅니다.' }
+
+        [IO.File]::WriteAllBytes($model, $original)
+        dotnet neo-codegen generate model/Memos --allow-drop
+        if ($LASTEXITCODE -eq 0) { dotnet neo-codegen generate model/Memos --check }
+    }
 
     Invoke-Step '.NET 빌드 (경고=오류)' { dotnet build Acme.sln -c Release -p:TreatWarningsAsErrors=true -nologo -v minimal }
     Invoke-Step '.NET 테스트' { dotnet test Acme.sln -c Release --no-build -nologo }

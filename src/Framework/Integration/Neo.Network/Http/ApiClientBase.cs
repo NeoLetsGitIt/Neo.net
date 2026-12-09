@@ -91,6 +91,7 @@ public abstract class ApiClientBase
             HttpStatusCode.Conflict => ErrorType.Conflict,
             HttpStatusCode.Unauthorized => ErrorType.Unauthorized,
             HttpStatusCode.Forbidden => ErrorType.Forbidden,
+            HttpStatusCode.PreconditionFailed => ErrorType.PreconditionFailed,
             _ => ErrorType.Failure,
         };
 

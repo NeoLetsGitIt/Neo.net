@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
@@ -47,19 +48,28 @@ public sealed class NeoExceptionHandler : IExceptionHandler
             _logger.LogError(exception, "처리되지 않은 예외: {Path}", httpContext.Request.Path);
         }
 
-        if (!IsApiRequest(httpContext) && _options.ErrorPagePath is not null)
+        var api = IsApiRequest(httpContext);
+        if (!api && _options.ErrorPagePath is not null)
             return false;
 
         httpContext.Response.StatusCode = status;
-        return await _problemDetails.TryWriteAsync(new ProblemDetailsContext
-        {
-            HttpContext = httpContext,
-            ProblemDetails = ProblemDetailsMapper.ToProblemDetails(error, httpContext, status),
-            Exception = exception,
-        }).ConfigureAwait(false);
+        var problem = ProblemDetailsMapper.ToProblemDetails(error, httpContext, status);
+        if (await _problemDetails.TryWriteAsync(new ProblemDetailsContext { HttpContext = httpContext, ProblemDetails = problem, Exception = exception }).ConfigureAwait(false))
+            return true;
+
+        // Accept 가 JSON 을 받지 않는다고 해도(text/html 등) API · 오류 페이지 없는 서비스는 ProblemDetails 로 답한다 (넘길 곳이 없다).
+        await httpContext.Response.WriteAsJsonAsync(problem, (JsonSerializerOptions?)null, "application/problem+json", cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
+    /// <summary>
+    /// ExceptionHandlingPath(오류 페이지)가 있으면 미들웨어가 처리기를 부르기 전에 Request.Path 를 그 경로로 바꾼다 —
+    /// 원래 경로는 IExceptionHandlerPathFeature 에서 읽는다.
+    /// </summary>
     private bool IsApiRequest(HttpContext context)
-        => context.Request.Path.StartsWithSegments(_options.ApiPathPrefix, StringComparison.OrdinalIgnoreCase)
-           || context.Request.Headers.Accept.Any(a => a?.Contains("application/json", StringComparison.OrdinalIgnoreCase) == true);
+    {
+        var path = context.Features.Get<IExceptionHandlerPathFeature>()?.Path is { } original ? new PathString(original) : context.Request.Path;
+        return path.StartsWithSegments(_options.ApiPathPrefix, StringComparison.OrdinalIgnoreCase)
+               || context.Request.Headers.Accept.Any(a => a?.Contains("application/json", StringComparison.OrdinalIgnoreCase) == true);
+    }
 }

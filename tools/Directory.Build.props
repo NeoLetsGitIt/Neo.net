@@ -1,0 +1,4 @@
+<Project>
+  <!-- 저장소 개발 도구 (코드 생성기 등). 프레임워크 패키지가 아니므로 IsPackable 은 프로젝트에서 따로 켠다 -->
+  <Import Project="$(MSBuildThisFileDirectory)..\build\Neo.Common.props" />
+</Project>

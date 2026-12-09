@@ -4,9 +4,10 @@ Neo.net 프레임워크는 이 저장소에서 개발합니다. 다른 저장소
 
 | 배포본 | 내용 | 받는 곳 |
 |---|---|---|
-| NuGet `Neo.*` (27개) | `src/Framework/<그룹>/*` 각 프로젝트 — 그룹(Core · Data · Business · Integration · Presentation · Identity · Testing)은 폴더 정리일 뿐 패키지 ID 는 `Neo.<이름>` 그대로 | `https://nuget.pkg.github.com/neoletsgitit/index.json` |
+| NuGet `Neo.*` (30개) | `src/Framework/<그룹>/*` 각 프로젝트 — 그룹(Core · Data · Business · Config · Integration · Presentation · Identity · Testing)은 폴더 정리일 뿐 패키지 ID 는 `Neo.<이름>` 그대로 | `https://nuget.pkg.github.com/neoletsgitit/index.json` |
 | npm `@neoletsgitit/client`, `i18n`, `ui`, `react`, `react-native` | `clients/packages/neo-client`, `neo-i18n`, `ui`, `neo-react`, `neo-react-native` (JS + 타입 선언) | `https://npm.pkg.github.com` |
 | NuGet `Neo.Templates` | `dotnet new neo-solution` (새 저장소), `dotnet new neo-service` (서비스) | NuGet 과 같은 피드 |
+| NuGet `Neo.CodeGen` (dotnet 도구 `neo-codegen`) | `tools/Neo.CodeGen` — 엔티티 정의 XML → DB 객체 · C# 코드 ([ENTITY_CODEGEN.md](ENTITY_CODEGEN.md)). neo-solution 의 `dotnet-tools.json` 에 같은 버전으로 들어 있다 | NuGet 과 같은 피드 |
 
 모든 배포본은 **같은 버전**으로 함께 나갑니다. 받는 저장소는 `Directory.Packages.props` 의 `NeoVersion` 하나만 보면 됩니다.
 
@@ -15,6 +16,7 @@ Neo.net 저장소                                      다른 저장소 (dotnet 
   src/Framework/** ──dotnet pack──▶ Neo.*  ─────────▶ <PackageReference Include="Neo.Web" />
   clients/packages ──pack-shared──▶ @neoletsgitit/* ─▶ "@neo/client": "npm:@neoletsgitit/client@^1.2.0"
   templates/*      ──dotnet pack──▶ Neo.Templates ──▶ dotnet new neo-solution / neo-service
+  tools/Neo.CodeGen ─dotnet pack──▶ Neo.CodeGen ───▶ dotnet tool restore → dotnet neo-codegen generate model/Orders
               framework-v1.2.0 태그 → publish-framework.yml → GitHub Packages
 ```
 
@@ -41,7 +43,7 @@ dotnet new install Neo.Templates          # 최신 버전 (특정 버전: Neo.Te
 dotnet new neo-solution -n Acme           # ./Acme 폴더에 새 저장소
 cd Acme
 git init
-./scripts/new-service.ps1 -Name Orders    # React 웹 (기본). -Web blazor|none, -Mobile expo
+./scripts/new-service.ps1 -Name Orders    # React 웹 (기본). -Web blazor|none, -Mobile expo, -Model (엔티티 모델 → 생성 코드, ENTITY_CODEGEN.md §11.4) [-Data ef (EF 저장소, §11.5)]
 dotnet build; dotnet test
 ```
 
@@ -55,7 +57,7 @@ dotnet build; dotnet test
 | `src/`·`tests/Directory.Build.props` | 공통 설정을 가져오는 파일 |
 | `nuget.config` | `Neo.*` 는 GitHub Packages, 나머지는 nuget.org (패키지 출처 고정) |
 | `clients/` | npm 워크스페이스 (`.npmrc` 가 `@neoletsgitit/*` 를 GitHub Packages 에서 받음) |
-| `scripts/new-service.ps1`, `scripts/update-neo.ps1` | 서비스 만들기, 프레임워크 버전 올리기 |
+| `scripts/new-service.ps1`, `scripts/add-migration.ps1`, `scripts/update-neo.ps1` | 서비스 만들기, 4개 엔진 EF 마이그레이션 추가, 프레임워크 버전 올리기 |
 | `docker-compose.yml`, `.env.example` | 로컬 인프라 (SQL Server, MariaDB, PostgreSQL, MySQL, Redis, RabbitMQ, Mailpit, MinIO, Azurite, Aspire 대시보드) |
 | `.github/workflows/ci.yml` | 빌드·테스트·취약점 검사, TS 클라이언트 검사 |
 | `.github/workflows/expo-release.yml` | Expo 앱 배포 (EAS Build → Submit, `expo-<앱>-v*` 태그) — Neo.net 저장소와 같은 파일 |
@@ -96,8 +98,9 @@ dotnet build; dotnet test        # 확인 후 커밋
 1. `Neo.Templates` 1.3.0 을 설치합니다.
 2. `NeoVersion` 을 바꿉니다.
 3. `clients/**/package.json` 의 별칭 버전을 바꿉니다.
-4. `build/`·`Directory.Build.props`·`dotnet-tools.json`·스크립트를 새 템플릿에서 다시 가져옵니다.
-5. `npm install` 을 실행합니다.
+4. `build/`·`Directory.Build.props`·`dotnet-tools.json`·스크립트를 새 템플릿에서 다시 가져옵니다 (생성기 `neo-codegen` 도 같은 버전이 됩니다).
+5. 엔티티 모델(`model/*/neo-codegen.json`)이 있으면 새 생성기로 다시 생성합니다.
+6. `npm install` 을 실행합니다.
 
 외부 패키지 버전(`build/Neo.Packages.props`)도 프레임워크와 함께 맞춰집니다. 메이저 버전(1.x → 2.x)을 올릴 때는 GitHub Release 의 변경 내역에서 깨지는 변경을 먼저 확인합니다.
 
@@ -127,12 +130,13 @@ git push origin framework-v1.2.0
 
 ```powershell
 ./scripts/pack-framework.ps1 -Version 1.2.0-local     # → artifacts/nuget/*.nupkg, artifacts/npm/*.tgz
-./scripts/test-consumer.ps1  -Version 1.2.0-local     # 임시 폴더에 neo-solution + 서비스 2개 → 빌드·테스트
+./scripts/test-consumer.ps1  -Version 1.2.0-local     # 임시 폴더에 neo-solution + 서비스 3개 (React+Expo · Blazor+모델(SP) · 모델(EF)) → 마이그레이션 도우미 → 빌드·테스트
 ```
 
 `test-consumer.ps1` 은 받는 쪽 사용 흐름을 그대로 재현합니다. 차이는 패키지를 GitHub Packages 대신 `artifacts/` 에서 가져온다는 점뿐입니다.
 - 받는 저장소의 `nuget.config` 는 `artifacts/nuget` 폴더를 가리키게 바꿉니다.
 - npm 은 `new-service.ps1 -LocalPackages artifacts` 로 `.tgz` 를 씁니다.
+- EF 서비스(Memos)에서는 배포본의 `scripts/add-migration.ps1` 도 돌려 봅니다: 바뀐 것이 없으면 막는지, 필드를 더하면 4개 엔진에 `AddColumn` 마이그레이션이 생기는지, `-Remove` 뒤 Migrations 폴더가 바이트 단위로 처음과 같은지 확인하고 모델을 되돌립니다.
 
 CI 의 `Framework packages` 작업이 PR 마다 이 시험을 실행합니다.
 
@@ -158,7 +162,7 @@ CI 의 `Framework packages` 작업이 PR 마다 이 시험을 실행합니다.
 | 파일 | 원본 |
 |---|---|
 | `templates/neo-solution/*` | 소비자 저장소에만 있는 파일 (README, nuget.config, .npmrc, CI, compose …) |
-| `build/Neo.Common.props`, `Directory.Packages.props`(→ `build/Neo.Packages.props`), `src`·`tests/Directory.Build.props`, `dotnet-tools.json`, `scripts/new-service.ps1`, `clients/{turbo,tsconfig.base,biome}.json`, `.github/workflows/expo-release.yml` | 이 저장소의 파일을 `pack-framework.ps1` 이 그대로 복사합니다. 두 저장소의 빌드 규칙이 같아집니다 |
+| `build/Neo.Common.props`, `Directory.Packages.props`(→ `build/Neo.Packages.props`), `src`·`tests/Directory.Build.props`, `dotnet-tools.json`, `scripts/new-service.ps1`, `scripts/add-migration.ps1`, `clients/{turbo,tsconfig.base,biome}.json`, `.github/workflows/expo-release.yml` | 이 저장소의 파일을 `pack-framework.ps1` 이 그대로 복사합니다. 두 저장소의 빌드 규칙이 같아집니다 |
 | `templates/neo-service/*` | 그대로 (`framework` 선택지로 소스/패키지 참조) |
 | `src/Framework/PACKAGE.md` | NuGet 패키지의 README |
 

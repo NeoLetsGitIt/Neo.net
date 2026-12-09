@@ -1,2 +1,6 @@
-h1:bdjVf1Zaxmt4fqSSzz/UB/QWjqf1qUGN3+oCbjvMWEo=
+h1:aY/zlPolajMu/ApfhayoqqJY1tdrcZL+MFx9Fq0uJfw=
 20261205000000_init.sql h1:5tugMrImhL1TgtPyZAJ9Oh60eRQz4JKipRpKiuCGwz8=
+20261208030001_codegen_comments.sql h1:1f1bxToXx1QD0Z5NywoGQw051Pe4eibYFGWg3i61yMc=
+20261208075748_utc_defaults.sql h1:4GA2EcLnogTpgIFk6L7JHEnDj1W5xuuzJTwGS6PfbCE=
+20261208084409_secret_type.sql h1:7a8GmYFmazVsQbh1+KMjzx21QdM3kvI6eQsLbU2A6UE=
+20261208100452_row_version.sql h1:ufj2pE0Q/dTspc9NCZk5/m3SzLvTynUXbzS0sXCavhM=

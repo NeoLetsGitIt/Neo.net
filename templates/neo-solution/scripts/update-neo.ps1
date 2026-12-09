@@ -10,9 +10,11 @@
       1) Neo.Templates 를 그 버전으로 설치한다 (새 서비스도 같은 버전 템플릿으로 만들어진다)
       2) Directory.Packages.props 의 NeoVersion 을 바꾼다 (NuGet Neo.*)
       3) clients/ 의 package.json 에서 @neo/* 별칭 버전을 바꾼다 (npm @<owner>/*)
-      4) 공통 빌드 설정(build/, src·tests Directory.Build.props, dotnet-tools.json, scripts/new-service.ps1)을
+      4) 공통 빌드 설정(build/, src·tests Directory.Build.props, dotnet-tools.json, scripts/new-service.ps1 · add-migration.ps1)을
          새 템플릿에서 다시 가져온다 — 외부 패키지 버전(build/Neo.Packages.props)이 프레임워크와 맞아야 하기 때문이다
-      5) npm install
+         (dotnet-tools.json 의 엔티티 코드 생성기 neo-codegen 도 같은 버전이 된다)
+      5) 엔티티 모델(model/*/neo-codegen.json)이 있으면 새 생성기로 다시 생성한다 (생성 코드가 새 프레임워크와 맞게)
+      6) npm install
     끝나면 dotnet build / dotnet test / git diff 로 확인하고 커밋한다.
     큰 버전(1.x → 2.x)은 Neo.net 저장소의 릴리스 노트에서 깨지는 변경을 먼저 확인한다.
 #>
@@ -66,13 +68,23 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) "neo-update-$([guid]::NewGuid().ToS
 try {
     Invoke-Native '공통 설정 가져오기' { dotnet new neo-solution -n NeoUpdate -o $temp --packageOwner $owner | Out-Null }
     foreach ($file in 'build/Neo.Common.props', 'build/Neo.Packages.props', 'src/Directory.Build.props',
-                      'tests/Directory.Build.props', 'dotnet-tools.json', 'scripts/new-service.ps1', 'scripts/update-neo.ps1') {
+                      'tests/Directory.Build.props', 'dotnet-tools.json', 'scripts/new-service.ps1', 'scripts/add-migration.ps1',
+                      'scripts/update-neo.ps1') {
         Copy-Item (Join-Path $temp $file) (Join-Path $root $file) -Force
     }
 }
 finally { Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue }
 
-# 5) npm
+# 5) 엔티티 모델 → 새 생성기로 다시 생성
+$models = @(Get-ChildItem model -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'neo-codegen.json') })
+if ($models) {
+    Invoke-Native 'dotnet tool restore' { dotnet tool restore }
+    foreach ($model in $models) {
+        Invoke-Native "엔티티 모델 다시 생성: model/$($model.Name)" { dotnet neo-codegen generate "model/$($model.Name)" }
+    }
+}
+
+# 6) npm
 if (Test-Path clients/package-lock.json) {
     Invoke-Native 'npm install' { Push-Location clients; try { npm install --no-audit --no-fund } finally { Pop-Location } }
 }

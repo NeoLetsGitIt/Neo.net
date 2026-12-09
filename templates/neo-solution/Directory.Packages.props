@@ -19,6 +19,9 @@
     <PackageVersion Include="Neo.App" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Blazor" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Business" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Config" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Config.Contracts" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Config.Web" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Core" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Data" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Data.EntityFramework" Version="$(NeoVersion)" />

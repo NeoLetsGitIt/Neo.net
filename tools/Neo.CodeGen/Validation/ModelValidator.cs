@@ -1,0 +1,513 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Neo.CodeGen.Model;
+
+namespace Neo.CodeGen.Validation;
+
+/// <summary>
+/// XSD 로는 잡을 수 없는 의미 검사 (이름 · id 중복, 참조, 타입 · 기본값 규칙, API 규칙, operationId 중복 …).
+/// </summary>
+public static partial class ModelValidator
+{
+    /// <summary>모든 도메인이 공통으로 쓰는 오류 코드 (0 성공, 1 예외, 2 잘못된 인자, 3 데이터 없음, 412 버전 불일치).</summary>
+    public static readonly IReadOnlyDictionary<int, ErrorKind?> CommonErrorCodes = new Dictionary<int, ErrorKind?>
+    {
+        [0] = null,
+        [1] = ErrorKind.Failure,
+        [2] = ErrorKind.Validation,
+        [3] = ErrorKind.NotFound,
+        [VersionMismatchCode] = ErrorKind.PreconditionFailed,
+    };
+
+    public const int MaxErrorCode = 999;   // SQLSTATE 는 접두어 2 글자 + 숫자 3 자리
+
+    /// <summary>동시성 토큰 불일치 (rowversion 필드가 있는 엔티티의 Update · Delete). HTTP 412 와 같은 수.</summary>
+    public const int VersionMismatchCode = 412;
+
+    [GeneratedRegex(@"\{([a-z][a-z0-9_]*)\}")]
+    private static partial Regex FieldPlaceholder();
+
+    [GeneratedRegex(@"\{([A-Za-z][A-Za-z0-9]*)\}")]
+    private static partial Regex RoutePlaceholder();
+
+    [GeneratedRegex(@"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")]
+    private static partial Regex MessageKey();
+
+    public static void Validate(EntityModel model, DiagnosticBag d)
+    {
+        var enums = new Dictionary<string, EnumDef>();
+        var entityNames = new Dictionary<string, EntityDef>();
+        var entityIds = new Dictionary<int, EntityDef>();
+        var tables = new Dictionary<string, EntityDef>(StringComparer.OrdinalIgnoreCase);
+        var dbObjects = new Dictionary<string, SourceLocation>(StringComparer.OrdinalIgnoreCase);
+        var operationIds = new Dictionary<string, SourceLocation>();
+        var procRefs = new Dictionary<string, SourceLocation>(StringComparer.OrdinalIgnoreCase);
+
+        // 모델 전체에서 이름이 겹치면 안 되는 것부터 모은다 (엔티티 검사에서 enum 참조를 풀어야 하므로)
+        foreach (var domain in model.Domains)
+        {
+            foreach (var e in domain.Enums)
+            {
+                if (!enums.TryAdd(e.Name, e))
+                    d.Error(Codes.DuplicateName, $"enum '{e.Name}' 이 이미 정의되어 있습니다 ({enums[e.Name].Location}).", e.Location);
+            }
+        }
+
+        foreach (var domain in model.Domains)
+        {
+            ValidateErrors(domain, d);
+            foreach (var e in domain.Enums) ValidateEnum(e, d);
+
+            foreach (var entity in domain.Entities)
+            {
+                if (!entityNames.TryAdd(entity.Name, entity))
+                    d.Error(Codes.DuplicateName, $"엔티티 '{entity.Name}' 이 이미 있습니다 ({entityNames[entity.Name].Location}).", entity.Location);
+                if (!entityIds.TryAdd(entity.Id, entity))
+                    d.Error(Codes.DuplicateId, $"엔티티 id {entity.Id} 를 '{entityIds[entity.Id].Name}' 이 이미 씁니다.", entity.Location);
+
+                var qualifiedTable = $"{domain.Schema}.{entity.TableName}";
+                if (!tables.TryAdd(qualifiedTable, entity) && !ReferenceEquals(tables[qualifiedTable], entity))
+                    d.Error(Codes.DuplicateName, $"테이블 '{qualifiedTable}' 을 '{tables[qualifiedTable].Name}' 이 이미 씁니다.", entity.Location);
+
+                ValidateEntity(domain, entity, enums, d);
+
+                // 이 엔티티가 만드는 DB 객체 이름 (제약 이름은 스키마 안에서 유일해야 한다)
+                AddDbObject($"{domain.Schema}.PK_{entity.TableName}", entity.Location);
+                foreach (var u in entity.Uniques) AddDbObject($"{domain.Schema}.{u.Name}", u.Location);
+                foreach (var c in entity.Checks) AddDbObject($"{domain.Schema}.{c.Name}", c.Location);
+                foreach (var r in entity.References) AddDbObject($"{domain.Schema}.{r.Name}", r.Location);
+                foreach (var i in entity.AllIndexes) AddDbObject($"{domain.Schema}.{entity.TableName}.{i.Name}", i.Location);   // 외래 키 자동 인덱스 포함
+                foreach (var op in entity.Crud?.Ops ?? new HashSet<CrudOp>())
+                    AddDbObject($"{domain.Schema}.{Naming.CrudProcedure(domain, entity, op)}", entity.Crud!.Location);
+                foreach (var u in entity.Uniques.Where(u => u.Lookup))
+                    AddDbObject($"{domain.Schema}.{Naming.LookupProcedure(domain, entity, u)}", u.Location);
+
+                foreach (var op in Naming.OperationIds(entity)) AddOperation(op, entity.Api!.Location);
+            }
+
+            foreach (var entity in domain.Entities)
+                ValidateReferences(model, domain, entity, d);
+            ValidateCascadePaths(domain, d);
+
+            foreach (var proc in domain.Procs)
+            {
+                if (!procRefs.TryAdd(proc.Ref, proc.Location))
+                    d.Error(Codes.DuplicateName, $"프로시저 '{proc.Ref}' 연결이 이미 있습니다 ({procRefs[proc.Ref]}).", proc.Location);
+                if (dbObjects.ContainsKey($"{domain.Schema}.{proc.Ref}"))
+                    d.Error(Codes.DuplicateDbObject, $"'{proc.Ref}' 는 생성되는 CRUD 프로시저 이름과 겹칩니다.", proc.Location);
+
+                ValidateProc(domain, proc, entityNames, d);
+                if (proc.ApiMethod is not null && proc.Name is not null) AddOperation(proc.Name, proc.Location);
+            }
+        }
+
+        void AddDbObject(string name, SourceLocation location)
+        {
+            if (!dbObjects.TryAdd(name, location))
+                d.Error(Codes.DuplicateDbObject, $"DB 객체 이름 '{name}' 이 겹칩니다 ({dbObjects[name]}).", location);
+        }
+
+        void AddOperation(string id, SourceLocation location)
+        {
+            if (!operationIds.TryAdd(id, location))
+                d.Error(Codes.DuplicateOperationId, $"operationId '{id}' 가 겹칩니다 ({operationIds[id]}). orval 훅 이름이 충돌합니다.", location);
+        }
+    }
+
+    private static void ValidateErrors(DomainDef domain, DiagnosticBag d)
+    {
+        var codes = new Dictionary<int, ErrorDef>();
+        foreach (var e in domain.Errors)
+        {
+            if (CommonErrorCodes.ContainsKey(e.Code))
+                d.Error(Codes.ErrorCodeRule, $"오류 코드 {e.Code} 는 공통 코드(0 ~ 3, 412)라 다시 정의할 수 없습니다.", e.Location);
+            else if (e.Code < 0 || e.Code > MaxErrorCode)
+                d.Error(Codes.ErrorCodeRule, $"오류 코드는 4 ~ {MaxErrorCode} 여야 합니다: {e.Code}", e.Location);
+
+            if (!codes.TryAdd(e.Code, e))
+                d.Error(Codes.ErrorCodeRule, $"오류 코드 {e.Code} 가 이미 정의되어 있습니다 ({codes[e.Code].Location}).", e.Location);
+
+            if (!MessageKey().IsMatch(e.Key))
+                d.Error(Codes.ErrorCodeRule, $"메시지 키는 '도메인.이름' 꼴의 소문자여야 합니다 (예: config.ambiguous_channel): '{e.Key}'", e.Location);
+        }
+    }
+
+    private static void ValidateEnum(EnumDef e, DiagnosticBag d)
+    {
+        if (e.BaseType.IntegerRange is not { } range)
+        {
+            d.Error(Codes.EnumRule, $"enum '{e.Name}' 의 기반 타입은 정수형(uint8 · int16 · int32 · int64)이어야 합니다: {e.BaseType}", e.Location);
+            return;
+        }
+
+        var names = new HashSet<string>();
+        var values = new Dictionary<long, string>();
+        foreach (var v in e.Values)
+        {
+            if (!names.Add(v.Name))
+                d.Error(Codes.DuplicateName, $"enum '{e.Name}' 에 값 이름 '{v.Name}' 이 두 번 있습니다.", v.Location);
+            if (!values.TryAdd(v.Value, v.Name))
+                d.Error(Codes.EnumRule, $"enum '{e.Name}' 의 값 {v.Value} 를 '{values[v.Value]}' 이 이미 씁니다.", v.Location);
+            if (v.Value < range.Min || v.Value > range.Max)
+                d.Error(Codes.EnumRule, $"enum '{e.Name}' 의 값 {v.Value} 가 {e.BaseType} 범위({range.Min} ~ {range.Max})를 벗어납니다.", v.Location);
+            if (e.Flags && v.Value != 0 && (v.Value & (v.Value - 1)) != 0)
+                d.Warning(Codes.EnumRule, $"flags enum '{e.Name}' 의 값 {v.Name}={v.Value} 가 2 의 거듭제곱이 아닙니다 (조합 값이라면 무시).", v.Location);
+        }
+    }
+
+    private static void ValidateEntity(DomainDef domain, EntityDef entity, Dictionary<string, EnumDef> enums, DiagnosticBag d)
+    {
+        var fieldNames = new HashSet<string>();
+        var fieldIds = new Dictionary<int, FieldDef>();
+        var csNames = new Dictionary<string, FieldDef>();
+        var apiNames = new Dictionary<string, FieldDef>();
+
+        foreach (var f in entity.Fields)
+        {
+            if (!fieldNames.Add(f.Name))
+                d.Error(Codes.DuplicateName, $"'{entity.Name}' 에 필드 '{f.Name}' 이 두 번 있습니다.", f.Location);
+            if (!fieldIds.TryAdd(f.Id, f))
+                d.Error(Codes.DuplicateId, $"'{entity.Name}' 의 필드 id {f.Id} 를 '{fieldIds[f.Id].Name}' 이 이미 씁니다.", f.Location);
+
+            var cs = Naming.CsName(f);
+            if (!csNames.TryAdd(cs, f))
+                d.Error(Codes.DuplicateName, $"'{entity.Name}' 의 C# 속성 이름 '{cs}' 이 '{csNames[cs].Name}' 과 겹칩니다.", f.Location);
+            if (f.Api != ApiAccess.None)
+            {
+                var api = Naming.ApiName(f);
+                if (!apiNames.TryAdd(api, f))
+                    d.Error(Codes.DuplicateName, $"'{entity.Name}' 의 API 이름 '{api}' 이 '{apiNames[api].Name}' 과 겹칩니다.", f.Location);
+            }
+
+            ValidateField(entity, f, enums, d);
+        }
+
+        foreach (var extra in entity.Fields.Where(f => f.IsRowVersion).Skip(1))
+            d.Error(Codes.RowVersionRule, $"'{entity.Name}' 에 rowversion 필드는 하나만 둘 수 있습니다 ('{extra.Name}').", extra.Location);
+
+        // 키 · identity
+        var keys = entity.KeyFields.ToList();
+        if (keys.Count == 0)
+            d.Error(Codes.KeyRule, $"'{entity.Name}' 에 key 필드가 없습니다.", entity.Location);
+        var identities = entity.Fields.Where(f => f.Identity).ToList();
+        if (identities.Count > 1)
+            d.Error(Codes.IdentityRule, $"'{entity.Name}' 에 identity 필드가 둘 이상입니다: {string.Join(", ", identities.Select(f => f.Name))}", identities[1].Location);
+
+        // 유니크 · 인덱스 · CHECK
+        foreach (var u in entity.Uniques)
+        {
+            CheckFieldRefs(entity, u.Fields, $"Unique '{u.Name}'", u.Location, d);
+            if (u.Fields.Distinct().Count() != u.Fields.Count)
+                d.Error(Codes.DuplicateName, $"Unique '{u.Name}' 에 같은 필드가 두 번 있습니다.", u.Location);
+            if (u.Fields.Select(entity.FindField).Any(f => f?.IsComputed == true))
+                d.Warning(Codes.ComputedRule, $"Unique '{u.Name}' 에 계산 컬럼이 있습니다 (엔진에 따라 저장 계산 컬럼이어야 합니다).", u.Location);
+        }
+
+        foreach (var i in entity.Indexes)
+        {
+            var columns = i.Columns.Select(c => c.Field).ToList();
+            CheckFieldRefs(entity, columns, $"Index '{i.Name}'", i.Location, d);
+            CheckFieldRefs(entity, i.Include, $"Index '{i.Name}' include", i.Location, d);
+            foreach (var dup in i.Include.Intersect(columns))
+                d.Error(Codes.UnknownField, $"Index '{i.Name}' 의 include 필드 '{dup}' 가 키 컬럼에도 있습니다.", i.Location);
+        }
+
+        foreach (var c in entity.Checks)
+        {
+            if (c.Expression.Generic is null && c.Expression.PerEngine.Count == 0)
+                d.Error(Codes.ComputedRule, $"Check '{c.Name}' 에 식이 없습니다.", c.Location);
+            CheckPlaceholders(entity, c.Expression, $"Check '{c.Name}'", c.Location, d);
+        }
+
+        // CRUD · 목록
+        var ops = entity.Crud?.Ops ?? new HashSet<CrudOp>();
+        if (ops.Contains(CrudOp.Update) && !entity.Fields.Any(f => !f.Key && f.Api.HasFlag(ApiAccess.Write)))
+            d.Warning(Codes.ApiRule, $"'{entity.Name}' 에 Update 가 있지만 쓸 수 있는(api=write) 필드가 없습니다.", entity.Crud!.Location);
+        if ((ops.Contains(CrudOp.Get) || ops.Contains(CrudOp.Update) || ops.Contains(CrudOp.Delete)) && keys.Count != 1)
+            d.Error(Codes.KeyRule, $"'{entity.Name}' 의 Get / Update / Delete 는 단일 컬럼 key 가 필요합니다 (지금 {keys.Count}개).", entity.Crud!.Location);
+
+        if (entity.List is { } list)
+        {
+            if (!ops.Contains(CrudOp.List))
+                d.Error(Codes.ListRule, $"'{entity.Name}' 에 <List> 가 있지만 Crud ops 에 List 가 없습니다.", list.Location);
+            CheckFieldRefs(entity, list.Search, "List search", list.Location, d);
+            CheckFieldRefs(entity, list.Sort.Select(s => s.Field).ToList(), "List sort", list.Location, d);
+            foreach (var name in list.Search)
+            {
+                if (entity.FindField(name) is { } f && !f.Type.IsText)
+                    d.Error(Codes.ListRule, $"List search 필드 '{name}' 는 문자열 타입이어야 합니다 ({f.Type}).", list.Location);
+            }
+        }
+
+        if (ops.Contains(CrudOp.List) && entity.Plural is null)
+            d.Error(Codes.ApiRule, $"'{entity.Name}' 에 List 가 있으면 plural 이 필요합니다 (SP · operationId 이름에 쓴다).", entity.Location);
+
+        // API
+        if (entity.Api is { Mode: not ApiMode.None } apiDef)
+        {
+            if (entity.Crud is null || ops.Count == 0)
+                d.Error(Codes.ApiRule, $"'{entity.Name}' 의 Api 에는 <Procedures><Crud> 가 필요합니다.", apiDef.Location);
+            if (apiDef.Route is null)
+                d.Error(Codes.ApiRule, $"'{entity.Name}' 의 Api 에 route 가 필요합니다.", apiDef.Location);
+            if (keys.Count != 1)
+                d.Error(Codes.KeyRule, $"'{entity.Name}' 의 API 는 단일 컬럼 key 엔티티만 만들 수 있습니다 (지금 {keys.Count}개).", apiDef.Location);
+            else if (keys[0].Type.Kind is not (TypeKind.Int16 or TypeKind.Int32 or TypeKind.Int64 or TypeKind.Guid or TypeKind.String))
+                d.Error(Codes.KeyRule, $"API 경로 키 '{keys[0].Name}' 의 타입 {keys[0].Type} 은 라우트에 쓸 수 없습니다 (int16 · int32 · int64 · guid · string).", apiDef.Location);
+            if (apiDef.Mode == ApiMode.Crud && !ops.Overlaps([CrudOp.Insert, CrudOp.Update, CrudOp.Delete]))
+                d.Warning(Codes.ApiRule, $"'{entity.Name}' 의 Api mode=crud 인데 Insert / Update / Delete 가 없습니다 (readonly 를 쓰세요).", apiDef.Location);
+        }
+    }
+
+    private static void ValidateField(EntityDef entity, FieldDef f, Dictionary<string, EnumDef> enums, DiagnosticBag d)
+    {
+        var where = $"'{entity.Name}.{f.Name}'";
+
+        if (f.Type.Kind == TypeKind.Enum && f.Type.EnumName is { } enumName && !enums.ContainsKey(enumName))
+            d.Error(Codes.UnknownEnum, $"{where} 의 enum '{enumName}' 이 정의되어 있지 않습니다.", f.Location);
+
+        if (f.Key && f.Nullable)
+            d.Error(Codes.KeyRule, $"{where} key 필드는 nullable 일 수 없습니다.", f.Location);
+        if (f.Key && f.Type.Length == LogicalType.Max)
+            d.Error(Codes.KeyRule, $"{where} key 필드에 (max) 타입은 쓸 수 없습니다.", f.Location);
+
+        if (f.Identity)
+        {
+            if (!f.Type.IsInteger)
+                d.Error(Codes.IdentityRule, $"{where} identity 는 정수형이어야 합니다 ({f.Type}).", f.Location);
+            if (f.Nullable)
+                d.Error(Codes.IdentityRule, $"{where} identity 는 nullable 일 수 없습니다.", f.Location);
+            if (f.Default is not null || f.DefaultValue is not null)
+                d.Error(Codes.IdentityRule, $"{where} identity 에는 기본값을 줄 수 없습니다.", f.Location);
+            if (f.Api.HasFlag(ApiAccess.Write))
+                d.Error(Codes.ApiRule, $"{where} identity 는 api=write 일 수 없습니다 (DB 가 값을 정한다).", f.Location);
+        }
+
+        if (f.Computed is { } computed)
+        {
+            if (f.Key || f.Identity)
+                d.Error(Codes.ComputedRule, $"{where} 계산 컬럼은 key / identity 일 수 없습니다.", f.Location);
+            if (f.Default is not null || f.DefaultValue is not null)
+                d.Error(Codes.ComputedRule, $"{where} 계산 컬럼에는 기본값을 줄 수 없습니다.", f.Location);
+            if (f.Api.HasFlag(ApiAccess.Write))
+                d.Error(Codes.ApiRule, $"{where} 계산 컬럼은 api=write 일 수 없습니다.", f.Location);
+            if (f.Collation is not null)
+                d.Error(Codes.CollationRule, $"{where} 계산 컬럼에는 collation 을 줄 수 없습니다.", f.Location);
+            CheckPlaceholders(entity, computed, where, f.Location, d);
+            if (computed.AllTexts().Any(t => FieldPlaceholder().Matches(t).Any(m => m.Groups[1].Value == f.Name)))
+                d.Error(Codes.ComputedRule, $"{where} 계산 컬럼이 자기 자신을 참조합니다.", f.Location);
+        }
+
+        if (f.IsRowVersion)
+        {
+            // DB 가 값을 정하고 Update 마다 바뀐다 — 다른 속성과 섞지 않는다
+            if (f.Key || f.Identity || f.Nullable || f.IsComputed)
+                d.Error(Codes.RowVersionRule, $"{where} rowversion 은 key · identity · nullable · 계산 컬럼일 수 없습니다.", f.Location);
+            if (f.Default is not null || f.DefaultValue is not null)
+                d.Error(Codes.RowVersionRule, $"{where} rowversion 에는 기본값을 줄 수 없습니다.", f.Location);
+            if (f.DbTypes.Count > 0)
+                d.Error(Codes.RowVersionRule, $"{where} rowversion 의 DB 타입은 바꿀 수 없습니다 (SQL Server ROWVERSION · 그 밖 BIGINT).", f.Location);
+            if (f.Api.HasFlag(ApiAccess.Write))
+                d.Error(Codes.ApiRule, $"{where} rowversion 은 api=write 일 수 없습니다 (요청에서는 If-Match 헤더로 받는다).", f.Location);
+        }
+
+        if (f.Default is not null && f.DefaultValue is not null)
+            d.Error(Codes.DefaultRule, $"{where} default 와 defaultValue 를 함께 쓸 수 없습니다.", f.Location);
+
+        if (f.Default is { } keyword)
+        {
+            var ok = keyword switch
+            {
+                DefaultKeyword.UtcNow => f.Type.Kind is TypeKind.DateTime or TypeKind.DateTimeOffset or TypeKind.Date,
+                DefaultKeyword.CurrentUser or DefaultKeyword.ClientHost => f.Type.Kind is TypeKind.String or TypeKind.SysName,
+                DefaultKeyword.NewId => f.Type.Kind == TypeKind.Guid,
+                _ => false,
+            };
+            if (!ok)
+                d.Error(Codes.DefaultRule, $"{where} 기본값 '{keyword}' 는 {f.Type} 타입에 쓸 수 없습니다.", f.Location);
+        }
+
+        if (f.DefaultValue is { } literal && DefaultValueError(f, literal, enums) is { } error)
+            d.Error(Codes.DefaultRule, $"{where} defaultValue '{literal}': {error}", f.Location);
+
+        if (f.Collation is not null && f.Type.Kind is not (TypeKind.String or TypeKind.SysName))
+            d.Error(Codes.CollationRule, $"{where} collation 은 문자열 타입에만 쓸 수 있습니다 ({f.Type}).", f.Location);
+    }
+
+    /// <summary>고정 기본값이 타입에 맞는지. 맞으면 null.</summary>
+    private static string? DefaultValueError(FieldDef f, string literal, Dictionary<string, EnumDef> enums)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        switch (f.Type.Kind)
+        {
+            case TypeKind.Bool:
+                return literal is "true" or "false" ? null : "bool 은 true / false 여야 합니다.";
+            case TypeKind.UInt8 or TypeKind.Int16 or TypeKind.Int32 or TypeKind.Int64:
+                var range = f.Type.IntegerRange!.Value;
+                return long.TryParse(literal, NumberStyles.AllowLeadingSign, inv, out var n) && n >= range.Min && n <= range.Max
+                    ? null : $"{f.Type} 범위의 정수여야 합니다.";
+            case TypeKind.Float32 or TypeKind.Float64 or TypeKind.Decimal:
+                return decimal.TryParse(literal, NumberStyles.Float, inv, out _) ? null : "숫자여야 합니다.";
+            case TypeKind.Guid:
+                return Guid.TryParse(literal, out _) ? null : "GUID 형식이어야 합니다.";
+            case TypeKind.Date or TypeKind.DateTime or TypeKind.DateTimeOffset:
+                return DateTimeOffset.TryParse(literal, inv, DateTimeStyles.None, out _) ? null : "날짜 · 시각 형식(ISO 8601)이어야 합니다.";
+            case TypeKind.String or TypeKind.SysName:
+                return f.Type.Length is > 0 and var len && literal.Length > len ? $"길이가 {len} 을 넘습니다." : null;
+            case TypeKind.Enum when f.Type.EnumName is { } name && enums.TryGetValue(name, out var e):
+                return e.Values.Any(v => v.Name == literal || v.Value.ToString(inv) == literal) ? null : $"enum '{name}' 의 값 이름이나 숫자여야 합니다.";
+            default:
+                return null;
+        }
+    }
+
+    private static void ValidateProc(DomainDef domain, ProcDef proc, Dictionary<string, EntityDef> entities, DiagnosticBag d)
+    {
+        var where = $"Proc '{proc.Ref}'";
+
+        if (proc.ApiMethod is not null && proc.Name is null)
+            d.Error(Codes.ProcRule, $"{where} 에 api 가 있으면 name(operationId) 이 필요합니다.", proc.Location);
+        if (proc.ApiMethod is null && proc.Binds.Count > 0)
+            d.Warning(Codes.ProcRule, $"{where} 에 api 가 없는데 Bind 가 있습니다 (엔드포인트를 만들지 않으면 쓰이지 않음).", proc.Location);
+
+        var binds = new HashSet<string>();
+        foreach (var b in proc.Binds)
+        {
+            if (!binds.Add(b.Param))
+                d.Error(Codes.DuplicateName, $"{where} 에 파라미터 '{b.Param}' Bind 가 두 번 있습니다.", b.Location);
+        }
+        // body Bind 가 여럿이면 요청 본문 하나(SetConfigValueRequest 등)의 속성들로 묶는다
+
+        // 경로의 {자리표시자} ↔ route Bind
+        if (proc.ApiPath is { } path)
+        {
+            var placeholders = RoutePlaceholder().Matches(path).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var b in proc.Binds.Where(b => b.From == BindSource.Route && !placeholders.Contains(b.Param)))
+                d.Error(Codes.ProcRule, $"{where} route Bind '{b.Param}' 가 경로 '{path}' 에 없습니다 (예: {{{char.ToLowerInvariant(b.Param[0])}{b.Param[1..]}}}).", b.Location);
+            foreach (var p in placeholders.Where(p => !proc.Binds.Any(b => b.From == BindSource.Route && string.Equals(b.Param, p, StringComparison.OrdinalIgnoreCase))))
+                d.Error(Codes.ProcRule, $"{where} 경로 자리표시자 '{{{p}}}' 에 맞는 route Bind 가 없습니다.", proc.Location);
+        }
+
+        if (proc.Result is { } result)
+        {
+            if (result.Entity is not null && (result.Columns.Count > 0 || result.Name is not null))
+                d.Error(Codes.ProcRule, $"{where} Result 에 entity 와 Column · name 을 함께 쓸 수 없습니다.", result.Location);
+            if (result.Entity is null && result.Columns.Count == 0)
+                d.Error(Codes.ProcRule, $"{where} Result 에는 entity 나 Column 이 필요합니다 (OUTPUT 결과는 Result 없이 자동).", result.Location);
+            if (result.Entity is { } entity)
+            {
+                if (!entities.TryGetValue(entity, out var e))
+                    d.Error(Codes.ProcRule, $"{where} Result entity '{entity}' 가 없습니다.", result.Location);
+                else if (e.KeyFields.Count() != 1 || e.Crud is null || e.Crud.Ops.Count == 0)
+                    d.Error(Codes.ProcRule, $"{where} Result entity '{entity}' 는 CRUD 를 만드는 엔티티(단일 PK)여야 합니다 (그 Dto · 매퍼를 쓴다).", result.Location);
+            }
+            var columns = new HashSet<string>();
+            foreach (var c in result.Columns.Where(c => !columns.Add(c.Name)))
+                d.Error(Codes.DuplicateName, $"{where} Result 열 '{c.Name}' 이 두 번 있습니다.", c.Location);
+            foreach (var c in result.Columns.Where(c => c.Type.Kind == TypeKind.Enum && !domain.Enums.Any(x => x.Name == c.Type.EnumName)))
+                d.Error(Codes.UnknownEnum, $"{where} Result 열 '{c.Name}' 의 enum '{c.Type.EnumName}' 이 없습니다.", c.Location);
+        }
+
+        var domainCodes = domain.Errors.Select(e => e.Code).ToHashSet();
+        foreach (var code in proc.Returns.Where(c => !CommonErrorCodes.ContainsKey(c) && !domainCodes.Contains(c)))
+            d.Error(Codes.ErrorCodeRule, $"{where} Returns 의 코드 {code} 가 공통 코드(0 ~ 3, 412)도, 도메인 '{domain.Name}' 의 Error 도 아닙니다.", proc.Location);
+
+        var engines = new HashSet<Engine>();
+        foreach (var x in proc.Engines.Where(x => !engines.Add(x.Engine)))
+            d.Error(Codes.DuplicateName, $"{where} 에 Engine '{x.Engine}' 이 두 번 있습니다.", x.Location);
+    }
+
+    /// <summary>외래 키 (docs/ENTITY_CODEGEN.md §3.3): 같은 도메인 엔티티의 키를 같은 타입 · 같은 개수로 가리킨다.</summary>
+    private static void ValidateReferences(EntityModel model, DomainDef domain, EntityDef entity, DiagnosticBag d)
+    {
+        foreach (var r in entity.References)
+        {
+            var where = $"{entity.Name} 의 Reference '{r.Name}'";
+            CheckFieldRefs(entity, r.Fields, $"Reference '{r.Name}'", r.Location, d);
+            if (r.Fields.Distinct().Count() != r.Fields.Count)
+                d.Error(Codes.DuplicateName, $"{where} 에 같은 필드가 두 번 있습니다.", r.Location);
+
+            var target = domain.Entities.FirstOrDefault(e => e.Name == r.Entity);
+            if (target is null)
+            {
+                var elsewhere = model.Domains.FirstOrDefault(x => x != domain && x.Entities.Any(e => e.Name == r.Entity));
+                d.Error(Codes.ReferenceRule, elsewhere is null
+                    ? $"{where}: 엔티티 '{r.Entity}' 이(가) 없습니다."
+                    : $"{where}: '{r.Entity}' 는 다른 도메인('{elsewhere.Name}')의 엔티티입니다 — 외래 키는 같은 도메인 안에서만 씁니다.", r.Location);
+                continue;
+            }
+
+            var keys = target.KeyFields.ToList();
+            if (keys.Count != r.Fields.Count)
+            {
+                d.Error(Codes.ReferenceRule, $"{where}: '{target.Name}' 의 키는 {keys.Count}개({string.Join(", ", keys.Select(k => k.Name))})인데 필드가 {r.Fields.Count}개입니다.", r.Location);
+                continue;
+            }
+
+            for (var i = 0; i < keys.Count; i++)
+            {
+                if (entity.FindField(r.Fields[i]) is not { } field) continue;
+                if (field.IsComputed || field.IsRowVersion)
+                    d.Error(Codes.ReferenceRule, $"{where}: '{field.Name}' 은(는) 계산 컬럼 · rowversion 이라 외래 키가 될 수 없습니다.", r.Location);
+                else if (field.Type != keys[i].Type)
+                    d.Error(Codes.ReferenceRule, $"{where}: '{field.Name}' ({field.Type}) 과 '{target.Name}.{keys[i].Name}' ({keys[i].Type}) 의 타입이 다릅니다.", r.Location);
+                if (r.OnDelete == ReferenceAction.SetNull && (!field.Nullable || field.Key))
+                    d.Error(Codes.ReferenceRule, $"{where}: onDelete=\"setNull\" 이면 '{field.Name}' 이(가) nullable 이고 key 가 아니어야 합니다.", r.Location);
+            }
+
+            // SQL Server 는 자기 참조 외래 키에 CASCADE / SET NULL 을 허용하지 않는다 (순환 경로, 오류 1785)
+            if (target == entity && r.OnDelete != ReferenceAction.Restrict)
+                d.Error(Codes.ReferenceRule, $"{where}: 자기 참조 외래 키는 onDelete=\"restrict\" 만 쓸 수 있습니다 (SQL Server 순환 경로 제한). 하위 행은 서비스 훅에서 지우세요.", r.Location);
+        }
+    }
+
+    /// <summary>
+    /// SQL Server 는 한 테이블에서 다른 테이블로 가는 CASCADE · SET NULL 경로가 둘 이상이거나 순환이면 외래 키를 거부한다 (오류 1785).
+    /// 다른 엔진은 허용하지만 4개 엔진이 같은 정의를 쓰므로 여기서 막는다.
+    /// </summary>
+    private static void ValidateCascadePaths(DomainDef domain, DiagnosticBag d)
+    {
+        var edges = domain.Entities
+            .SelectMany(e => e.References.Where(r => r.OnDelete != ReferenceAction.Restrict && r.Entity != e.Name).Select(r => (Parent: r.Entity, Child: e.Name, Reference: r)))
+            .ToList();
+        if (edges.Count == 0) return;
+
+        var reported = new HashSet<string>();
+        foreach (var start in edges.Select(x => x.Parent).Distinct())
+        {
+            var paths = new Dictionary<string, int>();
+            Walk(start, [start]);
+
+            void Walk(string node, HashSet<string> onPath)
+            {
+                foreach (var edge in edges.Where(x => x.Parent == node))
+                {
+                    if (onPath.Contains(edge.Child))
+                    {
+                        if (reported.Add($"cycle:{edge.Reference.Name}"))
+                            d.Error(Codes.ReferenceRule, $"Reference '{edge.Reference.Name}': CASCADE · SET NULL 외래 키가 순환합니다 ({start} → … → {edge.Child}). 하나를 onDelete=\"restrict\" 로 바꾸세요.", edge.Reference.Location);
+                        continue;
+                    }
+                    paths[edge.Child] = paths.GetValueOrDefault(edge.Child) + 1;
+                    if (paths[edge.Child] == 2 && reported.Add($"{start}>{edge.Child}"))
+                        d.Error(Codes.ReferenceRule, $"Reference '{edge.Reference.Name}': '{start}' 를 지울 때 '{edge.Child}' 로 가는 CASCADE · SET NULL 경로가 둘 이상입니다 (SQL Server 오류 1785). 하나를 onDelete=\"restrict\" 로 바꾸세요.", edge.Reference.Location);
+                    Walk(edge.Child, [.. onPath, edge.Child]);
+                }
+            }
+        }
+    }
+
+    private static void CheckFieldRefs(EntityDef entity, IReadOnlyList<string> names, string what, SourceLocation location, DiagnosticBag d)
+    {
+        foreach (var name in names.Where(n => entity.FindField(n) is null))
+            d.Error(Codes.UnknownField, $"{what} 의 필드 '{name}' 이(가) '{entity.Name}' 에 없습니다.", location);
+    }
+
+    private static void CheckPlaceholders(EntityDef entity, ExpressionDef expression, string what, SourceLocation location, DiagnosticBag d)
+    {
+        foreach (var name in expression.AllTexts().SelectMany(t => FieldPlaceholder().Matches(t)).Select(m => m.Groups[1].Value).Distinct())
+        {
+            if (entity.FindField(name) is null)
+                d.Error(Codes.UnknownField, $"{what} 식의 {{{name}}} 이(가) '{entity.Name}' 의 필드가 아닙니다.", location);
+        }
+    }
+}

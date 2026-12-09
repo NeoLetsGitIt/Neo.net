@@ -11,6 +11,9 @@ public enum ErrorType
     Conflict = 3,
     Unauthorized = 4,
     Forbidden = 5,
+
+    /// <summary>전제 조건 실패 — 동시성 토큰(If-Match · 행 버전)이 현재 값과 다르다. HTTP 412.</summary>
+    PreconditionFailed = 6,
 }
 
 /// <summary>
@@ -35,4 +38,7 @@ public sealed record Error(string Code, string Message, ErrorType Type = ErrorTy
     public static Error Unauthorized(string? message = null) => new("unauthorized", message ?? NeoText.Get("neo.error.unauthorized"), ErrorType.Unauthorized);
 
     public static Error Forbidden(string? message = null) => new("forbidden", message ?? NeoText.Get("neo.error.forbidden"), ErrorType.Forbidden);
+
+    /// <summary>다른 사람이 먼저 바꿨다 (행 버전 불일치). 다시 읽고 시도한다.</summary>
+    public static Error VersionMismatch(string? message = null) => new("version_mismatch", message ?? NeoText.Get("neo.error.version_mismatch"), ErrorType.PreconditionFailed);
 }

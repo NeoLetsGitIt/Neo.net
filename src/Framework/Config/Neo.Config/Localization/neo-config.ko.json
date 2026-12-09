@@ -1,0 +1,4 @@
+{
+  "config.type_mismatch": "값이 설정 노드의 타입과 맞지 않습니다.",
+  "config.ambiguous_channel": "같은 경로가 여러 채널에 있습니다. channel 을 지정하세요."
+}

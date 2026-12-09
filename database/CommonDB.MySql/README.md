@@ -1,28 +1,29 @@
 # CommonDB.MySql
 
 `CommonDB` (SQL Server) 의 **Config** 객체를 MySQL 8.4 로 옮긴 예제.
-구조와 작업 흐름은 [CommonDB.PostgreSQL](../CommonDB.PostgreSQL/README.md) 과 같다 — **Atlas 는 테이블 변경 스크립트 생성, DbUp 은 실행**.
+구조와 작업 흐름은 [CommonDB.PostgreSQL](../CommonDB.PostgreSQL/README.md) 과 같다 — **테이블 · CRUD 프로시저는 엔티티 XML 에서 생성, Atlas 는 테이블 변경 스크립트 생성, DbUp 은 실행**.
 
 ```
-schema/         테이블 최종 모습 (Atlas 비교 기준)
-migrations/     테이블 변경 스크립트 (Atlas 생성) + atlas.sum   → DbUp 1단계, 한 번만 (schemaversions)
-programmable/   DROP + CREATE PROCEDURE/FUNCTION              → DbUp 2단계, 매번 전부
+schema/*.g.sql        테이블 최종 모습 — 생성기 출력 (Atlas 비교 기준)
+migrations/           테이블 변경 스크립트 (Atlas 생성, 이름 변경은 생성기의 *_neo_rename.sql) + atlas.sum   → DbUp 1단계, 한 번만 (schemaversions)
+programmable/*.sql    손으로 쓴 DROP + CREATE PROCEDURE/FUNCTION     → DbUp 2단계, 매번 전부
+programmable/*.g.sql  생성 CRUD 프로시저 (CALL usp_config_get_server(…)) → 같은 2단계
 test/config_smoke.sql
 ```
 
+생성 프로시저는 기본값이 없어 모든 입력을 순서대로 받는다 (인자가 없으면 NULL — 기본값이 있는 열은 `COALESCE`). 결과는 행, 오류는 `SIGNAL SQLSTATE 'CF00n'` (`MYSQL_ERRNO 5000n`).
+경로 열(`full_key` · `parent_key` · `config_path`)의 `VARCHAR(500)` 등 MySQL 만의 타입은 엔티티 XML 의 `<DbType engine="mysql">` 로 적는다.
+
 ```powershell
-$env:ATLAS_DEV_URL = "mysql://root:<pw>@localhost:3306/atlas_dev"     # 비교 전용 빈 스키마
-atlas migrate hash --env dev
-atlas migrate diff add_xxx --env dev
+./database/scripts/verify.ps1 -Engine MySql                          # 배포 + 스모크 (기본 DB: commondb_verify)
+./database/scripts/verify.ps1 -Engine MySql -SchemaCheck -Test       # + migrations/ ≡ schema/ (Atlas) + 엔드포인트 통합 테스트
+./database/scripts/verify.ps1 -Engine MySql -NewMigration add_xxx    # schema/ 와의 차이 → migrations/ 에 새 파일
+./database/scripts/verify.ps1 -Engine MySql -Database commondb -ListOnly
 dotnet run -- "Server=localhost;Port=3306;Database=commondb;Uid=root;Pwd=<pw>;AllowPublicKeyRetrieval=true;SslMode=None" --list
 ```
 
-배포 + 스모크 테스트를 한 번에 (저장소 루트에서 — 비밀번호는 `client.cnf` 에서 읽고 출력하지 않는다. 실패하면 종료 코드 1):
-
-```powershell
-./database/scripts/verify.ps1 -Engine MySql                       # 기본 DB: commondb_verify
-./database/scripts/verify.ps1 -Engine MySql -Database commondb -ListOnly
-```
+저장소 루트에서 실행한다 — 비밀번호는 `client.cnf` 에서 읽고 출력하지 않는다 (Atlas · 테스트에는 환경 변수로 넘긴다). 실패하면 종료 코드 1.
+`migrations/20261208030001_codegen_comments.sql` 은 생성 schema/ 로 바꿀 때의 차이 (COMMENT) 다.
 
 ## 객체
 
@@ -63,7 +64,7 @@ dotnet run -- "Server=localhost;Port=3306;Database=commondb;Uid=root;Pwd=<pw>;Al
 |---|---|
 | MySQL 8.4.9 (ZIP, 서비스 아님) | `%LOCALAPPDATA%\Programs\mysql84`, 설정 `my.ini`, 127.0.0.1:3306 |
 | root 비밀번호 | `%LOCALAPPDATA%\Programs\mysql84\client.cnf` (`mysql --defaults-extra-file=...`) |
-| DB | `commondb_verify` (배포·테스트), `atlas_dev` (Atlas 비교 전용) |
+| DB | `commondb_verify` (배포·스모크), `commondb_verify_atlas_dev` (Atlas 비교 — verify.ps1 이 만들고 지운다), `neo_it_config_*` (통합 테스트) |
 
 ```powershell
 Start-Process "$env:LOCALAPPDATA\Programs\mysql84\mysql-8.4.9-winx64\bin\mysqld.exe" -ArgumentList "--defaults-file=`"$env:LOCALAPPDATA\Programs\mysql84\my.ini`"" -WindowStyle Hidden

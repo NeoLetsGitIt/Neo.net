@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Neo.Data.Procedures;
 using MySqlConnector;
 using Neo.Data.EntityFramework;
 using Neo.Data.Sql;
@@ -30,10 +32,13 @@ public static class MariaDbServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Dapper 용 MariaDB 연결만 등록한다 (추가 DB 연결 시 name 지정).</summary>
+    /// <summary>Dapper · 저장 프로시저 기술자(IProcedureExecutor) 용 MariaDB 연결만 등록한다 (추가 DB 연결 시 name 지정).</summary>
     public static IServiceCollection AddNeoMariaDbConnection(
         this IServiceCollection services,
         string connectionString,
         string name = DbConnectionNames.Default)
-        => services.AddNeoDbConnection(name, DbProvider.MariaDb, connectionString, cs => new MySqlConnection(cs));
+    {
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IProcedureDialect, MariaDbProcedureDialect>());
+        return services.AddNeoDbConnection(name, DbProvider.MariaDb, connectionString, cs => new MySqlConnection(cs));
+    }
 }

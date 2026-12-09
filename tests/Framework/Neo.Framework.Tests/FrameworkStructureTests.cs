@@ -18,6 +18,7 @@ public sealed partial class FrameworkStructureTests
         ["Integration"] = ["Core", "Integration"],
         ["Presentation"] = ["Core", "Data", "Integration", "Presentation"],
         ["Identity"] = ["Core", "Data", "Integration", "Presentation", "Identity"],
+        ["Config"] = ["Core", "Data", "Presentation", "Config"],
         ["Testing"] = ["Core", "Data", "Business", "Testing"],
     };
 

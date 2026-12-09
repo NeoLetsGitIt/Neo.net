@@ -1,0 +1,16 @@
+{
+  // 출력 위치 (docs/ENTITY_CODEGEN.md §11.2). outputs 는 root 기준, root 는 이 파일 기준 상대 경로
+  "layout": "package",
+  "namespace": "Neo.Config",
+  "root": "../../..",
+  "outputs": {
+    "contracts": "src/Framework/Config/Neo.Config.Contracts/Generated",
+    "core": "src/Framework/Config/Neo.Config/Generated",
+    "web": "src/Framework/Config/Neo.Config.Web/Generated",
+    "sqlserver": "database/CommonDB.SQLServer/Config/Generated",
+    "sqlserverProject": "database/CommonDB.SQLServer/CommonDB.SQLServer.sqlproj",
+    "postgresql": "database/CommonDB.PostgreSQL",
+    "mysql": "database/CommonDB.MySql",
+    "mariadb": "database/CommonDB.MariaDB"
+  }
+}

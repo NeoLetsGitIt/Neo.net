@@ -1,0 +1,4 @@
+{
+  "config.type_mismatch": "The value does not match the type of the config node.",
+  "config.ambiguous_channel": "The path exists in more than one channel. Specify a channel."
+}

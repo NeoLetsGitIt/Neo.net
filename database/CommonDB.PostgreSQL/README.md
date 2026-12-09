@@ -1,14 +1,15 @@
 # CommonDB.PostgreSQL
 
 `CommonDB` (SQL Server, SSDT) 의 **Config** 객체를 PostgreSQL 로 옮긴 예제.
-**Atlas 는 테이블 변경 스크립트를 만들기만 하고, 실행과 함수 관리는 DbUp** 이 맡는다.
+**테이블과 CRUD 함수는 엔티티 XML 에서 생성**하고 (`model/CommonDB/Config`, docs/ENTITY_CODEGEN.md), **Atlas 는 테이블 변경 스크립트를 만들기만 하고, 실행과 함수 관리는 DbUp** 이 맡는다.
 
 ```
 CommonDB.PostgreSQL/
   atlas.hcl                    Atlas 설정 (env "dev")
-  schema/                      원하는 최종 테이블 정의 — Atlas 비교 기준 (테이블·인덱스·COMMENT 만)
-  migrations/                  테이블 변경 스크립트 (Atlas 생성) + atlas.sum   → DbUp 1단계, 한 번만
-  programmable/                CREATE OR REPLACE FUNCTION (손으로 관리)       → DbUp 2단계, 매번 전부
+  schema/*.g.sql               원하는 최종 테이블 정의 — 생성기 출력, Atlas 비교 기준 (테이블·제약·인덱스·COMMENT)
+  migrations/                  테이블 변경 스크립트 (Atlas 생성, 이름 변경은 생성기의 *_neo_rename.sql) + atlas.sum   → DbUp 1단계, 한 번만
+  programmable/*.sql           손으로 쓴 함수 (010~150)                         → DbUp 2단계, 매번 전부 (이름 순서)
+  programmable/*.g.sql         생성 CRUD 함수 (usp_config_get_server …)         → 같은 2단계, 손으로 쓴 함수 뒤
   test/config_smoke.sql        동작 확인 (트랜잭션 안에서 실행 후 ROLLBACK)
   Program.cs / *.csproj        DbUp 실행기
 ```
@@ -17,26 +18,26 @@ CommonDB.PostgreSQL/
 
 | 바꾸는 것 | 할 일 |
 |---|---|
-| 테이블·인덱스 | `schema/*.sql` 수정 → `atlas migrate diff <이름> --env dev` → 생성된 파일 검토 → 커밋 |
-| 함수 | `programmable/*.sql` 수정 → 커밋 (배포 때 자동 반영) |
+| 테이블·인덱스·CRUD | 엔티티 XML 수정 → `dotnet neo-codegen generate model/CommonDB/Config` → `verify.ps1 -NewMigration <이름>` → 생성된 마이그레이션 검토 → 커밋 |
+| 필드 · 테이블 이름 변경 | 엔티티 XML 에서 이름만 바꾼다 (id 그대로) → `generate` 가 `migrations/<시각>_neo_rename.sql` (RENAME — 데이터 보존) + `atlas.sum` 을 만든다 → 검토 → 커밋 (docs/ENTITY_CODEGEN.md §10.1) |
+| 손으로 쓴 함수 | `programmable/*.sql` 수정 → 커밋 (배포 때 자동 반영) |
 | 배포 | `dotnet run -- "<연결 문자열>"` (먼저 `--list` 로 확인) |
 
-```powershell
-$env:ATLAS_DEV_URL = "postgres://postgres:<pw>@localhost:5432/atlas_dev?sslmode=disable&search_path=public"   # 비교 전용 빈 DB
-atlas migrate hash --env dev            # 처음 한 번 (손으로 만든 기준선의 atlas.sum 생성)
-atlas migrate diff add_xxx --env dev    # schema/ 변경 → migrations/ 에 새 파일
-dotnet run -- "Host=localhost;Database=commondb;Username=postgres;Password=<pw>" --list
-dotnet run -- "Host=localhost;Database=commondb;Username=postgres;Password=<pw>"
-```
+`*.g.sql` 은 생성기 소유다 — 직접 고치지 않는다 (`generate --check` 가 CI 에서 어긋남을 잡는다). 생성 함수의 규칙 (docs/ENTITY_CODEGEN.md §9):
+`SELECT * FROM usp_…(p_x => …)` 로 부르고, 결과는 행 (단건 조회 · 수정은 없으면 0행, 목록은 `total_count` 열), 삭제할 대상이 없거나 인자가 잘못되면 `RAISE … ERRCODE 'CF003' / 'CF002'`.
 
-배포 + 스모크 테스트를 한 번에 (저장소 루트에서 — 비밀번호는 `%APPDATA%\postgresql\pgpass.conf` 에서 읽고 출력하지 않는다. 실패하면 종료 코드 1):
+배포 · 스모크 · 검사를 한 번에 (저장소 루트에서 — 비밀번호는 `PGPASSWORD` 또는 `%APPDATA%\postgresql\pgpass.conf` 에서 읽고 출력하지 않는다. Atlas · 테스트에는 환경 변수로 넘긴다. 실패하면 종료 코드 1):
 
 ```powershell
-./database/scripts/verify.ps1 -Engine PostgreSql                       # 기본 DB: commondb_verify
+./database/scripts/verify.ps1 -Engine PostgreSql                          # 배포 + 스모크 (기본 DB: commondb_verify)
+./database/scripts/verify.ps1 -Engine PostgreSql -SchemaCheck -Test       # + migrations/ ≡ schema/ (Atlas) + 엔드포인트 통합 테스트
+./database/scripts/verify.ps1 -Engine PostgreSql -NewMigration add_xxx    # schema/ 와의 차이 → migrations/<시각>_add_xxx.sql (+ atlas.sum)
 ./database/scripts/verify.ps1 -Engine PostgreSql -Database commondb -ListOnly
 ```
 
-`migrations/20261204000000_init.sql` 은 손으로 만든 기준선이다 (`atlas migrate diff` 로 schema/ 와 일치 확인함).
+`-SchemaCheck` · `-NewMigration` 은 비교용 빈 DB(`<Database>_atlas_dev`)를 만들고 끝나면 지운다. Atlas 를 직접 쓰려면 `ATLAS_DEV_URL` 을 설정하고 `atlas migrate diff <이름> --env dev`.
+
+`migrations/20261204000000_init.sql` 은 손으로 만든 기준선, `20261208025759_codegen_checks_comments.sql` 은 생성 schema/ 로 바꿀 때의 차이 (uint8 범위 CHECK · COMMENT) 다.
 
 > `atlas migrate lint` 는 v0.38 부터 Atlas Pro(`atlas login`) 전용이다. 무료 버전에서는 diff 결과를 직접 검토한다 (DROP / 타입 변경 주의).
 
@@ -98,13 +99,21 @@ PostgreSQL 함수는 RETURN 코드 대신 예외로 알린다. 오류가 나면 
 
 | 항목 | 위치 |
 |---|---|
-| PostgreSQL 17.12 (설치 관리자 없이 ZIP, 서비스 아님) | `%LOCALAPPDATA%\Programs\pg17\pgsql\bin`, 데이터 `...\pg17\data`, 포트 5432 (localhost 만) |
+| PostgreSQL 17.12 (설치 관리자 없이 ZIP, 서비스 아님) | `%LOCALAPPDATA%\Programs\pg17\pgsql\bin`, 데이터 `...\pg17\data`, 포트 5432 (localhost 만) — 같은 PC 에 서비스가 5432 를 쓰면 5433 으로 띄우고 `$env:PGPORT = "5433"` (verify.ps1 · psql 이 읽는다) |
 | postgres 비밀번호 | `%APPDATA%\postgresql\pgpass.conf` (psql·Npgsql 이 자동으로 읽음 → 연결 문자열에 Password 불필요) |
-| DB | `commondb_verify` (배포·테스트), `atlas_dev` (Atlas 비교 전용) |
+| DB | `commondb_verify` (배포·스모크), `commondb_verify_atlas_dev` (Atlas 비교 — verify.ps1 이 만들고 지운다), `neo_it_config_*` (통합 테스트 — 테스트가 만들고 지운다) |
 | Atlas | `%LOCALAPPDATA%\Programs\atlas\atlas.exe` |
 
 PC 를 다시 켜면 서버를 직접 시작한다:
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\pg17\pgsql\bin\pg_ctl.exe" -D "$env:LOCALAPPDATA\Programs\pg17\data" -l "$env:LOCALAPPDATA\Programs\pg17\server.log" -o "-c listen_addresses=localhost" start
+```
+
+5432 를 다른 PostgreSQL 서비스가 쓰고 있으면 5433 으로 띄운다 (pgpass.conf 에 `localhost:5433:*:postgres:…` 줄이 있어야 한다). 셸을 닫아도 서버가 남도록 `Start-Process` 로 띄운다:
+
+```powershell
+$pg = "$env:LOCALAPPDATA\Programs\pg17"
+Start-Process "$pg\pgsql\bin\pg_ctl.exe" -ArgumentList "-D `"$pg\data`" -l `"$pg\server.log`" -o `"-c listen_addresses=localhost -p 5433`" start" -WindowStyle Hidden
+$env:PGPORT = "5433"
 ```

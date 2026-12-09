@@ -23,7 +23,8 @@ BEGIN
   INSERT INTO config_server AS s (server_type, host_name, server_no)
   VALUES (p_server_type, p_host_name, p_server_no)
   ON CONFLICT (host_name, server_type)
-  DO UPDATE SET server_no = coalesce(EXCLUDED.server_no, s.server_no)
+  DO UPDATE SET server_no   = coalesce(EXCLUDED.server_no, s.server_no),
+                row_version = s.row_version + CASE WHEN coalesce(EXCLUDED.server_no, s.server_no) IS DISTINCT FROM s.server_no THEN 1 ELSE 0 END   -- 바뀔 때만 동시성 토큰을 올린다
   RETURNING s.config_server_id INTO v_id;
 
   RETURN v_id;

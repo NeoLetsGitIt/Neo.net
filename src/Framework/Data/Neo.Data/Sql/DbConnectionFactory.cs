@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Neo.Data.Procedures;
 
 namespace Neo.Data.Sql;
 
@@ -63,6 +64,7 @@ public static class DbConnectionServiceCollectionExtensions
         services.AddSingleton(new DbConnectionRegistration(name, provider, connectionString, factory));
         services.TryAddSingleton<IDbConnectionFactory, DbConnectionFactory>();
         services.TryAddScoped<ISqlExecutor, DapperSqlExecutor>();
+        services.TryAddScoped<IProcedureExecutor, ProcedureExecutor>();   // 저장 프로시저 기술자 실행 (dialect 는 공급자 패키지가 등록)
         return services;
     }
 }

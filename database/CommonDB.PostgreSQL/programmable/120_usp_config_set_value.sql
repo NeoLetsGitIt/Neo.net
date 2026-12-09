@@ -5,14 +5,19 @@
 --   null 노드는 값 모양으로 타입을 정한다 (JSON 리터럴이면 그 타입, 아니면 string).
 --   json(객체) 노드는 바꿀 수 없다 → usp_config_import_json 으로 문서를 다시 등록.
 --   오류: CF002 잘못된 인자, CF003 경로 없음, CF004 타입 불일치, CF005 채널 모호 (p_channel 지정 필요)
+--   비밀(secret, 6) 노드: 값은 아무 문자열. p_secret = true 면 비밀로 표시, false 면 해제(값 모양으로 타입), NULL 이면 지금 상태 유지.
+--     전역에서 표시 · 해제하면 남아 있는 지역 값(p_reset_local = false)도 같이 표시 · 해제한다 (해제하면 string).
+--     비밀 값은 로그(log_config_request.value)와 결과(old_value / new_value)에 남기지 않는다 (NULL).
 --   pg_input_is_valid 를 쓰므로 PostgreSQL 16 이상.
+DROP FUNCTION IF EXISTS usp_config_set_value(integer, text, text, text, text, boolean);   -- p_secret 이전 시그니처
 CREATE OR REPLACE FUNCTION usp_config_set_value(
   p_server_type  integer,
   p_config_path  text,
   p_value        text,
   p_host_name    text    DEFAULT NULL,
   p_channel      text    DEFAULT NULL,
-  p_reset_local  boolean DEFAULT true
+  p_reset_local  boolean DEFAULT true,
+  p_secret       boolean DEFAULT NULL   -- true = 비밀로 표시, false = 해제, NULL = 지금 상태 유지
 )
 RETURNS TABLE (
   config_server_id integer, server_type integer, channel text, full_key text,
@@ -70,7 +75,9 @@ BEGIN
   IF v_type = 5 THEN
     RAISE EXCEPTION 'json(객체) 노드는 값을 바꿀 수 없습니다. usp_config_import_json 으로 문서를 다시 등록하세요: %', p_config_path
       USING ERRCODE = 'CF004';
-  ELSIF v_type = 0 THEN
+  ELSIF p_secret OR (p_secret IS NULL AND v_type = 6) THEN
+    v_new_type := 6;
+  ELSIF v_type IN (0, 6) THEN
     v_new_type := coalesce(nullif(v_json_type, 5), 1);
   ELSIF (v_type = 2 AND v_json_type IS DISTINCT FROM 2)
      OR (v_type = 3 AND lower(btrim(p_value)) NOT IN ('true', 'false'))
@@ -94,6 +101,12 @@ BEGIN
       DELETE FROM config_key_value AS k
       WHERE  k.config_server_id <> 0 AND k.server_type = p_server_type AND k.channel = v_chan AND k.full_key = p_config_path;
       GET DIAGNOSTICS v_reset = ROW_COUNT;
+    ELSIF (v_new_type = 6) <> (v_type = 6) THEN
+      -- 남아 있는 지역 값도 비밀 표시를 따른다 (가려지지 않은 사본이 남지 않게)
+      UPDATE config_key_value AS k
+      SET    type = CASE WHEN v_new_type = 6 THEN 6 ELSE 1 END, updated = now(), updated_by = session_user
+      WHERE  k.config_server_id <> 0 AND k.server_type = p_server_type AND k.channel = v_chan AND k.full_key = p_config_path
+      AND    k.type IN (1, 2, 3, 4, 6);
     END IF;
   ELSE
     IF v_id IS NULL THEN
@@ -113,12 +126,15 @@ BEGIN
   END IF;
 
   INSERT INTO log_config_request (config_server_id, server_type, channel, config_path, procedure_name, value)
-  VALUES (v_id, p_server_type, v_chan, p_config_path, 'usp_config_set_value', p_value);
+  VALUES (v_id, p_server_type, v_chan, p_config_path, 'usp_config_set_value',
+          CASE WHEN 6 IN (v_type, v_new_type) THEN NULL ELSE p_value END);   -- 비밀 값은 로그에 남기지 않는다
 
   RETURN QUERY
-  SELECT v_id, p_server_type, v_chan, p_config_path, v_source, v_old, v_val,
+  SELECT v_id, p_server_type, v_chan, p_config_path, v_source,
+         CASE WHEN v_type = 6 THEN NULL ELSE v_old END,
+         CASE WHEN v_new_type = 6 THEN NULL ELSE v_val END,
          CASE v_new_type WHEN 0 THEN 'null' WHEN 1 THEN 'string' WHEN 2 THEN 'number'
-                         WHEN 3 THEN 'bool' WHEN 4 THEN 'list' END,
+                         WHEN 3 THEN 'bool' WHEN 4 THEN 'list' WHEN 6 THEN 'secret' END,
          v_reset;
 END;
 $$;

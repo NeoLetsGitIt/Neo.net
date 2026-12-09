@@ -1,0 +1,414 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Neo.net 엔티티 정의 XML 스키마 (docs/ENTITY_CODEGEN.md §3)
+  구조 검사만 한다. 이름 중복 · 참조 · 타입 표기 같은 의미 검사는 neo-codegen 의 ModelValidator 가 한다.
+  모델 파일 첫 줄에 xsi:schemaLocation 으로 이 파일을 가리키면 Visual Studio 에서 IntelliSense 를 받는다.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:neo:entity:1"
+           targetNamespace="urn:neo:entity:1"
+           elementFormDefault="qualified"
+           attributeFormDefault="unqualified">
+
+  <!-- ===================== 단순 타입 ===================== -->
+
+  <xs:simpleType name="PascalName">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Z][A-Za-z0-9]*" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="SnakeName">
+    <xs:annotation><xs:documentation>snake_case 논리 이름 (= SQL Server 컬럼 이름)</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z][a-z0-9]*(_[a-z0-9]+)*" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="SqlName">
+    <xs:annotation><xs:documentation>DB 객체 이름 (제약 · 인덱스 · 프로시저)</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z_][A-Za-z0-9_]*" />
+      <xs:maxLength value="128" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="FieldList">
+    <xs:annotation><xs:documentation>쉼표로 구분한 필드 이름 (예: host_name,server_type)</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z][a-z0-9_]*(\s*,\s*[a-z][a-z0-9_]*)*" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="OrderedFieldList">
+    <xs:annotation><xs:documentation>쉼표로 구분한 필드 이름, 각각 뒤에 desc 를 붙일 수 있다 (예: registered_time desc,host_name)</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z][a-z0-9_]*( (asc|desc))?(\s*,\s*[a-z][a-z0-9_]*( (asc|desc))?)*" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="EngineName">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="sqlserver" />
+      <xs:enumeration value="postgresql" />
+      <xs:enumeration value="mysql" />
+      <xs:enumeration value="mariadb" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="TypeExpr">
+    <xs:annotation>
+      <xs:documentation>
+        논리 타입: bool · uint8 · int16 · int32 · int64 · float32 · float64 · decimal(p,s) · string(n|max) · sysname ·
+        datetime(p) · datetimeoffset(p) · date · guid · binary(n|max) · json · enum:이름 · rowversion (동시성 토큰)
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(enum:[A-Z][A-Za-z0-9]*|[a-z][a-z0-9]*(\([^()]*\))?)" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="DefaultKeyword">
+    <xs:annotation><xs:documentation>엔진별로 바뀌는 논리 기본값. 고정 값은 defaultValue 를 쓴다</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="now" />
+      <xs:enumeration value="utcnow" />
+      <xs:enumeration value="current_user" />
+      <xs:enumeration value="client_host" />
+      <xs:enumeration value="newid" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Collation">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="binary" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ReferenceAction">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="restrict" />
+      <xs:enumeration value="cascade" />
+      <xs:enumeration value="setNull" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ApiAccess">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="read" />
+      <xs:enumeration value="write" />
+      <xs:enumeration value="read,write" />
+      <xs:enumeration value="none" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="AccessRule">
+    <xs:annotation><xs:documentation>public · authenticated · policy:정책이름</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="public|authenticated|policy:[A-Za-z0-9_.:\-]+" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ErrorKind">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Failure" />
+      <xs:enumeration value="Validation" />
+      <xs:enumeration value="NotFound" />
+      <xs:enumeration value="Conflict" />
+      <xs:enumeration value="Unauthorized" />
+      <xs:enumeration value="Forbidden" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CrudOps">
+    <xs:annotation><xs:documentation>쉼표로 구분: Get, List, Insert, Update, Delete</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(Get|List|Insert|Update|Delete)(\s*,\s*(Get|List|Insert|Update|Delete))*" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ApiMode">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="none" />
+      <xs:enumeration value="readonly" />
+      <xs:enumeration value="crud" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ApiRoute">
+    <xs:annotation><xs:documentation>도메인 API 접두어 아래 경로 (예: servers). 앞뒤 / 없이</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z0-9][a-z0-9\-]*(/[a-z0-9][a-z0-9\-]*)*" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ProcApi">
+    <xs:annotation><xs:documentation>HTTP 메서드 + 경로 (예: GET values, PUT values/{path})</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(GET|POST|PUT|PATCH|DELETE) [a-z0-9{][A-Za-z0-9\-{}/]*" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="BindSource">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="route" />
+      <xs:enumeration value="query" />
+      <xs:enumeration value="body" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ProcResultShape">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="output" />
+      <xs:enumeration value="scalar" />
+      <xs:enumeration value="row" />
+      <xs:enumeration value="rows" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CodeList">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9]+(\s*,\s*[0-9]+)*" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- 엔진을 지정할 수 있는 식 (생략하면 모든 엔진 공통). {필드이름} 은 엔진별로 인용된 컬럼 이름이 된다 -->
+  <xs:complexType name="EngineExpression">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="engine" type="EngineName" use="optional" />
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:complexType name="EngineDbType">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="engine" type="EngineName" use="required" />
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <!-- ===================== 요소 ===================== -->
+
+  <xs:element name="Model">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Domain" type="DomainType" />
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="DomainType">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="Error" type="ErrorType" />
+      <xs:element name="Enum" type="EnumType" />
+      <xs:element name="Entity" type="EntityType" />
+      <xs:element name="Proc" type="ProcType" />
+    </xs:choice>
+    <xs:attribute name="name" type="PascalName" use="required" />
+    <xs:attribute name="schema" type="SqlName" default="dbo" />
+    <xs:attribute name="errorPrefix" use="required">
+      <xs:annotation><xs:documentation>SQLSTATE 접두어 두 글자 (예: CF → 'CF005')</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:pattern value="[A-Z][A-Z0-9]" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="description" type="xs:string" />
+  </xs:complexType>
+
+  <xs:complexType name="ErrorType">
+    <xs:annotation><xs:documentation>도메인 오류 코드. 0 ~ 3 은 공통(성공 · 예외 · 잘못된 인자 · 데이터 없음)이라 4 부터 정의한다</xs:documentation></xs:annotation>
+    <xs:attribute name="code" type="xs:int" use="required" />
+    <xs:attribute name="kind" type="ErrorKind" use="required" />
+    <xs:attribute name="key" type="xs:string" use="required" />
+    <xs:attribute name="description" type="xs:string" />
+  </xs:complexType>
+
+  <xs:complexType name="EnumType">
+    <xs:sequence>
+      <xs:element name="Value" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="name" type="PascalName" use="required" />
+          <xs:attribute name="value" type="xs:long" use="required" />
+          <xs:attribute name="description" type="xs:string" />
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="name" type="PascalName" use="required" />
+    <xs:attribute name="type" type="TypeExpr" use="required" />
+    <xs:attribute name="flags" type="xs:boolean" default="false" />
+    <xs:attribute name="description" type="xs:string" />
+  </xs:complexType>
+
+  <xs:complexType name="EntityType">
+    <xs:sequence>
+      <xs:element name="Field" type="FieldType" maxOccurs="unbounded" />
+      <xs:element name="Unique" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="name" type="SqlName" use="required" />
+          <xs:attribute name="fields" type="FieldList" use="required" />
+          <xs:attribute name="lookup" type="xs:boolean" default="false">
+            <xs:annotation><xs:documentation>이 키로 단건 조회 SP · 엔드포인트를 만든다</xs:documentation></xs:annotation>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Reference" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation><xs:documentation>외래 키 — fields 가 같은 도메인 엔티티 entity 의 키를 (키 순서대로) 가리킨다. 열에 인덱스가 없으면 IX_테이블_필드 를 만든다</xs:documentation></xs:annotation>
+        <xs:complexType>
+          <xs:attribute name="name" type="SqlName" use="required" />
+          <xs:attribute name="fields" type="FieldList" use="required" />
+          <xs:attribute name="entity" type="PascalName" use="required" />
+          <xs:attribute name="onDelete" type="ReferenceAction" default="restrict">
+            <xs:annotation><xs:documentation>부모 행을 지울 때: restrict (참조가 있으면 막음 → 409) · cascade (함께 삭제) · setNull (열을 NULL 로, nullable 필요)</xs:documentation></xs:annotation>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Index" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="name" type="SqlName" use="required" />
+          <xs:attribute name="fields" type="OrderedFieldList" use="required" />
+          <xs:attribute name="include" type="FieldList" />
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Check" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Expression" type="EngineExpression" maxOccurs="5" />
+          </xs:sequence>
+          <xs:attribute name="name" type="SqlName" use="required" />
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Procedures" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Crud" minOccurs="0">
+              <xs:complexType>
+                <xs:attribute name="ops" type="CrudOps" use="required" />
+              </xs:complexType>
+            </xs:element>
+            <xs:element name="List" minOccurs="0">
+              <xs:complexType>
+                <xs:attribute name="search" type="FieldList" />
+                <xs:attribute name="sort" type="OrderedFieldList" />
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Api" minOccurs="0">
+        <xs:complexType>
+          <xs:attribute name="mode" type="ApiMode" use="required" />
+          <xs:attribute name="route" type="ApiRoute" />
+          <xs:attribute name="read" type="AccessRule" />
+          <xs:attribute name="write" type="AccessRule" />
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:positiveInteger" use="required">
+      <xs:annotation><xs:documentation>바뀌지 않는 엔티티 번호 (테이블 rename 판단 기준)</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="name" type="PascalName" use="required" />
+    <xs:attribute name="table" type="SqlName" />
+    <xs:attribute name="plural" type="PascalName" />
+    <xs:attribute name="description" type="xs:string" />
+  </xs:complexType>
+
+  <xs:complexType name="FieldType">
+    <xs:sequence>
+      <xs:element name="Computed" type="EngineExpression" minOccurs="0" maxOccurs="5" />
+      <xs:element name="DbType" type="EngineDbType" minOccurs="0" maxOccurs="4" />
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:positiveInteger" use="required">
+      <xs:annotation><xs:documentation>바뀌지 않는 필드 번호. 한 번 정하면 재사용 · 변경 금지 (rename 판단 기준)</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="name" type="SnakeName" use="required" />
+    <xs:attribute name="type" type="TypeExpr" use="required" />
+    <xs:attribute name="key" type="xs:boolean" default="false" />
+    <xs:attribute name="identity" type="xs:boolean" default="false" />
+    <xs:attribute name="nullable" type="xs:boolean" default="false" />
+    <xs:attribute name="default" type="DefaultKeyword" />
+    <xs:attribute name="defaultValue" type="xs:string" />
+    <xs:attribute name="collation" type="Collation" />
+    <xs:attribute name="api" type="ApiAccess">
+      <xs:annotation><xs:documentation>생략하면 identity · 계산 컬럼은 read, 나머지는 read,write</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="apiName" type="PascalName" />
+    <xs:attribute name="csName" type="PascalName" />
+    <xs:attribute name="description" type="xs:string" />
+  </xs:complexType>
+
+  <xs:complexType name="ProcType">
+    <xs:annotation><xs:documentation>손으로 쓴 저장 프로시저 연결. 시그니처는 .sql 에서 읽는다</xs:documentation></xs:annotation>
+    <xs:sequence>
+      <xs:element name="Bind" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="param" type="PascalName" use="required" />
+          <xs:attribute name="from" type="BindSource" use="required" />
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Result" minOccurs="0">
+        <xs:annotation><xs:documentation>결과 행. 없으면 OUTPUT 파라미터가 결과다 (OUTPUT 도 없으면 결과 없음 → 204)</xs:documentation></xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Column" minOccurs="0" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:attribute name="name" type="SnakeName" use="required" />
+                <xs:attribute name="type" type="TypeExpr" use="required" />
+                <xs:attribute name="nullable" type="xs:boolean" default="false" />
+                <xs:attribute name="description" type="xs:string" />
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+          <xs:attribute name="name" type="PascalName">
+            <xs:annotation><xs:documentation>결과 레코드 이름 (기본값: 프로시저 name + Result)</xs:documentation></xs:annotation>
+          </xs:attribute>
+          <xs:attribute name="entity" type="PascalName">
+            <xs:annotation><xs:documentation>결과 행 = 이 엔티티의 Dto (Column 대신)</xs:documentation></xs:annotation>
+          </xs:attribute>
+          <xs:attribute name="many" type="xs:boolean" default="false" />
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Returns" minOccurs="0">
+        <xs:complexType>
+          <xs:attribute name="codes" type="CodeList" use="required" />
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Engine" minOccurs="0" maxOccurs="4">
+        <xs:complexType>
+          <xs:attribute name="engine" type="EngineName" use="required" />
+          <xs:attribute name="name" type="SqlName" />
+          <xs:attribute name="result" type="ProcResultShape" />
+          <xs:attribute name="map">
+            <xs:annotation><xs:documentation>엔진 결과 컬럼 → 논리 이름 (예: value=Value,value_type=ValueType)</xs:documentation></xs:annotation>
+            <xs:simpleType>
+              <xs:restriction base="xs:string">
+                <xs:pattern value="[a-z_][a-z0-9_]*=[A-Z][A-Za-z0-9]*(\s*,\s*[a-z_][a-z0-9_]*=[A-Z][A-Za-z0-9]*)*" />
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="ref" type="SqlName" use="required" />
+    <xs:attribute name="name" type="PascalName">
+      <xs:annotation><xs:documentation>엔드포인트 operationId (api 를 쓰면 필수)</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="api" type="ProcApi" />
+    <xs:attribute name="access" type="AccessRule">
+      <xs:annotation><xs:documentation>public · authenticated(기본값) · policy:이름</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="description" type="xs:string" />
+    <xs:attribute name="exclude">
+      <xs:annotation><xs:documentation>C# · 엔드포인트에서 넘기지 않는 파라미터 (기본값이 있어야 한다, 예: Debug)</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:pattern value="[A-Z][A-Za-z0-9]*(\s*,\s*[A-Z][A-Za-z0-9]*)*" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+</xs:schema>

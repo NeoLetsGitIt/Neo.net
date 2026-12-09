@@ -31,7 +31,7 @@ public abstract class NeoIdentityDbContext<TUser> : IdentityDbContext<TUser>
     {
         base.OnModelCreating(builder);
         builder.Entity<TUser>().Property(u => u.DisplayName).HasMaxLength(100);
-        NeoModelConventions.Apply(builder, GetType().Assembly);
+        NeoModelConventions.Apply(builder, GetType().Assembly, this);
     }
 }
 

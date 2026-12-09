@@ -98,6 +98,41 @@
       "defaultValue": "7200",
       "replaces": "7299"
     },
+    "model": {
+      "type": "parameter",
+      "datatype": "bool",
+      "description": "엔티티 모델 폴더(model/<이름>)와 생성 코드 연결을 넣는다 (docs/ENTITY_CODEGEN.md). 만든 뒤 생성기를 돌려야 빌드된다 — scripts/new-service.ps1 -Model 이 함께 한다",
+      "defaultValue": "false"
+    },
+    "modelData": {
+      "type": "parameter",
+      "datatype": "choice",
+      "description": "model=true 일 때 생성 저장소의 데이터 접근 (docs/ENTITY_CODEGEN.md §11.5)",
+      "choices": [
+        {
+          "choice": "procedures",
+          "description": "생성 저장 프로시저 — DB 스크립트(database/<이름>)를 EF 마이그레이션과 따로 배포"
+        },
+        {
+          "choice": "ef",
+          "description": "EF Core — 엔티티 · 구성 · 저장소를 생성, 테이블은 EF 마이그레이션 (SqliteMemory 에서도 동작)"
+        }
+      ],
+      "defaultValue": "procedures"
+    },
+    "addToSolution": {
+      "type": "parameter",
+      "datatype": "bool",
+      "description": "만든 프로젝트를 저장소의 .sln 에 등록한다 (new-service.ps1 은 false 로 주고 빠진 프로젝트만 직접 등록한다)",
+      "defaultValue": "true"
+    },
+    "errorPrefix": {
+      "type": "parameter",
+      "datatype": "string",
+      "description": "model=true 일 때 도메인 오류 SQLSTATE 접두어 (대문자 + 대문자·숫자 두 글자, 예: OR)",
+      "defaultValue": "SV",
+      "replaces": "NEO_ERROR_PREFIX"
+    },
     "lowerName": {
       "type": "generated",
       "generator": "casing",
@@ -127,6 +162,18 @@
     "frameworkSource": {
       "type": "computed",
       "value": "(framework == \"source\")"
+    },
+    "useModel": {
+      "type": "computed",
+      "value": "(model)"
+    },
+    "useModelProcs": {
+      "type": "computed",
+      "value": "(model && modelData != \"ef\")"
+    },
+    "useModelEf": {
+      "type": "computed",
+      "value": "(model && modelData == \"ef\")"
     }
   },
   "SpecialCustomOperations": {
@@ -178,6 +225,25 @@
           ]
         },
         {
+          "condition": "(!useModel)",
+          "exclude": [
+            "model/**",
+            "tests/Services/Neo.Starter.Tests/NotesApiTests.cs"
+          ]
+        },
+        {
+          "condition": "(!useModelProcs)",
+          "exclude": [
+            "database/**"
+          ]
+        },
+        {
+          "condition": "(!useModelEf)",
+          "exclude": [
+            "src/Services/Starter/Neo.Starter.Infrastructure/NoteEntityConfiguration.cs"
+          ]
+        },
+        {
           "condition": "(!useTsClients)",
           "exclude": [
             "clients/**",
@@ -222,7 +288,7 @@
   ],
   "postActions": [
     {
-      "condition": "(framework != \"source\")",
+      "condition": "(framework != \"source\" && addToSolution)",
       "description": "Neo.net.sln 에 프로젝트 추가",
       "manualInstructions": [
         {

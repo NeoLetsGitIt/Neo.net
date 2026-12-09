@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Neo.Data.Procedures;
 using MySqlConnector;
 using Neo.Data.EntityFramework;
 using Neo.Data.Sql;
@@ -31,10 +33,13 @@ public static class MySqlServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Dapper 용 MySQL 연결만 등록한다 (추가 DB 연결 시 name 지정).</summary>
+    /// <summary>Dapper · 저장 프로시저 기술자(IProcedureExecutor) 용 MySQL 연결만 등록한다 (추가 DB 연결 시 name 지정).</summary>
     public static IServiceCollection AddNeoMySqlConnection(
         this IServiceCollection services,
         string connectionString,
         string name = DbConnectionNames.Default)
-        => services.AddNeoDbConnection(name, DbProvider.MySql, connectionString, cs => new MySqlConnection(cs));
+    {
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IProcedureDialect, MySqlProcedureDialect>());
+        return services.AddNeoDbConnection(name, DbProvider.MySql, connectionString, cs => new MySqlConnection(cs));
+    }
 }

@@ -36,6 +36,15 @@ jobs:
       - name: Restore
         run: dotnet restore NeoApp.sln
 
+      # 엔티티 모델(model/<서비스>, new-service.ps1 -Model)이 있으면 생성 코드 · SQL 이 커밋된 것과 같은지 본다
+      - name: Generated code is up to date (neo-codegen)
+        if: hashFiles('model/*/neo-codegen.json') != ''
+        run: |
+          dotnet tool restore
+          for model in model/*/; do
+            dotnet neo-codegen generate "$model" --check --quiet || { echo "::error::dotnet neo-codegen generate $model 결과를 커밋하세요."; exit 1; }
+          done
+
       - name: Build (warnings as errors)
         run: dotnet build NeoApp.sln -c Release --no-restore -p:TreatWarningsAsErrors=true
 

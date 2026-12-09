@@ -11,15 +11,15 @@ CALL usp_config_flatten_json(@doc, TRUE);
 CALL usp_config_import_json(250, @doc, 'config', NULL, NULL, NULL);
 CALL usp_config_import_json(250, '{"db":{"port":13306}}', 'config', 'smoke-01', 101, NULL);
 
-CALL usp_config_get_value(250, '/', 'smoke-01', NULL);     -- port 13306 (local)
-CALL usp_config_get_value(250, '/db/port', NULL, NULL);    -- 3306 (global)
-CALL usp_config_get_list(250, '/db', 'smoke-01', NULL, NULL, NULL);
+CALL usp_config_get_value(250, '/', 'smoke-01', NULL, NULL);     -- port 13306 (local)
+CALL usp_config_get_value(250, '/db/port', NULL, NULL, NULL);    -- 3306 (global)
+CALL usp_config_get_list(250, '/db', 'smoke-01', NULL, NULL, NULL, NULL);
 
-CALL usp_config_set_value(250, '/debug', ' TRUE ', NULL, NULL, NULL);            -- true
-CALL usp_config_set_value(250, '/x', '[3]', NULL, NULL, NULL);                   -- null 노드 → list
-CALL usp_config_set_value(250, '/db/host', 'db-02', 'smoke-01', NULL, NULL);
+CALL usp_config_set_value(250, '/debug', ' TRUE ', NULL, NULL, NULL, NULL);            -- true
+CALL usp_config_set_value(250, '/x', '[3]', NULL, NULL, NULL, NULL);                   -- null 노드 → list
+CALL usp_config_set_value(250, '/db/host', 'db-02', 'smoke-01', NULL, NULL, NULL);
 CALL usp_config_delete_local('smoke-01', 250, '/db/port', NULL);
-CALL usp_config_get_value(250, '/', 'smoke-01', NULL);
+CALL usp_config_get_value(250, '/', 'smoke-01', NULL, NULL);
 
 -- 오류 (SQLSTATE 확인)
 DROP PROCEDURE IF EXISTS tmp_smoke_errors;
@@ -32,9 +32,9 @@ BEGIN
   BEGIN
   DECLARE CONTINUE HANDLER FOR SQLEXCEPTION GET DIAGNOSTICS CONDITION 1 v_state = RETURNED_SQLSTATE;
 
-  SET v_state = NULL; CALL usp_config_set_value(250, '/db/port', 'abc', NULL, NULL, NULL);
+  SET v_state = NULL; CALL usp_config_set_value(250, '/db/port', 'abc', NULL, NULL, NULL, NULL);
   IF NOT (v_state <=> 'CF004') THEN SET v_fail = CONCAT(v_fail, ' number:', COALESCE(v_state, '-')); END IF;
-  SET v_state = NULL; CALL usp_config_set_value(250, '/nope', '1', NULL, NULL, NULL);
+  SET v_state = NULL; CALL usp_config_set_value(250, '/nope', '1', NULL, NULL, NULL, NULL);
   IF NOT (v_state <=> 'CF003') THEN SET v_fail = CONCAT(v_fail, ' notfound:', COALESCE(v_state, '-')); END IF;
   SET v_state = NULL; CALL usp_config_import_json(250, '{"a/b":1}', NULL, NULL, NULL, NULL);
   IF NOT (v_state <=> 'CF002') THEN SET v_fail = CONCAT(v_fail, ' slash:', COALESCE(v_state, '-')); END IF;

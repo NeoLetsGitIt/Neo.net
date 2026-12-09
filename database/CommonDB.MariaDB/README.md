@@ -1,21 +1,17 @@
 # CommonDB.MariaDB
 
 `CommonDB` (SQL Server) 의 **Config** 객체를 MariaDB 11.4 로 옮긴 예제.
-[CommonDB.MySql](../CommonDB.MySql/README.md) 을 바탕으로 MariaDB 에 맞게 고쳤다 — 구조·인자·오류 코드는 같다.
+[CommonDB.MySql](../CommonDB.MySql/README.md) 을 바탕으로 MariaDB 에 맞게 고쳤다 — 구조·인자·오류 코드는 같다. 테이블(`schema/*.g.sql`) 과 CRUD 프로시저(`programmable/*.g.sql`) 는 엔티티 XML 에서 생성한다 (기본 정렬 `utf8mb4_uca1400_ai_ci`, `CREATE OR REPLACE PROCEDURE`).
 
 ```powershell
-$env:ATLAS_DEV_URL = "maria://root:<pw>@localhost:3307/atlas_dev"     # 비교 전용 빈 스키마
-atlas migrate hash --env dev
-atlas migrate diff add_xxx --env dev
+./database/scripts/verify.ps1 -Engine MariaDB                          # 배포 + 스모크 (기본 DB: commondb_verify)
+./database/scripts/verify.ps1 -Engine MariaDB -SchemaCheck -Test       # + migrations/ ≡ schema/ (Atlas) + 엔드포인트 통합 테스트
+./database/scripts/verify.ps1 -Engine MariaDB -NewMigration add_xxx    # schema/ 와의 차이 → migrations/ 에 새 파일
+./database/scripts/verify.ps1 -Engine MariaDB -Database commondb -ListOnly
 dotnet run -- "Server=localhost;Port=3307;Database=commondb;Uid=root;Pwd=<pw>;SslMode=None" --list
 ```
 
-배포 + 스모크 테스트를 한 번에 (저장소 루트에서 — 비밀번호는 `client.cnf` 에서 읽고 출력하지 않는다. 실패하면 종료 코드 1):
-
-```powershell
-./database/scripts/verify.ps1 -Engine MariaDB                       # 기본 DB: commondb_verify
-./database/scripts/verify.ps1 -Engine MariaDB -Database commondb -ListOnly
-```
+저장소 루트에서 실행한다 — 비밀번호는 `client.cnf` 에서 읽고 출력하지 않는다. `migrations/20261208030024_codegen_comments.sql` 은 생성 schema/ 로 바꿀 때의 차이 (COMMENT) 다. 필드 · 테이블 이름을 바꾸면 생성기가 `migrations/<시각>_neo_rename.sql` (RENAME) + `atlas.sum` 을 만든다 (docs/ENTITY_CODEGEN.md §10.1).
 
 ## MySQL 판과 다른 점
 
@@ -43,7 +39,7 @@ dotnet run -- "Server=localhost;Port=3307;Database=commondb;Uid=root;Pwd=<pw>;Ss
 |---|---|
 | MariaDB 11.4.14 (ZIP, 서비스 아님) | `%LOCALAPPDATA%\Programs\mariadb114`, 설정 `data\my.ini`, 127.0.0.1:3307 |
 | root 비밀번호 | `%LOCALAPPDATA%\Programs\mariadb114\client.cnf` (`mariadb --defaults-extra-file=...`) |
-| DB | `commondb_verify` (배포·테스트), `atlas_dev` (Atlas 비교 전용) |
+| DB | `commondb_verify` (배포·스모크), `commondb_verify_atlas_dev` (Atlas 비교 — verify.ps1 이 만들고 지운다), `neo_it_config_*` (통합 테스트) |
 
 ```powershell
 Start-Process "$env:LOCALAPPDATA\Programs\mariadb114\mariadb-11.4.14-winx64\bin\mariadbd.exe" -ArgumentList "--defaults-file=`"$env:LOCALAPPDATA\Programs\mariadb114\data\my.ini`"" -WindowStyle Hidden

@@ -1,0 +1,23 @@
+{
+  "name": "@neo/config-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "orval --config orval.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@neo/client": "*"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.90.0"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "^5.108.4",
+    "orval": "^8.50.0"
+  }
+}

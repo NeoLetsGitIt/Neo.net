@@ -51,6 +51,18 @@ public static class DependencyInjection
         }
 
         services.AddNeoIdentity<NeoUser, StarterDbContext>(configuration);
+#if (useModelProcs)
+
+        // model/Starter 에서 생성한 저장 프로시저 저장소 — 위 EF 등록이 만든 기본 연결을 쓴다.
+        // 테이블 · 프로시저는 EF 마이그레이션이 아니라 생성 SQL (database/Starter) 로 배포한다. SqliteMemory 에서는 부를 수 없다.
+        services.AddSingleton(new StarterDataSource(DbConnectionNames.Default));
+        services.AddStarterGeneratedInfrastructure();
+#elif (useModelEf)
+
+        // model/Starter 에서 생성한 EF 저장소 — 위의 StarterDbContext 를 쓴다 (생성한 엔티티 구성은 DbContext 가 이 어셈블리에서 찾는다).
+        // 테이블은 EF 마이그레이션 (Neo.Starter.Migrations.*) 이 만든다.
+        services.AddStarterGeneratedInfrastructure();
+#endif
 
         var handlers = typeof(Application.DependencyInjection).Assembly;
         services.AddNeoInfrastructure(handlerAssemblies: handlers);

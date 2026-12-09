@@ -5,6 +5,7 @@ DELIMITER //
 --   거부 (CF002): JSON 객체가 아님 / 빈 키 / '/' 포함 키 / 키 200자·경로 500자 초과 / 깊이 30 초과
 --     / 같은 객체 안의 중복 키
 --   지역 문서가 전역과 같은 경로에서 객체↔값 타입이 다르면 거부 (CF004).
+--   지금 비밀(secret)인 경로(이 서버 또는 전역)의 값은 다시 등록해도 비밀로 남는다. 비밀이 든 문서는 로그에 원문을 남기지 않는다.
 --   전역 문서를 바꾸면 새 전역에 없는 경로의 지역 값은 지운다 (p_keep_orphan_local = TRUE 면 유지).
 --   트랜잭션: @@in_transaction 으로 바깥 트랜잭션을 확인한다 (SQL Server 의 @@TRANCOUNT 패턴).
 --     없으면 스스로 START TRANSACTION / COMMIT, 있으면 SAVEPOINT 까지만 되돌리고 바깥 트랜잭션은 그대로 둔다.
@@ -93,6 +94,14 @@ BEGIN
     END IF;
   END IF;
 
+  -- 비밀 표시 유지: 지금 이 서버(또는 전역)에서 비밀인 경로의 값 노드는 다시 등록해도 비밀 (JSON 에는 표시할 방법이 없다)
+  UPDATE tmp_config_node AS n
+  SET    n.`type` = 6
+  WHERE  n.`type` IN (1, 2, 3, 4)
+  AND    EXISTS (SELECT 1 FROM config_key_value AS k
+                 WHERE k.config_server_id IN (0, COALESCE(v_id, 0)) AND k.server_type = p_server_type AND k.channel = p_channel
+                 AND k.full_key = n.full_key AND k.`type` = 6);
+
   -- 4) 교체
   IF v_own_tx THEN START TRANSACTION; END IF;
 
@@ -121,7 +130,8 @@ BEGIN
   END IF;
 
   INSERT INTO log_config_request (config_server_id, server_type, channel, config_path, procedure_name, login_name, client_host, `value`)
-  VALUES (v_id, p_server_type, p_channel, '/', 'usp_config_import_json', USER(), SUBSTRING_INDEX(USER(), '@', -1), p_json);
+  VALUES (v_id, p_server_type, p_channel, '/', 'usp_config_import_json', USER(), SUBSTRING_INDEX(USER(), '@', -1),
+          IF(EXISTS (SELECT 1 FROM tmp_config_node WHERE `type` = 6), NULL, p_json));   -- 비밀이 든 문서는 로그에 남기지 않는다
 
   IF v_own_tx THEN COMMIT; ELSE RELEASE SAVEPOINT sp_config; END IF;
 

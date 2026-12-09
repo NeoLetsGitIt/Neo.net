@@ -4,6 +4,9 @@ using Neo.Observability;
 using Neo.Starter.Application;
 using Neo.Starter.Infrastructure;
 using Neo.Starter.Web.Api;
+#if (useModel)
+using Neo.Starter.Web;
+#endif
 #if (useBlazor)
 using Neo.Identity.Blazor;
 using Neo.Starter.Web.Components;
@@ -22,7 +25,7 @@ builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddNeoAccountPages();
 #else
-builder.AddNeoWeb();
+builder.AddNeoWeb(o => o.ErrorPagePath = null);   // 서버에 오류 화면이 없다 — 모든 예외를 ProblemDetails 로
 #endif
 
 // 3) 서비스 계층
@@ -46,6 +49,9 @@ app.UseNeoWeb();
 
 app.MapNeoAccountEndpoints();   // /api/account/* (쿠키 로그인·JWT 발급·회원 가입 …)
 app.MapItemsApi();              // /api/items
+#if (useModel)
+app.MapNoteApi();               // /api/starter/notes — model/Starter 에서 생성 (Generated/)
+#endif
 #if (useBlazor)
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().AddNeoAccountPages();
 #endif

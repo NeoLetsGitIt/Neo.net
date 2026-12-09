@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Neo.net 프레임워크 배포본을 만든다: NuGet(Neo.*), npm(@<owner>/client·i18n·ui·react), 템플릿(Neo.Templates).
+    Neo.net 프레임워크 배포본을 만든다: NuGet(Neo.*, 생성기 도구 Neo.CodeGen), npm(@<owner>/client·i18n·ui·react), 템플릿(Neo.Templates).
 
 .EXAMPLE
     ./scripts/pack-framework.ps1 -Version 1.2.0
@@ -60,6 +60,11 @@ Invoke-Step "NuGet Neo.* $Version" {
     dotnet pack Neo.Framework.slnf -c Release -o $nugetOut -p:Version=$Version -nologo -v minimal
 }
 
+# 1-1) NuGet: 엔티티 코드 생성기 (dotnet 도구 neo-codegen) — 같은 버전으로, neo-solution 의 dotnet-tools.json 이 받는다
+Invoke-Step "NuGet Neo.CodeGen (dotnet 도구) $Version" {
+    dotnet pack tools/Neo.CodeGen/Neo.CodeGen.csproj -c Release -o $nugetOut -p:Version=$Version -nologo -v minimal
+}
+
 # 2) npm: 공용 TS 패키지
 Invoke-Step "npm @$Owner/* $Version" {
     Push-Location clients
@@ -86,6 +91,7 @@ Invoke-Step "Neo.Templates $Version" {
         'tests/Directory.Build.props' = 'tests/Directory.Build.props'
         'dotnet-tools.json'           = 'dotnet-tools.json'
         'scripts/new-service.ps1'     = 'scripts/new-service.ps1'
+        'scripts/add-migration.ps1'   = 'scripts/add-migration.ps1'
         'clients/turbo.json'          = 'clients/turbo.json'
         'clients/tsconfig.base.json'  = 'clients/tsconfig.base.json'
         'clients/biome.json'          = 'clients/biome.json'
@@ -96,6 +102,17 @@ Invoke-Step "Neo.Templates $Version" {
         New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
         Copy-Item $entry.Key $target -Force
     }
+
+    # neo-solution 의 dotnet 도구 목록에 생성기를 더한다 (이 저장소는 소스를 dotnet run 으로 돌린다).
+    # 버전 자리 0.0.0-neo 는 dotnet new 가 neoVersion 으로 바꾼다 → NuGet Neo.* 와 같은 버전. update-neo.ps1 이 이 파일을 다시 가져오므로 함께 오른다
+    $toolsJson = Join-Path $stage 'neo-solution/dotnet-tools.json'
+    $text = [IO.File]::ReadAllText($toolsJson)
+    if ($text -match '"neo\.codegen"') { throw 'dotnet-tools.json 에 neo.codegen 이 이미 있습니다.' }
+    $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $entry = (@('"tools": {', '    "neo.codegen": {', '      "version": "0.0.0-neo",', '      "commands": [', '        "neo-codegen"', '      ],', '      "rollForward": false', '    },') -join $nl)
+    $updated = ([regex]'"tools":\s*\{\s*').Replace($text, $entry + $nl + '    ', 1)
+    if ($updated -eq $text) { throw 'dotnet-tools.json 에서 "tools" 를 찾지 못했습니다.' }
+    [IO.File]::WriteAllText($toolsJson, $updated, [Text.UTF8Encoding]::new($false))
 
     # 템플릿 기본값 = 이번 배포 버전과 소유자 (dotnet new neo-solution 만 해도 맞는 버전을 받는다)
     foreach ($name in 'neo-solution', 'neo-service') {

@@ -2,7 +2,9 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Neo.Data.EntityFramework;
+using Neo.Data.Procedures;
 using Neo.Data.Sql;
 
 namespace Neo.Data.SqlServer;
@@ -29,10 +31,13 @@ public static class SqlServerServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Dapper 용 SQL Server 연결만 등록한다 (추가 DB 연결 시 name 지정).</summary>
+    /// <summary>Dapper · 저장 프로시저 기술자(IProcedureExecutor) 용 SQL Server 연결만 등록한다 (추가 DB 연결 시 name 지정).</summary>
     public static IServiceCollection AddNeoSqlServerConnection(
         this IServiceCollection services,
         string connectionString,
         string name = DbConnectionNames.Default)
-        => services.AddNeoDbConnection(name, DbProvider.SqlServer, connectionString, cs => new SqlConnection(cs));
+    {
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IProcedureDialect, SqlServerProcedureDialect>());
+        return services.AddNeoDbConnection(name, DbProvider.SqlServer, connectionString, cs => new SqlConnection(cs));
+    }
 }

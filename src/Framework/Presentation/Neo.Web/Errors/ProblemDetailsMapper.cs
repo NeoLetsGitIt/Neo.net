@@ -15,6 +15,7 @@ public static class ProblemDetailsMapper
         ErrorType.Conflict => StatusCodes.Status409Conflict,
         ErrorType.Unauthorized => StatusCodes.Status401Unauthorized,
         ErrorType.Forbidden => StatusCodes.Status403Forbidden,
+        ErrorType.PreconditionFailed => StatusCodes.Status412PreconditionFailed,
         _ => StatusCodes.Status400BadRequest,
     };
 
@@ -34,6 +35,7 @@ public static class ProblemDetailsMapper
             ErrorType.Conflict => NeoText.Get("neo.problem.conflict"),
             ErrorType.Unauthorized => NeoText.Get("neo.problem.unauthorized"),
             ErrorType.Forbidden => NeoText.Get("neo.problem.forbidden"),
+            ErrorType.PreconditionFailed => NeoText.Get("neo.problem.precondition_failed"),
             _ => NeoText.Get(status >= 500 ? "neo.problem.server" : "neo.problem.failure"),
         };
         problem.Detail = error.Message;

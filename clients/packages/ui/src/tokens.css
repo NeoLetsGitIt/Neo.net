@@ -1,0 +1,17 @@
+/*
+ * Neo 디자인 토큰 — 색·모서리를 CSS 변수로 둔다. 웹 앱은 Tailwind 테마(@theme)로 이 값을 쓴다.
+ * Blazor 화면(Bootstrap)과 맞추려면 같은 값을 --bs-primary 등에 넣는다 (docs/ARCHITECTURE.md §6.6).
+ */
+:root {
+  --neo-color-primary: #4f46e5;
+  --neo-color-primary-hover: #6366f1;
+  --neo-color-danger: #dc2626;
+  --neo-color-success: #16a34a;
+  --neo-color-warning: #d97706;
+  --neo-color-text: #18181b;
+  --neo-color-muted: #71717a;
+  --neo-color-border: #d4d4d8;
+  --neo-color-surface: #ffffff;
+  --neo-color-background: #fafafa;
+  --neo-radius: 0.5rem;
+}

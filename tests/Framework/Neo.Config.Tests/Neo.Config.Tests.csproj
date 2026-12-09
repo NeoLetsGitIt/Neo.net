@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Neo.Config (생성 코드 + 손코드) 테스트. DB 없이: dialect · 검증 · API 권한 (가짜 저장소).
+    실제 DB 로 CRUD 전체 · 손으로 쓴 SP(설정 값) 엔드포인트: 환경 변수(서버 수준 연결 문자열)가 있을 때만 — 임시 DB 를 만들고 스크립트를 실행한 뒤 지운다.
+      NEO_IT_SQLSERVER · NEO_IT_POSTGRESQL · NEO_IT_MYSQL · NEO_IT_MARIADB (PostgreSQL · MySQL · MariaDB 는 database/scripts/verify.ps1 -Test 가 넣어 준다)
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Framework\Config\Neo.Config.Web\Neo.Config.Web.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.PostgreSql\Neo.Data.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.MySql\Neo.Data.MySql.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.MariaDB\Neo.Data.MariaDB.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+</Project>

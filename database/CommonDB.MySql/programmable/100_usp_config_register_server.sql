@@ -22,6 +22,7 @@ BEGIN
   VALUES (p_server_type, p_host_name, p_server_no) AS new
   ON DUPLICATE KEY UPDATE
     config_server_id = LAST_INSERT_ID(config_server.config_server_id),
+    row_version      = config_server.row_version + (NOT (COALESCE(new.server_no, config_server.server_no) <=> config_server.server_no)),   -- 바뀔 때만 (server_no 보다 먼저 계산)
     server_no        = COALESCE(new.server_no, config_server.server_no);
 
   SET p_config_server_id = LAST_INSERT_ID();
