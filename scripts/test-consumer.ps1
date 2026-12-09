@@ -250,6 +250,27 @@ public class OwnerApiTests : IClassFixture<TasksFactory>
         if ($LASTEXITCODE -eq 0) { dotnet neo-codegen generate model/Memos --check }
     }
 
+    Invoke-Step '버전 올리기 (update-neo.ps1, 같은 버전): 한글 보존 · TS 설정 비교 · -UpdateClientConfig' {
+        $update = Join-Path $repo 'scripts/update-neo.ps1'
+        $out = & $update -Version $Version *>&1 | Out-String
+        if ($LASTEXITCODE -ne 0) { return }
+        # Windows PowerShell 5.1 에서 UTF-8 을 코드 페이지로 읽어 다시 쓰면 한글 주석이 깨진다
+        if (-not ([IO.File]::ReadAllText((Join-Path $repo 'Directory.Packages.props')).Contains('중앙 패키지 버전 관리'))) { throw 'Directory.Packages.props 의 한글 주석이 깨졌습니다.' }
+        if ((Test-Path artifacts/neo-update) -or $out.Contains('템플릿과 다릅니다')) { throw "같은 버전인데 서비스 TS 설정이 템플릿과 다르다고 합니다:`n$out" }
+
+        # 새 기능 설정이 빠진 저장소 흉내: orval headers 를 지우면 알려 주고, -UpdateClientConfig 가 되살린다
+        $orval = Join-Path $repo 'clients/packages/orders-api/orval.config.ts'
+        [IO.File]::WriteAllText($orval, ([IO.File]::ReadAllText($orval) -replace '(?m)^\s*headers: true,\r?\n', ''))
+        $out = & $update -Version $Version *>&1 | Out-String
+        if ($LASTEXITCODE -ne 0) { return }
+        if (-not $out.Contains('clients/packages/orders-api/orval.config.ts')) { throw "빠진 orval 설정을 알려 주지 않았습니다:`n$out" }
+        if ($out.Contains('orders-api/src/fetcher.ts')) { throw "서식만 다른 파일까지 다르다고 합니다:`n$out" }
+        Remove-Item artifacts/neo-update -Recurse -Force
+        & $update -Version $Version -UpdateClientConfig *>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { return }
+        if (-not ([IO.File]::ReadAllText($orval)).Contains('headers: true')) { throw '-UpdateClientConfig 가 orval 설정을 되살리지 않았습니다.' }
+    }
+
     Invoke-Step '.NET 빌드 (경고=오류)' { dotnet build Acme.sln -c Release -p:TreatWarningsAsErrors=true -nologo -v minimal }
     Invoke-Step '.NET 테스트' { dotnet test Acme.sln -c Release --no-build -nologo }
 

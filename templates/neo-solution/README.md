@@ -62,6 +62,8 @@ dotnet build; dotnet test
 - npm 버전
 - 공통 빌드 설정(`build/`)
 
+서비스 TS 설정(`clients/packages/<서비스>-api/orval.config.ts` 등)은 저장소 코드라 바꾸지 않고, 새 템플릿과 다르면 알려 줍니다 (템플릿 것은 `artifacts/neo-update/`). 한 번에 바꾸려면 `-UpdateClientConfig` (바꾼 뒤 `git diff` 로 손으로 고친 부분 확인).
+
 ## 폴더
 
 | 경로 | 내용 |

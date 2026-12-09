@@ -100,7 +100,9 @@ dotnet build; dotnet test        # 확인 후 커밋
 3. `clients/**/package.json` 의 별칭 버전을 바꿉니다.
 4. `build/`·`Directory.Build.props`·`dotnet-tools.json`·스크립트를 새 템플릿에서 다시 가져옵니다 (생성기 `neo-codegen` 도 같은 버전이 됩니다).
 5. 엔티티 모델(`model/*/neo-codegen.json`)이 있으면 새 생성기로 다시 생성합니다.
-6. `npm install` 을 실행합니다.
+6. 서비스 TS 설정을 새 템플릿과 비교합니다 — `clients/packages/<서비스>-api` 의 `orval.config.ts` · `tsconfig.json` · `src/fetcher.ts` · `i18n.ts` · `index.ts`, 앱의 `vite.config.ts` · `metro.config.js` · `tsconfig.json`. 서비스를 만들 때 복사한 저장소 코드라 바꾸지 않고, 새 템플릿으로 같은 서비스(웹 · 앱 · 포트)를 임시로 만들어 **다른 파일을 알려 줍니다** (공백 · 줄바꿈 차이는 무시). 템플릿 것은 `artifacts/neo-update/<버전>/` 에 두므로 `git diff --no-index` 로 비교합니다. 새 기능 설정(예: orval `headers: true`)이 빠진 것을 찾는 용도입니다.
+   `-UpdateClientConfig` 를 주면 템플릿 것으로 바꾸고 biome 로 서식을 맞춘 뒤 TS 클라이언트를 다시 생성합니다 — 손으로 고친 부분은 `git diff` 로 확인해 되살립니다.
+7. `npm install` 을 실행합니다.
 
 외부 패키지 버전(`build/Neo.Packages.props`)도 프레임워크와 함께 맞춰집니다. 메이저 버전(1.x → 2.x)을 올릴 때는 GitHub Release 의 변경 내역에서 깨지는 변경을 먼저 확인합니다.
 
