@@ -399,7 +399,7 @@ public sealed partial class CSharpEmitter
         var statuses = new SortedSet<int>();
         foreach (var code in p.Def.Returns)
         {
-            var kind = code == 3 ? ErrorKind.NotFound : code == ModelValidator.VersionMismatchCode ? ErrorKind.PreconditionFailed : d.Errors.FirstOrDefault(e => e.Code == code)?.Kind;
+            var kind = ModelValidator.CommonErrorCodes.TryGetValue(code, out var common) && code > 2 ? common : d.Errors.FirstOrDefault(e => e.Code == code)?.Kind;
             switch (kind)
             {
                 case ErrorKind.NotFound: statuses.Add(404); break;

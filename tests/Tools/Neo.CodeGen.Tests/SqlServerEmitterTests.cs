@@ -83,7 +83,7 @@ public sealed class SqlServerEmitterTests
         Assert.Contains("@ItemId\tINT\t= NULL OUTPUT", sql);
         Assert.DoesNotContain("@Created", sql);      // api=read + 기본값 → 서버가 채운다
         Assert.Contains("SET @ItemId = SCOPE_IDENTITY();", sql);
-        Assert.Contains("IF ERROR_NUMBER() IN (2601, 2627)", sql);
+        Assert.Contains("IF ERROR_NUMBER() IN (2601, 2627, 547)", sql);
         Assert.Contains("EXEC\tdbo.uspLogErrorHandle", sql);
     }
 

@@ -1,4 +1,5 @@
 using System.Text;
+using Neo.CodeGen.Validation;
 using Neo.CodeGen.Model;
 using static Neo.CodeGen.Emit.SqlServer.SqlServerSyntax;
 
@@ -157,24 +158,59 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
         _ => null,
     };
 
+    /// <summary>키 조건 (복합 키는 AND) — 소유자 필드가 있으면 소유자 조건도 (@소유자 가 NULL 이면 모든 사용자).</summary>
+    private static string KeyWhere(EntityDef entity, string separator = " AND ")
+        => string.Join(separator, entity.KeyFields.Select(k => $"{Quote(k.Name)} = @{Naming.SqlServerParam(k.Name)}")) + OwnerWhere(entity, separator);
+
+    private static string OwnerWhere(EntityDef entity, string separator = " AND ", string alias = "")
+    {
+        if (entity.Owner is not { } owner) return "";
+        var p = "@" + Naming.SqlServerParam(owner.Name);
+        return $"{separator}({p} IS NULL OR {alias}{Quote(owner.Name)} = {p})";
+    }
+
+    /// <summary>소유자 파라미터 (조회 · 수정 · 삭제 · 목록, 맨 뒤): NULL 이면 모든 사용자 (IOwnerScope.All).</summary>
+    private IEnumerable<string> OwnerParam(EntityDef entity)
+        => entity.Owner is { } owner ? [Param(owner) + "\t= NULL"] : [];
+
+    /// <summary>
+    /// 소유자 필드가 있는 엔티티가 받은 외래 키로 부모를 가리킬 때, 부모에도 소유자 필드가 있으면 같은 사용자의 행인지 확인한다 → 아니면 409.
+    /// @소유자 가 NULL (모든 사용자 범위) 이거나 외래 키가 NULL 이면 검사하지 않는다.
+    /// </summary>
+    private string OwnedParentChecks(DomainDef domain, EntityDef entity, IEnumerable<FieldDef> written)
+    {
+        var sb = new StringBuilder();
+        foreach (var (reference, parent, fields) in CrudShape.OwnedParents(entity, written, model))
+        {
+            var ownerParam = "@" + Naming.SqlServerParam(entity.Owner!.Name);
+            var keys = parent.KeyFields.ToList();
+            var match = string.Join(" AND ", fields.Select((f, n) => $"p.{Quote(keys[n].Name)} = @{Naming.SqlServerParam(f.Name)}"));
+            var present = string.Concat(fields.Where(f => f.Nullable).Select(f => $" AND @{Naming.SqlServerParam(f.Name)} IS NOT NULL"));
+            sb.Append($"\t\t-- {reference.Name}: 남의 {parent.Name} 를 가리키면 외래 키 위반과 같은 409{Nl}");
+            sb.Append($"\t\tIF {ownerParam} IS NOT NULL{present}{Nl}");
+            sb.Append($"\t\t\tAND NOT EXISTS (SELECT 1 FROM {Qualified(domain.Schema, parent.TableName)} AS p WHERE {match} AND p.{Quote(parent.Owner!.Name)} = {ownerParam}){Nl}");
+            sb.Append($"\t\t\tRETURN @ERROR_REFERENCE;{Nl}{Nl}");
+        }
+        return sb.ToString();
+    }
+
     private string Get(DomainDef domain, EntityDef entity)
     {
-        var key = entity.KeyFields.Single();
         var body =
-            SelectRow(domain, entity, $"{Quote(key.Name)} = @{Naming.SqlServerParam(key.Name)}") +
+            SelectRow(domain, entity, KeyWhere(entity, $"{Nl}\t\tAND\t\t")) +
             $"{Nl}\t\tIF @@ROWCOUNT = 0{Nl}\t\t\tRETURN @ERROR_NOT_FOUND;{Nl}";
-        return Proc(domain, entity, CrudOp.Get, $"{entity.Name} 단건 조회 (PK)", [Param(key)], body);
+        return Proc(domain, entity, CrudOp.Get, $"{entity.Name} 단건 조회 (PK)", [.. entity.KeyFields.Select(Param), .. OwnerParam(entity)], body);
     }
 
     private string Lookup(DomainDef domain, EntityDef entity, UniqueDef unique)
     {
         var fields = unique.Fields.Select(n => entity.FindField(n)!).ToList();
-        var where = string.Join($"{Nl}\t\tAND\t\t", fields.Select(f => $"{Quote(f.Name)} = @{Naming.SqlServerParam(f.Name)}"));
+        var where = string.Join($"{Nl}\t\tAND\t\t", fields.Select(f => $"{Quote(f.Name)} = @{Naming.SqlServerParam(f.Name)}")) + OwnerWhere(entity, $"{Nl}\t\tAND\t\t");
         var body =
             SelectRow(domain, entity, where) +
             $"{Nl}\t\tIF @@ROWCOUNT = 0{Nl}\t\t\tRETURN @ERROR_NOT_FOUND;{Nl}";
         return Proc(domain, entity, Naming.LookupProcedure(domain, entity, unique),
-            $"{entity.Name} 단건 조회 ({unique.Name})", [.. fields.Select(Param)], body);
+            $"{entity.Name} 단건 조회 ({unique.Name})", [.. fields.Select(Param), .. OwnerParam(entity)], body);
     }
 
     private string List(DomainDef domain, EntityDef entity)
@@ -186,7 +222,7 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
 
         sb.Append($"\t\tIF @Offset IS NULL OR @Fetch IS NULL OR @Offset < 0 OR @Fetch < 1 OR @Fetch > 1000{Nl}\t\t\tRETURN @ERROR_INVALID_PARAM;{Nl}{Nl}");
 
-        string? where = null;
+        var conditions = new List<string>();
         if (search.Count > 0)
         {
             var maxLength = CrudShape.SearchLength(entity, model);
@@ -194,17 +230,36 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
             parameters.Add($"@Search\t\tNVARCHAR({(maxLength == LogicalType.Max ? "MAX" : maxLength.ToString())})\t= NULL");
             sb.Append($"\t\t-- LIKE 특수 문자([ % _)는 문자 그대로 찾는다{Nl}");
             sb.Append($"\t\tDECLARE @Pattern NVARCHAR({patternLength}) = N'%' + REPLACE(REPLACE(REPLACE(@Search, N'[', N'[[]'), N'%', N'[%]'), N'_', N'[_]') + N'%';{Nl}{Nl}");
-            where = $"(@Search IS NULL OR {string.Join(" OR ", search.Select(f => $"{Quote(f.Name)} LIKE @Pattern"))})";
+            conditions.Add($"(@Search IS NULL OR {string.Join(" OR ", search.Select(f => $"{Quote(f.Name)} LIKE @Pattern"))})");
         }
-        // 거르기 (List filter): NULL 이면 거르지 않는다
-        var conditions = where is null ? new List<string>() : [where];
-        foreach (var f in CrudShape.FilterFields(entity))
+        // 거르기 (List filter): NULL 이면 거르지 않는다. 순서는 C# 기술자와 같다
+        foreach (var f in CrudShape.FilterParams(entity))
         {
             var p = "@" + Naming.SqlServerParam(f.Name);
-            parameters.Add(Param(f) + "\t= NULL");
-            conditions.Add($"({p} IS NULL OR {Quote(f.Name)} = {p})");
+            var column = Quote(f.Field.Name);
+            switch (f.Kind)
+            {
+                case FilterParamKind.In:
+                    parameters.Add($"{p}\tNVARCHAR({FilterParam.InLength})\t= NULL");
+                    conditions.Add($"({p} IS NULL OR {column} IN (SELECT CAST(value AS {Type(f.Field, model)}) FROM STRING_SPLIT({p}, N',')))");
+                    break;
+                case FilterParamKind.IsNull:
+                    parameters.Add($"{p}\tBIT\t= NULL");
+                    conditions.Add($"({p} IS NULL OR ({p} = 1 AND {column} IS NULL) OR ({p} = 0 AND {column} IS NOT NULL))");
+                    break;
+                default:
+                    parameters.Add($"{p}\t{Type(f.Field, model)}\t= NULL");
+                    var op = f.Kind switch { FilterParamKind.From => ">=", FilterParamKind.To => "<=", _ => "=" };
+                    conditions.Add($"({p} IS NULL OR {column} {op} {p})");
+                    break;
+            }
         }
-        where = conditions.Count == 0 ? null : string.Join($"{Nl}\t\tAND\t\t", conditions);
+        if (entity.Owner is not null)
+        {
+            parameters.AddRange(OwnerParam(entity));
+            conditions.Add(OwnerWhere(entity, ""));
+        }
+        var where = conditions.Count == 0 ? null : string.Join($"{Nl}\t\tAND\t\t", conditions);
         parameters.Add("@Offset\t\tINT\t\t= 0");
         parameters.Add("@Fetch\t\tINT\t\t= 20");
         parameters.Add("@TotalCount\tINT\t\t= NULL OUTPUT");
@@ -213,8 +268,14 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
         if (where is not null) sb.Append($"{Nl}\t\tWHERE\t{where}");
         sb.Append($";{Nl}{Nl}");
 
-        var order = (entity.List?.Sort ?? []).Select(s => $"{Quote(s.Field)} {(s.Descending ? "DESC" : "ASC")}").ToList();
-        order.AddRange(entity.KeyFields.Where(k => entity.List?.Sort.All(s => s.Field != k.Name) ?? true).Select(k => $"{Quote(k.Name)} ASC"));
+        // nulls first · last: SQL Server 는 NULL 이 가장 작다 — (NULL 이면 1) 로 먼저 정렬한다
+        var order = new List<string>();
+        foreach (var s in CrudShape.Order(entity))
+        {
+            if (s.NullsFirst is { } first && entity.FindField(s.Field) is { Nullable: true })
+                order.Add($"CASE WHEN {Quote(s.Field)} IS NULL THEN {(first ? 0 : 1)} ELSE {(first ? 1 : 0)} END");
+            order.Add($"{Quote(s.Field)} {(s.Descending ? "DESC" : "ASC")}");
+        }
 
         sb.Append($"\t\tSELECT{Nl}{SelectList(entity)}{Nl}\t\tFROM\t{table}");
         if (where is not null) sb.Append($"{Nl}\t\tWHERE\t{where}");
@@ -233,6 +294,7 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
         var parameters = fields.Select(f =>
         {
             var p = Param(f);
+            if (f.Owner) return p + "\t= NULL";   // 아래에서 검사 (모든 사용자 범위만으로는 추가할 수 없다)
             if (f.Nullable || f.Default is not null) return p + "\t= NULL";
             if (f.DefaultValue is not null) return p + $"\t= {Literal(f.DefaultValue, f.Type, model)}";
             return p;
@@ -240,6 +302,11 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
         if (identity is not null) parameters.Add(Param(identity) + "\t= NULL OUTPUT");
 
         var sb = new StringBuilder();
+        if (entity.Owner is { } owner)
+        {
+            sb.Append($"\t\tIF @{Naming.SqlServerParam(owner.Name)} IS NULL{Nl}\t\t\tRETURN @ERROR_INVALID_PARAM;{Nl}{Nl}");
+            sb.Append(OwnedParentChecks(domain, entity, CrudShape.WriteFields(entity)));
+        }
         if (fields.Count == 0)
         {
             sb.Append($"\t\tINSERT {table} DEFAULT VALUES;{Nl}");
@@ -271,30 +338,30 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
     private string Update(DomainDef domain, EntityDef entity)
     {
         var table = Qualified(domain.Schema, entity.TableName);
-        var key = entity.KeyFields.Single();
         var fields = CrudShape.UpdateFields(entity).ToList();
-        var keyWhere = $"{Quote(key.Name)} = @{Naming.SqlServerParam(key.Name)}";
+        var keyWhere = KeyWhere(entity);
 
         var sets = fields.Select(f => $"{Quote(f.Name)} = @{Naming.SqlServerParam(f.Name)}");
         var body =
+            OwnedParentChecks(domain, entity, fields) +
             $"\t\tUPDATE\t{table}{Nl}" +
             $"\t\tSET\t\t{string.Join($",{Nl}\t\t\t\t", sets)}{Nl}" +
             $"\t\tWHERE\t{keyWhere}{VersionWhere(entity)};{Nl}{Nl}" +
             NoRow(table, entity, keyWhere) + Nl +
             SelectRow(domain, entity, keyWhere);
-        return Proc(domain, entity, CrudOp.Update, $"{entity.Name} 수정 (PK) → 수정된 행", [Param(key), .. fields.Select(Param), .. VersionParam(entity)], body);
+        return Proc(domain, entity, CrudOp.Update, $"{entity.Name} 수정 (PK) → 수정된 행",
+            [.. entity.KeyFields.Select(Param), .. fields.Select(Param), .. VersionParam(entity), .. OwnerParam(entity)], body);
     }
 
     private string Delete(DomainDef domain, EntityDef entity)
     {
         var table = Qualified(domain.Schema, entity.TableName);
-        var key = entity.KeyFields.Single();
-        var keyWhere = $"{Quote(key.Name)} = @{Naming.SqlServerParam(key.Name)}";
+        var keyWhere = KeyWhere(entity);
         var body =
             $"\t\tDELETE\t{table}{Nl}" +
             $"\t\tWHERE\t{keyWhere}{VersionWhere(entity)};{Nl}{Nl}" +
             NoRow(table, entity, keyWhere);
-        return Proc(domain, entity, CrudOp.Delete, $"{entity.Name} 삭제 (PK)", [Param(key), .. VersionParam(entity)], body);
+        return Proc(domain, entity, CrudOp.Delete, $"{entity.Name} 삭제 (PK)", [.. entity.KeyFields.Select(Param), .. VersionParam(entity), .. OwnerParam(entity)], body);
     }
 
     /// <summary>동시성 토큰 파라미터 (rowversion 필드가 있을 때만, 맨 뒤). NULL 이면 검사하지 않는다.</summary>
@@ -350,7 +417,9 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
             			@ERROR_INVALID_PARAM	INT = 2,
             			@ERROR_NOT_FOUND		INT = 3
             """.Replace("\r\n", "\n"));
-        sb.Append(entity.RowVersion is null ? $";{Nl}" : $",{Nl}\t\t\t@ERROR_VERSION_MISMATCH\tINT = 412;{Nl}");
+        if (entity.Owner is not null && CrudShape.OwnedParents(entity, entity.Fields, model).Any())
+            sb.Append($",{Nl}\t\t\t@ERROR_REFERENCE\t\tINT = {ModelValidator.ReferenceViolationCode}");
+        sb.Append(entity.RowVersion is null ? $";{Nl}" : $",{Nl}\t\t\t@ERROR_VERSION_MISMATCH\tINT = {ModelValidator.VersionMismatchCode};{Nl}");
         sb.Append($$"""
             	--################################################
 
@@ -358,16 +427,10 @@ public sealed class SqlServerEmitter(EntityModel model, Func<SourceLocation, str
 
             """.Replace("\r\n", "\n"));
         sb.Append(body);
-        // 외래 키에 걸린 엔티티(참조하거나 참조되는)는 547 도 Conflict 로 돌려준다 — 547 은 CHECK 위반과 번호가 같아 메시지로 가른다
-        var referenced = entity.References.Count > 0 || domain.Entities.Any(e => e.References.Any(r => r.Entity == entity.Name));
-        var rethrow = referenced
-            ? """
-            		-- 유니크 키 · 외래 키 위반은 오류 로그에 남기지 않고 그대로 던진다 (호출 쪽 dialect 가 Conflict 로 바꾼다). 547 중 CHECK 위반(메시지에 FOREIGN KEY · REFERENCE 가 없음)은 로그에 남긴다
-            		IF ERROR_NUMBER() IN (2601, 2627) OR (ERROR_NUMBER() = 547 AND (ERROR_MESSAGE() LIKE N'%FOREIGN KEY%' OR ERROR_MESSAGE() LIKE N'%REFERENCE%'))
-            """
-            : """
-            		-- 유니크 키 위반은 오류 로그에 남기지 않고 그대로 던진다 (호출 쪽 dialect 가 Conflict 로 바꾼다)
-            		IF ERROR_NUMBER() IN (2601, 2627)
+        // 유니크 키(2601 · 2627) · 외래 키 · CHECK(547) 위반은 오류 로그에 남기지 않고 그대로 던진다 — 호출 쪽 dialect 가 Conflict(409) · Validation(400) 으로 바꾼다
+        const string rethrow = """
+            		-- 유니크 키 · 외래 키 · CHECK 위반은 그대로 던진다 (호출 쪽 dialect 가 409 · 400 으로 바꾼다)
+            		IF ERROR_NUMBER() IN (2601, 2627, 547)
             """;
         sb.Append($$"""
 

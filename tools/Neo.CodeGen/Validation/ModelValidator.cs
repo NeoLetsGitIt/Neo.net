@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Neo.CodeGen.Emit;
+using Neo.CodeGen.Emit.CSharp;
 using Neo.CodeGen.Model;
 
 namespace Neo.CodeGen.Validation;
@@ -9,13 +11,14 @@ namespace Neo.CodeGen.Validation;
 /// </summary>
 public static partial class ModelValidator
 {
-    /// <summary>모든 도메인이 공통으로 쓰는 오류 코드 (0 성공, 1 예외, 2 잘못된 인자, 3 데이터 없음, 412 버전 불일치).</summary>
+    /// <summary>모든 도메인이 공통으로 쓰는 오류 코드 (0 성공, 1 예외, 2 잘못된 인자, 3 데이터 없음, 409 참조 위반, 412 버전 불일치).</summary>
     public static readonly IReadOnlyDictionary<int, ErrorKind?> CommonErrorCodes = new Dictionary<int, ErrorKind?>
     {
         [0] = null,
         [1] = ErrorKind.Failure,
         [2] = ErrorKind.Validation,
         [3] = ErrorKind.NotFound,
+        [ReferenceViolationCode] = ErrorKind.Conflict,
         [VersionMismatchCode] = ErrorKind.PreconditionFailed,
     };
 
@@ -23,6 +26,9 @@ public static partial class ModelValidator
 
     /// <summary>동시성 토큰 불일치 (rowversion 필드가 있는 엔티티의 Update · Delete). HTTP 412 와 같은 수.</summary>
     public const int VersionMismatchCode = 412;
+
+    /// <summary>참조 위반 — 소유자 필드가 있는 엔티티가 남의 부모를 가리킬 때 (외래 키 위반과 같은 응답). HTTP 409 와 같은 수.</summary>
+    public const int ReferenceViolationCode = 409;
 
     [GeneratedRegex(@"\{([a-z][a-z0-9_]*)\}")]
     private static partial Regex FieldPlaceholder();
@@ -120,7 +126,7 @@ public static partial class ModelValidator
         foreach (var e in domain.Errors)
         {
             if (CommonErrorCodes.ContainsKey(e.Code))
-                d.Error(Codes.ErrorCodeRule, $"오류 코드 {e.Code} 는 공통 코드(0 ~ 3, 412)라 다시 정의할 수 없습니다.", e.Location);
+                d.Error(Codes.ErrorCodeRule, $"오류 코드 {e.Code} 는 공통 코드(0 ~ 3, 409, 412)라 다시 정의할 수 없습니다.", e.Location);
             else if (e.Code < 0 || e.Code > MaxErrorCode)
                 d.Error(Codes.ErrorCodeRule, $"오류 코드는 4 ~ {MaxErrorCode} 여야 합니다: {e.Code}", e.Location);
 
@@ -238,8 +244,8 @@ public static partial class ModelValidator
         var ops = entity.Crud?.Ops ?? new HashSet<CrudOp>();
         if (ops.Contains(CrudOp.Update) && !entity.Fields.Any(f => !f.Key && f.Api.HasFlag(ApiAccess.Write)))
             d.Warning(Codes.ApiRule, $"'{entity.Name}' 에 Update 가 있지만 쓸 수 있는(api=write) 필드가 없습니다.", entity.Crud!.Location);
-        if ((ops.Contains(CrudOp.Get) || ops.Contains(CrudOp.Update) || ops.Contains(CrudOp.Delete)) && keys.Count != 1)
-            d.Error(Codes.KeyRule, $"'{entity.Name}' 의 Get / Update / Delete 는 단일 컬럼 key 가 필요합니다 (지금 {keys.Count}개).", entity.Crud!.Location);
+        if ((ops.Contains(CrudOp.Get) || ops.Contains(CrudOp.Update) || ops.Contains(CrudOp.Delete)) && keys.Any(k => !IsRoutableKey(k)))
+            d.Error(Codes.KeyRule, $"'{entity.Name}' 의 Get / Update / Delete 키 타입은 int16 · int32 · int64 · guid · string 이어야 합니다 ({string.Join(", ", keys.Where(k => !IsRoutableKey(k)).Select(k => $"{k.Name} {k.Type}"))}).", entity.Crud!.Location);
 
         if (entity.List is { } list)
         {
@@ -252,22 +258,21 @@ public static partial class ModelValidator
                 if (entity.FindField(name) is { } f && !f.Type.IsText)
                     d.Error(Codes.ListRule, $"List search 필드 '{name}' 는 문자열 타입이어야 합니다 ({f.Type}).", list.Location);
             }
-            CheckFieldRefs(entity, list.Filters, "List filter", list.Location, d);
-            if (list.Filters.Distinct().Count() != list.Filters.Count)
-                d.Error(Codes.ListRule, "List filter 에 같은 필드가 두 번 있습니다.", list.Location);
-            foreach (var name in list.Filters)
+            foreach (var s in list.Sort.Where(s => s.NullsFirst is not null))
             {
-                if (entity.FindField(name) is not { } f) continue;
-                var filterable = f.Type.Kind is TypeKind.Bool or TypeKind.UInt8 or TypeKind.Int16 or TypeKind.Int32 or TypeKind.Int64
-                    or TypeKind.Enum or TypeKind.Guid or TypeKind.Date or TypeKind.String or TypeKind.SysName;
-                if (!filterable || f.Type.Length == LogicalType.Max || f.IsComputed)
-                    d.Error(Codes.ListRule, $"List filter 필드 '{name}' 는 정수 · bool · enum · guid · date · 길이가 정해진 문자열이어야 합니다 (계산 컬럼 불가, 지금 {f.Type}).", list.Location);
-                if (f.Owner)
-                    d.Error(Codes.ListRule, $"List filter 에 소유자 필드 '{name}' 를 넣을 수 없습니다 (목록은 이미 로그인 사용자의 행만 본다).", list.Location);
-                // 생성 코드의 쿼리 매개변수 · SP 파라미터와 겹치는 이름
-                var arg = char.ToLowerInvariant(Naming.CsName(f)[0]) + Naming.CsName(f)[1..];
-                if (ReservedListNames.Contains(arg) || ReservedListNames.Contains(name))
-                    d.Error(Codes.ListRule, $"List filter 필드 '{name}' 의 이름이 목록 매개변수와 겹칩니다 ({string.Join(", ", ReservedListNames)}).", list.Location);
+                if (entity.FindField(s.Field) is { Nullable: false })
+                    d.Warning(Codes.ListRule, $"List sort '{s.Field}' 는 null 을 허용하지 않으므로 nulls {(s.NullsFirst == true ? "first" : "last")} 는 뜻이 없습니다.", list.Location);
+            }
+            ValidateFilters(domain, entity, list, d);
+
+            if (list.Options is { } optionsName)
+            {
+                if (entity.FindField(optionsName) is not { } label)
+                    d.Error(Codes.UnknownField, $"List options 필드 '{optionsName}' 가 '{entity.Name}' 에 없습니다.", list.Location);
+                else if (!label.Api.HasFlag(ApiAccess.Read))
+                    d.Error(Codes.ListRule, $"List options 필드 '{optionsName}' 는 api 에 read 가 있어야 합니다 (응답에 나간다).", list.Location);
+                if (keys.Count != 1)
+                    d.Error(Codes.ListRule, $"List options 는 단일 컬럼 key 엔티티만 쓸 수 있습니다 (드롭다운 값, 지금 {keys.Count}개).", list.Location);
             }
         }
 
@@ -281,24 +286,95 @@ public static partial class ModelValidator
                 d.Error(Codes.ApiRule, $"'{entity.Name}' 의 Api 에는 <Procedures><Crud> 가 필요합니다.", apiDef.Location);
             if (apiDef.Route is null)
                 d.Error(Codes.ApiRule, $"'{entity.Name}' 의 Api 에 route 가 필요합니다.", apiDef.Location);
-            if (keys.Count != 1)
-                d.Error(Codes.KeyRule, $"'{entity.Name}' 의 API 는 단일 컬럼 key 엔티티만 만들 수 있습니다 (지금 {keys.Count}개).", apiDef.Location);
-            else if (keys[0].Type.Kind is not (TypeKind.Int16 or TypeKind.Int32 or TypeKind.Int64 or TypeKind.Guid or TypeKind.String))
-                d.Error(Codes.KeyRule, $"API 경로 키 '{keys[0].Name}' 의 타입 {keys[0].Type} 은 라우트에 쓸 수 없습니다 (int16 · int32 · int64 · guid · string).", apiDef.Location);
+            foreach (var k in keys.Where(k => !IsRoutableKey(k)))
+                d.Error(Codes.KeyRule, $"API 경로 키 '{k.Name}' 의 타입 {k.Type} 은 라우트에 쓸 수 없습니다 (int16 · int32 · int64 · guid · string).", apiDef.Location);
             if (apiDef.Mode == ApiMode.Crud && !ops.Overlaps([CrudOp.Insert, CrudOp.Update, CrudOp.Delete]))
                 d.Warning(Codes.ApiRule, $"'{entity.Name}' 의 Api mode=crud 인데 Insert / Update / Delete 가 없습니다 (readonly 를 쓰세요).", apiDef.Location);
+            if (apiDef.IfMatchRequired && entity.RowVersion is null)
+                d.Error(Codes.ApiRule, $"'{entity.Name}' 의 Api ifMatch=\"required\" 는 rowversion 필드가 있어야 합니다.", apiDef.Location);
+            if (apiDef.IfMatchRequired && !ops.Overlaps([CrudOp.Update, CrudOp.Delete]))
+                d.Warning(Codes.ApiRule, $"'{entity.Name}' 의 Api ifMatch=\"required\" 인데 Update / Delete 가 없습니다.", apiDef.Location);
+        }
+    }
+
+    /// <summary>경로 · 키 매개변수로 쓸 수 있는 키 타입.</summary>
+    private static bool IsRoutableKey(FieldDef k)
+        => k.Type.Kind is TypeKind.Int16 or TypeKind.Int32 or TypeKind.Int64 or TypeKind.Guid or TypeKind.String;
+
+    /// <summary>List filter: 필드 · 연산 (eq · in · range · null · exists) 규칙과 생성되는 매개변수 이름.</summary>
+    private static void ValidateFilters(DomainDef domain, EntityDef entity, ListDef list, DiagnosticBag d)
+    {
+        var names = list.Filters.Select(f => f.Field).ToList();
+        CheckFieldRefs(entity, names, "List filter", list.Location, d);
+        if (names.Distinct().Count() != names.Count)
+            d.Error(Codes.ListRule, "List filter 에 같은 필드가 두 번 있습니다.", list.Location);
+
+        var generated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var filter in list.Filters)
+        {
+            if (entity.FindField(filter.Field) is not { } f) continue;
+            var name = filter.Field;
+            var kind = f.Type.Kind;
+            var filterable = kind is TypeKind.Bool or TypeKind.UInt8 or TypeKind.Int16 or TypeKind.Int32 or TypeKind.Int64
+                or TypeKind.Enum or TypeKind.Guid or TypeKind.Date or TypeKind.String or TypeKind.SysName
+                or TypeKind.DateTime or TypeKind.DateTimeOffset or TypeKind.Decimal;
+            if (!filterable || f.Type.Length == LogicalType.Max || f.IsComputed)
+                d.Error(Codes.ListRule, $"List filter 필드 '{name}' 는 정수 · bool · enum · guid · 날짜 · 시각 · decimal · 길이가 정해진 문자열이어야 합니다 (계산 컬럼 불가, 지금 {f.Type}).", list.Location);
+            if (f.Owner)
+                d.Error(Codes.ListRule, $"List filter 에 소유자 필드 '{name}' 를 넣을 수 없습니다 (목록은 이미 지금 범위의 행만 본다).", list.Location);
+
+            var ops = filter.Ops;
+            if (ops.HasFlag(FilterOp.Eq) && kind is TypeKind.DateTime or TypeKind.DateTimeOffset or TypeKind.Decimal)
+                d.Error(Codes.ListRule, $"List filter '{name}': 시각 · decimal 은 같은 값(eq) 대신 range 로 거르세요.", list.Location);
+            if (ops.HasFlag(FilterOp.In))
+            {
+                if (kind is not (TypeKind.UInt8 or TypeKind.Int16 or TypeKind.Int32 or TypeKind.Int64 or TypeKind.Enum or TypeKind.Guid or TypeKind.String or TypeKind.SysName))
+                    d.Error(Codes.ListRule, $"List filter '{name}:in' 은 정수 · enum · guid · 문자열 필드에만 쓸 수 있습니다 ({f.Type}).", list.Location);
+                if (filter.HasEquals)
+                    d.Error(Codes.ListRule, $"List filter '{name}': in 은 같은 값(eq · exists)과 함께 쓸 수 없습니다 (같은 쿼리 매개변수 이름) — in 하나로 한 값도 거를 수 있습니다.", list.Location);
+            }
+            if (ops.HasFlag(FilterOp.Range) && kind is not (TypeKind.UInt8 or TypeKind.Int16 or TypeKind.Int32 or TypeKind.Int64
+                    or TypeKind.Date or TypeKind.DateTime or TypeKind.DateTimeOffset or TypeKind.Decimal))
+                d.Error(Codes.ListRule, $"List filter '{name}:range' 는 정수 · 날짜 · 시각 · decimal 필드에만 쓸 수 있습니다 ({f.Type}).", list.Location);
+            if (ops.HasFlag(FilterOp.Null) && !f.Nullable)
+                d.Error(Codes.ListRule, $"List filter '{name}:null' 은 nullable 필드에만 쓸 수 있습니다.", list.Location);
+            if (ops.HasFlag(FilterOp.Exists))
+            {
+                var reference = entity.References.FirstOrDefault(r => r.Fields.Count == 1 && r.Fields[0] == name);
+                var parent = reference is null ? null : domain.Entities.FirstOrDefault(x => x.Name == reference.Entity);
+                if (reference is null)
+                    d.Error(Codes.ListRule, $"List filter '{name}:exists' 는 단일 필드 Reference 의 외래 키여야 합니다 (부모를 조회한다).", list.Location);
+                else if (parent is null)
+                    d.Error(Codes.ListRule, $"List filter '{name}:exists': 부모 '{reference.Entity}' 가 같은 도메인에 있어야 합니다.", list.Location);
+                else if (parent.Crud?.Ops.Contains(CrudOp.Get) != true || parent.KeyFields.Count() != 1)
+                    d.Error(Codes.ListRule, $"List filter '{name}:exists': 부모 '{parent.Name}' 에 Crud Get (단일 key) 이 있어야 합니다.", list.Location);
+            }
+
+            // 생성 코드의 쿼리 매개변수 · SP 파라미터와 겹치는 이름
+            foreach (var p in CrudShape.FilterParams(entity).Where(p => p.Filter == filter))
+            {
+                var arg = CSharpEmitter.FilterArg(p).TrimStart('@');
+                if (ReservedListNames.Contains(arg) || ReservedListNames.Contains(p.Name))
+                    d.Error(Codes.ListRule, $"List filter '{name}' 의 매개변수 이름 '{arg}' 가 목록 매개변수와 겹칩니다 ({string.Join(", ", ReservedListNames)}).", list.Location);
+                if (!generated.Add(arg))
+                    d.Error(Codes.ListRule, $"List filter '{name}' 의 매개변수 이름 '{arg}' 가 다른 거르기 매개변수와 겹칩니다.", list.Location);
+            }
         }
     }
 
     /// <summary>
-    /// 저장 프로시저 모드(<c>"data": "ef"</c> 가 아님)에서 아직 만들지 않는 정의. 소유자 필드는 SP 에 사용자 ID 파라미터 · 조건이 필요하다 (EF 만 지원).
+    /// 저장 프로시저 모드(<c>"data": "ef"</c> 가 아님)에서만 있는 제한. 여러 값(in)은 쉼표로 이은 문자열 파라미터라 정수 · enum 만 받는다.
     /// </summary>
     public static void ValidateProcedureMode(EntityModel model, DiagnosticBag d)
     {
         foreach (var entity in model.Entities)
         {
-            if (entity.Owner is { } owner)
-                d.Error(Codes.OwnerRule, $"'{entity.Name}.{owner.Name}': 소유자 필드(owner)는 지금 data 'ef' 에서만 쓸 수 있습니다 — 저장 프로시저 모드는 서비스 훅 · 손코드로 사용자별로 거르세요.", owner.Location);
+            foreach (var filter in entity.List?.Filters ?? [])
+            {
+                if (filter.Ops.HasFlag(FilterOp.In) && entity.FindField(filter.Field) is { } f
+                    && f.Type.Kind is not (TypeKind.UInt8 or TypeKind.Int16 or TypeKind.Int32 or TypeKind.Int64 or TypeKind.Enum))
+                    d.Error(Codes.ListRule, $"List filter '{filter.Field}:in': 저장 프로시저 모드는 정수 · enum 필드만 여러 값으로 거를 수 있습니다 ({f.Type}) — data 'ef' 는 guid · 문자열도 됩니다.", entity.List!.Location);
+            }
         }
     }
 
@@ -485,7 +561,7 @@ public static partial class ModelValidator
 
         var domainCodes = domain.Errors.Select(e => e.Code).ToHashSet();
         foreach (var code in proc.Returns.Where(c => !CommonErrorCodes.ContainsKey(c) && !domainCodes.Contains(c)))
-            d.Error(Codes.ErrorCodeRule, $"{where} Returns 의 코드 {code} 가 공통 코드(0 ~ 3, 412)도, 도메인 '{domain.Name}' 의 Error 도 아닙니다.", proc.Location);
+            d.Error(Codes.ErrorCodeRule, $"{where} Returns 의 코드 {code} 가 공통 코드(0 ~ 3, 409, 412)도, 도메인 '{domain.Name}' 의 Error 도 아닙니다.", proc.Location);
 
         var engines = new HashSet<Engine>();
         foreach (var x in proc.Engines.Where(x => !engines.Add(x.Engine)))

@@ -82,7 +82,13 @@ public sealed class SqlServerProcedureDialect : IProcedureDialect
     public Error? Translate(DbException exception, ProcedureCall call)
         => exception is SqlException { Number: 2601 or 2627 } ? Error.Conflict("duplicate", NeoText.Get("neo.error.duplicate"))
             : IsReferenceViolation(exception) ? Error.Conflict("reference", NeoText.Get("neo.error.reference"))
+            : IsCheckViolation(exception) ? new Error("check", NeoText.Get("neo.error.check"), ErrorType.Validation)
             : null;
+
+    /// <summary>CHECK 제약 위반 (547 중 FOREIGN KEY · REFERENCE 가 아닌 것) → Validation(check, 400). 생성 SP 의 CATCH 는 CHECK 가 있는 엔티티에서 다시 던진다.</summary>
+    public static bool IsCheckViolation(Exception exception)
+        => exception is SqlException { Number: 547 } sql && !IsReferenceViolation(exception)
+            && sql.Message.Contains("CHECK", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 외래 키 위반 (547). 547 은 CHECK 위반과 번호가 같으므로 메시지의 제약 종류(FOREIGN KEY · REFERENCE)로 가른다 —

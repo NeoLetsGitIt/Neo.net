@@ -8,21 +8,13 @@
     <ProjectReference Include="..\Neo.Starter.Application\Neo.Starter.Application.csproj" />
 <!--#if (frameworkSource) -->
     <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity\Neo.Identity.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.MariaDB\Neo.Data.MariaDB.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.PostgreSql\Neo.Data.PostgreSql.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.MySql\Neo.Data.MySql.csproj" />
-    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.InMemory\Neo.Data.InMemory.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.Providers\Neo.Data.Providers.csproj" />
     <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure.Redis\Neo.Infrastructure.Redis.csproj" />
     <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure.RabbitMQ\Neo.Infrastructure.RabbitMQ.csproj" />
     <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure.Smtp\Neo.Infrastructure.Smtp.csproj" />
 <!--#else -->
     <PackageReference Include="Neo.Identity" />
-    <PackageReference Include="Neo.Data.SqlServer" />
-    <PackageReference Include="Neo.Data.MariaDB" />
-    <PackageReference Include="Neo.Data.PostgreSql" />
-    <PackageReference Include="Neo.Data.MySql" />
-    <PackageReference Include="Neo.Data.InMemory" />
+    <PackageReference Include="Neo.Data.Providers" />
     <PackageReference Include="Neo.Infrastructure.Redis" />
     <PackageReference Include="Neo.Infrastructure.RabbitMQ" />
     <PackageReference Include="Neo.Infrastructure.Smtp" />

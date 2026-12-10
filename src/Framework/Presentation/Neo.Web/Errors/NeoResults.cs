@@ -59,6 +59,25 @@ public static class NeoResults
         return true;
     }
 
+    /// <summary>
+    /// If-Match 를 반드시 받는 엔드포인트 (엔티티 XML <c>&lt;Api ifMatch="required"&gt;</c>): 헤더가 없거나 <c>*</c> 면 false — <see cref="PreconditionRequired"/> (428) 로 돌려준다.
+    /// 형식은 <see cref="TryParseIfMatch"/> 로 따로 검사한다.
+    /// </summary>
+    public static bool HasIfMatchVersion(string? ifMatch)
+    {
+        var value = ifMatch?.Trim();
+        return !string.IsNullOrEmpty(value) && value != "*";
+    }
+
+    /// <summary>If-Match 헤더가 필요한데 없을 때의 428 응답 (조회한 행 버전을 <c>If-Match: "n"</c> 으로 보내야 한다).</summary>
+    public static IResult PreconditionRequired(HttpContext? httpContext = null)
+    {
+        var message = NeoText.Get("neo.error.if_match_required");
+        var error = new Error("if_match_required", message, ErrorType.Validation) { Details = new Dictionary<string, string[]> { ["If-Match"] = [message] } };
+        var problem = ProblemDetailsMapper.ToProblemDetails(error, httpContext, StatusCodes.Status428PreconditionRequired);
+        return Results.Json(problem, statusCode: StatusCodes.Status428PreconditionRequired, contentType: "application/problem+json");
+    }
+
     /// <summary>If-Match 형식이 잘못되었을 때의 400 응답.</summary>
     public static IResult InvalidIfMatch(HttpContext? httpContext = null)
     {

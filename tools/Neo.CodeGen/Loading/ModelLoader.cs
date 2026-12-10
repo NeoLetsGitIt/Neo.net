@@ -225,15 +225,17 @@ public static class ModelLoader
                 crud is null ? null : new CrudDef(List(Req(crud, "ops")).Select(System.Enum.Parse<CrudOp>).ToHashSet(), Loc(crud)),
                 list is null ? null : new ListDef(
                     List(Attr(list, "search")),
-                    [.. List(Attr(list, "sort")).Select(ParseOrdered).Select(o => new SortColumn(o.Field, o.Descending))],
+                    [.. List(Attr(list, "sort")).Select(ParseSort)],
                     Loc(list),
-                    List(Attr(list, "filter"))),
+                    [.. List(Attr(list, "filter")).Select(ParseFilter)],
+                    Attr(list, "options")),
                 api is null ? null : new ApiDef(
                     Attr(api, "mode") switch { "crud" => ApiMode.Crud, "readonly" => ApiMode.ReadOnly, _ => ApiMode.None },
                     Attr(api, "route"),
                     Access(Attr(api, "read")),
                     Access(Attr(api, "write")),
-                    Loc(api)),
+                    Loc(api),
+                    Attr(api, "ifMatch") == "required"),
                 Loc(e));
         }
 
@@ -328,6 +330,34 @@ public static class ModelLoader
         {
             var parts = item.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             return (parts[0], parts.Length > 1 && parts[1] == "desc");
+        }
+
+        /// <summary>정렬 항목: <c>필드 [asc|desc] [nulls first|nulls last]</c>.</summary>
+        private static SortColumn ParseSort(string item)
+        {
+            var parts = item.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var nulls = Array.IndexOf(parts, "nulls");
+            bool? nullsFirst = nulls > 0 && nulls + 1 < parts.Length ? parts[nulls + 1] == "first" : null;
+            return new SortColumn(parts[0], parts.Length > 1 && parts[1] == "desc", nullsFirst);
+        }
+
+        /// <summary>거르기 항목: <c>필드[:연산…]</c> — 연산이 없으면 eq.</summary>
+        private static FilterDef ParseFilter(string item)
+        {
+            var parts = item.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var ops = FilterOp.None;
+            foreach (var op in parts.Skip(1))
+            {
+                ops |= op switch
+                {
+                    "in" => FilterOp.In,
+                    "range" => FilterOp.Range,
+                    "null" => FilterOp.Null,
+                    "exists" => FilterOp.Exists,
+                    _ => FilterOp.Eq,
+                };
+            }
+            return new FilterDef(parts[0], ops == FilterOp.None ? FilterOp.Eq : ops);
         }
 
         private static AccessRule Access(string? text) => text switch

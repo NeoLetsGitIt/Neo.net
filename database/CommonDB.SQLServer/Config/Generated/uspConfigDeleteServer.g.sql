@@ -38,8 +38,8 @@ BEGIN
 		IF XACT_STATE() <> 0 AND @INIT_TRANCOUNT = 0
 			ROLLBACK;
 
-		-- 유니크 키 위반은 오류 로그에 남기지 않고 그대로 던진다 (호출 쪽 dialect 가 Conflict 로 바꾼다)
-		IF ERROR_NUMBER() IN (2601, 2627)
+		-- 유니크 키 · 외래 키 · CHECK 위반은 그대로 던진다 (호출 쪽 dialect 가 409 · 400 으로 바꾼다)
+		IF ERROR_NUMBER() IN (2601, 2627, 547)
 			THROW;
 
 		DECLARE

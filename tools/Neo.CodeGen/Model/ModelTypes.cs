@@ -248,12 +248,40 @@ public sealed record CheckDef(string Name, ExpressionDef Expression, SourceLocat
 
 public sealed record CrudDef(IReadOnlySet<CrudOp> Ops, SourceLocation Location);
 
-public sealed record SortColumn(string Field, bool Descending);
+/// <param name="NullsFirst">null 값의 위치 (<c>nulls first</c> = true, <c>nulls last</c> = false). null 이면 엔진의 기본 (엔진마다 다르다).</param>
+public sealed record SortColumn(string Field, bool Descending, bool? NullsFirst = null);
 
-/// <param name="Filter">목록을 거르는 필드 — 쿼리 매개변수 (값이 없으면 거르지 않는다, 같은 값만).</param>
-public sealed record ListDef(IReadOnlyList<string> Search, IReadOnlyList<SortColumn> Sort, SourceLocation Location, IReadOnlyList<string>? Filter = null)
+/// <summary>목록 거르기 연산 (<c>filter="필드:연산:연산"</c>). 연산을 적지 않으면 <see cref="Eq"/>.</summary>
+[Flags]
+public enum FilterOp
 {
-    public IReadOnlyList<string> Filters => Filter ?? [];
+    None = 0,
+    /// <summary>같은 값 — 쿼리 매개변수 <c>?listId=</c>.</summary>
+    Eq = 1,
+    /// <summary>여러 값 중 하나 — <c>?priority=1&amp;priority=2</c>.</summary>
+    In = 2,
+    /// <summary>범위 (양끝 포함) — <c>?dueDateFrom=&amp;dueDateTo=</c>.</summary>
+    Range = 4,
+    /// <summary>null 인지 — <c>?dueDateIsNull=true</c> (nullable 필드만).</summary>
+    Null = 8,
+    /// <summary>외래 키 값으로 거를 때 부모가 (로그인 사용자에게) 없으면 404 — 같은 값 거르기를 겸한다.</summary>
+    Exists = 16,
+}
+
+/// <summary>목록 거르기 필드 하나와 연산.</summary>
+public sealed record FilterDef(string Field, FilterOp Ops)
+{
+    /// <summary>같은 값으로 거르는 매개변수가 있는지 (eq · exists).</summary>
+    public bool HasEquals => (Ops & (FilterOp.Eq | FilterOp.Exists)) != 0;
+}
+
+/// <param name="FilterDefs">목록을 거르는 필드와 연산 — 쿼리 매개변수 (값이 없으면 거르지 않는다).</param>
+/// <param name="Options">드롭다운용 전체 목록(<c>GET {경로}/options</c>)의 표시 필드. null 이면 만들지 않는다.</param>
+public sealed record ListDef(IReadOnlyList<string> Search, IReadOnlyList<SortColumn> Sort, SourceLocation Location, IReadOnlyList<FilterDef>? FilterDefs = null, string? Options = null)
+{
+    public IReadOnlyList<FilterDef> Filters => FilterDefs ?? [];
+
+    public IReadOnlyList<string> FilterNames => [.. Filters.Select(f => f.Field)];
 }
 
 /// <summary>접근 규칙: public · authenticated · policy:이름</summary>
@@ -265,7 +293,8 @@ public sealed record AccessRule(string Kind, string? Policy)
     public override string ToString() => Policy is null ? Kind : $"{Kind}:{Policy}";
 }
 
-public sealed record ApiDef(ApiMode Mode, string? Route, AccessRule Read, AccessRule Write, SourceLocation Location);
+/// <param name="IfMatchRequired">rowversion 엔티티의 PUT · DELETE 가 If-Match 헤더를 반드시 받는지 (없으면 428). 기본은 선택.</param>
+public sealed record ApiDef(ApiMode Mode, string? Route, AccessRule Read, AccessRule Write, SourceLocation Location, bool IfMatchRequired = false);
 
 public sealed record ProcDef(
     string Ref,

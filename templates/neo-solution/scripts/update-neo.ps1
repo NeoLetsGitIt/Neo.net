@@ -10,7 +10,8 @@
     하는 일:
       1) Neo.Templates 를 그 버전으로 설치한다 (새 서비스도 같은 버전 템플릿으로 만들어진다)
       2) Directory.Packages.props 의 NeoVersion 을 바꾼다 (NuGet Neo.*)
-      3) clients/ 의 package.json 에서 @neo/* 별칭 버전을 바꾼다 (npm @<owner>/*)
+      3) clients/ 의 package.json 에서 @neo/* 별칭 버전을 바꾼다 (npm @<owner>/*).
+         로컬 배포본으로 만든 저장소(new-service.ps1 -LocalPackages)의 "file:…/<owner>-<패키지>-<버전>.tgz" 도 새 버전 파일로 바꾼다
       4) 공통 빌드 설정(build/, src·tests Directory.Build.props, dotnet-tools.json, scripts/new-service.ps1 · add-migration.ps1)을
          새 템플릿에서 다시 가져온다 — 외부 패키지 버전(build/Neo.Packages.props)이 프레임워크와 맞아야 하기 때문이다
          (dotnet-tools.json 의 엔티티 코드 생성기 neo-codegen 도 같은 버전이 된다)
@@ -57,17 +58,29 @@ Invoke-Native "Neo.Templates $Version 설치" { dotnet new install "Neo.Template
 Write-Utf8 'Directory.Packages.props' ($props -replace '<NeoVersion>[^<]+</NeoVersion>', "<NeoVersion>$Version</NeoVersion>")
 
 # 3) npm 별칭 버전:  "@neo/client": "npm:@owner/client@^1.2.0"
+#    로컬 배포본:      "@neo/client": "file:D:/Neo.net/artifacts/npm/owner-client-1.2.0.tgz" → 같은 폴더의 새 버전 파일
 $escapedOwner = [regex]::Escape($owner)
+#    (지금 버전이 아니어도 바꾼다 — 예전 스크립트가 버전만 올리고 경로를 남긴 저장소)
+$localTarball = "(""file:[^""]*?/$escapedOwner-[a-z0-9-]+?-)\d+\.\d+\.\d+[^""/]*?(\.tgz"")"
+$missingTarballs = [Collections.Generic.List[string]]::new()
 Get-ChildItem clients -Recurse -Filter package.json |
     Where-Object { $_.FullName -notmatch '[\\/]node_modules[\\/]' } |
     ForEach-Object {
         $text = [IO.File]::ReadAllText($_.FullName)
         $updated = [regex]::Replace($text, "(""npm:@$escapedOwner/[a-z0-9-]+@\^?)[^""]+("")", "`${1}$Version`${2}")
+        $updated = [regex]::Replace($updated, $localTarball, "`${1}$Version`${2}")
+        foreach ($m in [regex]::Matches($updated, '"file:([^"]+\.tgz)"')) {
+            if (-not (Test-Path $m.Groups[1].Value)) { $missingTarballs.Add($m.Groups[1].Value) }
+        }
         if ($updated -ne $text) {
             [IO.File]::WriteAllText($_.FullName, $updated, [Text.UTF8Encoding]::new($false))
             Write-Host "    $($_.FullName.Substring("$root".Length + 1))"
         }
     }
+if ($missingTarballs.Count -gt 0) {
+    Write-Host "로컬 배포본 파일이 없습니다 — Neo.net 저장소에서 ./scripts/pack-framework.ps1 -Version $Version 을 먼저 실행하세요:" -ForegroundColor Yellow
+    $missingTarballs | Select-Object -Unique | ForEach-Object { Write-Host "    $_" }
+}
 
 # 4) 공통 빌드 설정을 새 템플릿에서 다시 가져온다
 $temp = Join-Path ([IO.Path]::GetTempPath()) "neo-update-$([guid]::NewGuid().ToString('n'))"

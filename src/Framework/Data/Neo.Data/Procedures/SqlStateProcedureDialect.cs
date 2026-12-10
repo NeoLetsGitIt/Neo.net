@@ -55,6 +55,7 @@ public abstract class SqlStateProcedureDialect : IProcedureDialect
     public Error? Translate(DbException exception, ProcedureCall call)
         => IsDuplicate(exception) ? Error.Conflict("duplicate", NeoText.Get("neo.error.duplicate"))
             : IsReferenceViolation(exception) ? Error.Conflict("reference", NeoText.Get("neo.error.reference"))
+            : IsCheckViolation(exception) ? new Error("check", NeoText.Get("neo.error.check"), ErrorType.Validation)
             : null;
 
     public RaisedCode? Raised(DbException exception, DbCommand command, ProcedureCall call, ProcArgs args)
@@ -74,6 +75,9 @@ public abstract class SqlStateProcedureDialect : IProcedureDialect
 
     /// <summary>외래 키 위반 — 참조 대상 없음 · 참조하는 행이 있어 삭제 불가 (PostgreSQL 23503 · MySQL 1451 · 1452).</summary>
     protected abstract bool IsReferenceViolation(DbException exception);
+
+    /// <summary>CHECK 제약 위반 → Validation(check, 400). 기본은 SQLSTATE 23514 (PostgreSQL) — MySQL · MariaDB 는 오류 번호로 덮어쓴다.</summary>
+    protected virtual bool IsCheckViolation(DbException exception) => exception.SqlState == "23514";
 
     /// <summary>프로시저가 알린 메시지 (드라이버가 덧붙인 SQLSTATE 등은 뺀다).</summary>
     protected virtual string MessageOf(DbException exception) => exception.Message;

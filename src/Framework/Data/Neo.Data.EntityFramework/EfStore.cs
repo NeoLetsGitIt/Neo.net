@@ -9,7 +9,7 @@ namespace Neo.Data.EntityFramework;
 
 /// <summary>
 /// 생성한 EF 저장소(neo-codegen, <c>"data": "ef"</c> — docs/ENTITY_CODEGEN.md §11.5)가 쓰는 공통 동작.
-/// 저장 프로시저 저장소와 같은 오류를 돌려준다: 없음 → NotFound, 유니크 위반 → Conflict(duplicate), 외래 키 위반 → Conflict(reference), 동시성 토큰 불일치 → PreconditionFailed(412).
+/// 저장 프로시저 저장소와 같은 오류를 돌려준다: 없음 → NotFound, 유니크 위반 → Conflict(duplicate), 외래 키 위반 → Conflict(reference), CHECK 위반 → Validation(check, 400), 동시성 토큰 불일치 → PreconditionFailed(412).
 /// </summary>
 public static class EfStore
 {
@@ -50,7 +50,18 @@ public static class EfStore
             Detach(ex);
             return ReferenceViolation();
         }
+        catch (DbUpdateException ex) when (IsCheckViolation(ex))
+        {
+            Detach(ex);
+            return CheckViolation();
+        }
     }
+
+    /// <summary>
+    /// CHECK 제약 위반과 같은 오류 (Validation, <c>check</c>, 400) — 입력이 DB 규칙에 맞지 않는다.
+    /// 어느 필드가 왜 틀렸는지 알려 주려면 서비스 훅 OnValidate 에서 먼저 막는다.
+    /// </summary>
+    public static Error CheckViolation() => new("check", NeoText.Get("neo.error.check"), ErrorType.Validation);
 
     /// <summary>
     /// 외래 키 위반과 같은 오류 (Conflict, <c>reference</c>) — 참조할 행이 없을 때. 소유자 필드가 있는 부모를 다른 사용자가 가리키면
@@ -105,6 +116,28 @@ public static class EfStore
                 // SQLite 는 ON DELETE RESTRICT 를 내부 트리거로 구현해 CONSTRAINT_TRIGGER(1811) 로 알린다 — 메시지로 외래 키인지 본다
                 case "SqliteException" when Int(e, "SqliteExtendedErrorCode") == 1811:
                     return e.Message.Contains("FOREIGN KEY", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// CHECK 제약 위반인지. SQL Server 547 (메시지에 CHECK), PostgreSQL 23514, MySQL 3819 (MariaDB 4025), SQLite CONSTRAINT_CHECK(275).
+    /// </summary>
+    public static bool IsCheckViolation(Exception? exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is not DbException db) continue;
+            if (db.SqlState == "23514") return true;   // Npgsql
+            switch (e.GetType().Name)
+            {
+                case "SqlException" when Int(e, "Number") == 547:
+                    return e.Message.Contains("CHECK", StringComparison.OrdinalIgnoreCase)
+                        && !e.Message.Contains("FOREIGN KEY", StringComparison.OrdinalIgnoreCase) && !e.Message.Contains("REFERENCE", StringComparison.OrdinalIgnoreCase);
+                case "MySqlException" when Int(e, "Number") is 3819 or 4025:
+                case "SqliteException" when Int(e, "SqliteExtendedErrorCode") == 275:
+                    return true;
             }
         }
         return false;

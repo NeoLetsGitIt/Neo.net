@@ -155,6 +155,7 @@ public sealed class AccountService<TUser> : IAccountService where TUser : NeoUse
         if (!created.Succeeded) return Result.Failure<UserDto>(ToError(created));
 
         _logger.LogInformation("회원 가입: {UserId}", user.Id);
+        await NotifyCreatedAsync(user, cancellationToken).ConfigureAwait(false);
         if (_options.SendConfirmationEmail)
             await SendConfirmationAsync(user, cancellationToken).ConfigureAwait(false);
 
@@ -539,6 +540,7 @@ public sealed class AccountService<TUser> : IAccountService where TUser : NeoUse
         if (!created.Succeeded) return Result.Failure<TUser>(ToError(created));
 
         _logger.LogInformation("외부 로그인 가입: {UserId} ({Provider})", user.Id, info.LoginProvider);
+        await NotifyCreatedAsync(user, cancellationToken).ConfigureAwait(false);
         if (!user.EmailConfirmed && _options.SendConfirmationEmail)
             await SendConfirmationAsync(user, cancellationToken).ConfigureAwait(false);
 
@@ -649,6 +651,30 @@ public sealed class AccountService<TUser> : IAccountService where TUser : NeoUse
     }
 
     /// <summary>IdentityResult 오류를 필드별 검증 오류로 변환한다 (폼에 그대로 표시).</summary>
+    /// <summary>
+    /// 가입 훅 (<see cref="INeoUserCreatedHandler"/>) 을 부른다 — 새 회원의 소유자 범위(<see cref="IOwnerScope.As"/>) 안에서.
+    /// 훅이 실패해도 가입은 그대로 성공하고 오류는 로그에 남긴다 (회원 행은 이미 만들어졌다).
+    /// </summary>
+    private async Task NotifyCreatedAsync(TUser user, CancellationToken cancellationToken)
+    {
+        var handlers = _services.GetServices<INeoUserCreatedHandler>().ToList();
+        if (handlers.Count == 0) return;
+
+        using var scope = _services.GetService<IOwnerScope>()?.As(user.Id);
+        var created = new NeoUserCreated(user.Id, user.Email, user.DisplayName);
+        foreach (var handler in handlers)
+        {
+            try
+            {
+                await handler.OnUserCreatedAsync(created, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "가입 훅 {Handler} 실패: {UserId}", handler.GetType().Name, user.Id);
+            }
+        }
+    }
+
     private static Error ToError(IdentityResult result, string passwordField = nameof(RegisterRequest.Password))
     {
         var details = result.Errors

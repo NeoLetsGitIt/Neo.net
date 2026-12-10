@@ -193,18 +193,45 @@ public sealed class MySqlEmitter(EntityModel model, Func<SourceLocation, string>
 
     private string SelectRow(EntityDef entity, string where) => $"  SELECT * FROM {Table(entity)} WHERE {where};{Nl}";
 
-    private string Get(DomainDef domain, EntityDef entity, string name)
+    /// <summary>키 조건 (복합 키는 AND) + 소유자 조건 (p_소유자 가 NULL 이면 모든 사용자).</summary>
+    private static string KeyWhere(EntityDef entity)
+        => string.Join(" AND ", entity.KeyFields.Select(k => $"{Quote(k.Name)} = {SnakeSql.Param(k.Name)}")) + OwnerWhere(entity, " AND ");
+
+    private static string OwnerWhere(EntityDef entity, string separator, string alias = "")
+        => entity.Owner is { } owner ? $"{separator}({SnakeSql.Param(owner.Name)} IS NULL OR {alias}{Quote(owner.Name)} = {SnakeSql.Param(owner.Name)})" : "";
+
+    /// <summary>소유자 파라미터 (조회 · 수정 · 삭제 · 목록, 맨 뒤 — C# 기술자와 같은 위치): NULL 이면 모든 사용자 (IOwnerScope.All).</summary>
+    private IEnumerable<string> OwnerParam(EntityDef entity)
+        => entity.Owner is { } owner ? [Param(owner)] : [];
+
+    /// <summary>남의 부모를 가리키면 {접두어}409 (외래 키 위반과 같은 응답). 소유자 · 외래 키가 NULL 이면 검사하지 않는다.</summary>
+    private string OwnedParentChecks(DomainDef domain, EntityDef entity, IEnumerable<FieldDef> written)
     {
-        var key = entity.KeyFields.Single();
-        return Wrap(domain, entity, name, $"{entity.Name} 단건 조회 (PK) — 없으면 0행", [Param(key)],
-            SelectRow(entity, $"{Quote(key.Name)} = {SnakeSql.Param(key.Name)}"));
+        var sb = new StringBuilder();
+        foreach (var (reference, parent, fields) in CrudShape.OwnedParents(entity, written, model))
+        {
+            var ownerParam = SnakeSql.Param(entity.Owner!.Name);
+            var keys = parent.KeyFields.ToList();
+            var match = string.Join(" AND ", fields.Select((f, n) => $"p.{Quote(keys[n].Name)} = {SnakeSql.Param(f.Name)}"));
+            var present = string.Concat(fields.Where(f => f.Nullable).Select(f => $" AND {SnakeSql.Param(f.Name)} IS NOT NULL"));
+            sb.Append($"  -- {reference.Name}: 남의 {parent.Name} 를 가리키면 외래 키 위반과 같은 409{Nl}");
+            sb.Append($"  IF {ownerParam} IS NOT NULL{present}{Nl}");
+            sb.Append($"     AND NOT EXISTS (SELECT 1 FROM {Table(parent)} AS p WHERE {match} AND p.{Quote(parent.Owner!.Name)} = {ownerParam}) THEN{Nl}");
+            sb.Append($"    {Signal(domain, ModelValidator.ReferenceViolationCode, $"'{reference.Name}: {parent.Name} 이(가) 없습니다.'")}{Nl}");
+            sb.Append($"  END IF;{Nl}{Nl}");
+        }
+        return sb.ToString();
     }
+
+    private string Get(DomainDef domain, EntityDef entity, string name)
+        => Wrap(domain, entity, name, $"{entity.Name} 단건 조회 (PK) — 없으면 0행", [.. entity.KeyFields.Select(Param), .. OwnerParam(entity)],
+            SelectRow(entity, KeyWhere(entity)));
 
     private string Lookup(DomainDef domain, EntityDef entity, UniqueDef unique, string name)
     {
         var fields = unique.Fields.Select(n => entity.FindField(n)!).ToList();
-        return Wrap(domain, entity, name, $"{entity.Name} 단건 조회 ({unique.Name}) — 없으면 0행", [.. fields.Select(Param)],
-            SelectRow(entity, string.Join(" AND ", fields.Select(f => $"{Quote(f.Name)} = {SnakeSql.Param(f.Name)}"))));
+        return Wrap(domain, entity, name, $"{entity.Name} 단건 조회 ({unique.Name}) — 없으면 0행", [.. fields.Select(Param), .. OwnerParam(entity)],
+            SelectRow(entity, string.Join(" AND ", fields.Select(f => $"{Quote(f.Name)} = {SnakeSql.Param(f.Name)}")) + OwnerWhere(entity, " AND ")));
     }
 
     private string List(DomainDef domain, EntityDef entity, string name)
@@ -218,8 +245,36 @@ public sealed class MySqlEmitter(EntityModel model, Func<SourceLocation, string>
             parameters.Add($"IN p_search  {(length == LogicalType.Max ? "LONGTEXT" : $"VARCHAR({length})")}");
             sb.Append($"  DECLARE v_pattern LONGTEXT;{Nl}{Nl}");
         }
-        var filters = CrudShape.FilterFields(entity);
-        parameters.AddRange(filters.Select(Param));   // 거르기: NULL 이면 거르지 않는다 (C# 기술자와 같은 순서 — 위치로 부른다)
+        // 거르기: NULL 이면 거르지 않는다 (C# 기술자와 같은 순서 — 위치로 부른다)
+        var conditions = new List<string>();
+        if (search.Count > 0)
+            conditions.Add($"(p_search IS NULL OR {string.Join(" OR ", search.Select(f => $"t.{Quote(f.Name)} LIKE v_pattern"))})");
+        foreach (var f in CrudShape.FilterParams(entity))
+        {
+            var p = SnakeSql.Param(f.Name);
+            var column = $"t.{Quote(f.Field.Name)}";
+            switch (f.Kind)
+            {
+                case FilterParamKind.In:
+                    parameters.Add($"IN {p}  VARCHAR({FilterParam.InLength})");
+                    conditions.Add($"({p} IS NULL OR FIND_IN_SET({column}, {p}) > 0)");
+                    break;
+                case FilterParamKind.IsNull:
+                    parameters.Add($"IN {p}  BOOLEAN");
+                    conditions.Add($"({p} IS NULL OR ({column} IS NULL) = {p})");
+                    break;
+                default:
+                    parameters.Add($"IN {p}  {Type(f.Field)}");
+                    var op = f.Kind switch { FilterParamKind.From => ">=", FilterParamKind.To => "<=", _ => "=" };
+                    conditions.Add($"({p} IS NULL OR {column} {op} {p})");
+                    break;
+            }
+        }
+        if (entity.Owner is not null)
+        {
+            parameters.AddRange(OwnerParam(entity));
+            conditions.Add(OwnerWhere(entity, "", "t."));
+        }
         parameters.Add("IN p_offset  INT");
         parameters.Add("IN p_fetch   INT");
 
@@ -232,16 +287,18 @@ public sealed class MySqlEmitter(EntityModel model, Func<SourceLocation, string>
             sb.Append($"  SET v_pattern = CONCAT('%', REPLACE(REPLACE(REPLACE(p_search, '\\\\', '\\\\\\\\'), '%', '\\\\%'), '_', '\\\\_'), '%');{Nl}{Nl}");
         }
 
-        // total_count = OUTPUT @TotalCount 대신 (페이지와 상관없는 전체 건수)
-        var order = string.Join(", ", Order(entity).Select(o => $"t.{Quote(o.Field)} {(o.Descending ? "DESC" : "ASC")}"));
+        // total_count = OUTPUT @TotalCount 대신 (페이지와 상관없는 전체 건수). nulls first · last: MySQL 은 NULL 이 가장 작다 — (열 IS NULL) 로 먼저 정렬
+        var order = new List<string>();
+        foreach (var o in CrudShape.Order(entity))
+        {
+            if (o.NullsFirst is { } first && entity.FindField(o.Field) is { Nullable: true })
+                order.Add($"(t.{Quote(o.Field)} IS NULL) {(first ? "DESC" : "ASC")}");
+            order.Add($"t.{Quote(o.Field)} {(o.Descending ? "DESC" : "ASC")}");
+        }
         sb.Append($"  SELECT t.*, CAST(COUNT(*) OVER () AS SIGNED) AS total_count{Nl}  FROM   {Table(entity)} AS t{Nl}");
-        var conditions = new List<string>();
-        if (search.Count > 0)
-            conditions.Add($"(p_search IS NULL OR {string.Join(" OR ", search.Select(f => $"t.{Quote(f.Name)} LIKE v_pattern"))})");
-        conditions.AddRange(filters.Select(f => $"({SnakeSql.Param(f.Name)} IS NULL OR t.{Quote(f.Name)} = {SnakeSql.Param(f.Name)})"));
         if (conditions.Count > 0)
             sb.Append($"  WHERE  {string.Join($"{Nl}  AND    ", conditions)}{Nl}");
-        sb.Append($"  ORDER  BY {order}{Nl}  LIMIT  p_offset, p_fetch;{Nl}");
+        sb.Append($"  ORDER  BY {string.Join(", ", order)}{Nl}  LIMIT  p_offset, p_fetch;{Nl}");
 
         return Wrap(domain, entity, name, $"{entity.Name} 목록 (검색 · 페이지)", parameters, sb.ToString());
     }
@@ -266,6 +323,12 @@ public sealed class MySqlEmitter(EntityModel model, Func<SourceLocation, string>
             .ToList();
 
         var sb = new StringBuilder();
+        if (entity.Owner is { } owner)
+        {
+            // 소유자: 꼭 있어야 한다 (모든 사용자 범위만으로는 추가할 수 없다) + 남의 부모 확인
+            sb.Append($"  IF {SnakeSql.Param(owner.Name)} IS NULL THEN{Nl}    {Signal(domain, 2, $"'{owner.Name} 가 필요합니다.'")}{Nl}  END IF;{Nl}{Nl}");
+            sb.Append(OwnedParentChecks(domain, entity, CrudShape.WriteFields(entity)));
+        }
         sb.Append(columns.Count == 0
             ? $"  INSERT INTO {Table(entity)} () VALUES ();{Nl}{Nl}"
             : $"  INSERT INTO {Table(entity)} ({string.Join(", ", columns)}){Nl}  VALUES ({string.Join(", ", values)});{Nl}{Nl}");
@@ -278,13 +341,13 @@ public sealed class MySqlEmitter(EntityModel model, Func<SourceLocation, string>
 
     private string Update(DomainDef domain, EntityDef entity, string name)
     {
-        var key = entity.KeyFields.Single();
         var fields = CrudShape.UpdateFields(entity).ToList();
-        var keyWhere = $"{Quote(key.Name)} = {SnakeSql.Param(key.Name)}";
+        var keyWhere = KeyWhere(entity);
         var version = entity.RowVersion;
         var sets = fields.Select(f => $"{Quote(f.Name)} = {SnakeSql.Param(f.Name)}").ToList();
         if (version is not null) sets.Add($"{Quote(version.Name)} = {Quote(version.Name)} + 1");   // 수정할 때마다 + 1 (ROW_COUNT 가 늘 1 이 된다)
         var body =
+            OwnedParentChecks(domain, entity, fields) +
             $"  UPDATE {Table(entity)}{Nl}" +
             $"  SET    {string.Join($",{Nl}         ", sets)}{Nl}" +
             $"  WHERE  {keyWhere}{VersionWhere(version)};{Nl}{Nl}" +
@@ -294,13 +357,12 @@ public sealed class MySqlEmitter(EntityModel model, Func<SourceLocation, string>
                 $"  END IF;{Nl}{Nl}") +
             SelectRow(entity, keyWhere);
         return Wrap(domain, entity, name, $"{entity.Name} 수정 (PK) → 수정된 행 — 없으면 0행{(version is null ? "" : $", 버전이 다르면 {domain.ErrorPrefix}412")}",
-            [Param(key), .. fields.Select(Param), .. VersionParam(version)], body);
+            [.. entity.KeyFields.Select(Param), .. fields.Select(Param), .. VersionParam(version), .. OwnerParam(entity)], body);
     }
 
     private string Delete(DomainDef domain, EntityDef entity, string name)
     {
-        var key = entity.KeyFields.Single();
-        var keyWhere = $"{Quote(key.Name)} = {SnakeSql.Param(key.Name)}";
+        var keyWhere = KeyWhere(entity);
         var version = entity.RowVersion;
         var body =
             $"  DELETE FROM {Table(entity)} WHERE {keyWhere}{VersionWhere(version)};{Nl}{Nl}" +
@@ -312,7 +374,7 @@ public sealed class MySqlEmitter(EntityModel model, Func<SourceLocation, string>
             $"    {Signal(domain, 3, $"'{entity.Name} 이(가) 없습니다.'")}{Nl}" +
             $"  END IF;{Nl}";
         return Wrap(domain, entity, name, $"{entity.Name} 삭제 (PK) — 없으면 {domain.ErrorPrefix}003{(version is null ? "" : $", 버전이 다르면 {domain.ErrorPrefix}412")}",
-            [Param(key), .. VersionParam(version)], body);
+            [.. entity.KeyFields.Select(Param), .. VersionParam(version), .. OwnerParam(entity)], body);
     }
 
     /// <summary>동시성 토큰 파라미터 (맨 뒤, NULL 이면 검사하지 않는다).</summary>

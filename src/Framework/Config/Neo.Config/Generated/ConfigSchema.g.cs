@@ -18,7 +18,7 @@ public static class ConfigSchema
     /// <summary>엔진별 기대 버전 (그 엔진용으로 생성한 테이블 · CRUD 스크립트의 해시).</summary>
     public static readonly SchemaVersion Version = new("Config", VersionCall, new Dictionary<DbProvider, string>
     {
-        [DbProvider.SqlServer] = "c5d1aaabb6357fbe",
+        [DbProvider.SqlServer] = "ef6a979d8f341eb3",
         [DbProvider.PostgreSql] = "31474446e212048b",
         [DbProvider.MySql] = "a60a689d631e91de",
         [DbProvider.MariaDb] = "b60efaf1179ff526",

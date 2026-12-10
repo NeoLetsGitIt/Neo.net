@@ -2,14 +2,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Neo.Data;
 using Neo.Data.EntityFramework;
-using Neo.Data.InMemory;
-using Neo.Data.MariaDB;
-using Neo.Data.MySql;
-using Neo.Data.PostgreSql;
 #if (useSample)
 using Neo.Data.Repositories;
 #endif
-using Neo.Data.SqlServer;
 using Neo.Identity;
 using Neo.Infrastructure;
 using Neo.Infrastructure.RabbitMQ;
@@ -30,29 +25,9 @@ public static class DependencyInjection
     /// </summary>
     public static IServiceCollection AddStarterInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
+        // DB 공급자 선택 (Neo.Data.Providers): 마이그레이션은 공급자마다 Neo.Starter.Migrations.<엔진> 어셈블리
         var db = configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>() ?? new DatabaseOptions();
-        services.AddSingleton(db);
-
-        switch (db.Provider)
-        {
-            case DbProvider.SqlServer:
-                services.AddNeoSqlServer<StarterDbContext>(Require(db), b => b.MigrationsAssembly(MigrationAssemblies.SqlServer));
-                break;
-            case DbProvider.MariaDb:
-                services.AddNeoMariaDb<StarterDbContext>(Require(db), db.ServerVersion ?? "10.11", b => b.MigrationsAssembly(MigrationAssemblies.MariaDb));
-                break;
-            case DbProvider.PostgreSql:
-                services.AddNeoPostgreSql<StarterDbContext>(Require(db), b => b.MigrationsAssembly(MigrationAssemblies.PostgreSql));
-                break;
-            case DbProvider.MySql:
-                services.AddNeoMySql<StarterDbContext>(Require(db), db.ServerVersion ?? "8.4", b => b.MigrationsAssembly(MigrationAssemblies.MySql));
-                break;
-            case DbProvider.SqliteMemory:
-                services.AddNeoSqliteMemory<StarterDbContext>(db.DatabaseName);
-                break;
-            default:
-                throw new NotSupportedException($"회원 기능(EF Core) 때문에 {db.Provider} 공급자는 지원하지 않습니다.");
-        }
+        services.AddNeoDatabase<StarterDbContext>(db, MigrationAssemblies.ByConvention("Neo.Starter.Migrations"));
 
         services.AddNeoIdentity<NeoUser, StarterDbContext>(configuration);
 #if (useModelProcs)
@@ -107,9 +82,4 @@ public static class DependencyInjection
         // 처음 데이터(기본 코드 · 예시 행)가 필요하면 여기서 넣는다: if (!db.Seed) return; 다음에 저장소로 비어 있을 때만 추가
 #endif
     }
-
-    private static string Require(DatabaseOptions db)
-        => string.IsNullOrWhiteSpace(db.ConnectionString)
-            ? throw new InvalidOperationException($"{DatabaseOptions.SectionName}:ConnectionString 이 필요합니다 ({db.Provider}).")
-            : db.ConnectionString;
 }

@@ -158,6 +158,7 @@ public sealed class ProcedureExecutor : IProcedureExecutor
         ErrorDomain.InvalidParameter => Error.Validation(message ?? NeoText.Get("neo.error.validation")),
         ErrorDomain.NotFound => NotFound(call, args),
         ErrorDomain.VersionMismatch => Error.VersionMismatch(),
+        ErrorDomain.ReferenceViolation => Error.Conflict("reference", NeoText.Get("neo.error.reference")),
         _ when call.Errors.Codes.TryGetValue(code, out var domainError)
             => new Error(domainError.Key, NeoText.Get(domainError.Key), domainError.Type),
         ErrorDomain.Exception => throw new NeoException(

@@ -130,15 +130,23 @@ public sealed partial class CSharpEmitter
         var sb = new StringBuilder();
         sb.Append(e.Owner is { } owner
             ? $"/// <summary>{Nl}/// {Doc(e.Name)} EF 저장소. 쓰기는 바로 저장한다 (SaveChanges) — 프로시저 저장소와 같은 동작.{Nl}" +
-              $"/// 소유자 필드 {Doc(owner.Name)}: 추가할 때 로그인 사용자 ID 를 넣고, 조회 · 수정 · 삭제는 그 사용자의 행만 다룬다 (남의 행은 없는 행과 같게 404).{Nl}/// </summary>{Nl}"
+              $"/// 소유자 필드 {Doc(owner.Name)}: 지금 범위(IOwnerScope — 기본은 로그인 사용자)의 행만 다룬다 (남의 행은 없는 행과 같게 404). 추가하면 범위의 사용자 ID 가 들어간다.{Nl}/// </summary>{Nl}"
             : $"/// <summary>{Doc(e.Name)} EF 저장소. 쓰기는 바로 저장한다 (SaveChanges) — 프로시저 저장소와 같은 동작.</summary>{Nl}");
         sb.Append(e.Owner is null
             ? $"internal sealed partial class {e.Name}Repository(DbContext db) : I{e.Name}Repository{Nl}{{{Nl}"
-            : $"internal sealed partial class {e.Name}Repository(DbContext db, ICurrentUser user) : I{e.Name}Repository{Nl}{{{Nl}");
+            : $"internal sealed partial class {e.Name}Repository(DbContext db, IOwnerScope owners) : I{e.Name}Repository{Nl}{{{Nl}");
         sb.Append($"    private DbSet<{entity}> Rows => db.Set<{entity}>();{Nl}{Nl}");
 
         foreach (var m in members)
             sb.Append($"    public async {m.Signature}{Nl}    {{{Nl}{EfBody(e, m)}    }}{Nl}{Nl}");
+
+        if (e.Owner is { } o)
+        {
+            sb.Append($"    /// <summary>지금 범위의 행만 (모든 사용자 범위면 거르지 않는다).</summary>{Nl}");
+            sb.Append($"    private static IQueryable<{entity}> Owned(IQueryable<{entity}> rows, DataOwner owner){Nl}");
+            sb.Append($"    {{{Nl}        if (owner.All) return rows;{Nl}        var userId = owner.UserId;{Nl}");
+            sb.Append($"        return rows.Where(x => x.{Prop(o)} == userId);{Nl}    }}{Nl}{Nl}");
+        }
 
         var read = CrudShape.ReadFields(e).ToList();
         sb.Append($"    internal static {dto} Map({entity} x) => new({Nl}");
@@ -161,32 +169,35 @@ public sealed partial class CSharpEmitter
     {
         const string i = "        ";
         const string cfg = ".ConfigureAwait(false)";
-        var key = e.KeyFields.Single();
         var dto = Dto(e);
         var version = e.RowVersion;
-        var notFound = $"EfStore.NotFound(\"{e.Name}\", {Arg(key)})";
+        var notFound = $"EfStore.NotFound(\"{e.Name}\", {KeyArgs(e)})";
         var owner = e.Owner;
-        var mine = owner is null ? "" : $" && x.{Prop(owner)} == {CurrentUserId}";   // 소유자: 로그인 사용자의 행만
-        var findByKey = $"x => x.{Prop(key)} == {Arg(key)}{mine}";
+        var findByKey = "x => " + string.Join(" && ", e.KeyFields.Select(k => $"x.{Prop(k)} == {Arg(k)}"));
+        string Source(bool tracking)
+        {
+            var rows = tracking ? "Rows" : "Rows.AsNoTracking()";
+            return owner is null ? rows : $"Owned({rows}, {DataOwnerVar})";
+        }
 
         var sb = new StringBuilder();
         if (owner is not null)
         {
-            // 로그인하지 않은 호출(백그라운드 작업 등) — API 는 로그인을 요구하므로 여기까지 오지 않는다
+            // 로그인하지 않았고 범위도 없는 호출 — API 는 로그인을 요구하므로 HTTP 로는 오지 않는다
             var resultType = m.Op switch
             {
-                CrudOp.List => $"<PagedResult<{dto}>>",
-                CrudOp.Delete => "",
-                _ => $"<{dto}>",
+                CrudOp.List => $"PagedResult<{dto}>",
+                CrudOp.Delete => null,
+                _ => dto,
             };
-            sb.Append($"{i}if (user.UserId is not {{ }} {CurrentUserId}) return Result.Failure{resultType}(Error.Unauthorized());{Nl}");
+            sb.Append(OwnerPrelude(e, resultType, insert: m.Op == CrudOp.Insert && m.Lookup is null));
         }
         sb.Append($"{i}await db.UseTransactionAsync(transaction, cancellationToken){cfg};{Nl}");
 
         if (m.Lookup is { } u)
         {
-            var predicate = string.Join(" && ", u.Fields.Select(n => e.FindField(n)!).Select(f => $"x.{Prop(f)} == {Arg(f)}")) + mine;
-            sb.Append($"{i}var row = await Rows.AsNoTracking().FirstOrDefaultAsync(x => {predicate}, cancellationToken){cfg};{Nl}");
+            var predicate = string.Join(" && ", u.Fields.Select(n => e.FindField(n)!).Select(f => $"x.{Prop(f)} == {Arg(f)}"));
+            sb.Append($"{i}var row = await {Source(false)}.FirstOrDefaultAsync(x => {predicate}, cancellationToken){cfg};{Nl}");
             sb.Append($"{i}return row is null{Nl}");
             sb.Append($"{i}    ? Result.Failure<{dto}>(EfStore.NotFound(\"{e.Name}\", {string.Join(", ", u.Fields.Select(n => Arg(e.FindField(n)!)))})){Nl}");
             sb.Append($"{i}    : Result.Success(Map(row));{Nl}");
@@ -196,15 +207,13 @@ public sealed partial class CSharpEmitter
         switch (m.Op)
         {
             case CrudOp.Get:
-                sb.Append($"{i}var row = await Rows.AsNoTracking().FirstOrDefaultAsync({findByKey}, cancellationToken){cfg};{Nl}");
+                sb.Append($"{i}var row = await {Source(false)}.FirstOrDefaultAsync({findByKey}, cancellationToken){cfg};{Nl}");
                 sb.Append($"{i}return row is null ? Result.Failure<{dto}>({notFound}) : Result.Success(Map(row));{Nl}");
                 break;
 
             case CrudOp.List:
             {
-                sb.Append(owner is null
-                    ? $"{i}var query = Rows.AsNoTracking();{Nl}"
-                    : $"{i}var query = Rows.AsNoTracking().Where(x => x.{Prop(owner)} == {CurrentUserId});{Nl}");
+                sb.Append($"{i}var query = {Source(false)};{Nl}");
                 var search = CrudShape.SearchFields(e);
                 if (search.Count > 0)
                 {
@@ -216,8 +225,8 @@ public sealed partial class CSharpEmitter
                     sb.Append($"{i}    var term = search.Trim().ToLower();{Nl}");
                     sb.Append($"{i}    query = query.Where(x => {string.Join(" || ", terms)});{Nl}{i}}}{Nl}");
                 }
-                foreach (var f in CrudShape.FilterFields(e))
-                    sb.Append($"{i}if ({Arg(f)} is not null) query = query.Where(x => x.{Prop(f)} == {Arg(f)});{Nl}");
+                foreach (var p in CrudShape.FilterParams(e))
+                    sb.Append(EfFilter(p));
                 sb.Append($"{i}var total = await query.CountAsync(cancellationToken){cfg};{Nl}");
                 sb.Append($"{i}var rows = await query{Order(e)}.Skip(page.Skip).Take(page.Size).ToListAsync(cancellationToken){cfg};{Nl}");
                 sb.Append($"{i}return Result.Success(new PagedResult<{dto}>(rows.ConvertAll(Map), page.Page, page.Size, total));{Nl}");
@@ -239,7 +248,7 @@ public sealed partial class CSharpEmitter
             }
 
             case CrudOp.Update:
-                sb.Append($"{i}var row = await Rows.FirstOrDefaultAsync({findByKey}, cancellationToken){cfg};{Nl}");
+                sb.Append($"{i}var row = await {Source(true)}.FirstOrDefaultAsync({findByKey}, cancellationToken){cfg};{Nl}");
                 sb.Append($"{i}if (row is null) return Result.Failure<{dto}>({notFound});{Nl}");
                 if (version is not null)
                     sb.Append($"{i}if ({Arg(version)} is not null && row.{Prop(version)} != {Arg(version)}) return Result.Failure<{dto}>(Error.VersionMismatch());{Nl}");
@@ -254,7 +263,7 @@ public sealed partial class CSharpEmitter
                 break;
 
             case CrudOp.Delete:
-                sb.Append($"{i}var row = await Rows.FirstOrDefaultAsync({findByKey}, cancellationToken){cfg};{Nl}");
+                sb.Append($"{i}var row = await {Source(true)}.FirstOrDefaultAsync({findByKey}, cancellationToken){cfg};{Nl}");
                 sb.Append($"{i}if (row is null) return Result.Failure({notFound});{Nl}");
                 if (version is not null)
                     sb.Append($"{i}if ({Arg(version)} is not null && row.{Prop(version)} != {Arg(version)}) return Result.Failure(Error.VersionMismatch());{Nl}");
@@ -265,11 +274,32 @@ public sealed partial class CSharpEmitter
         return sb.ToString();
     }
 
-    /// <summary>소유자 필드가 있는 저장소에서 로그인 사용자 ID 를 담는 지역 변수 (필드 인자 이름과 겹치지 않게).</summary>
+    /// <summary>목록 거르기 한 매개변수 → Where. null (여러 값은 비어도) 이면 거르지 않는다.</summary>
+    private string EfFilter(FilterParam p)
+    {
+        const string i = "        ";
+        var arg = FilterArg(p);
+        var column = $"x.{Prop(p.Field)}";
+        var value = IsReference(CrudShape.Resolve(p.Field.Type, model)) ? arg : $"{arg}.Value";
+        return p.Kind switch
+        {
+            FilterParamKind.Equals => $"{i}if ({arg} is not null) query = query.Where(x => {column} == {arg});{Nl}",
+            // 배열 Contains — EF 가 IN (…) 또는 JSON 배열 비교로 옮긴다. null 허용 열은 값으로 비교
+            FilterParamKind.In => p.Field.Nullable
+                ? $"{i}if ({arg} is {{ Length: > 0 }}) query = query.Where(x => {column} != null && {arg}.Contains({column}.Value));{Nl}"
+                : $"{i}if ({arg} is {{ Length: > 0 }}) query = query.Where(x => {arg}.Contains({column}));{Nl}",
+            FilterParamKind.From => $"{i}if ({arg} is not null) query = query.Where(x => {column} >= {value});{Nl}",
+            FilterParamKind.To => $"{i}if ({arg} is not null) query = query.Where(x => {column} <= {value});{Nl}",
+            FilterParamKind.IsNull => $"{i}if ({arg} is not null) query = {arg}.Value ? query.Where(x => {column} == null) : query.Where(x => {column} != null);{Nl}",
+            _ => "",
+        };
+    }
+
+    /// <summary>소유자 필드가 있는 저장소에서 범위의 사용자 ID 를 담는 지역 변수 (추가할 때 — 필드 인자 이름과 겹치지 않게).</summary>
     private const string CurrentUserId = "currentUserId";
 
     /// <summary>
-    /// 소유자 필드가 있는 엔티티가 요청으로 받은 외래 키로 부모를 가리킬 때, 부모에도 소유자 필드가 있으면 로그인 사용자의 행인지 확인한다.
+    /// 소유자 필드가 있는 엔티티가 요청으로 받은 외래 키로 부모를 가리킬 때, 부모에도 소유자 필드가 있으면 범위의 사용자 행인지 확인한다 (모든 사용자 범위면 건너뛴다).
     /// 아니면 외래 키 위반과 같은 409 (남의 행이 있는지 알려 주지 않는다). 외래 키 열이 null 이면 검사하지 않는다.
     /// </summary>
     private string OwnedParentChecks(EntityDef e, IEnumerable<FieldDef> written, string dto)
@@ -286,21 +316,29 @@ public sealed partial class CSharpEmitter
             var fields = r.Fields.Select(n => e.FindField(n)!).ToList();
             var keys = target.KeyFields.ToList();
             var present = string.Concat(fields.Where(f => f.Nullable).Select(f => $"request.{Prop(f)} != null && "));
-            var match = string.Join(" && ", fields.Select((f, n) => $"p.{Prop(keys[n])} == request.{Prop(f)}").Append($"p.{Prop(parentOwner)} == {CurrentUserId}"));
-            sb.Append($"{i}if ({present}!await db.Set<{EfEntity(target)}>().AnyAsync(p => {match}, cancellationToken).ConfigureAwait(false)){Nl}");
+            var match = string.Join(" && ", fields.Select((f, n) => $"p.{Prop(keys[n])} == request.{Prop(f)}").Append($"p.{Prop(parentOwner)} == {DataOwnerVar}.UserId"));
+            sb.Append($"{i}if (!{DataOwnerVar}.All && {present}!await db.Set<{EfEntity(target)}>().AnyAsync(p => {match}, cancellationToken).ConfigureAwait(false)){Nl}");
             sb.Append($"{i}    return Result.Failure<{dto}>(EfStore.ReferenceViolation());   // {Doc(r.Name)}: 남의 {Doc(target.Name)}{Nl}");
         }
         return sb.ToString();
     }
 
-    /// <summary>목록 정렬: List sort 순서, 마지막에 키 (페이지가 흔들리지 않게). sort 가 없으면 키.</summary>
+    /// <summary>
+    /// 목록 정렬: List sort 순서, 마지막에 키 (페이지가 흔들리지 않게). sort 가 없으면 키.
+    /// nulls first · last 는 엔진마다 다른 기본값 대신 (열 == null) 로 먼저 정렬한다.
+    /// </summary>
     private static string Order(EntityDef e)
     {
-        var key = e.KeyFields.Single();
-        var columns = (e.List?.Sort ?? []).Select(s => (Field: e.FindField(s.Field)!, s.Descending)).ToList();
-        if (columns.All(c => c.Field.Name != key.Name)) columns.Add((key, false));
-        return string.Concat(columns.Select((c, n) =>
-            $".{(n == 0 ? "OrderBy" : "ThenBy")}{(c.Descending ? "Descending" : "")}(x => x.{Prop(c.Field)})"));
+        var sb = new StringBuilder();
+        var n = 0;
+        foreach (var c in CrudShape.Order(e))
+        {
+            var field = e.FindField(c.Field)!;
+            if (c.NullsFirst is { } first && field.Nullable)
+                sb.Append($".{(n++ == 0 ? "OrderBy" : "ThenBy")}{(first ? "Descending" : "")}(x => x.{Prop(field)} == null)");
+            sb.Append($".{(n++ == 0 ? "OrderBy" : "ThenBy")}{(c.Descending ? "Descending" : "")}(x => x.{Prop(field)})");
+        }
+        return sb.ToString();
     }
 
     /// <summary>

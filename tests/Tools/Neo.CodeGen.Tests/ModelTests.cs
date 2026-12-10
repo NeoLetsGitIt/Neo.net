@@ -118,12 +118,12 @@ public sealed class ModelTests
     }
 
     [Fact]
-    public void Api_requires_plural_route_crud_and_single_key()
+    public void Api_requires_plural_route_crud_and_routable_keys()
     {
         using var m = new TestModel().Domain("""
             <Entity id="1" name="Pair">
               <Field id="1" name="a" type="int32" key="true" />
-              <Field id="2" name="b" type="int32" key="true" />
+              <Field id="2" name="b" type="date" key="true" />
               <Procedures><Crud ops="List" /></Procedures>
               <Api mode="readonly" />
             </Entity>

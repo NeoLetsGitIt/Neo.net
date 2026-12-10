@@ -8,6 +8,6 @@ AS
 BEGIN
 	SET NOCOUNT ON;
 
-	SELECT CAST('c5d1aaabb6357fbe' AS VARCHAR(32)) AS [schema_version];
+	SELECT CAST('ef6a979d8f341eb3' AS VARCHAR(32)) AS [schema_version];
 	RETURN 0;
 END

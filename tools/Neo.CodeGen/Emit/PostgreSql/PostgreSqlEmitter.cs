@@ -179,18 +179,45 @@ public sealed class PostgreSqlEmitter(EntityModel model, Func<SourceLocation, st
         _ => throw new ArgumentOutOfRangeException(nameof(op)),
     };
 
-    private string Get(DomainDef domain, EntityDef entity, string name)
+    /// <summary>키 조건 (복합 키는 AND) + 소유자 조건 (p_소유자 가 NULL 이면 모든 사용자).</summary>
+    private static string KeyWhere(EntityDef entity, string alias = "")
+        => string.Join(" AND ", entity.KeyFields.Select(k => $"{alias}{Quote(k.Name)} = {SnakeSql.Param(k.Name)}")) + OwnerWhere(entity, " AND ", alias);
+
+    private static string OwnerWhere(EntityDef entity, string separator, string alias = "")
+        => entity.Owner is { } owner ? $"{separator}({SnakeSql.Param(owner.Name)} IS NULL OR {alias}{Quote(owner.Name)} = {SnakeSql.Param(owner.Name)})" : "";
+
+    /// <summary>소유자 파라미터 (조회 · 수정 · 삭제 · 목록, 맨 뒤): NULL 이면 모든 사용자 (IOwnerScope.All).</summary>
+    private IEnumerable<string> OwnerParam(EntityDef entity)
+        => entity.Owner is { } owner ? [Param(owner) + " DEFAULT NULL"] : [];
+
+    /// <summary>남의 부모를 가리키면 {접두어}409 (외래 키 위반과 같은 응답). 소유자 · 외래 키가 NULL 이면 검사하지 않는다.</summary>
+    private string OwnedParentChecks(DomainDef domain, EntityDef entity, IEnumerable<FieldDef> written)
     {
-        var key = entity.KeyFields.Single();
-        return SqlFunction(domain, entity, name, $"{entity.Name} 단건 조회 (PK) — 없으면 0행", [Param(key)], "STABLE",
-            $"  SELECT * FROM {Table(entity)} WHERE {Quote(key.Name)} = {SnakeSql.Param(key.Name)};{Nl}");
+        var sb = new StringBuilder();
+        foreach (var (reference, parent, fields) in CrudShape.OwnedParents(entity, written, model))
+        {
+            var ownerParam = SnakeSql.Param(entity.Owner!.Name);
+            var keys = parent.KeyFields.ToList();
+            var match = string.Join(" AND ", fields.Select((f, n) => $"p.{Quote(keys[n].Name)} = {SnakeSql.Param(f.Name)}"));
+            var present = string.Concat(fields.Where(f => f.Nullable).Select(f => $" AND {SnakeSql.Param(f.Name)} IS NOT NULL"));
+            sb.Append($"  -- {reference.Name}: 남의 {parent.Name} 를 가리키면 외래 키 위반과 같은 409{Nl}");
+            sb.Append($"  IF {ownerParam} IS NOT NULL{present}{Nl}");
+            sb.Append($"     AND NOT EXISTS (SELECT 1 FROM {Table(parent)} AS p WHERE {match} AND p.{Quote(parent.Owner!.Name)} = {ownerParam}) THEN{Nl}");
+            sb.Append($"    RAISE EXCEPTION '{reference.Name}: {parent.Name} 이(가) 없습니다.' USING ERRCODE = '{domain.ErrorPrefix}{ModelValidator.ReferenceViolationCode}';{Nl}");
+            sb.Append($"  END IF;{Nl}{Nl}");
+        }
+        return sb.ToString();
     }
+
+    private string Get(DomainDef domain, EntityDef entity, string name)
+        => SqlFunction(domain, entity, name, $"{entity.Name} 단건 조회 (PK) — 없으면 0행", [.. entity.KeyFields.Select(Param), .. OwnerParam(entity)], "STABLE",
+            $"  SELECT * FROM {Table(entity)} WHERE {KeyWhere(entity)};{Nl}");
 
     private string Lookup(DomainDef domain, EntityDef entity, UniqueDef unique, string name)
     {
         var fields = unique.Fields.Select(n => entity.FindField(n)!).ToList();
-        var where = string.Join(" AND ", fields.Select(f => $"{Quote(f.Name)} = {SnakeSql.Param(f.Name)}"));
-        return SqlFunction(domain, entity, name, $"{entity.Name} 단건 조회 ({unique.Name}) — 없으면 0행", [.. fields.Select(Param)], "STABLE",
+        var where = string.Join(" AND ", fields.Select(f => $"{Quote(f.Name)} = {SnakeSql.Param(f.Name)}")) + OwnerWhere(entity, " AND ");
+        return SqlFunction(domain, entity, name, $"{entity.Name} 단건 조회 ({unique.Name}) — 없으면 0행", [.. fields.Select(Param), .. OwnerParam(entity)], "STABLE",
             $"  SELECT * FROM {Table(entity)} WHERE {where};{Nl}");
     }
 
@@ -204,14 +231,43 @@ public sealed class PostgreSqlEmitter(EntityModel model, Func<SourceLocation, st
             var length = CrudShape.SearchLength(entity, model);
             parameters.Add($"p_search  {(length == LogicalType.Max ? "text" : $"varchar({length})")} DEFAULT NULL");
         }
-        var filters = CrudShape.FilterFields(entity);
-        parameters.AddRange(filters.Select(f => Param(f) + " DEFAULT NULL"));   // 거르기: NULL 이면 거르지 않는다
+        // 거르기: NULL 이면 거르지 않는다 (C# 기술자와 같은 순서)
+        var conditions = new List<string>();
+        if (search.Count > 0)
+            conditions.Add($"(p_search IS NULL OR {string.Join(" OR ", search.Select(f => $"t.{Quote(f.Name)} ILIKE v_pattern"))})");
+        foreach (var f in CrudShape.FilterParams(entity))
+        {
+            var p = SnakeSql.Param(f.Name);
+            var column = $"t.{Quote(f.Field.Name)}";
+            switch (f.Kind)
+            {
+                case FilterParamKind.In:
+                    parameters.Add($"{p}  varchar({FilterParam.InLength}) DEFAULT NULL");
+                    conditions.Add($"({p} IS NULL OR {column} = ANY (string_to_array({p}, ',')::{BaseType(f.Field)}[]))");
+                    break;
+                case FilterParamKind.IsNull:
+                    parameters.Add($"{p}  boolean DEFAULT NULL");
+                    conditions.Add($"({p} IS NULL OR ({column} IS NULL) = {p})");
+                    break;
+                default:
+                    parameters.Add($"{p}  {BaseType(f.Field)} DEFAULT NULL");
+                    var op = f.Kind switch { FilterParamKind.From => ">=", FilterParamKind.To => "<=", _ => "=" };
+                    conditions.Add($"({p} IS NULL OR {column} {op} {p})");
+                    break;
+            }
+        }
+        if (entity.Owner is not null)
+        {
+            parameters.AddRange(OwnerParam(entity));
+            conditions.Add(OwnerWhere(entity, "", "t."));
+        }
         parameters.Add("p_offset  integer DEFAULT 0");
         parameters.Add("p_fetch   integer DEFAULT 20");
 
         // 결과 열 = 테이블 열 + total_count (OUTPUT @TotalCount 대신, 페이지와 상관없는 전체 건수)
         var columns = entity.Fields.Select(f => $"{Quote(f.Name)} {BaseType(f)}").Append("total_count integer");
-        var order = string.Join(", ", Order(entity).Select(o => $"t.{Quote(o.Field)}{(o.Descending ? " DESC" : "")}"));
+        var order = string.Join(", ", CrudShape.Order(entity).Select(o =>
+            $"t.{Quote(o.Field)}{(o.Descending ? " DESC" : "")}{(o.NullsFirst is { } first ? (first ? " NULLS FIRST" : " NULLS LAST") : "")}"));
 
         var sb = new StringBuilder();
         sb.Append($"#variable_conflict use_column{Nl}");
@@ -222,10 +278,6 @@ public sealed class PostgreSqlEmitter(EntityModel model, Func<SourceLocation, st
         sb.Append($"    RAISE EXCEPTION 'p_offset(0 이상) · p_fetch(1~1000) 가 잘못되었습니다.' USING ERRCODE = '{domain.ErrorPrefix}002';{Nl}");
         sb.Append($"  END IF;{Nl}{Nl}");
         sb.Append($"  RETURN QUERY{Nl}  SELECT t.*, (count(*) OVER ())::integer{Nl}  FROM   {table} AS t{Nl}");
-        var conditions = new List<string>();
-        if (search.Count > 0)
-            conditions.Add($"(p_search IS NULL OR {string.Join(" OR ", search.Select(f => $"t.{Quote(f.Name)} ILIKE v_pattern"))})");
-        conditions.AddRange(filters.Select(f => $"({SnakeSql.Param(f.Name)} IS NULL OR t.{Quote(f.Name)} = {SnakeSql.Param(f.Name)})"));
         if (conditions.Count > 0)
             sb.Append($"  WHERE  {string.Join($"{Nl}  AND    ", conditions)}{Nl}");
         sb.Append($"  ORDER  BY {order}{Nl}  OFFSET p_offset LIMIT p_fetch;{Nl}END;{Nl}");
@@ -242,63 +294,81 @@ public sealed class PostgreSqlEmitter(EntityModel model, Func<SourceLocation, st
             .Concat(fields.Where(HasParamDefault).Select(f => Param(f) + " DEFAULT " + (f.Nullable || f.Default is not null ? "NULL" : Default(f))))
             .ToList();
 
-        string body;
+        string insert;
         if (fields.Count == 0)
         {
-            body = $"  INSERT INTO {Table(entity)} DEFAULT VALUES{Nl}  RETURNING *;{Nl}";
+            insert = $"  INSERT INTO {Table(entity)} DEFAULT VALUES{Nl}  RETURNING *;{Nl}";
         }
         else
         {
             var values = fields.Select(f => f.Default is { } k && !f.Nullable
                 ? $"COALESCE({SnakeSql.Param(f.Name)}, {DefaultExpression(k, CrudShape.Resolve(f.Type, model).Kind)})"
                 : SnakeSql.Param(f.Name));
-            body = $"  INSERT INTO {Table(entity)} ({string.Join(", ", fields.Select(f => Quote(f.Name)))}){Nl}" +
-                   $"  VALUES ({string.Join(", ", values)}){Nl}  RETURNING *;{Nl}";
+            insert = $"  INSERT INTO {Table(entity)} ({string.Join(", ", fields.Select(f => Quote(f.Name)))}){Nl}" +
+                     $"  VALUES ({string.Join(", ", values)}){Nl}  RETURNING *;{Nl}";
         }
-        return SqlFunction(domain, entity, name, $"{entity.Name} 추가 → 추가된 행", parameters, "", body);
+        if (entity.Owner is not { } owner)
+            return SqlFunction(domain, entity, name, $"{entity.Name} 추가 → 추가된 행", parameters, "", insert);
+
+        // 소유자: 꼭 있어야 한다 (모든 사용자 범위만으로는 추가할 수 없다) + 남의 부모 확인
+        var body =
+            $"BEGIN{Nl}" +
+            $"  IF {SnakeSql.Param(owner.Name)} IS NULL THEN{Nl}" +
+            $"    RAISE EXCEPTION '{owner.Name} 가 필요합니다.' USING ERRCODE = '{domain.ErrorPrefix}002';{Nl}" +
+            $"  END IF;{Nl}{Nl}" +
+            OwnedParentChecks(domain, entity, CrudShape.WriteFields(entity)) +
+            $"  RETURN QUERY{Nl}" + insert +
+            $"END;{Nl}";
+        return PlpgsqlFunction(domain, entity, name, $"{entity.Name} 추가 → 추가된 행", parameters, $"SETOF {Table(entity)}", "", body);
     }
 
     private static bool HasParamDefault(FieldDef f) => f.Nullable || f.Default is not null || f.DefaultValue is not null;
 
     private string Update(DomainDef domain, EntityDef entity, string name)
     {
-        var key = entity.KeyFields.Single();
         var fields = CrudShape.UpdateFields(entity).ToList();
-        var keyWhere = $"{Quote(key.Name)} = {SnakeSql.Param(key.Name)}";
+        var keyWhere = KeyWhere(entity);
         var setList = fields.Select(f => $"{Quote(f.Name)} = {SnakeSql.Param(f.Name)}").ToList();
+        var version = entity.RowVersion;
+        var parameters = new List<string>([.. entity.KeyFields.Select(Param), .. fields.Select(Param)]);
+        if (version is not null) parameters.Add(VersionParam(version));
+        parameters.AddRange(OwnerParam(entity));
+        var checks = OwnedParentChecks(domain, entity, fields);
 
-        if (entity.RowVersion is not { } version)
+        if (version is null && checks.Length == 0)
         {
             var body =
                 $"  UPDATE {Table(entity)}{Nl}" +
                 $"  SET    {string.Join($",{Nl}         ", setList)}{Nl}" +
                 $"  WHERE  {keyWhere}{Nl}" +
                 $"  RETURNING *;{Nl}";
-            return SqlFunction(domain, entity, name, $"{entity.Name} 수정 (PK) → 수정된 행 — 없으면 0행", [Param(key), .. fields.Select(Param)], "", body);
+            return SqlFunction(domain, entity, name, $"{entity.Name} 수정 (PK) → 수정된 행 — 없으면 0행", parameters, "", body);
         }
 
         // 동시성 토큰: 바꿀 때마다 1 씩 올린다. 버전이 다르면 {prefix}412, 행이 없으면 0행
-        setList.Add($"{Quote(version.Name)} = {Quote(version.Name)} + 1");
+        if (version is not null) setList.Add($"{Quote(version.Name)} = {Quote(version.Name)} + 1");
         var versioned =
             $"BEGIN{Nl}" +
+            checks +
             $"  RETURN QUERY{Nl}" +
             $"  UPDATE {Table(entity)}{Nl}" +
             $"  SET    {string.Join($",{Nl}         ", setList)}{Nl}" +
-            $"  WHERE  {keyWhere}{VersionWhere(version)}{Nl}" +
-            $"  RETURNING *;{Nl}{Nl}" +
-            $"  IF NOT FOUND AND EXISTS (SELECT 1 FROM {Table(entity)} WHERE {keyWhere}) THEN{Nl}" +
-            VersionMismatch(domain, entity, version) +
-            $"  END IF;{Nl}" +
+            $"  WHERE  {keyWhere}{(version is null ? "" : VersionWhere(version))}{Nl}" +
+            $"  RETURNING *;{Nl}" +
+            (version is null ? "" :
+                $"{Nl}  IF NOT FOUND AND EXISTS (SELECT 1 FROM {Table(entity)} WHERE {keyWhere}) THEN{Nl}" +
+                VersionMismatch(domain, entity, version) +
+                $"  END IF;{Nl}") +
             $"END;{Nl}";
-        return PlpgsqlFunction(domain, entity, name, $"{entity.Name} 수정 (PK) → 수정된 행 — 없으면 0행, 버전이 다르면 {domain.ErrorPrefix}412",
-            [Param(key), .. fields.Select(Param), VersionParam(version)], $"SETOF {Table(entity)}", "", versioned);
+        return PlpgsqlFunction(domain, entity, name, $"{entity.Name} 수정 (PK) → 수정된 행 — 없으면 0행{(version is null ? "" : $", 버전이 다르면 {domain.ErrorPrefix}412")}",
+            parameters, $"SETOF {Table(entity)}", "", versioned);
     }
 
     private string Delete(DomainDef domain, EntityDef entity, string name)
     {
-        var key = entity.KeyFields.Single();
-        var keyWhere = $"{Quote(key.Name)} = {SnakeSql.Param(key.Name)}";
+        var keyWhere = KeyWhere(entity);
         var version = entity.RowVersion;
+        var keys = entity.KeyFields.ToList();
         var body =
             $"BEGIN{Nl}" +
             $"  DELETE FROM {Table(entity)} WHERE {keyWhere}{(version is null ? "" : VersionWhere(version))};{Nl}" +
@@ -307,11 +377,11 @@ public sealed class PostgreSqlEmitter(EntityModel model, Func<SourceLocation, st
                 $"    IF EXISTS (SELECT 1 FROM {Table(entity)} WHERE {keyWhere}) THEN{Nl}" +
                 "  " + VersionMismatch(domain, entity, version) +
                 $"    END IF;{Nl}") +
-            $"    RAISE EXCEPTION '{entity.Name} 이(가) 없습니다: %', {SnakeSql.Param(key.Name)} USING ERRCODE = '{domain.ErrorPrefix}003';{Nl}" +
+            $"    RAISE EXCEPTION '{entity.Name} 이(가) 없습니다: {string.Join(", ", keys.Select(_ => "%"))}', {string.Join(", ", keys.Select(k => SnakeSql.Param(k.Name)))} USING ERRCODE = '{domain.ErrorPrefix}003';{Nl}" +
             $"  END IF;{Nl}" +
             $"END;{Nl}";
         return PlpgsqlFunction(domain, entity, name, $"{entity.Name} 삭제 (PK) — 없으면 {domain.ErrorPrefix}003{(version is null ? "" : $", 버전이 다르면 {domain.ErrorPrefix}412")}",
-            [Param(key), .. version is null ? Array.Empty<string>() : [VersionParam(version)]], "void", "", body);
+            [.. keys.Select(Param), .. version is null ? Array.Empty<string>() : [VersionParam(version)], .. OwnerParam(entity)], "void", "", body);
     }
 
     /// <summary>동시성 토큰 파라미터 (맨 뒤, NULL 이면 검사하지 않는다).</summary>

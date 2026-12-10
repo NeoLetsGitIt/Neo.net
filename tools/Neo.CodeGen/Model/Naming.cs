@@ -102,6 +102,7 @@ public static partial class Naming
 
         var ops = entity.Crud?.Ops ?? new HashSet<CrudOp>();
         if (ops.Contains(CrudOp.List)) yield return $"Get{entity.Plural}";
+        if (ops.Contains(CrudOp.List) && entity.List?.Options is not null) yield return $"Get{entity.Name}Options";
         if (ops.Contains(CrudOp.Get)) yield return $"Get{entity.Name}";
         foreach (var u in entity.Uniques.Where(u => u.Lookup))
             yield return $"Get{entity.Name}By{string.Concat(u.Fields.Select(ToPascal))}";

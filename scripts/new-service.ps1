@@ -17,7 +17,7 @@
       Neo.net 저장소   → 프레임워크를 src/Framework 소스로 참조 (framework=source)
       그 밖의 저장소   → NuGet·npm 패키지로 참조 (framework=package, 버전은 Directory.Packages.props 의 NeoVersion)
     만들어지는 것:
-      src/Services/<Name>/Neo.<Name>.{Domain,Contracts,Application,Infrastructure,Migrations.*,Web}
+      src/Services/<Name>/Neo.<Name>.{Domain(예시가 있을 때만),Contracts,Application,Infrastructure,Migrations.*,Web}
       tests/Services/Neo.<Name>.Tests
       clients/apps/<name>-web | <name>-mobile, clients/packages/<name>-api, clients/openapi/<name>.json  (React/Expo 선택 시)
       model/<Name> (neo-codegen.json · 예시 엔티티 Note — -NoSample 이면 빈 모델), 각 프로젝트의 Generated/, database/<Name>/<엔진>  (-Model 선택 시, database 는 -Data procedures 만)

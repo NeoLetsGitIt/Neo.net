@@ -47,6 +47,20 @@
     </xs:restriction>
   </xs:simpleType>
 
+  <xs:simpleType name="SortList">
+    <xs:annotation><xs:documentation>목록 정렬: 쉼표로 구분한 필드 이름, 각각 뒤에 asc | desc 와 nulls first | nulls last 를 붙일 수 있다 (예: is_done,due_date nulls last,priority desc)</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z][a-z0-9_]*( (asc|desc))?( nulls (first|last))?(\s*,\s*[a-z][a-z0-9_]*( (asc|desc))?( nulls (first|last))?)*" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="FilterList">
+    <xs:annotation><xs:documentation>목록 거르기: 쉼표로 구분한 필드 이름, 각각 뒤에 :연산 을 붙일 수 있다 (eq · in · range · null · exists, 예: list_id:exists,is_done,priority:in,due_date:range:null)</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z][a-z0-9_]*(:(eq|in|range|null|exists))*(\s*,\s*[a-z][a-z0-9_]*(:(eq|in|range|null|exists))*)*" />
+    </xs:restriction>
+  </xs:simpleType>
+
   <xs:simpleType name="EngineName">
     <xs:restriction base="xs:string">
       <xs:enumeration value="sqlserver" />
@@ -292,9 +306,12 @@
             <xs:element name="List" minOccurs="0">
               <xs:complexType>
                 <xs:attribute name="search" type="FieldList" />
-                <xs:attribute name="sort" type="OrderedFieldList" />
-                <xs:attribute name="filter" type="FieldList">
-                  <xs:annotation><xs:documentation>목록을 거르는 필드 (정수 · bool · enum · guid · date · 문자열) → 쿼리 매개변수. 값을 주면 같은 값만, 생략하면 거르지 않는다</xs:documentation></xs:annotation>
+                <xs:attribute name="sort" type="SortList" />
+                <xs:attribute name="filter" type="FilterList">
+                  <xs:annotation><xs:documentation>목록을 거르는 필드 (정수 · bool · enum · guid · date · 문자열) → 쿼리 매개변수. 연산: eq (기본, 같은 값) · in (여러 값, ?x=1&amp;x=2) · range (?xFrom=&amp;xTo=, 양끝 포함) · null (?xIsNull=true) · exists (외래 키: 부모가 없으면 404). 값을 주지 않으면 거르지 않는다</xs:documentation></xs:annotation>
+                </xs:attribute>
+                <xs:attribute name="options" type="SnakeName">
+                  <xs:annotation><xs:documentation>드롭다운용 전체 목록 GET {경로}/options 를 만든다 — 키와 이 표시 필드만, 페이지 없이 sort 순서 (최대 1000건, 넘으면 400)</xs:documentation></xs:annotation>
                 </xs:attribute>
               </xs:complexType>
             </xs:element>
@@ -307,6 +324,15 @@
           <xs:attribute name="route" type="ApiRoute" />
           <xs:attribute name="read" type="AccessRule" />
           <xs:attribute name="write" type="AccessRule" />
+          <xs:attribute name="ifMatch">
+            <xs:annotation><xs:documentation>rowversion 이 있을 때 PUT · DELETE 의 If-Match 헤더: optional (기본 — 없거나 * 면 검사하지 않는다) · required (없으면 428)</xs:documentation></xs:annotation>
+            <xs:simpleType>
+              <xs:restriction base="xs:string">
+                <xs:enumeration value="optional" />
+                <xs:enumeration value="required" />
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
         </xs:complexType>
       </xs:element>
     </xs:sequence>

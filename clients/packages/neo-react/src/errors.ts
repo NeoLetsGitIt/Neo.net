@@ -1,4 +1,4 @@
-import { type ApiError, isApiError } from "@neo/client";
+import { type ApiError, isApiError, isVersionMismatch } from "@neo/client";
 import { useCallback, useMemo, useState } from "react";
 import { useNeoText } from "./i18n";
 
@@ -8,6 +8,7 @@ import { useNeoText } from "./i18n";
  * - 검증 오류(ProblemDetails.errors)는 필드별로 `field("heroName")` 에서 꺼내 입력 아래에 보여 준다.
  * - 필드 오류가 없는 실패(중복 이름, 비밀번호 틀림 …)는 `message` 한 줄로 보여 준다.
  * - 서버에 닿지 못한 실패(네트워크)는 `neo.ui.request_failed` 문구(또는 fallback)로 바꾼다.
+ * - 동시성 충돌(412, If-Match 가 낡음)은 `onVersionMismatch` 를 주면 그것을 부르고(최신 값 다시 받기) `neo.ui.version_reloaded` 문구를 보인다.
  */
 export interface ServerErrors {
   /** 폼 위에 한 줄로 보여 줄 오류. 필드 오류만 있으면 undefined. */
@@ -40,6 +41,15 @@ export interface ServerErrorsOptions {
    * 예: `e => e.code === "account.two_factor_required" && (setStep("two-factor"), true)`
    */
   intercept?: (error: ApiError) => boolean;
+  /**
+   * 동시성 충돌(412 version_mismatch — 다른 곳에서 먼저 바뀜)일 때 부른다: 최신 값을 다시 받는다.
+   * 주면 오류 문구는 `versionMismatchMessage` (기본 neo.ui.version_reloaded "최신 내용을 불러왔으니 다시 시도"),
+   * 안 주면 서버 문구(neo.error.version_mismatch "다시 불러온 뒤 시도")를 그대로 보인다.
+   * 예: `useServerErrors({ onVersionMismatch: () => item.refetch() })` — 화면마다 intercept 로 412 를 처리하던 코드를 대신한다.
+   */
+  onVersionMismatch?: (error: ApiError) => void;
+  /** onVersionMismatch 를 불렀을 때 보일 문구. */
+  versionMismatchMessage?: string;
 }
 
 interface State {
@@ -53,13 +63,22 @@ const empty: State = { message: undefined, fields: {}, error: undefined };
 export function useServerErrors(options: ServerErrorsOptions = {}): ServerErrors {
   const t = useNeoText();
   const [state, setState] = useState<State>(empty);
-  const { fallback, intercept } = options;
+  const { fallback, intercept, onVersionMismatch, versionMismatchMessage } = options;
 
   const capture = useCallback(
     (error: unknown) => {
       if (isApiError(error)) {
         if (intercept?.(error)) {
           setState(empty);
+          return;
+        }
+        if (onVersionMismatch && isVersionMismatch(error)) {
+          onVersionMismatch(error);
+          setState({
+            message: versionMismatchMessage ?? t("neo.ui.version_reloaded"),
+            fields: {},
+            error,
+          });
           return;
         }
         const fields = error.fieldErrors();
@@ -72,7 +91,7 @@ export function useServerErrors(options: ServerErrorsOptions = {}): ServerErrors
       }
       setState({ message: fallback ?? t("neo.ui.request_failed"), fields: {}, error });
     },
-    [fallback, intercept, t],
+    [fallback, intercept, onVersionMismatch, versionMismatchMessage, t],
   );
 
   const clear = useCallback(() => setState(empty), []);

@@ -20,7 +20,8 @@ public sealed class OwnerTests
         { "layout": "service", "namespace": "Neo.Test", "root": ".",
           "outputs": {
             "contracts": "Contracts/Generated", "application": "Application/Generated",
-            "infrastructure": "Infrastructure/Generated", "web": "Web/Generated" } }
+            "infrastructure": "Infrastructure/Generated", "web": "Web/Generated",
+            "sqlserver": "db/sqlserver", "postgresql": "db/postgresql", "mysql": "db/mysql" } }
         """;
 
     private const string Body = """
@@ -49,9 +50,9 @@ public sealed class OwnerTests
         </Entity>
         """;
 
-    private static Dictionary<string, string> Generate(string body = Body)
+    private static Dictionary<string, string> Generate(string body = Body, string config = EfConfig)
     {
-        using var m = new TestModel(EfConfig).Domain(body);
+        using var m = new TestModel(config).Domain(body);
         var result = m.Analyze();
         ResultAssert.NoErrors(result);
         var d = new DiagnosticBag();
@@ -81,15 +82,22 @@ public sealed class OwnerTests
         var repo = Generate()["Infrastructure/Generated/TodoListRepository.g.cs"];
 
         Assert.Contains("using Neo.Core.Abstractions;", repo);
-        Assert.Contains("internal sealed partial class TodoListRepository(DbContext db, ICurrentUser user) : ITodoListRepository", repo);
-        Assert.Contains("if (user.UserId is not { } currentUserId) return Result.Failure<TodoListDto>(Error.Unauthorized());", repo);
-        Assert.Contains("if (user.UserId is not { } currentUserId) return Result.Failure<PagedResult<TodoListDto>>(Error.Unauthorized());", repo);
-        Assert.Contains("if (user.UserId is not { } currentUserId) return Result.Failure(Error.Unauthorized());", repo);
-        Assert.Contains("var query = Rows.AsNoTracking().Where(x => x.OwnerId == currentUserId);", repo);
+        Assert.Contains("internal sealed partial class TodoListRepository(DbContext db, IOwnerScope owners) : ITodoListRepository", repo);
+        Assert.Contains("var dataOwner = owners.Current;", repo);
+        Assert.Contains("if (dataOwner.IsAnonymous) return Result.Failure<TodoListDto>(Error.Unauthorized());", repo);
+        Assert.Contains("if (dataOwner.IsAnonymous) return Result.Failure<PagedResult<TodoListDto>>(Error.Unauthorized());", repo);
+        Assert.Contains("if (dataOwner.IsAnonymous) return Result.Failure(Error.Unauthorized());", repo);
+        // 추가는 사용자 ID 가 꼭 있어야 한다 (모든 사용자 범위만으로는 안 된다)
+        Assert.Contains("if (dataOwner.UserId is not { } currentUserId) return Result.Failure<TodoListDto>(Error.Unauthorized());", repo);
+        Assert.Contains("var query = Owned(Rows.AsNoTracking(), dataOwner);", repo);
         Assert.Contains("OwnerId = currentUserId,", repo);
+        Assert.Contains("if (owner.All) return rows;", repo);
+        Assert.Contains("return rows.Where(x => x.OwnerId == userId);", repo);
         // Get · Update · Delete: 남의 행은 찾지 못한다 (404)
-        Assert.Equal(3, Count(repo, "x => x.ListId == listId && x.OwnerId == currentUserId"));
+        Assert.Contains("await Owned(Rows.AsNoTracking(), dataOwner).FirstOrDefaultAsync(x => x.ListId == listId,", repo);
+        Assert.Equal(2, Count(repo, "await Owned(Rows, dataOwner).FirstOrDefaultAsync(x => x.ListId == listId,"));
         Assert.DoesNotContain("request.OwnerId", repo);
+        Assert.Contains("services.TryAddScoped<IOwnerScope, OwnerScope>();", Generate()["Infrastructure/Generated/TestGeneratedServices.g.cs"]);
     }
 
     [Fact]
@@ -98,8 +106,8 @@ public sealed class OwnerTests
         var repo = Generate()["Infrastructure/Generated/TodoItemRepository.g.cs"];
 
         // 추가 · 수정 각각 두 외래 키를 검사한다. nullable 외래 키는 값이 있을 때만
-        Assert.Equal(2, Count(repo, "if (!await db.Set<TodoListEntity>().AnyAsync(p => p.ListId == request.ListId && p.OwnerId == currentUserId, cancellationToken).ConfigureAwait(false))"));
-        Assert.Equal(2, Count(repo, "if (request.ParentListId != null && !await db.Set<TodoListEntity>().AnyAsync(p => p.ListId == request.ParentListId && p.OwnerId == currentUserId, cancellationToken).ConfigureAwait(false))"));
+        Assert.Equal(2, Count(repo, "if (!dataOwner.All && !await db.Set<TodoListEntity>().AnyAsync(p => p.ListId == request.ListId && p.OwnerId == dataOwner.UserId, cancellationToken).ConfigureAwait(false))"));
+        Assert.Equal(2, Count(repo, "if (!dataOwner.All && request.ParentListId != null && !await db.Set<TodoListEntity>().AnyAsync(p => p.ListId == request.ParentListId && p.OwnerId == dataOwner.UserId, cancellationToken).ConfigureAwait(false))"));
         Assert.Equal(4, Count(repo, "return Result.Failure<TodoItemDto>(EfStore.ReferenceViolation());"));
     }
 
@@ -161,11 +169,48 @@ public sealed class OwnerTests
     }
 
     [Fact]
-    public void Procedure_mode_does_not_support_owner_yet()
+    public void Procedure_repository_passes_the_scope_owner_last()
     {
-        using var m = new TestModel(ProcConfig).Domain(Body);
+        var files = Generate(Body, ProcConfig);
 
-        ResultAssert.HasError(m.Analyze(), Codes.OwnerRule);
+        var repo = files["Infrastructure/Generated/TodoListRepository.g.cs"];
+        Assert.Contains("internal sealed partial class TodoListRepository(IProcedureExecutor executor, TestDataSource source, IOwnerScope owners) : ITodoListRepository", repo);
+        Assert.Contains("new ProcArgs { [\"list_id\"] = listId, [\"owner_id\"] = dataOwner.UserId }", repo);
+        Assert.Contains("[\"owner_id\"] = currentUserId", repo);
+        Assert.Contains("[\"owner_id\"] = dataOwner.UserId, [\"offset\"] = page.Skip", repo);
+
+        // 기술자 순서 = SP 파라미터 순서 (MySQL 은 위치로 부른다): 소유자는 맨 뒤 (목록은 offset 앞)
+        var procedures = files["Infrastructure/Generated/TestProcedures.g.cs"];
+        var delete = procedures[procedures.IndexOf("uspTestDeleteTodoList", StringComparison.Ordinal)..];
+        Assert.Matches("""new\("list_id".*\s+new\("owner_id".*\s+\]""", delete);
+    }
+
+    [Fact]
+    public void Procedures_filter_by_owner_and_check_parents_in_every_engine()
+    {
+        var files = Generate(Body, ProcConfig);
+
+        var get = files["db/sqlserver/uspTestGetTodoList.g.sql"];
+        Assert.Contains("@OwnerId\tNVARCHAR(450)\t= NULL", get);
+        Assert.Contains("(@OwnerId IS NULL OR [owner_id] = @OwnerId)", get);
+
+        var insert = files["db/sqlserver/uspTestInsertTodoItem.g.sql"];
+        Assert.Contains("IF @OwnerId IS NULL\n\t\t\tRETURN @ERROR_INVALID_PARAM;", insert);
+        Assert.Contains("@ERROR_REFERENCE\t\tINT = 409", insert);
+        Assert.Contains("AND NOT EXISTS (SELECT 1 FROM [dbo].[TodoList] AS p WHERE p.[list_id] = @ListId AND p.[owner_id] = @OwnerId)", insert);
+        Assert.Contains("IF @OwnerId IS NOT NULL AND @ParentListId IS NOT NULL", insert);
+
+        var pg = files.Single(f => f.Key.StartsWith("db/postgresql/", StringComparison.Ordinal) && f.Key.Contains("insert_todo_item", StringComparison.Ordinal)).Value;
+        Assert.Contains("USING ERRCODE = 'TS409'", pg);
+        Assert.Contains("p.owner_id = p_owner_id", pg);
+        var pgList = files.Single(f => f.Key.StartsWith("db/postgresql/", StringComparison.Ordinal) && f.Key.Contains("list_todo_lists", StringComparison.Ordinal)).Value;
+        Assert.Contains("(p_owner_id IS NULL OR t.owner_id = p_owner_id)", pgList);
+
+        var my = files.Single(f => f.Key.StartsWith("db/mysql/", StringComparison.Ordinal) && f.Key.Contains("delete_todo_list", StringComparison.Ordinal)).Value;
+        Assert.Matches("""IN p_list_id[^\n]*\n[^\n]*IN p_owner_id""", my);
+        Assert.Contains("(p_owner_id IS NULL OR owner_id = p_owner_id)", my);
+        var myInsert = files.Single(f => f.Key.StartsWith("db/mysql/", StringComparison.Ordinal) && f.Key.Contains("insert_todo_item", StringComparison.Ordinal)).Value;
+        Assert.Contains("MYSQL_ERRNO = 50409", myInsert);
     }
 
     /// <summary>TodoList 에 (owner_id, name) 유니크를 더한다.</summary>

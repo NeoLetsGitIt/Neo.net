@@ -64,7 +64,7 @@ public sealed record ProcParam(
 public sealed record DomainError(ErrorType Type, string Key);
 
 /// <summary>
-/// 도메인의 오류 코드 규칙. 0 성공 · 1 예외 · 2 잘못된 인자 · 3 데이터 없음 · 412 버전 불일치는 공통, 4~999 (412 제외) 는 도메인 정의.
+/// 도메인의 오류 코드 규칙. 0 성공 · 1 예외 · 2 잘못된 인자 · 3 데이터 없음 · 409 참조 위반 · 412 버전 불일치는 공통, 4~999 (409 · 412 제외) 는 도메인 정의.
 /// PostgreSQL / MySQL 은 SQLSTATE <c>&lt;Prefix&gt;00n</c> 으로 같은 번호를 쓴다.
 /// </summary>
 public sealed record ErrorDomain(string Prefix, IReadOnlyDictionary<int, DomainError> Codes)
@@ -76,6 +76,12 @@ public sealed record ErrorDomain(string Prefix, IReadOnlyDictionary<int, DomainE
 
     /// <summary>행 버전(동시성 토큰)이 다르다 — HTTP 412 와 같은 수. SQLSTATE 는 &lt;Prefix&gt;412.</summary>
     public const int VersionMismatch = 412;
+
+    /// <summary>
+    /// 참조할 행이 없다 — 외래 키 위반과 같은 Conflict(<c>reference</c>, 409). 생성 SP 가 소유자 필드가 있는 부모를 로그인 사용자가 갖고 있지 않을 때 돌려준다.
+    /// SQLSTATE 는 &lt;Prefix&gt;409.
+    /// </summary>
+    public const int ReferenceViolation = 409;
 
     public static ErrorDomain Empty(string prefix) => new(prefix, new Dictionary<int, DomainError>());
 }

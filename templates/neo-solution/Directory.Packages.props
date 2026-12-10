@@ -33,6 +33,7 @@
     <PackageVersion Include="Neo.Data.MySql" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Data.PostgreSql" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Data.SqlServer" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Data.Providers" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Identity" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Identity.Blazor" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Identity.Contracts" Version="$(NeoVersion)" />

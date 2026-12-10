@@ -72,6 +72,30 @@ describe("useServerErrors", () => {
     expect(result.current.message).toBe("Cannot reach the server. Please try again later.");
   });
 
+  it("reloads on a version mismatch and says so", () => {
+    let reloaded = 0;
+    const stale = new ApiError(412, {
+      title: "버전 불일치",
+      status: 412,
+      code: "version_mismatch",
+    });
+    const { result } = renderHook(() => useServerErrors({ onVersionMismatch: () => reloaded++ }), {
+      wrapper: i18nWrapper(),
+    });
+    act(() => result.current.capture(stale));
+
+    expect(reloaded).toBe(1);
+    expect(result.current.message).toBe(
+      "다른 곳에서 먼저 바뀌었습니다. 최신 내용을 불러왔으니 다시 시도해 주세요.",
+    );
+    expect((result.current.error as ApiError).status).toBe(412);
+
+    // 다른 오류는 그대로
+    act(() => result.current.capture(duplicate));
+    expect(reloaded).toBe(1);
+    expect(result.current.message).toBe("이미 있는 이름입니다.");
+  });
+
   it("works without a provider and honours an explicit fallback", () => {
     const { result } = renderHook(() => useServerErrors({ fallback: "API 서버를 켜세요" }));
     act(() => result.current.capture(new Error("boom")));

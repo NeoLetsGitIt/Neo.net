@@ -123,7 +123,7 @@
     "sample": {
       "type": "parameter",
       "datatype": "bool",
-      "description": "예시(손코드 Item 목록·편집 화면 · API · 테스트, model=true 면 생성 예시 Note)를 넣는다. false 면 회원 기능과 빈 첫 화면만 — 실제 서비스를 바로 시작할 때 (scripts/new-service.ps1 -NoSample)",
+      "description": "예시(손코드 Item 목록·편집 화면 · API · 테스트 · 도메인 프로젝트 Neo.<이름>.Domain, model=true 면 생성 예시 Note)를 넣는다. false 면 회원 기능과 빈 첫 화면만 — 실제 서비스를 바로 시작할 때 (scripts/new-service.ps1 -NoSample). 도메인 모델이 필요하면 나중에 Domain 프로젝트를 더한다",
       "defaultValue": "true"
     },
     "addToSolution": {
@@ -282,7 +282,7 @@
         {
           "condition": "(!useSample)",
           "exclude": [
-            "src/Services/Starter/Neo.Starter.Domain/Items.cs",
+            "src/Services/Starter/Neo.Starter.Domain/**",
             "src/Services/Starter/Neo.Starter.Contracts/ItemContracts.cs",
             "src/Services/Starter/Neo.Starter.Application/ItemService.cs",
             "src/Services/Starter/Neo.Starter.Infrastructure/NoteEntityConfiguration.cs",
@@ -325,6 +325,7 @@
   ],
   "primaryOutputs": [
     {
+      "condition": "(useSample)",
       "path": "src/Services/Starter/Neo.Starter.Domain/Neo.Starter.Domain.csproj"
     },
     {

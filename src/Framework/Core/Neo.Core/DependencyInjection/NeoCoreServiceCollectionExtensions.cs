@@ -27,6 +27,7 @@ public static class NeoCoreServiceCollectionExtensions
     {
         services.TryAddSingleton<IClock, SystemClock>();
         services.TryAddScoped<ICurrentUser, AnonymousCurrentUser>();
+        services.TryAddScoped<IOwnerScope, OwnerScope>();
         return services;
     }
 

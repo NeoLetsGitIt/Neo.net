@@ -90,12 +90,4 @@ public static partial class SnakeSql
             _ => String(value),
         };
     }
-
-    /// <summary>목록 정렬: sort 다음에 (sort 에 없는) 키 — 페이지가 결정적이도록.</summary>
-    public static IEnumerable<(string Field, bool Descending)> Order(EntityDef entity)
-    {
-        var sort = entity.List?.Sort ?? [];
-        foreach (var s in sort) yield return (s.Field, s.Descending);
-        foreach (var k in entity.KeyFields.Where(k => sort.All(s => s.Field != k.Name))) yield return (k.Name, false);
-    }
 }

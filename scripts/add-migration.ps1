@@ -8,6 +8,7 @@
     ./scripts/add-migration.ps1 -Service Memos -Name Tune -Engines SqlServer,PostgreSql
     ./scripts/add-migration.ps1 -Service Memos -Name DropNoteTag -AllowDrop   # 모델에서 필드를 지웠을 때 (생성기 --allow-drop)
     ./scripts/add-migration.ps1 -Service Memos -Remove                   # 엔진마다 마지막 마이그레이션 지우기 (DB 에 적용 전)
+    ./scripts/add-migration.ps1 -Service Todo -Name AddOwner -OwnerDefault 3f2a…   # 소유자 필드를 더할 때 기존 행을 그 회원 것으로
 
 .NOTES
     저장소 루트 기준 src/Services/<Service>/Neo.<Service>.Migrations.<엔진> 프로젝트를 쓴다 (neo-service 템플릿 구조).
@@ -15,6 +16,8 @@
       Neo.net 저장소는 tools/Neo.CodeGen 소스, 그 밖은 dotnet-tools.json 의 도구 neo-codegen.
     바뀐 것이 없어 모든 엔진의 마이그레이션이 비면 만든 파일을 지우고 멈춘다 (-AllowEmpty 면 남긴다 — 손으로 SQL 을 넣을 때).
     DB 에 접속하지 않는다 (마이그레이션 생성은 각 프로젝트의 DesignTimeDbContextFactory 로 모델만 비교한다).
+    이미 행이 있는 테이블에 소유자 필드(owner="true")를 더하면 기존 행의 소유자가 빈 문자열이 되어 아무에게도 보이지 않는다 —
+      알려 주고, -OwnerDefault <회원 ID> 면 엔진마다 그 행을 그 회원 것으로 바꾸는 UPDATE 를 마이그레이션에 넣는다.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Add')]
 param(
@@ -25,6 +28,8 @@ param(
     # 필드 · 엔티티 삭제를 허용한다 (생성기 --allow-drop, ENTITY_CODEGEN.md — 컬럼과 데이터가 사라지는 마이그레이션이 된다)
     [Parameter(ParameterSetName = 'Add')][switch]$AllowDrop,
     [Parameter(ParameterSetName = 'Add')][switch]$AllowEmpty,
+    # 소유자 필드를 더할 때 기존 행에 넣을 회원 ID (AspNetUsers.Id)
+    [Parameter(ParameterSetName = 'Add')][ValidatePattern('^[A-Za-z0-9._@-]+$')][string]$OwnerDefault,
     [Parameter(Mandatory, ParameterSetName = 'Remove')][switch]$Remove
 )
 
@@ -129,9 +134,50 @@ if ($empty.Count -eq $created.Count -and -not $AllowEmpty) {
     throw "바뀐 모델이 없어 마이그레이션이 비었습니다 — 만든 파일을 지웠습니다. 엔티티(또는 model/$Service 의 XML)를 고쳤는지 확인하세요. 손으로 SQL 을 넣을 빈 마이그레이션이면 -AllowEmpty."
 }
 
+# 4) 소유자 필드 추가: 기존 행은 빈 소유자('')가 된다 → 알리거나 (-OwnerDefault) UPDATE 를 넣는다
+$ownerFields = @(Get-ChildItem $modelDir -Filter *.entity.xml -ErrorAction SilentlyContinue | ForEach-Object {
+    foreach ($m in [regex]::Matches([IO.File]::ReadAllText($_.FullName), '<Field\b[^>]*>')) {
+        if ($m.Value -match '\bowner="true"' -and $m.Value -match '\bname="([a-z][a-z0-9_]*)"') { $Matches[1] }
+    }
+} | Select-Object -Unique)
+$ownerAdded = [Collections.Generic.List[string]]::new()
+foreach ($engine in $created.Keys) {
+    $main = $created[$engine] | Where-Object { $_.Name -notlike '*.Designer.cs' } | Select-Object -First 1
+    if (-not $main -or $ownerFields.Count -eq 0) { continue }
+    $text = [IO.File]::ReadAllText($main.FullName)
+    $changed = $text
+    foreach ($field in $ownerFields) {
+        $pattern = "(?s)( +)migrationBuilder\.AddColumn<string>\(\s*name: ""$field"",\s*table: ""([^""]+)""(?:(?!\);).)*?defaultValue: """"\);"
+        $changed = [regex]::Replace($changed, $pattern, {
+            param($m)
+            $table = $m.Groups[2].Value
+            if (-not $ownerAdded.Contains("$table.$field")) { $ownerAdded.Add("$table.$field") }
+            if (-not $OwnerDefault) { return $m.Value }
+            $indent = $m.Groups[1].Value
+            $sql = switch ($engine) {
+                'SqlServer' { "UPDATE [$table] SET [$field] = N'$OwnerDefault' WHERE [$field] = N''" }
+                'PostgreSql' { "UPDATE \""$table\"" SET \""$field\"" = '$OwnerDefault' WHERE \""$field\"" = ''" }
+                default { "UPDATE ``$table`` SET ``$field`` = '$OwnerDefault' WHERE ``$field`` = ''" }
+            }
+            "$($m.Value)`n`n$indent// 기존 행의 소유자 (add-migration.ps1 -OwnerDefault)`n${indent}migrationBuilder.Sql(""$sql"");"
+        })
+    }
+    if ($changed -ne $text) { [IO.File]::WriteAllText($main.FullName, $changed, [Text.UTF8Encoding]::new($true)) }
+}
+if ($ownerAdded.Count -gt 0) {
+    Write-Host ''
+    if ($OwnerDefault) {
+        Write-Host "소유자 필드를 더했습니다 — 기존 행을 회원 $OwnerDefault 의 것으로 바꾸는 UPDATE 를 넣었습니다: $($ownerAdded -join ', ')" -ForegroundColor Yellow
+    }
+    else {
+        Write-Host "주의: 소유자 필드를 더했습니다 ($($ownerAdded -join ', ')). 이미 행이 있으면 그 행의 소유자가 빈 문자열('')이 되어 아무에게도 보이지 않습니다." -ForegroundColor Yellow
+        Write-Host "  기존 행을 한 회원에게 주려면: ./scripts/add-migration.ps1 -Service $Service -Remove 뒤 -Name $Name -OwnerDefault <회원 ID> 로 다시 만드세요 (빈 테이블이면 그대로 두어도 됩니다)." -ForegroundColor Yellow
+    }
+}
+
 Write-Host ''
 foreach ($engine in $created.Keys) {
-    $note = if ($empty -contains $engine) { '  (비어 있음 — 이 엔진은 바뀐 것이 없다)' } else { '' }
+    $note =if ($empty -contains $engine) { '  (비어 있음 — 이 엔진은 바뀐 것이 없다)' } else { '' }
     foreach ($file in $created[$engine]) { Write-Host "  $($file.FullName.Substring($root.Length + 1))$note" }
 }
 Write-Host ''

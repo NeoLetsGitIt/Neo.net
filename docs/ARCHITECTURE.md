@@ -45,6 +45,7 @@ Neo.net/
 │  │  │  ├─ Neo.Data.MySql         # MySQL 공급자 (Pomelo)
 │  │  │  ├─ Neo.Data.MariaDB       # MariaDB 공급자 (Pomelo)
 │  │  │  ├─ Neo.Data.InMemory      # 메모리 DB (SQLite 메모리 + 순수 메모리 저장소)
+│  │  │  ├─ Neo.Data.Providers     # 공급자 묶음 — 설정으로 고르는 AddNeoDatabase<TContext>
 │  │  │  ├─ Neo.Data.Files         # JSON/XML/CSV 직렬화, IFileStore(로컬), 파일 기반 Repository
 │  │  │  ├─ Neo.Data.Files.Azure   # IFileStore → Azure Blob Storage
 │  │  │  └─ Neo.Data.Files.S3      # IFileStore → Amazon S3 / MinIO / R2 / NCP Object Storage
@@ -779,14 +780,15 @@ dotnet test tests/Services/Neo.Heroes.Tests --filter Category=Integration   # He
 만들어지는 것: `src/Services/Orders/Neo.Orders.{Domain,Contracts,Application,Infrastructure,Migrations.SqlServer,Migrations.MariaDb,Migrations.PostgreSql,Migrations.MySql,Web}`,
 `tests/Services/Neo.Orders.Tests`(CRUD·JWT·쿠키 로그인·계약 테스트), 선택에 따라 `clients/apps/orders-web`·`orders-mobile`·`clients/packages/orders-api`.
 예시 엔터티 `Item`(이름·설명, 감사·소프트 삭제)을 실제 개념으로 바꾸며 시작한다.
-`-NoSample` 이면 예시가 없다: 서버는 회원 API 만, 화면은 빈 첫 화면(React `HomePage` · Blazor `Home.razor` · Expo `index.tsx`), 테스트는 쿠키 로그인 · 계약 테스트, `-Model` 이면 엔티티 없는 모델 — 실제 서비스를 바로 만들 때 쓴다.
+`-NoSample` 이면 예시가 없다: 서버는 회원 API 만, 화면은 빈 첫 화면(React `HomePage` · Blazor `Home.razor` · Expo `index.tsx`), 테스트는 쿠키 로그인 · 계약 테스트, `-Model` 이면 엔티티 없는 모델, 빈 `Domain` 프로젝트도 만들지 않는다 (도메인 모델이 필요해지면 그때 더한다) — 실제 서비스를 바로 만들 때 쓴다.
+DB 공급자는 `Infrastructure/DependencyInjection.cs` 의 `services.AddNeoDatabase<<이름>DbContext>(db, MigrationAssemblies.ByConvention("Neo.<이름>.Migrations"))` 한 줄이 설정(`Neo:Database:Provider`)으로 고른다 (`Neo.Data.Providers` — 서비스마다 공급자 switch 를 복사하지 않는다).
 테스트 팩토리(`<이름>Factory`)는 DB 를 SqliteMemory 로 고정한다 — `appsettings.Development.json` 에 개발 DB 를 설정해도 테스트는 그 DB 에 붙지 않는다.
 개발 DB 연결 문자열에는 비밀번호를 쓰지 않는다 (`appsettings.json` 의 주석: SQL Server 는 Windows 인증, PostgreSQL 은 pgpass, MySQL · MariaDB 는 환경 변수 `Neo__Database__ConnectionString`).
 MAUI 앱은 템플릿에 없다 — 필요하면 Heroes 의 `Neo.Heroes.App`(ViewModel·API 클라이언트) + `Neo.Heroes.Maui` 를 참고한다 (로그인·플랫폼 구현은 `Neo.App.Account` + `Neo.Maui` 에 있어 서비스 화면만 만들면 된다).
 
 ### 11.1 다른 저장소에서 (패키지)
 
-Neo.net 은 NuGet `Neo.*`(27개)·npm `@neoletsgitit/client·i18n·ui·react·react-native`·템플릿 `Neo.Templates` 로 배포된다 (같은 버전, GitHub Packages).
+Neo.net 은 NuGet `Neo.*`(31개)·npm `@neoletsgitit/client·i18n·ui·react·react-native`·템플릿 `Neo.Templates` 로 배포된다 (같은 버전, GitHub Packages).
 다른 저장소는 `dotnet new neo-solution -n Acme` 로 시작하고 같은 `scripts/new-service.ps1` 로 서비스를 만든다 —
 스크립트가 `src/Framework` 가 없음을 보고 `framework=package` 로 템플릿을 실행해 `PackageReference` 와 npm 별칭(`"@neo/client": "npm:@neoletsgitit/client@^1.2.0"`)을 쓴다.
 버전은 `Directory.Packages.props` 의 `NeoVersion` 하나, 올릴 때는 `scripts/update-neo.ps1 -Version x.y.z`.

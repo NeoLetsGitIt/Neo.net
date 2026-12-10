@@ -20,6 +20,7 @@
             "src\\Framework\\Data\\Neo.Data.MariaDB\\Neo.Data.MariaDB.csproj",
             "src\\Framework\\Data\\Neo.Data.MySql\\Neo.Data.MySql.csproj",
             "src\\Framework\\Data\\Neo.Data.PostgreSql\\Neo.Data.PostgreSql.csproj",
+            "src\\Framework\\Data\\Neo.Data.Providers\\Neo.Data.Providers.csproj",
             "src\\Framework\\Data\\Neo.Data.SqlServer\\Neo.Data.SqlServer.csproj",
             "src\\Framework\\Data\\Neo.Data\\Neo.Data.csproj",
             "src\\Framework\\Identity\\Neo.Identity.Blazor\\Neo.Identity.Blazor.csproj",

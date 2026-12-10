@@ -4,7 +4,7 @@ Neo.net 프레임워크는 이 저장소에서 개발합니다. 다른 저장소
 
 | 배포본 | 내용 | 받는 곳 |
 |---|---|---|
-| NuGet `Neo.*` (30개) | `src/Framework/<그룹>/*` 각 프로젝트 — 그룹(Core · Data · Business · Config · Integration · Presentation · Identity · Testing)은 폴더 정리일 뿐 패키지 ID 는 `Neo.<이름>` 그대로 | `https://nuget.pkg.github.com/neoletsgitit/index.json` |
+| NuGet `Neo.*` (31개) | `src/Framework/<그룹>/*` 각 프로젝트 — 그룹(Core · Data · Business · Config · Integration · Presentation · Identity · Testing)은 폴더 정리일 뿐 패키지 ID 는 `Neo.<이름>` 그대로 | `https://nuget.pkg.github.com/neoletsgitit/index.json` |
 | npm `@neoletsgitit/client`, `i18n`, `ui`, `react`, `react-native` | `clients/packages/neo-client`, `neo-i18n`, `ui`, `neo-react`, `neo-react-native` (JS + 타입 선언) | `https://npm.pkg.github.com` |
 | NuGet `Neo.Templates` | `dotnet new neo-solution` (새 저장소), `dotnet new neo-service` (서비스) | NuGet 과 같은 피드 |
 | NuGet `Neo.CodeGen` (dotnet 도구 `neo-codegen`) | `tools/Neo.CodeGen` — 엔티티 정의 XML → DB 객체 · C# 코드 ([ENTITY_CODEGEN.md](ENTITY_CODEGEN.md)). neo-solution 의 `dotnet-tools.json` 에 같은 버전으로 들어 있다 | NuGet 과 같은 피드 |

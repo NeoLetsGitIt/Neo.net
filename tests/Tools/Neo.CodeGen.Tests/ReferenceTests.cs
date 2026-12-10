@@ -99,14 +99,15 @@ public sealed class ReferenceTests
     }
 
     [Fact]
-    public void Sql_server_procedures_rethrow_foreign_key_violations_only_where_references_apply()
+    public void Sql_server_procedures_rethrow_foreign_key_and_check_violations()
     {
         var files = Generate(AllOutputs, Folder + Note(Valid));
-        const string Rethrow = "(ERROR_NUMBER() = 547 AND (ERROR_MESSAGE() LIKE N'%FOREIGN KEY%' OR ERROR_MESSAGE() LIKE N'%REFERENCE%'))";
+        const string Rethrow = "IF ERROR_NUMBER() IN (2601, 2627, 547)";
 
-        Assert.Contains(Rethrow, files["ss/uspTestInsertNote.g.sql"]);    // 참조하는 쪽
-        Assert.Contains(Rethrow, files["ss/uspTestDeleteFolder.g.sql"]);  // 참조되는 쪽
-        Assert.DoesNotContain("547", files["ss/uspTestDeleteTag.g.sql"]); // 관계없는 엔티티는 그대로
+        // 외래 키 · CHECK 위반(547)은 로그에 남기지 않고 던진다 — dialect 가 409 · 400 으로 바꾼다
+        Assert.Contains(Rethrow, files["ss/uspTestInsertNote.g.sql"]);
+        Assert.Contains(Rethrow, files["ss/uspTestDeleteFolder.g.sql"]);
+        Assert.Contains(Rethrow, files["ss/uspTestDeleteTag.g.sql"]);
     }
 
     [Fact]

@@ -66,7 +66,7 @@ try {
             Select-String -CaseSensitive -List -Pattern '\bItem(s|Dto|Service|Routes)?\b|\bNote(s|Dto|Api|Service)?\b|/api/items'
         if ($leftovers) { throw "예시 코드가 남았습니다: $(($leftovers | ForEach-Object { $_.Path }) -join ', ')" }
     }
-    Invoke-Step '생성 기능 (EF): 소유자 필드 · 목록 거르기 · notBlank · enum 이름 · If-Match 훅 — 마이그레이션 · API 등록 · API 테스트 · TS 클라이언트' {
+    Invoke-Step '생성 기능 (EF): 소유자 필드 · 목록 거르기 (in · range · null · exists) · nulls 정렬 · options · If-Match 필수(428) · 복합 PK · notBlank · enum 이름 — 마이그레이션 · API 등록 · API 테스트 · TS 클라이언트' {
         $model = Join-Path $repo 'model/Tasks/Tasks.entity.xml'
         $xml = [IO.File]::ReadAllText($model)
         $entities = @'
@@ -82,9 +82,9 @@ try {
       <Field id="4" name="row_version" type="rowversion" />
       <Procedures>
         <Crud ops="Get,List,Insert,Update,Delete" />
-        <List search="name" />
+        <List search="name" sort="name" options="name" />
       </Procedures>
-      <Api mode="crud" route="boards" />
+      <Api mode="crud" route="boards" ifMatch="required" />
     </Entity>
     <Entity id="2" name="Card" plural="Cards" description="카드 (사용자별, 보드에 속함)">
       <Field id="1" name="card_id"  type="int32" key="true" identity="true" />
@@ -93,12 +93,25 @@ try {
       <Field id="4" name="title"    type="string(200)" notBlank="true" minLength="2" />
       <Field id="5" name="is_done"  type="bool" />
       <Field id="6" name="priority" type="enum:CardPriority" />
+      <Field id="7" name="due_date" type="date" nullable="true" />
       <Reference name="FK_Card_board" fields="board_id" entity="Board" onDelete="cascade" />
       <Procedures>
         <Crud ops="Get,List,Insert,Update,Delete" />
-        <List filter="board_id,is_done,priority" />
+        <List filter="board_id:exists,is_done,priority:in,due_date:range:null" sort="due_date nulls last" />
       </Procedures>
       <Api mode="crud" route="cards" />
+    </Entity>
+    <Entity id="3" name="CardTag" plural="CardTags" description="카드 태그 (복합 키)">
+      <Field id="1" name="card_id"  type="int32" key="true" />
+      <Field id="2" name="tag"      type="string(30)" key="true" />
+      <Field id="3" name="owner_id" type="string(450)" owner="true" />
+      <Field id="4" name="color"    type="string(20)" nullable="true" />
+      <Reference name="FK_CardTag_card" fields="card_id" entity="Card" onDelete="cascade" />
+      <Procedures>
+        <Crud ops="Get,List,Insert,Update,Delete" />
+        <List filter="card_id" />
+      </Procedures>
+      <Api mode="crud" route="card-tags" />
     </Entity>
 
 '@
@@ -112,7 +125,7 @@ try {
         if (-not $code.Contains($mapAnchor)) { throw "Program.cs 에 '$mapAnchor' 가 없습니다." }
         $usingAnchor = 'using Neo.Tasks.Infrastructure;'
         if (-not $code.Contains($usingAnchor)) { throw "Program.cs 에 '$usingAnchor' 가 없습니다." }
-        $code = $code.Replace($usingAnchor, "$usingAnchor`nusing Neo.Tasks.Web;").Replace($mapAnchor, "$mapAnchor`napp.MapBoardApi();`napp.MapCardApi();")
+        $code = $code.Replace($usingAnchor, "$usingAnchor`nusing Neo.Tasks.Web;").Replace($mapAnchor, "$mapAnchor`napp.MapBoardApi();`napp.MapCardApi();`napp.MapCardTagApi();")
         [IO.File]::WriteAllText($program, $code, [Text.UTF8Encoding]::new($false))
 
         $test = @'
@@ -162,9 +175,11 @@ public class OwnerApiTests : IClassFixture<TasksFactory>
         Assert.Equal(0, (await bob.GetFromJsonAsync<PagedResult<CardDto>>("/" + TasksRoutes.Cards))!.TotalCount);
 
         Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync("/" + TasksRoutes.Board(board.BoardId))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await bob.PutAsJsonAsync("/" + TasksRoutes.Board(board.BoardId), new SaveBoardRequest { Name = "taken" })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync("/" + TasksRoutes.Board(board.BoardId))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(bob, HttpMethod.Put, TasksRoutes.Board(board.BoardId), board.RowVersion, new SaveBoardRequest { Name = "taken" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(bob, HttpMethod.Delete, TasksRoutes.Board(board.BoardId), board.RowVersion)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await bob.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = board.BoardId, Title = "sneaky" })).StatusCode);
+        // exists: 남의 보드로 거르면 빈 목록이 아니라 404
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync($"/{TasksRoutes.Cards}?boardId={board.BoardId}")).StatusCode);
 
         Assert.Equal("alice board", (await alice.GetFromJsonAsync<BoardDto>("/" + TasksRoutes.Board(board.BoardId)))!.Name);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().GetAsync("/" + TasksRoutes.Boards)).StatusCode);
@@ -185,12 +200,65 @@ public class OwnerApiTests : IClassFixture<TasksFactory>
         Assert.Equal(2, await CountAsync($"?boardId={first.BoardId}"));
         Assert.Equal(1, await CountAsync($"?boardId={first.BoardId}&isDone=false"));
         Assert.Equal(1, await CountAsync("?priority=2"));
+        Assert.Equal(3, await CountAsync("?priority=0&priority=1&priority=2"));   // in: 여러 값
         Assert.Equal(1, await CountAsync($"?boardId={second.BoardId}"));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/{TasksRoutes.Cards}?boardId=999999")).StatusCode);   // exists
+
+        // 마감일: range · null 거르기, nulls last 정렬
+        var today = new DateOnly(2030, 1, 10);
+        await client.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = second.BoardId, Title = "late", DueDate = today.AddDays(5) });
+        await client.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = second.BoardId, Title = "soon", DueDate = today });
+        var ordered = await client.GetFromJsonAsync<PagedResult<CardDto>>($"/{TasksRoutes.Cards}?boardId={second.BoardId}");
+        Assert.Equal(["soon", "late", "b1"], ordered!.Items.Select(c => c.Title));
+        Assert.Equal(1, await CountAsync("?dueDateFrom=2030-01-01&dueDateTo=2030-01-12"));
+        Assert.Equal(3, await CountAsync("?dueDateIsNull=true"));
+        Assert.Equal(2, await CountAsync("?dueDateIsNull=false"));
+
+        // options: 드롭다운 (키 · 이름, 이름순)
+        var options = (await client.GetFromJsonAsync<List<BoardOption>>($"/{TasksRoutes.Boards}/options"))!;
+        Assert.Equal(["first", "second"], options.Select(o => o.Name));
+        Assert.Equal(first.BoardId, options[0].BoardId);
 
         // notBlank: 빈 문자열 · 공백만 → 400, minLength
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/" + TasksRoutes.Boards, new SaveBoardRequest { Name = "   " })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = first.BoardId, Title = "" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = first.BoardId, Title = "x" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task If_match_is_required_for_boards()   // <Api ifMatch="required"> → 428
+    {
+        var client = await LoggedInClientAsync();
+        var board = (await (await client.PostAsJsonAsync("/" + TasksRoutes.Boards, new SaveBoardRequest { Name = "versioned" })).Content.ReadFromJsonAsync<BoardDto>())!;
+
+        Assert.Equal((HttpStatusCode)428, (await client.PutAsJsonAsync("/" + TasksRoutes.Board(board.BoardId), new SaveBoardRequest { Name = "blind" })).StatusCode);
+        Assert.Equal((HttpStatusCode)428, (await client.DeleteAsync("/" + TasksRoutes.Board(board.BoardId))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(client, HttpMethod.Put, TasksRoutes.Board(board.BoardId), board.RowVersion, new SaveBoardRequest { Name = "renamed" })).StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await SendAsync(client, HttpMethod.Delete, TasksRoutes.Board(board.BoardId), board.RowVersion)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Composite_key_crud()   // CardTag (card_id, tag) → /card-tags/{cardId}/{tag}
+    {
+        var client = await LoggedInClientAsync();
+        var board = (await (await client.PostAsJsonAsync("/" + TasksRoutes.Boards, new SaveBoardRequest { Name = "tags" })).Content.ReadFromJsonAsync<BoardDto>())!;
+        var card = (await (await client.PostAsJsonAsync("/" + TasksRoutes.Cards, new SaveCardRequest { BoardId = board.BoardId, Title = "tagged" })).Content.ReadFromJsonAsync<CardDto>())!;
+
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/" + TasksRoutes.CardTags, new SaveCardTagRequest { CardId = card.CardId, Tag = "urgent", Color = "red" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/" + TasksRoutes.CardTags, new SaveCardTagRequest { CardId = card.CardId, Tag = "urgent" })).StatusCode);
+        Assert.Equal("red", (await client.GetFromJsonAsync<CardTagDto>("/" + TasksRoutes.CardTag(card.CardId, "urgent")))!.Color);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/" + TasksRoutes.CardTag(card.CardId, "urgent"), new SaveCardTagRequest { CardId = card.CardId, Tag = "urgent", Color = "blue" })).StatusCode);
+        Assert.Equal("blue", (await client.GetFromJsonAsync<CardTagDto>("/" + TasksRoutes.CardTag(card.CardId, "urgent")))!.Color);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/" + TasksRoutes.CardTag(card.CardId, "urgent"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/" + TasksRoutes.CardTag(card.CardId, "urgent"))).StatusCode);
+    }
+
+    private static Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string route, long rowVersion, object? body = null)
+    {
+        var message = new HttpRequestMessage(method, "/" + route);
+        if (body is not null) message.Content = JsonContent.Create(body);
+        message.Headers.TryAddWithoutValidation("If-Match", $"\"{rowVersion}\"");
+        return client.SendAsync(message);
     }
 }
 '@
@@ -207,7 +275,7 @@ public class OwnerApiTests : IClassFixture<TasksFactory>
             npx biome check --write packages/tasks-api | Out-Null
             # enum 이름 (x-enum-varnames) · If-Match 헤더 인자 (orval headers) · 거르기 쿼리 매개변수
             $ts = Get-Content packages/tasks-api/src/generated/tasks.ts -Raw
-            foreach ($expected in 'Low: 0', 'High: 2', 'UpdateBoardHeaders', "'If-Match'?: string", 'boardId?: number', 'isDone?: boolean') {
+            foreach ($expected in 'Low: 0', 'High: 2', 'UpdateBoardHeaders', "'If-Match'?: string", 'boardId?: number', 'isDone?: boolean', 'priority?: CardPriority[]', 'dueDateIsNull?: boolean', 'getBoardOptions', 'getCardTag = async (cardId: number,') {
                 if (-not $ts.Contains($expected)) { throw "생성 TS 클라이언트에 '$expected' 가 없습니다." }
             }
             if ($ts.Contains('NUMBER_0')) { throw '생성 TS enum 이 NUMBER_0 … 이름입니다 (x-enum-varnames 없음).' }

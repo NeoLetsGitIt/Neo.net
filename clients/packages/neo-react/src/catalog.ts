@@ -15,6 +15,8 @@ export const neoCatalogs: Catalogs = {
     "neo.ui.next": "다음",
     "neo.ui.loading": "불러오는 중...",
     "neo.ui.request_failed": "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+    "neo.ui.version_reloaded":
+      "다른 곳에서 먼저 바뀌었습니다. 최신 내용을 불러왔으니 다시 시도해 주세요.",
     "neo.ui.language": "언어",
     "neo.login.title": "로그인",
     "neo.login.subtitle": "웹과 같은 계정으로 로그인하세요.",
@@ -43,6 +45,8 @@ export const neoCatalogs: Catalogs = {
     "neo.ui.next": "Next",
     "neo.ui.loading": "Loading...",
     "neo.ui.request_failed": "Cannot reach the server. Please try again later.",
+    "neo.ui.version_reloaded":
+      "Someone else changed this first. The latest data has been loaded; please try again.",
     "neo.ui.language": "Language",
     "neo.login.title": "Sign in",
     "neo.login.subtitle": "Use the same account as the website.",

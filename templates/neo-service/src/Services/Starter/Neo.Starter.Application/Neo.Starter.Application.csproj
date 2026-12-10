@@ -5,7 +5,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+<!--#if (useSample) -->
     <ProjectReference Include="..\Neo.Starter.Domain\Neo.Starter.Domain.csproj" />
+<!--#endif -->
     <ProjectReference Include="..\Neo.Starter.Contracts\Neo.Starter.Contracts.csproj" />
 <!--#if (frameworkSource) -->
     <ProjectReference Include="..\..\..\Framework\Business\Neo.Business\Neo.Business.csproj" />

@@ -18,4 +18,7 @@ public sealed class MariaDbProcedureDialect : CallProcedureDialect
     {
         ErrorCode: MySqlErrorCode.RowIsReferenced2 or MySqlErrorCode.NoReferencedRow2 or MySqlErrorCode.RowIsReferenced or MySqlErrorCode.NoReferencedRow,
     };
+
+    /// <summary>CHECK 제약 위반: MySQL 3819 (ER_CHECK_CONSTRAINT_VIOLATED) · MariaDB 4025 (ER_CONSTRAINT_FAILED).</summary>
+    protected override bool IsCheckViolation(DbException exception) => exception is MySqlException { Number: 3819 or 4025 };
 }
