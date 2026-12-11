@@ -116,8 +116,16 @@ public class RefreshTokenTests : IClassFixture<RefreshTokenFactory>
         var (client, _, first) = await LoginAsync();
         var second = await RefreshOkAsync(client, first.RefreshToken!);
 
-        // 옛 토큰 재사용 → 거부 + 같은 로그인의 토큰 전부 폐기
-        await AssertProblemAsync(await RefreshAsync(client, first.RefreshToken!), HttpStatusCode.Unauthorized, AccountErrors.RefreshInvalidCode);
+        // 유예 시간(기본 30초)이 지난 뒤 옛 토큰 재사용 → 거부 + 같은 로그인의 토큰 전부 폐기
+        _factory.Clock.Offset = TimeSpan.FromSeconds(31);
+        try
+        {
+            await AssertProblemAsync(await RefreshAsync(client, first.RefreshToken!), HttpStatusCode.Unauthorized, AccountErrors.RefreshInvalidCode);
+        }
+        finally
+        {
+            _factory.Clock.Offset = TimeSpan.Zero;
+        }
         await AssertProblemAsync(await RefreshAsync(client, second.RefreshToken!), HttpStatusCode.Unauthorized, AccountErrors.RefreshInvalidCode);
 
         // 다른 로그인(다른 기기)은 영향 없음은 아래 테스트가 본다. 여기서는 폐기 이유만 확인
@@ -199,12 +207,77 @@ public class RefreshTokenTests : IClassFixture<RefreshTokenFactory>
     }
 
     [Fact]
-    public async Task Concurrent_refresh_with_the_same_token_succeeds_once()
+    public async Task Concurrent_refresh_with_the_same_token_leaves_exactly_one_live_token()
     {
+        // 같은 토큰으로 동시에 5번: 조건부 UPDATE 로 회전이 겹치지 않는다. 먼저 회전된 뒤 도착한 요청은 유예 시간 안의 재요청으로 처리될 수 있지만,
+        // 어떤 순서든 family 에 살아 있는 토큰은 하나뿐이고 재사용으로 오인해 family 를 폐기하지 않는다.
         var (client, _, token) = await LoginAsync();
         var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => RefreshAsync(client, token.RefreshToken!)));
-        Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
-        Assert.All(responses.Where(r => r.StatusCode != HttpStatusCode.OK), r => Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode));
+        Assert.Contains(responses, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.All(responses, r => Assert.True(r.StatusCode is HttpStatusCode.OK or HttpStatusCode.Unauthorized, r.StatusCode.ToString()));
+
+        var issued = new List<string>();
+        foreach (var r in responses.Where(r => r.StatusCode == HttpStatusCode.OK))
+            issued.Add((await r.Content.ReadFromJsonAsync<TokenResponse>())!.RefreshToken!);
+        var stored = await Scoped(sp => sp.GetRequiredService<TestHostDbContext>().RefreshTokens.Where(t => t.UserId == token.User.Id).ToListAsync());
+        var live = Assert.Single(stored, t => t.RevokedAtUtc is null);
+        Assert.Contains(live.TokenHash, issued.Select(RefreshTokenValues.Hash));
+        Assert.DoesNotContain(stored, t => t.RevokedReason == RefreshTokenValues.Reuse);
+    }
+
+    [Fact]
+    public async Task Retry_within_grace_after_a_lost_response_gets_a_new_pair()
+    {
+        var (client, _, first) = await LoginAsync();
+        var lost = await RefreshOkAsync(client, first.RefreshToken!);   // 서버는 회전했지만 클라이언트가 응답을 못 받았다
+        var retried = await RefreshOkAsync(client, first.RefreshToken!); // 같은 옛 토큰으로 재시도 (유예 안) → 새 쌍
+
+        Assert.NotEqual(lost.RefreshToken, retried.RefreshToken);
+        var stored = await Scoped(sp => sp.GetRequiredService<TestHostDbContext>().RefreshTokens.Where(t => t.UserId == first.User.Id).ToListAsync());
+        var live = Assert.Single(stored, t => t.RevokedAtUtc is null);   // 응답을 잃은 후속 토큰은 폐기, 살아 있는 토큰은 하나
+        Assert.Equal(RefreshTokenValues.Hash(retried.RefreshToken!), live.TokenHash);
+        Assert.Single(stored.Select(t => t.FamilyId).Distinct());
+        Assert.DoesNotContain(stored, t => t.RevokedReason == RefreshTokenValues.Reuse);
+
+        // 새 토큰으로 계속 갱신된다
+        var next = await RefreshOkAsync(client, retried.RefreshToken!);
+
+        // 유예가 지난 뒤 옛 토큰이 오면 그때는 재사용 → family 폐기
+        _factory.Clock.Offset = TimeSpan.FromSeconds(31);
+        try
+        {
+            await AssertProblemAsync(await RefreshAsync(client, first.RefreshToken!), HttpStatusCode.Unauthorized, AccountErrors.RefreshInvalidCode);
+            await AssertProblemAsync(await RefreshAsync(client, next.RefreshToken!), HttpStatusCode.Unauthorized, AccountErrors.RefreshInvalidCode);
+        }
+        finally
+        {
+            _factory.Clock.Offset = TimeSpan.Zero;
+        }
+    }
+
+    [Fact]
+    public async Task Reuse_after_the_successor_was_used_revokes_the_family_even_within_grace()
+    {
+        var (client, _, first) = await LoginAsync();
+        var second = await RefreshOkAsync(client, first.RefreshToken!);
+        var third = await RefreshOkAsync(client, second.RefreshToken!);   // 후속 토큰이 이미 쓰였다 = 정상 클라이언트는 응답을 받았다
+
+        await AssertProblemAsync(await RefreshAsync(client, first.RefreshToken!), HttpStatusCode.Unauthorized, AccountErrors.RefreshInvalidCode);
+        await AssertProblemAsync(await RefreshAsync(client, third.RefreshToken!), HttpStatusCode.Unauthorized, AccountErrors.RefreshInvalidCode);
+    }
+
+    [Fact]
+    public async Task Grace_zero_revokes_the_family_immediately()
+    {
+        using var strict = _factory.WithWebHostBuilder(b => b.UseSetting("Neo:Jwt:RefreshReuseGraceSeconds", "0"));
+        var client = strict.CreateClient();
+        var email = $"strict-{Guid.NewGuid():N}@neo.test";
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/" + AccountRoutes.Register, new RegisterRequest { Email = email, Password = Password })).StatusCode);
+        var first = (await (await client.PostAsJsonAsync("/" + AccountRoutes.Token, new LoginRequest { Email = email, Password = Password })).Content.ReadFromJsonAsync<TokenResponse>())!;
+        var second = await RefreshOkAsync(client, first.RefreshToken!);
+
+        await AssertProblemAsync(await RefreshAsync(client, first.RefreshToken!), HttpStatusCode.Unauthorized, AccountErrors.RefreshInvalidCode);
+        await AssertProblemAsync(await RefreshAsync(client, second.RefreshToken!), HttpStatusCode.Unauthorized, AccountErrors.RefreshInvalidCode);
     }
 
     [Fact]

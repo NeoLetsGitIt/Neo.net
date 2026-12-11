@@ -29,6 +29,12 @@ public sealed class JwtOptions
     /// 0 이하면 리프레시 토큰을 발급하지 않는다 (Neo.Identity).
     /// </summary>
     public int RefreshTokenDays { get; set; } = 30;
+
+    /// <summary>
+    /// 회전된 리프레시 토큰을 이 시간(초) 안에 다시 받으면 탈취로 보지 않고 갱신해 준다 — 응답을 받기 전에 연결이 끊긴 클라이언트의 재시도.
+    /// 단, 그 사이 후속 토큰이 아직 쓰이지 않았을 때만. 0 이면 끈다 (회전된 토큰이 다시 오면 바로 같은 로그인의 토큰을 모두 폐기).
+    /// </summary>
+    public int RefreshReuseGraceSeconds { get; set; } = 30;
 }
 
 /// <summary>

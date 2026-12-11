@@ -6,8 +6,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Neo.Identity;
 
 /// <summary>
-/// 由ы봽?덉떆 ?좏겙 (?뚯씠釉?NeoRefreshTokens). ?좏겙 ?먮Ц? ??ν븯吏 ?딄퀬 SHA-256 ?댁떆留??붾떎 ??DB 媛 ?덈룄 ?좏겙?쇰줈 ?????녿떎.
-/// ??濡쒓렇?몄뿉???뚯쟾?쇰줈 ?댁뼱吏???좏겙?ㅼ? 媛숈? <see cref="FamilyId"/> 瑜?媛吏꾨떎. ?대? ?뚯쟾???좏겙???ㅼ떆 ?ㅻ㈃(?덉랬 ?섏떖) 洹?媛議깆쓣 紐⑤몢 ?먭린?쒕떎.
+/// 리프레시 토큰 (테이블 NeoRefreshTokens). 토큰 원문은 저장하지 않고 SHA-256 해시만 둔다 — DB 가 새어도 토큰으로 쓸 수 없다.
+/// 한 로그인에서 회전으로 이어진 토큰들은 같은 <see cref="FamilyId"/> 를 가진다. 이미 회전된 토큰이 다시 오면(탈취 의심) 그 family 를 모두 폐기한다
+/// (단, 유예 시간 안의 재요청은 예외 — JwtOptions.RefreshReuseGraceSeconds).
 /// </summary>
 public class NeoRefreshToken
 {
@@ -15,16 +16,16 @@ public class NeoRefreshToken
 
     public string UserId { get; set; } = string.Empty;
 
-    /// <summary>?좏겙 ?먮Ц??SHA-256 (?뚮Ц??16吏꾩닔 64??.</summary>
+    /// <summary>토큰 원문의 SHA-256 (소문자 16진수 64자).</summary>
     public string TokenHash { get; set; } = string.Empty;
 
-    /// <summary>??踰덉쓽 濡쒓렇?몄뿉???쒖옉???뚯쟾 ?ъ뒳.</summary>
+    /// <summary>한 번의 로그인에서 시작된 회전 사슬.</summary>
     public Guid FamilyId { get; set; }
 
-    /// <summary>諛쒓툒 ?쒖젏???ъ슜??蹂댁븞 ?ㅽ꺃?? 鍮꾨?踰덊샇 蹂寃??깆쑝濡??ㅽ꺃?꾧? 諛붾뚮㈃ 媛깆떊??嫄곕??쒕떎.</summary>
+    /// <summary>발급 시점의 사용자 보안 스탬프. 비밀번호 변경 등으로 스탬프가 바뀌면 갱신을 거부한다.</summary>
     public string? SecurityStamp { get; set; }
 
-    /// <summary>湲곌린 ?대쫫 (?좏깮 ??濡쒓렇???붿껌??DeviceName).</summary>
+    /// <summary>기기 이름 (선택 — 로그인 요청의 DeviceName).</summary>
     public string? DeviceName { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }
@@ -33,34 +34,36 @@ public class NeoRefreshToken
 
     public DateTime? RevokedAtUtc { get; set; }
 
-    /// <summary>?먭린 ?댁쑀: rotated(?뚯쟾) 쨌 logout 쨌 reuse(?ъ궗??媛먯?) 쨌 stamp(蹂댁븞 ?ㅽ꺃??蹂寃? 쨌 user(?ъ슜???놁쓬/?좉툑).</summary>
+    /// <summary>폐기 이유: rotated(회전) · logout · reuse(재사용 감지) · stamp(보안 스탬프 변경) · user(사용자 없음/잠금).</summary>
     public string? RevokedReason { get; set; }
 
-    /// <summary>?뚯쟾?쇰줈 ???좏겙???泥댄븳 ?좏겙. 媛믪씠 ?덈뒗?????좏겙???ㅼ떆 ?ㅻ㈃ ?ъ궗?⑹씠??</summary>
+    /// <summary>회전으로 이 토큰을 대체한 토큰. 값이 있는데 이 토큰이 다시 오면 재사용이다.</summary>
     public Guid? ReplacedByTokenId { get; set; }
 }
 
-/// <summary>由ы봽?덉떆 ?좏겙 ??μ냼. 湲곕낯 援ы쁽? ?뚯썝 DbContext(NeoIdentityDbContext) ??NeoRefreshTokens ?뚯씠釉?</summary>
+/// <summary>리프레시 토큰 저장소. 기본 구현은 회원 DbContext(NeoIdentityDbContext) 의 NeoRefreshTokens 테이블.</summary>
 public interface IRefreshTokenStore
 {
     Task AddAsync(NeoRefreshToken token, CancellationToken cancellationToken = default);
 
     Task<NeoRefreshToken?> FindByHashAsync(string tokenHash, CancellationToken cancellationToken = default);
 
+    Task<NeoRefreshToken?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default);
+
     /// <summary>
-    /// ?꾩쭅 ?먭린?섏? ?딆? ?좏겙留??먭린?쒕떎 (議곌굔遺 UPDATE ???숈떆??媛숈? ?좏겙?쇰줈 媛깆떊?대룄 ?쒖そ留??닿릿??.
-    /// ?먭린?덉쑝硫?true, ?대? ?먭린???덉뿀?쇰㈃ false.
+    /// 아직 폐기되지 않은 토큰만 폐기한다 (조건부 UPDATE — 동시에 같은 토큰으로 갱신해도 한쪽만 이긴다).
+    /// 폐기했으면 true, 이미 폐기돼 있었으면 false.
     /// </summary>
     Task<bool> TryRevokeAsync(Guid id, DateTime nowUtc, string reason, Guid? replacedBy = null, CancellationToken cancellationToken = default);
 
-    /// <summary>媛숈? 媛議깆쓽 ?댁븘 ?덈뒗 ?좏겙??紐⑤몢 ?먭린?섍퀬 媛쒖닔瑜??뚮젮以??</summary>
+    /// <summary>같은 family 의 살아 있는 토큰을 모두 폐기하고 개수를 알려 준다.</summary>
     Task<int> RevokeFamilyAsync(Guid familyId, DateTime nowUtc, string reason, CancellationToken cancellationToken = default);
 
-    /// <summary>?ъ슜?먯쓽 ?댁븘 ?덈뒗 ?좏겙??紐⑤몢 ?먭린?쒕떎 (紐⑤뱺 湲곌린 濡쒓렇?꾩썐).</summary>
+    /// <summary>사용자의 살아 있는 토큰을 모두 폐기한다 (모든 기기 로그아웃).</summary>
     Task<int> RevokeAllForUserAsync(string userId, DateTime nowUtc, string reason, CancellationToken cancellationToken = default);
 }
 
-/// <summary>EF Core ??μ냼. TContext 紐⑤뜽??<see cref="NeoRefreshToken"/> ???덉뼱???쒕떎 (NeoIdentityDbContext 媛 ?ｋ뒗??.</summary>
+/// <summary>EF Core 저장소. TContext 모델에 <see cref="NeoRefreshToken"/> 이 있어야 한다 (NeoIdentityDbContext 가 넣는다).</summary>
 public sealed class EfRefreshTokenStore<TContext> : IRefreshTokenStore where TContext : DbContext
 {
     private readonly TContext _db;
@@ -78,13 +81,16 @@ public sealed class EfRefreshTokenStore<TContext> : IRefreshTokenStore where TCo
         }
         finally
         {
-            // 媛숈? ?ㅼ퐫?꾩쓽 ?ㅻⅨ ?묒뾽(?뚯썝 ????????욎씠吏 ?딄쾶 異붿쟻???딅뒗??
+            // 같은 스코프의 다른 작업(회원 저장 등)과 엉키지 않게 추적을 끊는다
             _db.Entry(token).State = EntityState.Detached;
         }
     }
 
     public Task<NeoRefreshToken?> FindByHashAsync(string tokenHash, CancellationToken cancellationToken = default)
         => Tokens.AsNoTracking().FirstOrDefaultAsync(t => t.TokenHash == tokenHash, cancellationToken);
+
+    public Task<NeoRefreshToken?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        => Tokens.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
 
     public async Task<bool> TryRevokeAsync(Guid id, DateTime nowUtc, string reason, Guid? replacedBy = null, CancellationToken cancellationToken = default)
         => await Tokens.Where(t => t.Id == id && t.RevokedAtUtc == null)
@@ -103,17 +109,17 @@ public sealed class EfRefreshTokenStore<TContext> : IRefreshTokenStore where TCo
             .ExecuteUpdateAsync(u => u.SetProperty(t => t.RevokedAtUtc, nowUtc).SetProperty(t => t.RevokedReason, reason), cancellationToken);
 }
 
-/// <summary>由ы봽?덉떆 ?좏겙 ?먮Ц ?앹꽦怨??댁떆.</summary>
+/// <summary>리프레시 토큰 원문 생성과 해시.</summary>
 public static class RefreshTokenValues
 {
-    /// <summary>?먭린 ?댁쑀 媛?</summary>
+    /// <summary>폐기 이유 값.</summary>
     public const string Rotated = "rotated";
     public const string Logout = "logout";
     public const string Reuse = "reuse";
     public const string StampChanged = "stamp";
     public const string UserRejected = "user";
 
-    /// <summary>32諛붿씠???쒖닔 ??Base64Url (43??.</summary>
+    /// <summary>32바이트 난수 → Base64Url (43자).</summary>
     public static string Create() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
 
     public static string Hash(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
@@ -132,7 +138,7 @@ public static class RefreshTokenValues
             e.HasIndex(t => t.TokenHash).IsUnique();
             e.HasIndex(t => t.FamilyId);
             e.HasIndex(t => t.UserId);
-            // ?뚯썝??吏?곕㈃ ?좏겙???④퍡 吏?대떎
+            // 회원을 지우면 토큰도 함께 지운다
             e.HasOne<TUser>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
         });
     }

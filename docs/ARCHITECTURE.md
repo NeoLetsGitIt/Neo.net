@@ -444,13 +444,15 @@ API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버�
 | 저장 | `NeoRefreshTokens` 테이블 — 토큰 원문은 저장하지 않고 **SHA-256 해시**만. 같은 로그인에서 이어진 토큰은 `FamilyId` 로 묶는다 |
 | 회전 | `POST api/account/token/refresh` → 새 액세스 + 새 리프레시 토큰. 이전 토큰은 폐기되고 `ReplacedByTokenId` 로 다음 토큰을 가리킨다 (조건부 UPDATE 로 원자적 — 동시에 두 번 와도 한 번만 성공) |
 | 재사용 감지 | 이미 회전된 토큰이 다시 오면 탈취로 보고 **그 로그인(family) 전체를 폐기** + 경고 로그. 원래 기기도 다음 갱신에서 끊긴다 |
+| 유예 시간 | 회전된 토큰이 `RefreshReuseGraceSeconds`(기본 30초) 안에 다시 오고 **후속 토큰이 아직 쓰이지 않았으면** 재사용이 아니라 응답을 잃은 재시도로 본다 → 후속 토큰을 조건부로 폐기하고 새 쌍 발급. 후속 토큰이 이미 쓰였거나 유예가 지났으면 재사용 |
 | 거부 | 만료 · 폐기 · 보안 스탬프 변경(비밀번호 변경·2단계 변경·"모든 기기 로그아웃") · 잠금(403) · 삭제된 사용자 → `account.refresh_invalid`(401, ko/en) |
 | 폐기 | `POST api/account/token/revoke` — 그 로그인의 토큰을 모두 폐기. 항상 성공(토큰 존재 여부를 알려 주지 않음) |
-| 설정 | `Neo:Jwt:RefreshTokenDays` (기본 30, 0 이면 발급하지 않음) |
+| 설정 | `Neo:Jwt:RefreshTokenDays` (기본 30, 0 이면 발급하지 않음), `Neo:Jwt:RefreshReuseGraceSeconds` (기본 30, 0 이면 유예 없이 바로 family 폐기) |
 
 - 서비스 코드: `IAccountTokenService` (`RefreshTokenAsync`, `RevokeTokenAsync`, `RevokeAllTokensAsync`). 저장소는 `IRefreshTokenStore` 로 교체할 수 있다 (기본 EF).
 - `NeoIdentityDbContext` 를 쓰는 서비스는 **마이그레이션을 추가해야 한다**: `./scripts/add-migration.ps1 -Service <서비스> -Name AddRefreshTokens` (Heroes 는 4개 공급자 모두 추가됨).
-- 한계: 응답을 잃어버린 회전(네트워크가 끊겨 새 토큰을 못 받음)은 유예 시간 없이 재사용으로 처리되어 다시 로그인해야 한다. 비밀번호를 바꾸면 그 기기의 리프레시 토큰도 무효가 된다(새로 로그인).
+- 유예 방식을 고른 이유: 서버는 토큰 원문을 저장하지 않으므로 잃어버린 응답(후속 토큰)을 그대로 다시 줄 수 없다. 그래서 후속 토큰을 대신 회전한다 — family 안에 살아 있는 토큰은 언제나 하나이고, 같은 토큰이 동시에 여러 번 와도 조건부 UPDATE 로 겹치지 않는다. 대가: 유예 시간 안에 옛 토큰을 쓴 공격자도 새 쌍을 받을 수 있지만, 그러면 정상 기기의 후속 토큰이 폐기되어 다음 갱신이 (유예 밖이면) 재사용으로 감지되고 family 가 통째로 끊긴다. 창을 좁게(초 단위) 두는 이유다.
+- 한계: 비밀번호를 바꾸면 그 기기의 리프레시 토큰도 무효가 된다(새로 로그인).
 
 ## 5.3 실시간 통신 (Neo.Realtime)
 
@@ -931,7 +933,7 @@ Neo.net 은 NuGet `Neo.*`(34개)·npm `@neoletsgitit/client·i18n·ui·react·re
 **배포본(패키지)**: 로컬에서 `pack-framework.ps1` 로 NuGet 28개(프레임워크 27 + 템플릿)·npm 5개를 만들고, `test-consumer.ps1` 로 `neo-solution` 저장소 + React·Expo 서비스 + Blazor 서비스를 패키지만으로 빌드(경고=오류)·테스트·TS 검사까지 통과. 패키지로 만든 Blazor 서비스는 브라우저에서 가입·로그인까지 확인. Neo.net 저장소 안(소스 참조) 생성도 그대로 통과.
 아직 확인하지 않음: 실제 GitHub Packages 업로드·다운로드(토큰 인증, 첫 `framework-v*` 태그에서 처음 실행), Docker `--secret` 빌드.
 
-**리프레시 토큰 · 실시간 · 게임 클라이언트 SDK**: 서버 리프레시 토큰(회전·저장 형식·family 폐기·기기별 폐기·비밀번호 변경·만료·잠금/삭제·동시 갱신 1회)과 허브 인증(미인증 401, 헤더/쿼리 JWT, 일반 API 는 쿼리 토큰 무시)은 `Neo.Identity.Tests`, SDK 는 `Neo.Client.Tests` 가 TestHost 에 실제로 붙여 검증 — 가입·로그인·Me·세션 복원, ProblemDetails→ApiError(401·400 필드·409·412·언어), If-Match/ETag·Idempotency-Key, 네트워크 오류·시간 초과, 만료 전 자동 갱신, 동시 401 8개에 갱신 1회, 재사용 감지 후 세션 종료, 로그아웃 폐기, 허브 연결·서버 push·Invoke·프레즌스·KickPrevious·미인증/잘못된 토큰 거부. 테스트는 SDK 의 net10.0 판으로 돈다 (netstandard2.1 판은 빌드만).
+**리프레시 토큰 · 실시간 · 게임 클라이언트 SDK**: 서버 리프레시 토큰(회전·저장 형식·family 폐기·유예 안 재시도·후속 토큰 사용 뒤 재사용·유예 0·기기별 폐기·비밀번호 변경·만료·잠금/삭제·동시 갱신 후 살아 있는 토큰 1개)과 허브 인증(미인증 401, 헤더/쿼리 JWT, 일반 API 는 쿼리 토큰 무시)은 `Neo.Identity.Tests`, SDK 는 `Neo.Client.Tests` 가 TestHost 에 실제로 붙여 검증 — 가입·로그인·Me·세션 복원, ProblemDetails→ApiError(401·400 필드·409·412·언어), If-Match/ETag·Idempotency-Key, 네트워크 오류·시간 초과, 만료 전 자동 갱신, 동시 401 8개에 갱신 1회, 재사용 감지 후 세션 종료, 로그아웃 폐기, 허브 연결·서버 push·Invoke·프레즌스·KickPrevious·미인증/잘못된 토큰 거부. 테스트는 SDK 의 net10.0 판으로 돈다 (netstandard2.1 판은 빌드만).
 아직 확인하지 않음: Unity·Godot 엔진 안 실행(어댑터는 가짜 엔진 API 로 컴파일만), IL2CPP·WebGL 빌드, Redis 프레즌스·백플레인(통합 테스트 없음), 여러 인스턴스에서 KickPrevious.
 
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).

@@ -641,14 +641,23 @@ public sealed class AccountService<TUser> : IAccountService, IAccountTokenServic
 
         if (current.RevokedAtUtc is not null)
         {
-            // 이미 회전된 토큰이 다시 왔다 = 누군가 옛 토큰을 갖고 있다 (탈취 의심). 정상 사용자도 다시 로그인해야 하지만 공격자를 끊는다.
-            if (current.ReplacedByTokenId is not null)
+            // 회전된 토큰이 짧은 유예 시간 안에 다시 왔고 후속 토큰이 아직 쓰이지 않았다 = 응답을 못 받은 클라이언트의 재시도.
+            // 후속 토큰을 대신 회전한다 (후속 토큰 원문은 저장하지 않으므로 돌려줄 수 없다 — 새 쌍을 발급하고 후속 토큰은 폐기).
+            var successor = await GraceSuccessorAsync(store, current, now, cancellationToken).ConfigureAwait(false);
+            if (successor is null)
             {
-                var revoked = await store.RevokeFamilyAsync(current.FamilyId, now, RefreshTokenValues.Reuse, cancellationToken).ConfigureAwait(false);
-                _logger.LogWarning("리프레시 토큰 재사용 감지 — 같은 로그인의 토큰 {Count}개 폐기: {UserId} (family {FamilyId})", revoked, current.UserId, current.FamilyId);
+                // 이미 회전된 토큰이 다시 왔다 = 누군가 옛 토큰을 갖고 있다 (탈취 의심). 정상 사용자도 다시 로그인해야 하지만 공격자를 끊는다.
+                if (current.ReplacedByTokenId is not null && current.RevokedReason == RefreshTokenValues.Rotated)
+                {
+                    var revoked = await store.RevokeFamilyAsync(current.FamilyId, now, RefreshTokenValues.Reuse, cancellationToken).ConfigureAwait(false);
+                    _logger.LogWarning("리프레시 토큰 재사용 감지 — 같은 로그인의 토큰 {Count}개 폐기: {UserId} (family {FamilyId})", revoked, current.UserId, current.FamilyId);
+                }
+
+                return Result.Failure<TokenResponse>(AccountErrors.RefreshInvalid());
             }
 
-            return Result.Failure<TokenResponse>(AccountErrors.RefreshInvalid());
+            _logger.LogInformation("리프레시 토큰 유예 시간 안의 재요청 — 후속 토큰을 회전: {UserId} (family {FamilyId})", current.UserId, current.FamilyId);
+            current = successor;
         }
 
         if (current.ExpiresAtUtc <= now) return Result.Failure<TokenResponse>(AccountErrors.RefreshInvalid());
@@ -676,6 +685,30 @@ public sealed class AccountService<TUser> : IAccountService, IAccountTokenServic
             return Result.Failure<TokenResponse>(AccountErrors.RefreshInvalid());
 
         return await IssueAsync(user, current.DeviceName, current.FamilyId, nextId, touchLastLogin: false, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 유예 시간 안에 다시 온 회전된 토큰이면 그 후속 토큰(아직 폐기되지 않은 것)을, 아니면 null.
+    /// <para>
+    /// 왜 후속 토큰을 회전하나: 서버는 토큰 원문을 저장하지 않아 잃어버린 응답(후속 토큰)을 다시 줄 수 없다. 대신 후속 토큰을 조건부로 폐기하고
+    /// 새 쌍을 발급한다 — family 안에 살아 있는 토큰은 언제나 하나뿐이고, 동시에 두 요청이 와도 조건부 UPDATE 로 한쪽만 성공한다.
+    /// 후속 토큰이 이미 쓰였다면(폐기됨) 정상 클라이언트가 응답을 받았다는 뜻이므로 옛 토큰은 재사용으로 본다.
+    /// 유예 시간 안에 옛 토큰을 훔친 공격자도 이 길로 새 쌍을 받을 수 있지만, 그러면 정상 클라이언트의 후속 토큰이 폐기되어
+    /// 다음 갱신이 재사용으로 감지되고(유예 밖) family 가 통째로 폐기된다 — 창은 RefreshReuseGraceSeconds 로 좁게 둔다.
+    /// </para>
+    /// </summary>
+    private async Task<NeoRefreshToken?> GraceSuccessorAsync(IRefreshTokenStore store, NeoRefreshToken rotated, DateTime now, CancellationToken cancellationToken)
+    {
+        var grace = _services.GetService<JwtOptions>()?.RefreshReuseGraceSeconds ?? 0;
+        if (grace <= 0
+            || rotated.RevokedReason != RefreshTokenValues.Rotated
+            || rotated.ReplacedByTokenId is not { } successorId
+            || rotated.RevokedAtUtc is not { } rotatedAt
+            || now - rotatedAt > TimeSpan.FromSeconds(grace))
+            return null;
+
+        var successor = await store.FindByIdAsync(successorId, cancellationToken).ConfigureAwait(false);
+        return successor is { RevokedAtUtc: null } ? successor : null;
     }
 
     public async Task<Result> RevokeTokenAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default)

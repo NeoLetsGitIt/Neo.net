@@ -203,9 +203,17 @@ public class NeoClientTests : IClassFixture<ClientHostFactory>
         Assert.True((await client.Auth.MeAsync()).IsSuccess);   // 갱신(회전) 1회
         Assert.Equal(1, client.Auth.RefreshCount);
 
-        // 공격자가 옛 토큰을 쓴다 → 서버가 같은 로그인의 토큰을 모두 폐기
+        // 공격자가 유예 시간(30초)이 지난 뒤 옛 토큰을 쓴다 → 서버가 같은 로그인의 토큰을 모두 폐기
         var raw = _factory.CreateClient();
-        Assert.Equal(HttpStatusCode.Unauthorized, (await raw.PostAsJsonAsync("/" + AccountRoutes.TokenRefresh, new RefreshTokenRequest { RefreshToken = stolen })).StatusCode);
+        _factory.Clock.Offset = TimeSpan.FromSeconds(31);
+        try
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await raw.PostAsJsonAsync("/" + AccountRoutes.TokenRefresh, new RefreshTokenRequest { RefreshToken = stolen })).StatusCode);
+        }
+        finally
+        {
+            _factory.Clock.Offset = TimeSpan.Zero;
+        }
 
         // 정상 클라이언트도 다음 갱신이 거부되어 세션 종료
         var me = await client.Auth.MeAsync();
