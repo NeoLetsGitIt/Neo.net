@@ -2,6 +2,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Services\Starter\Neo.Starter.Web\Neo.Starter.Web.csproj" />
+<!--#if (useClient) -->
+    <ProjectReference Include="..\..\..\src\Services\Starter\Neo.Starter.Client\Neo.Starter.Client.csproj" />
+<!--#endif -->
   </ItemGroup>
 
   <ItemGroup>

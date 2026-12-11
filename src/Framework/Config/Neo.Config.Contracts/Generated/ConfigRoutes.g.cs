@@ -4,8 +4,6 @@
 // </auto-generated>
 #nullable enable
 
-using System.Globalization;
-
 namespace Neo.Config.Contracts;
 
 /// <summary>Config API 경로 (서버 엔드포인트 · 클라이언트 호출 공용).</summary>
@@ -16,10 +14,10 @@ public static class ConfigRoutes
     public const string ConfigServers = "api/config/servers";
 
     public static string ConfigServer(int configServerId)
-        => string.Create(CultureInfo.InvariantCulture, $"api/config/servers/{configServerId}");
+        => FormattableString.Invariant($"api/config/servers/{configServerId}");
 
     public static string ConfigServerByHostNameServerType(string hostName, byte serverType)
-        => string.Create(CultureInfo.InvariantCulture, $"api/config/servers/by-host-name-server-type/{Uri.EscapeDataString(hostName)}/{serverType}");
+        => FormattableString.Invariant($"api/config/servers/by-host-name-server-type/{Uri.EscapeDataString(hostName)}/{serverType}");
 
     /// <summary>GET — uspConfigGetValue</summary>
     public const string GetConfigValue = "api/config/values";

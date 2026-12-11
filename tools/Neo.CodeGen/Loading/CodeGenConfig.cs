@@ -28,10 +28,13 @@ public sealed record CodeGenConfig(string Layout, string Namespace, string Root,
 
     public bool IsEf => Data == EfData;
 
-    /// <summary>알려진 출력 이름. 패키지형은 contracts / core / web, 서비스형은 contracts / application / infrastructure / web.</summary>
+    /// <summary>
+    /// 알려진 출력 이름. 패키지형은 contracts / core / web, 서비스형은 contracts / application / infrastructure / web.
+    /// client (선택, 두 레이아웃 모두): Neo.Client 기반 C# API 클라이언트 (§11.6) — 없으면 만들지 않는다.
+    /// </summary>
     public static readonly IReadOnlySet<string> OutputNames = new HashSet<string>
     {
-        "contracts", "core", "application", "infrastructure", "web",
+        "contracts", "core", "application", "infrastructure", "web", "client",
         "sqlserver", "sqlserverProject", "sqlserverSource", "postgresql", "mysql", "mariadb",
     };
 

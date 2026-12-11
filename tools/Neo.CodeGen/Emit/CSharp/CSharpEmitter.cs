@@ -324,7 +324,7 @@ public sealed partial class CSharpEmitter(
     private string RoutesFile(DomainDef d, IReadOnlyList<EntityDef> entities, IReadOnlyList<BoundProc> procs)
     {
         var sb = new StringBuilder(Header(d.Location));
-        sb.Append($"using System.Globalization;{Nl}{Nl}namespace {ContractsNs};{Nl}{Nl}");
+        sb.Append($"namespace {ContractsNs};{Nl}{Nl}");
         sb.Append($"/// <summary>{Doc(d.Name)} API 경로 (서버 엔드포인트 · 클라이언트 호출 공용).</summary>{Nl}");
         sb.Append($"public static class {d.Name}Routes{Nl}{{{Nl}");
         sb.Append($"    public const string Prefix = \"{RoutePrefix(d)}\";{Nl}");
@@ -333,12 +333,12 @@ public sealed partial class CSharpEmitter(
             var route = Route(d, e);
             sb.Append($"{Nl}    public const string {Plural(e)} = \"{route}\";{Nl}{Nl}");
             sb.Append($"    public static string {e.Name}({KeyParams(e)}){Nl}");
-            sb.Append($"        => string.Create(CultureInfo.InvariantCulture, $\"{route}/{string.Join("/", e.KeyFields.Select(k => "{" + Segment(k, Arg(k)) + "}"))}\");{Nl}");
+            sb.Append($"        => FormattableString.Invariant($\"{route}/{string.Join("/", e.KeyFields.Select(k => "{" + Segment(k, Arg(k)) + "}"))}\");{Nl}");
             foreach (var u in CrudShape.Lookups(e))
             {
                 var fields = u.Fields.Select(n => e.FindField(n)!).ToList();
                 sb.Append($"{Nl}    public static string {e.Name}{LookupSuffix(u)}({string.Join(", ", fields.Select(f => $"{Type(f.Type, model)} {Arg(f)}"))}){Nl}");
-                sb.Append($"        => string.Create(CultureInfo.InvariantCulture, $\"{route}/{LookupRoute(u)}/{string.Join("/", fields.Select(f => "{" + Segment(f, Arg(f)) + "}"))}\");{Nl}");
+                sb.Append($"        => FormattableString.Invariant($\"{route}/{LookupRoute(u)}/{string.Join("/", fields.Select(f => "{" + Segment(f, Arg(f)) + "}"))}\");{Nl}");
             }
         }
         sb.Append(ProcRoutes(procs));

@@ -2,6 +2,20 @@
 
   <PropertyGroup>
     <Description>Starter API 계약 (DTO/요청/경로). 서버와 C# 클라이언트가 공유한다 — 의존성 없음</Description>
+<!--#if (useClient) -->
+    <!-- netstandard2.1: Unity · Godot 가 받는 대상 (C# 클라이언트 Neo.Starter.Client 가 같은 DTO 를 쓴다). net10.0: 서버 · .NET 앱.
+         엔티티에 date(DateOnly) 필드가 있으면 netstandard2.1 로 빌드할 수 없다 — datetime 을 쓰거나 netstandard2.1 을 뺀다 (neo-codegen 경고 NEO2025) -->
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+<!--#endif -->
   </PropertyGroup>
+<!--#if (useClient) -->
+
+  <!-- netstandard2.1 에는 System.Text.Json (생성 DTO 의 JsonPropertyName) · DataAnnotations (요청 DTO 의 [Required] 등) 이 없다 -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <PackageReference Include="System.Text.Json" />
+    <PackageReference Include="System.ComponentModel.Annotations" />
+  </ItemGroup>
+<!--#endif -->
 
 </Project>

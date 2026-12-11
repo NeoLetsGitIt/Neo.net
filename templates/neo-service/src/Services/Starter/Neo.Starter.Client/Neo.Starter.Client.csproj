@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Starter API 의 C# 클라이언트 (Unity · Godot · .NET 앱 · 봇 · 부하 테스트). Neo.Client 위에서 돈다: 토큰 자동 갱신 · ProblemDetails → ApiError · If-Match/ETag.
+    Generated/ 는 neo-codegen 의 client 출력이 엔티티 API 마다 만든다 (<엔티티>ApiClient · StarterClientJsonContext, docs/ENTITY_CODEGEN.md §11.6).
+    손으로 쓴 엔드포인트는 이 프로젝트에 partial 클래스나 새 클래스로 더한다 (NeoClient.GetAsync · SendAsync).
+  -->
+  <PropertyGroup>
+    <Description>Starter API C# 클라이언트 (netstandard2.1 — Unity · Godot, net10.0)</Description>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Starter.Contracts\Neo.Starter.Contracts.csproj" />
+<!--#if (frameworkSource) -->
+    <ProjectReference Include="..\..\..\Framework\Client\Neo.Client\Neo.Client.csproj" />
+<!--#else -->
+    <PackageReference Include="Neo.Client" />
+<!--#endif -->
+  </ItemGroup>
+
+</Project>

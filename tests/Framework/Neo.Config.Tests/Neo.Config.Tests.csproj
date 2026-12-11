@@ -7,6 +7,7 @@
   -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Framework\Config\Neo.Config.Web\Neo.Config.Web.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Config.Client\Neo.Config.Client.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.PostgreSql\Neo.Data.PostgreSql.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.MySql\Neo.Data.MySql.csproj" />
