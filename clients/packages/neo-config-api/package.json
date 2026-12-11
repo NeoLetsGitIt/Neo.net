@@ -4,20 +4,33 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./game": "./src/game/index.ts"
   },
   "scripts": {
     "generate": "orval --config orval.config.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@neo/client": "*"
   },
   "peerDependencies": {
-    "@tanstack/react-query": "^5.90.0"
+    "@tanstack/react-query": "^5.90.0",
+    "@neo/game-client": "*"
   },
   "devDependencies": {
+    "@neo/game-client": "*",
     "@tanstack/react-query": "^5.108.4",
-    "orval": "^8.50.0"
+    "orval": "^8.50.0",
+    "vitest": "^5.1.2"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    },
+    "@neo/game-client": {
+      "optional": true
+    }
   }
 }
