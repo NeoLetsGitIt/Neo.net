@@ -80,7 +80,7 @@ public class GameBootstrap : MonoBehaviour
 
 ## 게스트 로그인 · Apple/Google 로그인
 
-서버에서 켠다: `Neo:Identity:Guest:Enabled = true`, `Neo:Identity:External:Apple:ClientIds` · `Neo:Identity:External:Google:ClientIds` (ARCHITECTURE §5.6).
+서버에서 켠다: `Neo:Identity:Guest:Enabled = true`, `Neo:Identity:External:Apple:ClientIds` · `Neo:Identity:External:Google:ClientIds` (ARCHITECTURE §5.4).
 
 ```csharp
 var options = new NeoClientOptions

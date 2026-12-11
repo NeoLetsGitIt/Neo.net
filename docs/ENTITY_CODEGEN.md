@@ -324,7 +324,9 @@ CRUD 작업:
 | `Neo.Config.Contracts` | `ConfigServerDto` (record), `SaveConfigServerRequest` (class + set), `ConfigRoutes`, enum, 손으로 쓴 SP 의 결과 레코드(`ConfigEntry` 등) · 요청(`SetConfigValueRequest` 등) | — | 없음 (Blazor / MAUI 도 참조) |
 | `Neo.Config` | `ConfigProcedures` (ProcedureCall 기술자 · 오류 코드), `ConfigDataSource`, `IConfigServerRepository` + 구현, `IConfigServerService` + `ConfigServerService` (internal partial, 훅), `IConfigStoredProcedures` + 구현 (손으로 쓴 SP, §6.3), DI 등록 | 훅 구현(비즈니스 검증 · 이벤트), `IConfiguration` 공급자 (§6.4), `AddNeoConfig(connectionName)`, 도메인 오류 문구 (`Localization/`) | Neo.Data |
 | `Neo.Config.Web` | `MapConfigServerApi()`, `MapConfigProcedureApi()` | 커스텀 엔드포인트, `MapNeoConfigApi()`, `AddNeoConfigPolicies()` | Neo.Web |
+| `Neo.Config.Client` (선택 출력 `client`, §11.6) | `ConfigServerApiClient`, `ConfigClientJsonContext`, `neo.ConfigServers()` | — | Neo.Client, Neo.Config.Contracts |
 
+- Contracts 는 `netstandard2.1;net10.0` 이다 — Unity · Godot 클라이언트(`Neo.Config.Client`)가 같은 Dto 를 쓴다. 생성 경로는 `FormattableString.Invariant` 로 만든다 (netstandard2.1 에 `string.Create(IFormatProvider, …)` 가 없다)
 - Dto 는 `api` 에 `read` 가 있는 필드, Request 는 `write` 가 있는 필드로 만든다
 - Repository 는 결과 행을 **열 이름으로 직접 읽는 매퍼**(`r.GetFieldValue<T>(r.GetOrdinal("host_name"))`)를 생성한다 — 리플렉션 · 전역 Dapper 설정 없이 snake_case 열 ↔ PascalCase 속성을 잇는다
 - Repository 메서드는 `DbTransaction?` 을 받는다 (트랜잭션 안에서 호출), Service 는 받지 않는다
@@ -631,10 +633,13 @@ cd clients; npm run generate -w @neo/config-api                                 
     // "sqlserverSource": 손으로 쓴 SP(.sql)를 찾을 폴더 — 없으면 sqlserverProject 가 있는 폴더
     "postgresql": "database/CommonDB.PostgreSQL",
     "mysql":      "database/CommonDB.MySql",
-    "mariadb":    "database/CommonDB.MariaDB"
+    "mariadb":    "database/CommonDB.MariaDB",
+    "client":     "src/Framework/Client/Neo.Config.Client/Generated"   // 선택 — C# API 클라이언트 (§11.6)
   }
 }
 ```
+
+`client` 는 두 레이아웃 모두 쓸 수 있는 선택 출력이다 — 없으면 클라이언트를 만들지 않는다 (기존 모델은 그대로).
 
 ### 11.3 생성 파일 관리
 
@@ -725,6 +730,31 @@ cd clients; npm run generate -w @neo/config-api                                 
 - **엔티티를 고친 뒤**: `./scripts/add-migration.ps1 -Service <이름> -Name <마이그레이션>` — 생성 → 4개 엔진 `dotnet ef migrations add` 를 한 번에 한다. 바뀐 것이 없어 모든 엔진이 비면 지우고 멈추고 (`-AllowEmpty` 면 남김), 필드 · 엔티티를 지웠으면 `-AllowDrop` (생성기 `--allow-drop`). `-Remove` 는 엔진마다 마지막 마이그레이션을 DB 접속 없이 되돌린다 (스냅숏은 앞 마이그레이션의 대상 모델로 — EF 결과와 같음). 생성기는 마이그레이션을 만들지 않는다 — 바뀐 모델을 EF 가 비교한다
 - **새 서비스**: `./scripts/new-service.ps1 -Name Memos -Model -Data ef` (템플릿 `--modelData ef`). `database/<이름>/` 와 `uspLogErrorHandle.sql` 은 만들지 않고, 초기 마이그레이션에 `Note` 테이블이 들어가며, `NotesApiTests` 는 가짜 대신 생성 EF 저장소로 SqliteMemory 에서 돈다
 
+### 11.6 C# API 클라이언트 출력 (`client`)
+
+`outputs.client` 를 두면 `<Api>` 가 있는 엔티티마다 [Neo.Client](ARCHITECTURE.md#65-게임앱-클라이언트-sdk-neoclient--neoclientrealtime) 기반 클라이언트를 만든다 (Unity · Godot · .NET 앱 · 봇). 네임스페이스 `<ns>.Client`, 파일:
+
+| 파일 | 내용 |
+|---|---|
+| `<엔티티>ApiClient.g.cs` | `public sealed partial class <엔티티>ApiClient(NeoClient)` — API 의 작업만: `ListAsync(q, 거르기…, page, size)` → `ApiResult<ApiPage<Dto>>`, `ListOptionsAsync(거르기…)`, `GetAsync(키…)`, `Get<유니크>Async`, `CreateAsync(req)`, `UpdateAsync(키…, req, long? rowVersion)`, `DeleteAsync(키…, long? rowVersion)` |
+| `<도메인>ClientJsonContext.g.cs` | STJ 소스 생성 컨텍스트 (Dto · Request · `ApiPage<Dto>` · options 목록) — 리플렉션 없이 (IL2CPP · NativeAOT, `AllowReflectionSerialization = false` 에서도) |
+| `<도메인>NeoClientExtensions.g.cs` | `neo.ConfigServers()` 같은 확장 메서드 (복수형 이름) |
+
+```csharp
+var servers = neo.ConfigServers();
+var page = await servers.ListAsync(q: "web", page: 1, size: 20);                  // ApiResult<ApiPage<ConfigServerDto>>
+var saved = await servers.UpdateAsync(id, SaveConfigServerRequest.From(dto), dto.RowVersion);
+if (saved.Error?.IsVersionMismatch == true) { /* 412 — 다시 읽기 */ }
+var quests = await neo.Quests().ListAsync(isDone: false, difficulty: [Difficulty.Hard], dueTimeFrom: now);
+```
+
+- **거르기** (`<List filter>`): 값 → `T?`, `in` → `IEnumerable<T>?` (같은 이름 반복), `range` → `<이름>From` · `<이름>To`, `null` → `<이름>IsNull`, `exists` → 부모 키. 서버 쿼리 이름 그대로 `NeoQuery` 가 invariant 로 만든다 (시각 `O`, enum 숫자, bool 소문자)
+- **동시성**: `rowversion` 이 있을 때만 `rowVersion` 인자가 생기고 `If-Match` 로 보낸다. `ApiResult.Version` 은 응답 ETag. `ifMatch="required"` 인데 빼면 428
+- **인증**: 세션(`neo.Auth`) 토큰을 그대로 쓴다. 오류는 다른 SDK 호출과 같은 `ApiError` (`Field("title")`, 401 · 403 · 404 · 409)
+- **대상 프레임워크**: 클라이언트 프로젝트는 `netstandard2.1;net10.0`, 참조하는 Contracts 도 같은 두 대상이어야 한다. `date`(`DateOnly`) 필드는 netstandard2.1 에 없어 **`NEO2025` 경고** — 그 Contracts 는 net10.0 만 되므로 `datetime` 으로 바꾸거나 엔진 클라이언트를 쓰지 않는다
+- 손코드 확장: `partial class <엔티티>ApiClient` 에 메서드를 더하고 `Neo.SendAsync(method, path, body, 요청 JsonTypeInfo, 응답 JsonTypeInfo, options)` 로 부른다. 손으로 쓴 SP API (`Map<도메인>ProcedureApi`) 는 생성하지 않는다
+- **새 서비스**: `./scripts/new-service.ps1 -Name Orders -Model -Data ef -Client` (템플릿 `--client true`) — `src/Services/Orders/Neo.Orders.Client` 와 Contracts 다중 대상(`IsExternalInit` 폴리필 · netstandard 용 `System.Text.Json` · `System.ComponentModel.Annotations`)을 만들고 `neo-codegen.json` 에 `client` 를 넣는다. EF + 예시면 `NotesClientTests` (생성 클라이언트로 CRUD · 검색 · 412 · 400) 가 함께 생긴다. `-Client` 없이 만든 서비스는 Contracts 가 `net10.0` 그대로다 (기존 `date` 필드가 깨지지 않게)
+
 ---
 
 ## 12. 구현 로드맵
@@ -749,6 +779,7 @@ cd clients; npm run generate -w @neo/config-api                                 
 | 후속 | 사용자별 데이터 — 소유자 필드 `owner` (§3.4) — **완료** (EF 모드: 추가 때 로그인 사용자 ID, 조회 · 수정 · 삭제를 소유자로 거름 (남의 행 404), 남의 부모를 가리키는 외래 키 409, 자동 `IX_` 인덱스, `NEO2024`, SP 모드는 오류, 테스트: 생성기 185개) | `test-consumer.ps1`: 패키지로 만든 neo-solution 저장소의 EF 서비스에 소유자 엔티티 2개 (보드 · 카드) → `add-migration.ps1` · API 등록 · 빌드(`-warnaserror`), 두 사용자 API 테스트 — 남의 목록 0건 · 조회 · 수정 · 삭제 404 · 남의 보드에 카드 409 · 로그인 없이 401 |
 | 후속 | 목록 · 소유자 · 동시성 보강 — **완료** (거르기 연산 `in` · `range` · `null` · `exists` (부모 없으면 404), 정렬 `nulls first` · `last`, 드롭다운 `options`, `ifMatch="required"` → 428, 복합 PK CRUD, 소유자 필드를 SP 모드에서도 (공통 코드 409), `IOwnerScope` (`All` · `As`) · 가입 훅 `INeoUserCreatedHandler`, CHECK 위반 400, `add-migration.ps1 -OwnerDefault`, 템플릿 `AddNeoDatabase` (Neo.Data.Providers) · 예시 없으면 Domain 프로젝트 없음, `update-neo.ps1` 이 로컬 tgz 경로도 갱신, `useServerErrors` `onVersionMismatch`, 테스트: 생성기 212개) | 생성기 테스트 (EF · 3개 엔진 SQL 문자열), `test-consumer.ps1` 의 EF 서비스, 예제 앱 NeoTodo 에 적용 (가입 훅으로 기본 목록, `options` 드롭다운, `exists` · `nulls last`) |
 | 후속 | EF 모드 손코드 확장 지점 (§11.5) — **완료** (생성 구성 `partial` + `ConfigureCustom` 훅, `NeoModelConventions.CurrentProvider` (MySQL · MariaDB 구분), `NEO2022` 메시지가 훅을 안내, 템플릿 `--modelData ef` 에 빈 구현 · 주석 예시, 테스트: 생성기 171개) | 시험 EF 서비스에서 훅으로 엔진별 CHECK 제약 → `add-migration.ps1` 의 4개 엔진 마이그레이션에 각자의 식 (MySQL · MariaDB 도 다름), SqliteMemory + 실제 4개 엔진에서 공백 제목이 CHECK 위반으로 거부됨 |
+| 후속 | C# API 클라이언트 출력 `client` (§11.6) — **완료** (`<엔티티>ApiClient` · 소스 생성 컨텍스트 · 확장 메서드, `NEO2025`, Neo.Client `ApiPage<T>` · `NeoQuery` · 요청 `JsonTypeInfo` `SendAsync`, `Neo.Config.Contracts` netstandard2.1 + 예시 `Neo.Config.Client`, 템플릿 `--client` · `new-service.ps1 -Client`, 테스트: 생성기 221개, `Neo.Config.Tests` 생성 클라이언트 3개) | 실제 엔드포인트로 생성 클라이언트 CRUD · 검색 · 412 · 400 · 401 (Config), 시험 EF 서비스에서 거르기 왕복 (bool · `in` · `range` · `null` · options · 428), `-Client` 서비스 (EF · SP · 예시 없음) 생성 · 빌드(`-warnaserror`) · 테스트, `test-consumer.ps1` 의 EF 서비스가 `-Client` 로 두 대상 빌드 |
 
 ---
 

@@ -4,7 +4,7 @@
 
 - **데이터**: MS-SQL · PostgreSQL · MySQL · MariaDB · 메모리 DB · JSON/XML 파일을 하나의 `IRepository` 로 (설정만 바꿔 교체), Dapper 직접 SQL/SP, 로컬·Azure Blob·S3 파일 저장소
 - **비즈니스**: `Result` 기반 오류 처리, CRUD 서비스 기반 클래스, 검증, CQRS 디스패처, 도메인/통합 이벤트
-- **회원**: ASP.NET Core Identity — 화면은 쿠키, API/앱은 JWT (자동 선택), 이메일 인증·비밀번호 재설정, 2단계 인증(TOTP·복구 코드), 소셜 로그인(Google/카카오/네이버, 웹·앱), 리프레시 토큰(회전·재사용 감지·기기별 폐기)
+- **회원**: ASP.NET Core Identity — 화면은 쿠키, API/앱은 JWT (자동 선택), 이메일 인증·비밀번호 재설정, 2단계 인증(TOTP·복구 코드), 소셜 로그인(Google/카카오/네이버, 웹·앱), 리프레시 토큰(회전·재사용 감지·기기별 폐기), 앱·게임용 게스트(기기) 로그인 · 승격과 Apple/Google 네이티브 ID 토큰 로그인
 - **다국어**: 한국어(기본)·영어 — 프레임워크 메시지, 화면(IStringLocalizer), 앱(XAML), 요청 언어 자동 선택
 - **배포**: 공급자별 EF 마이그레이션, Dockerfile + docker-compose, GitHub Actions CI, GHCR 푸시 + staging/production 배포(승인·자동 롤백) — docker compose 서버 또는 쿠버네티스(Kustomize, Gateway API)
 - **앱 스토어**: Google Play(.aab) · TestFlight(.ipa) · Mac App Store(.pkg) 업로드 워크플로
@@ -13,7 +13,7 @@
 - **새 서비스**: `scripts/new-service.ps1 -Name Orders -Web react|blazor|none -Mobile expo|none [-Model [-Data ef]] [-NoSample]` (`dotnet new neo-service`)
 - **다른 프로젝트에서 쓰기**: NuGet `Neo.*` + npm `@neoletsgitit/*` + 템플릿 `Neo.Templates` 를 GitHub Packages 로 배포 (`framework-v*` 태그) → `dotnet new neo-solution` 으로 새 저장소 시작 — [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)
 - **실시간**: SignalR 허브 기반(`Neo.Realtime`) — JWT(헤더·쿼리), 프레즌스(메모리·Redis), 중복 접속 정책(다른 기기 로그인 시 이전 연결 끊기), MessagePack, Redis 백플레인, 서버 push 추상화(`IRealtimeNotifier`)
-- **게임 클라이언트 (C#)**: `Neo.Client` · `Neo.Client.Realtime` (netstandard2.1 — Unity · Godot, + net10.0) — `ApiResult`·ProblemDetails 매핑, 로그인 세션·토큰 자동 갱신, 실시간 허브 연결, Unity UPM 패키지(`clients/unity`) · Godot 어댑터(`clients/godot`) (엔진에서 미검증)
+- **게임 클라이언트 (C#)**: `Neo.Client` · `Neo.Client.Realtime` (netstandard2.1 — Unity · Godot, + net10.0) — `ApiResult`·ProblemDetails 매핑, 로그인 세션·토큰 자동 갱신, 실시간 허브 연결, 게스트(기기) · Apple/Google ID 토큰 로그인, 엔티티 API 클라이언트 생성(`neo-codegen` `client` 출력 · `new-service.ps1 -Client`), Unity UPM 패키지(`clients/unity`) · Godot 어댑터(`clients/godot`) (엔진에서 미검증)
 - **외부 서비스**: Redis(캐시·분산 잠금), RabbitMQ(이벤트 버스), SMTP(MailKit)
 - **관측성**: Serilog 구조화 로그 + OpenTelemetry 추적/메트릭 (OTLP)
 - **기타**: 보안(해시·암호화), 네트워크(HTTP·TCP), 백그라운드 작업, 유틸리티, 테스트 지원
