@@ -1,0 +1,141 @@
+using System.Globalization;
+
+namespace Neo.Client;
+
+/// <summary>
+/// 실패한 호출. 서버의 ProblemDetails(<c>code</c> · <c>detail</c> · <c>errors</c>)를 그대로 옮긴다 — 메시지는 서버가 요청 언어(Accept-Language)로 만든 문구.
+/// 네트워크 오류·시간 초과처럼 응답이 없으면 <see cref="Status"/> 는 0 이고 코드는 <see cref="ApiErrorCodes"/> 의 값이다.
+/// </summary>
+public sealed class ApiError
+{
+    private static readonly IReadOnlyDictionary<string, string[]> NoFields = new Dictionary<string, string[]>();
+
+    public ApiError(string code, string message, int status, IReadOnlyDictionary<string, string[]>? fieldErrors = null, string? traceId = null)
+    {
+        Code = code;
+        Message = message;
+        Status = status;
+        FieldErrors = fieldErrors ?? NoFields;
+        TraceId = traceId;
+    }
+
+    /// <summary>오류 코드 (예: "validation", "account.invalid_credentials", "version_mismatch", "network_error").</summary>
+    public string Code { get; }
+
+    /// <summary>사용자에게 보여 줄 문구.</summary>
+    public string Message { get; }
+
+    /// <summary>HTTP 상태 코드. 응답을 받지 못했으면 0.</summary>
+    public int Status { get; }
+
+    /// <summary>필드별 검증 오류 (ProblemDetails 의 errors). 키는 서버 DTO 속성 이름 (예: "Email", "HeroName").</summary>
+    public IReadOnlyDictionary<string, string[]> FieldErrors { get; }
+
+    public string? TraceId { get; }
+
+    /// <summary>응답을 받지 못했다 (네트워크 오류·시간 초과).</summary>
+    public bool IsNetworkError => Status == 0;
+
+    public bool IsUnauthorized => Status == 401;
+
+    /// <summary>다른 사람이 먼저 바꿨다 (412 — If-Match 행 버전 불일치). 다시 읽고 시도한다.</summary>
+    public bool IsVersionMismatch => Status == 412;
+
+    /// <summary>필드의 첫 오류 문구 (대소문자 무시). 없으면 null.</summary>
+    public string? Field(string name)
+    {
+        foreach (var pair in FieldErrors)
+        {
+            if (string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase) && pair.Value.Length > 0) return pair.Value[0];
+        }
+
+        return null;
+    }
+
+    public override string ToString() => Status == 0 ? $"{Code}: {Message}" : $"{Status} {Code}: {Message}";
+}
+
+/// <summary>클라이언트가 만드는 오류 코드 (응답이 없을 때).</summary>
+public static class ApiErrorCodes
+{
+    public const string NetworkError = "network_error";
+    public const string Timeout = "timeout";
+
+    /// <summary>응답 본문을 해석하지 못했다 (서버 버전 불일치 등).</summary>
+    public const string InvalidResponse = "invalid_response";
+
+    /// <summary>로그인이 필요한 호출인데 세션이 없다 (요청을 보내지 않음).</summary>
+    public const string NotSignedIn = "not_signed_in";
+
+    /// <summary>리프레시 토큰이 거부됐다 — 서버 코드 account.refresh_invalid 와 같다.</summary>
+    public const string RefreshInvalid = "account.refresh_invalid";
+
+    public const string TwoFactorRequired = "account.two_factor_required";
+}
+
+/// <summary>본문 없는 호출 결과. 예외를 던지지 않고 성공/실패를 돌려준다 (취소만 OperationCanceledException).</summary>
+public class ApiResult
+{
+    protected ApiResult(int status, ApiError? error, string? etag)
+    {
+        Status = status;
+        Error = error;
+        ETag = etag;
+    }
+
+    public bool IsSuccess => Error is null;
+
+    public bool IsFailure => Error is not null;
+
+    /// <summary>HTTP 상태 코드 (응답이 없으면 0).</summary>
+    public int Status { get; }
+
+    public ApiError? Error { get; }
+
+    /// <summary>응답의 ETag 헤더 (행 버전 — 다음 PUT · DELETE 의 If-Match 로 돌려준다).</summary>
+    public string? ETag { get; }
+
+    /// <summary>ETag 를 행 버전 숫자로 (<c>"42"</c> → 42). 없거나 숫자가 아니면 null.</summary>
+    public long? Version => NeoETag.Parse(ETag);
+
+    public static ApiResult Success(int status = 204, string? etag = null) => new(status, null, etag);
+
+    public static ApiResult Failure(ApiError error) => new(error.Status, error, null);
+
+    public override string ToString() => IsSuccess ? $"성공 {Status}" : Error!.ToString();
+}
+
+/// <summary>본문이 있는 호출 결과.</summary>
+public sealed class ApiResult<T> : ApiResult
+{
+    private readonly T? _value;
+
+    private ApiResult(int status, T? value, ApiError? error, string? etag) : base(status, error, etag) => _value = value;
+
+    /// <summary>성공한 값. 실패한 결과에서 읽으면 InvalidOperationException.</summary>
+    public T Value => IsSuccess ? _value! : throw new InvalidOperationException("실패한 결과에는 값이 없습니다: " + Error);
+
+    /// <summary>실패하면 기본값.</summary>
+    public T? ValueOrDefault => _value;
+
+    public static ApiResult<T> Success(T value, int status = 200, string? etag = null) => new(status, value, null, etag);
+
+    public static new ApiResult<T> Failure(ApiError error) => new(error.Status, default, error, null);
+}
+
+/// <summary>ETag · If-Match 값 (서버 NeoResults.ETag 와 같은 형식: <c>"42"</c>).</summary>
+public static class NeoETag
+{
+    /// <summary>행 버전 → If-Match 헤더 값.</summary>
+    public static string IfMatch(long version) => "\"" + version.ToString(CultureInfo.InvariantCulture) + "\"";
+
+    /// <summary><c>"42"</c> · <c>W/"42"</c> → 42.</summary>
+    public static long? Parse(string? etag)
+    {
+        var value = etag?.Trim();
+        if (string.IsNullOrEmpty(value)) return null;
+        if (value!.StartsWith("W/", StringComparison.Ordinal)) value = value.Substring(2);
+        if (value.Length < 3 || value[0] != '"' || value[value.Length - 1] != '"') return null;
+        return long.TryParse(value.Substring(1, value.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var version) ? version : null;
+    }
+}

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    게임·앱 클라이언트 실시간 연결 (서버 Neo.Realtime 허브). Microsoft.AspNetCore.SignalR.Client(netstandard2.0) 를 감싼다.
+    프로토콜은 JSON 만 쓴다 — MessagePack 은 런타임 코드 생성이 필요해 Unity IL2CPP 에서 동작하지 않는다.
+  -->
+  <PropertyGroup>
+    <Description>Neo.net 게임·앱 클라이언트 실시간 연결 (netstandard2.1 — Unity·Godot, net10.0): SignalR 허브 연결, 세션 토큰 자동 사용·갱신, 자동 재연결, 타입 지정 구독(메인 스레드 전달), 중복 접속(neo.kicked) 처리</Description>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+    <PackageTags>$(PackageTags);unity;godot;game;client;signalr</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Client\Neo.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Neo.Client.Tests" />
+  </ItemGroup>
+
+</Project>

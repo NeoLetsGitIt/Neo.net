@@ -20,6 +20,9 @@ public sealed partial class FrameworkStructureTests
         ["Identity"] = ["Core", "Data", "Integration", "Presentation", "Identity"],
         ["Config"] = ["Core", "Data", "Presentation", "Config"],
         ["Testing"] = ["Core", "Data", "Business", "Testing"],
+
+        // 게임·앱 클라이언트 SDK (netstandard2.1 — Unity). 서버 그룹(net10)은 참조할 수 없다 — Contracts 만 (아래 규칙)
+        ["Client"] = ["Client"],
     };
 
     private static readonly string Root = FindRoot();
@@ -92,7 +95,26 @@ public sealed partial class FrameworkStructureTests
         Assert.True(missing.Count == 0, "Neo.Framework.slnf 에 빠진 프레임워크 프로젝트: " + string.Join(", ", missing));
     }
 
-    private sealed record ProjectInfo(string Name, string Group, IReadOnlyList<string> References, bool IsPackable)
+
+    [Fact]
+    public void Client_projects_target_netstandard_and_net10_and_reference_only_netstandard_projects()
+    {
+        // Unity 는 .NET Standard 2.1 어셈블리만 받는다. 클라이언트 SDK 가 net10 프로젝트를 참조하면 패키지는 만들어져도 Unity 에서 못 쓴다.
+        // net10.0 도 함께 대상에 둔다: Contracts 의 init 속성은 대상마다 메타데이터가 달라(IsExternalInit 폴리필) .NET 앱에서 섞이면 깨진다.
+        var projects = LoadProjects();
+        foreach (var p in projects.Values.Where(p => p.Group == "Client"))
+        {
+            Assert.True(p.TargetFrameworks.Order().SequenceEqual(["net10.0", "netstandard2.1"]), $"{p.Name} 은 netstandard2.1;net10.0 을 대상으로 해야 합니다 (지금: {string.Join(";", p.TargetFrameworks)}).");
+            foreach (var reference in p.References)
+            {
+                var target = projects[reference];
+                Assert.True(target.TargetFrameworks.Contains("netstandard2.1"),
+                    $"{p.Name} → {target.Name}: 참조 대상도 netstandard2.1 을 대상에 넣어야 합니다 (Contracts 는 <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>).");
+            }
+        }
+    }
+
+    private sealed record ProjectInfo(string Name, string Group, IReadOnlyList<string> References, bool IsPackable, IReadOnlyList<string> TargetFrameworks)
     {
         public bool IsContracts => Name.EndsWith(".Contracts", StringComparison.Ordinal);
     }
@@ -108,7 +130,11 @@ public sealed partial class FrameworkStructureTests
                     .Select(m => Path.GetFileNameWithoutExtension(m.Groups[1].Value.Replace('\\', '/')))
                     .ToList();
                 var packable = !text.Contains("<IsPackable>false</IsPackable>", StringComparison.OrdinalIgnoreCase);
-                return new ProjectInfo(Path.GetFileNameWithoutExtension(path), group, references, packable);
+                // 프로젝트에 대상이 없으면 build/Neo.Common.props 의 net10.0
+                var frameworks = TargetFrameworksElement().Match(text) is { Success: true } m
+                    ? m.Groups[1].Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    : ["net10.0"];
+                return new ProjectInfo(Path.GetFileNameWithoutExtension(path), group, references, packable, frameworks);
             })
             .ToDictionary(p => p.Name);
 
@@ -128,4 +154,7 @@ public sealed partial class FrameworkStructureTests
 
     [GeneratedRegex(@"<ProjectReference\s+Include=""([^""]+)""")]
     private static partial Regex ProjectReference();
+
+    [GeneratedRegex(@"<TargetFrameworks?>([^<]+)</TargetFrameworks?>")]
+    private static partial Regex TargetFrameworksElement();
 }

@@ -40,6 +40,14 @@ app.MapPost(TestHostRoutes.Push, async (TestPush push, System.Security.Claims.Cl
     await notifier.SendToUserAsync(userId, TestHostRoutes.PushedMethod, push);
     return Results.NoContent();
 }).RequireAuthorization();
+// If-Match · ETag 확인용 (행 버전 3 고정): 맞으면 200 + ETag "4", 다르면 412, 형식이 틀리면 400
+app.MapPut(TestHostRoutes.Versioned, (TestPush body, HttpContext http) =>
+{
+    if (!Neo.Web.Errors.NeoResults.TryParseIfMatch(http.Request.Headers.IfMatch, out var version)) return Neo.Web.Errors.NeoResults.InvalidIfMatch(http);
+    if (version is not null && version != 3) return Neo.Web.Errors.NeoResults.Problem(Neo.Core.Results.Error.VersionMismatch(), http);
+    Neo.Web.Errors.NeoResults.SetETag(http, 4);
+    return Results.Ok(body with { Score = body.Score + 1 });
+}).RequireAuthorization();
 app.MapRazorComponents<App>().AddNeoAccountPages();
 app.MapNeoSpa("app");
 
@@ -69,6 +77,9 @@ namespace Neo.Identity.TestHost
         public const string Push = "/api/test/push";
 
         public const string PushedMethod = "test.pushed";
+
+        /// <summary>If-Match 가 "3" 이어야 하는 PUT (412 · ETag 확인).</summary>
+        public const string Versioned = "/api/test/versioned";
     }
 }
 

@@ -3,6 +3,8 @@
         "path": "Neo.net.sln",
         "projects": [
             "src\\Framework\\Business\\Neo.Business\\Neo.Business.csproj",
+            "src\\Framework\\Client\\Neo.Client.Realtime\\Neo.Client.Realtime.csproj",
+            "src\\Framework\\Client\\Neo.Client\\Neo.Client.csproj",
             "src\\Framework\\Config\\Neo.Config.Contracts\\Neo.Config.Contracts.csproj",
             "src\\Framework\\Config\\Neo.Config.Web\\Neo.Config.Web.csproj",
             "src\\Framework\\Config\\Neo.Config\\Neo.Config.csproj",
@@ -34,6 +36,7 @@
             "src\\Framework\\Presentation\\Neo.Realtime\\Neo.Realtime.csproj",
             "src\\Framework\\Presentation\\Neo.Web\\Neo.Web.csproj",
             "src\\Framework\\Testing\\Neo.Testing\\Neo.Testing.csproj",
+            "tests\\Framework\\Neo.Client.Tests\\Neo.Client.Tests.csproj",
             "tests\\Framework\\Neo.Config.Tests\\Neo.Config.Tests.csproj",
             "tests\\Framework\\Neo.Framework.Tests\\Neo.Framework.Tests.csproj",
             "tests\\Framework\\Neo.Identity.TestHost\\Neo.Identity.TestHost.csproj",
