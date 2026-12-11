@@ -140,7 +140,10 @@ export class NeoRealtimeConnection {
 
   /** 서버 → 클라이언트 메시지. 해제 함수를 돌려준다. */
   on<T>(method: string, handler: (message: T) => void): () => void {
-    const callback = (message: T) => handler(message);
+    // 값을 돌려주면 SignalR 이 "서버가 결과를 기다리지 않는다" 오류를 남기므로 버린다
+    const callback = (message: T) => {
+      handler(message);
+    };
     this.connection.on(method, callback);
     return () => this.connection.off(method, callback);
   }

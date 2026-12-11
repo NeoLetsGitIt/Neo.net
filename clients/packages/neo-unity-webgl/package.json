@@ -1,0 +1,23 @@
+{
+  "name": "@neo/unity-webgl",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Unity WebGL 실시간 브리지 — 브라우저 @microsoft/signalr 를 묶어 Unity 패키지의 NeoRealtimeBridge.jspre 로 낸다 (scripts/pack-unity.ps1)",
+  "exports": {
+    ".": "./src/bridge.ts"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@microsoft/signalr": "^11.0.0"
+  },
+  "devDependencies": {
+    "@neo/game-client": "*",
+    "esbuild": "^0.28.2",
+    "vitest": "^5.1.2"
+  }
+}
