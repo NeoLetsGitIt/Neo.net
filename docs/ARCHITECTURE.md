@@ -104,8 +104,10 @@ Neo.net/
 ├─ clients/                       # ── TS 클라이언트 (npm 워크스페이스 + Turborepo + Biome) ── §6.4
 │  ├─ openapi/                     # 서비스별 API 계약(OpenAPI) — 서버 테스트가 만들고 검사한다
 │  ├─ packages/                    # @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
+│  │                               #   @neo/game-client(게임·앱 TS SDK, §6.6) · @neo/unity-webgl(Unity WebGL 실시간 브리지 JS)
 │  ├─ apps/                        # heroes-web(React, 서버 /app 에서 제공), heroes-mobile(Expo) …
-│  ├─ unity/com.neoletsgitit.client/ # Unity UPM 패키지: 메인 스레드 디스패처 · PlayerPrefs 토큰 저장소 · WebGL HTTP 처리기 (§6.5)
+│  ├─ unity/com.neoletsgitit.client/ # Unity UPM 패키지: 메인 스레드 디스패처 · PlayerPrefs 토큰 저장소 · WebGL HTTP 처리기 · WebGL 실시간 (§6.5)
+│  ├─ cocos/                       # Cocos Creator 3.8+ 어댑터: sys.localStorage 저장소 · 로그인 → 실시간 예시 (§6.6)
 │  └─ godot/                       # Godot 4(.NET) 어댑터: 메인 스레드 디스패처 · user:// 토큰 저장소 (§6.5)
 │
 ├─ tests/
@@ -624,6 +626,7 @@ C# DTO (Neo.Heroes.Contracts) ──► Swagger ──► clients/openapi/heroes
 | `@neo/react` | React 기반 코드 — Blazor 의 `Neo.Blazor` 에 해당. 루트는 웹·Expo 공통(`NeoI18nProvider`, `useServerErrors`, `currentUserQueryOptions` …), `@neo/react/web` 은 웹 컴포넌트(`Field`, `Alert`, `Pager` …)와 로그인 화면 `NeoLoginPage` |
 | `@neo/react-native` | Expo 앱 공통 — `NeoSessionProvider`/`useNeoSession`(JWT 를 SecureStore 에, 401 이면 로그아웃), `useSocialLogin`(서버 `account/mobile-login/{공급자}` → 앱 주소로 복귀), `devServerApiUrl`, RN 컴포넌트(`Field`, `Button`, `Alert`, `Loading`, `Pager`), 로그인 화면 `NeoLoginForm`(비밀번호·2단계·가입·소셜)과 `colors`(= `tokens.css`) |
 | `@neo/ui` | 디자인 토큰(`tokens.css`) → Tailwind 테마(`bg-primary`, `rounded-neo` …), `Button` |
+| `@neo/game-client` | React 없는 게임 · 앱 SDK (Cocos Creator · 웹 게임 · Node 봇) — C# `Neo.Client` 와 같은 모양. §6.6 |
 
 **@neo/react — Neo.Blazor 와의 대응**
 | Neo.Blazor (C#) | @neo/react (TS) | 하는 일 |
@@ -706,10 +709,66 @@ var started = await hub.StartAsync();                                           
 
 엔진 어댑터 (**엔진에서 미검증** — 가짜 엔진 API 로 컴파일만 확인):
 
-- **Unity** `clients/unity/com.neoletsgitit.client` — UPM 패키지. `./scripts/pack-unity.ps1` 이 Plugins 에 DLL 을 모은다. WebGL 은 `UnityWebRequestHandler` 로 HTTP 만 되고 .NET SignalR 클라이언트는 동작하지 않는다 (README).
+- **Unity** `clients/unity/com.neoletsgitit.client` — UPM 패키지. `./scripts/pack-unity.ps1` 이 Plugins 에 DLL 을 모은다. WebGL 은 HTTP 를 `UnityWebRequestHandler` 로, 실시간을 `NeoRealtime.Create` → `NeoWebGLRealtimeConnection`(브라우저 SignalR JS 브리지, §6.6) 으로 한다. 두 실시간 구현은 같은 `INeoRealtimeConnection` 이다 (README).
 - **Godot 4 (.NET 8)** `clients/godot` — NuGet 으로 받고 `addons/neo_client` 의 디스패처(Autoload)·토큰 저장소를 복사한다.
 
 > 왜 net10.0 도 대상인가: `Neo.Identity.Contracts` 의 `init` 속성은 netstandard2.1 판에서 폴리필 `IsExternalInit` 를, net10.0 판에서 런타임 형식을 가리킨다. netstandard2.1 판 SDK 를 net10 앱에서 쓰면 net10.0 판 Contracts 와 섞여 `MissingMethodException` 이 난다. 그래서 SDK 도 두 대상을 모두 낸다.
+
+---
+
+### 6.6 TS 게임·앱 SDK (`@neo/game-client`)
+
+Cocos Creator · 웹 게임(Phaser · PixiJS …) · Node 봇에서 쓰는 TypeScript SDK. React 에 의존하지 않고 브라우저 · Cocos 네이티브(JSB) · Node 에서 돈다.
+§6.5 C# SDK 와 **같은 개념 · 이름**이다 (`NeoClient` · `ApiResult` · `ApiError` · `neo.auth` · `NeoRealtimeConnection`) — 한 게임을 Unity 와 웹으로 함께 내도 서버 계약 · 오류 처리가 같다.
+배포 이름은 `@neoletsgitit/game-client` (받는 쪽은 `"@neo/game-client": "npm:@neoletsgitit/game-client@^1.2.0"`, docs/DISTRIBUTION.md).
+
+```ts
+import { NeoClient } from "@neo/game-client";
+import { NeoRealtimeConnection } from "@neo/game-client/realtime";   // @microsoft/signalr 가 필요할 때만
+
+const neo = new NeoClient({ baseUrl: "https://api.example.com", language: "ko", clientVersion: "1.4.0" });
+neo.auth.onSessionEnded((reason) => showLogin(reason));               // "expired" | "signedOut"
+
+if (!(await neo.auth.restore())) {
+  const login = await neo.auth.login(email, password);
+  if (login.error?.code === "two_factor_required") { /* 코드 입력 → login(email, pw, { twoFactorCode }) */ }
+}
+
+const page = await neo.get<HeroPage>("api/heroes?page=1");                         // ApiResult<T> — 실패도 값
+const saved = await neo.put<HeroDto>(`api/heroes/${id}`, input, { ifMatch: hero.version });
+if (saved.error?.isVersionMismatch) { /* 412: 다시 읽기 */ }
+await neo.post("api/shop/buy", req, { idempotencyKey: NeoClient.newIdempotencyKey() });
+
+const hub = new NeoRealtimeConnection(neo, "/hubs/heroes");
+hub.on<HeroRegistered>("heroes.registered", (m) => show(m));
+hub.onKicked(() => showMessage("다른 기기에서 로그인했습니다."));
+const started = await hub.start();                                                  // ApiResult (not_signed_in · 401 · network_error)
+```
+
+| 구성 | 내용 |
+|---|---|
+| `ApiResult` | `ApiSuccess<T> \| ApiFailure` 판별 공용체 — `isSuccess` 로 좁히면 `value` / `error`. `status` · `etag` · `version`. 네트워크 오류 `network_error`, 시간 초과 `timeout`(`timeoutMs`, 기본 30초). 호출자 `signal` 취소만 예외(AbortError) |
+| `ApiError` | 서버 ProblemDetails → `code` · `message`(요청 언어) · `status` · `fieldErrors` · `traceId`, `field("email")`(대소문자 무시), `isUnauthorized` · `isVersionMismatch` · `isNetworkError` |
+| `neo.auth` (`NeoAuthSession`) | 로그인(2단계 · 복구 코드) · 가입 · `me` · 로그아웃(서버 폐기) · `restore`. 만료 `refreshBeforeExpiryMs`(60초) 전 · 401 때 **한 번만** 갱신(동시 요청은 같은 갱신을 기다림). 거절되면 세션을 지우고 `onSessionEnded("expired")`, 네트워크 오류면 유지 |
+| 게스트 · ID 토큰 (§5.4) | `loginAsGuest()` — 기기 자격 증명(16바이트 ID + 32바이트 비밀값, `crypto.getRandomValues` 또는 `randomBytes` 옵션)을 **먼저 저장한 뒤** 보낸다. `upgradeGuest(email, pw)` · `linkIdToken("Apple" \| "Google", idToken)` 가 승격되면 지운다. `loginWithIdToken(provider, idToken, { nonce, displayName })` |
+| 저장소 | `TokenStore` · `DeviceCredentialStore` (동기 · 비동기 모두). `MemoryTokenStore`(기본) · `StorageTokenStore(localStorage)`, Cocos 는 `sys.localStorage` (`clients/cocos`) |
+| 전송 | `transport` 로 바꿀 수 있다. 기본은 `fetch`(쿠키 안 보냄, Bearer 만), 없으면 `XMLHttpRequest` (Cocos 네이티브). 머리글: `Accept-Language` · `X-Neo-Client-Version` · `If-Match` · `Idempotency-Key` |
+| `NeoQuery` · `ApiPage<T>` | 쿼리 문자열(배열 · Date → ISO) · 목록 응답 — 생성 클라이언트와 손 코드가 함께 쓴다 |
+| orval 연결 | `createNeoMutator(neo)` — orval 생성 SDK 를 이 세션(자동 갱신 포함)으로 부른다. `neo.fetch` 는 fetch 모양 어댑터라 `@neo/client` 의 `configureNeoClient({ fetch: neo.fetch })` 로도 연결된다 |
+| 생성 API 클라이언트 | neo-codegen 의 `tsClient` 출력 (ENTITY_CODEGEN §11.7) — 도메인마다 `<도메인>Api.g.ts`: `createConfigApi(neo).configServers.list({ q: "web" })`. 예: `@neo/config-api/game`, 서비스 `new-service.ps1 -TsClient` |
+| `NeoRealtimeConnection` (`/realtime`) | `@microsoft/signalr` 를 감싼다 — 토큰은 `accessTokenFactory` 로 세션에서(갱신 포함), 자동 재연결, `on<T>`(해제 함수), `onStateChanged` · `onClosed` · `onKicked`(`neo.kicked` — 재연결 안 함), `invoke` · `send`. `webSocketsOnly`(협상 없이 WebSocket — Cocos 네이티브), MessagePack 은 `protocol: new MessagePackHubProtocol()` |
+
+엔진 · 플랫폼 연결 (**엔진에서 미검증** — SDK 는 Node 단위 테스트와 실제 Heroes 서버 통합 테스트로 검증):
+
+- **Cocos Creator 3.8+** `clients/cocos` — `createCocosNeoClient`(저장소 `sys.localStorage` · 기기 이름 · 언어)와 로그인 → 실시간 예시 컴포넌트. `cc` 형식 스텁으로 `npm run typecheck:cocos` 만 CI 에서 돈다. 네이티브에 `crypto.getRandomValues` 가 없으면 `randomBytes` 를 넣는다 (README).
+- **Unity WebGL 실시간** — `clients/packages/neo-unity-webgl` 이 브라우저 SignalR 을 감싼 `NeoRealtimeBridge` 를 `NeoRealtimeBridge.jspre` 로 묶고(`pack-unity.ps1`), Unity 의 `NeoRealtime.jslib` + `NeoWebGLRealtimeConnection` 이 부른다. 토큰은 C# 세션에 묻는다(재연결마다). 브리지 JS 는 실제 서버로, C# 은 컴파일만 확인했다.
+
+통합 테스트 (서버를 띄운 뒤):
+```powershell
+$env:Neo__Identity__Guest__Enabled="true"; $env:Neo__Realtime__DuplicateConnections="KickPrevious"
+dotnet run --project src/Services/Heroes/Neo.Heroes.Web --urls http://localhost:5190
+cd clients; $env:NEO_GAME_IT_URL="http://localhost:5190"; npx vitest run --root packages/neo-game-client; npx vitest run --root packages/neo-unity-webgl
+```
 
 ---
 

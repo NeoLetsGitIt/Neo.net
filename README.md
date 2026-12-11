@@ -13,7 +13,8 @@
 - **새 서비스**: `scripts/new-service.ps1 -Name Orders -Web react|blazor|none -Mobile expo|none [-Model [-Data ef]] [-NoSample]` (`dotnet new neo-service`)
 - **다른 프로젝트에서 쓰기**: NuGet `Neo.*` + npm `@neoletsgitit/*` + 템플릿 `Neo.Templates` 를 GitHub Packages 로 배포 (`framework-v*` 태그) → `dotnet new neo-solution` 으로 새 저장소 시작 — [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)
 - **실시간**: SignalR 허브 기반(`Neo.Realtime`) — JWT(헤더·쿼리), 프레즌스(메모리·Redis), 중복 접속 정책(다른 기기 로그인 시 이전 연결 끊기), MessagePack, Redis 백플레인, 서버 push 추상화(`IRealtimeNotifier`)
-- **게임 클라이언트 (C#)**: `Neo.Client` · `Neo.Client.Realtime` (netstandard2.1 — Unity · Godot, + net10.0) — `ApiResult`·ProblemDetails 매핑, 로그인 세션·토큰 자동 갱신, 실시간 허브 연결, 게스트(기기) · Apple/Google ID 토큰 로그인, 엔티티 API 클라이언트 생성(`neo-codegen` `client` 출력 · `new-service.ps1 -Client`), Unity UPM 패키지(`clients/unity`) · Godot 어댑터(`clients/godot`) (엔진에서 미검증)
+- **게임 클라이언트 (C#)**: `Neo.Client` · `Neo.Client.Realtime` (netstandard2.1 — Unity · Godot, + net10.0) — `ApiResult`·ProblemDetails 매핑, 로그인 세션·토큰 자동 갱신, 실시간 허브 연결, 게스트(기기) · Apple/Google ID 토큰 로그인, 엔티티 API 클라이언트 생성(`neo-codegen` `client` 출력 · `new-service.ps1 -Client`), Unity UPM 패키지(`clients/unity`, WebGL 실시간 브리지 포함) · Godot 어댑터(`clients/godot`) (엔진에서 미검증)
+- **게임 클라이언트 (TS)**: `@neo/game-client` (React 없음 — Cocos Creator · 웹 게임 · Node 봇) — C# SDK 와 같은 모양 (`ApiResult`, 세션 자동 갱신, 게스트 · Apple/Google, `If-Match` · `Idempotency-Key`), 실시간 `@neo/game-client/realtime` (`@microsoft/signalr`), 엔티티 API TS 클라이언트 생성(`neo-codegen` `tsClient` 출력 · `new-service.ps1 -TsClient`), Cocos Creator 3.8+ 어댑터(`clients/cocos`, 엔진에서 미검증)
 - **외부 서비스**: Redis(캐시·분산 잠금), RabbitMQ(이벤트 버스), SMTP(MailKit)
 - **관측성**: Serilog 구조화 로그 + OpenTelemetry 추적/메트릭 (OTLP)
 - **기타**: 보안(해시·암호화), 네트워크(HTTP·TCP), 백그라운드 작업, 유틸리티, 테스트 지원
@@ -27,7 +28,7 @@
 | `src/Framework/<그룹>/` | 재사용 프레임워크 — 기능별 그룹: **Core** · **Data** · **Business** · **Integration** · **Presentation** · **Identity** · **Client** · **Testing**. 의존은 Core 쪽으로만 흐르고 서비스 코드를 참조하지 않습니다 (ARCHITECTURE §1.1, `FrameworkStructureTests` 가 검사) |
 | `src/Services/<서비스>/` | 실구현 — 프레임워크 위의 서비스·샘플 (Heroes, Sample, AdventureWorks, WideWorldImporters) |
 | `database/` | 공통 DB(CommonDB) — SQL Server(SSDT) · PostgreSQL · MySQL · MariaDB (Atlas + DbUp) |
-| `clients/` | TS 화면 (React 웹 · Expo 앱) 과 npm 패키지, Unity · Godot 어댑터 |
+| `clients/` | TS 화면 (React 웹 · Expo 앱) 과 npm 패키지(`@neo/game-client` 포함), Unity · Godot · Cocos 어댑터 |
 | `tests/Framework` · `tests/Services` | 프레임워크 테스트 (서비스 미참조) · 서비스별 테스트 |
 | `templates/` · `scripts/` · `deploy/` · `.github/workflows/` | 새 서비스·새 저장소 템플릿 / 생성·패키징 스크립트 / 운영 배포 / CI·릴리스 |
 
