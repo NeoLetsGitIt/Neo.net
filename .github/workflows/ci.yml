@@ -83,6 +83,9 @@ jobs:
       - name: Typecheck · test · build
         run: npx turbo run typecheck test build
 
+      - name: Cocos Creator 어댑터 형식 검사 (cc 스텁, 엔진 없이)
+        run: npm run typecheck:cocos
+
       - name: Expo bundle (web)
         run: npx expo export --platform web --output-dir dist
         working-directory: clients/apps/heroes-mobile
