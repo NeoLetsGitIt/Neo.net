@@ -42,7 +42,7 @@ public sealed class NeoClient : IDisposable
 
         Json = NeoJson.Create(options);
         Dispatcher = options.Dispatcher ?? ImmediateDispatcher.Instance;
-        Auth = new NeoAuthSession(this, options.TokenStore ?? new MemoryTokenStore());
+        Auth = new NeoAuthSession(this, options.TokenStore ?? new MemoryTokenStore(), options.DeviceCredentialStore ?? new MemoryDeviceCredentialStore());
     }
 
     public NeoClientOptions Options { get; }

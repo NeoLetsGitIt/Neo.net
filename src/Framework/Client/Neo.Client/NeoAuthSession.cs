@@ -23,10 +23,13 @@ public sealed class NeoAuthSession
     private Task<RefreshOutcome>? _refreshing;
     private int _refreshCount;
 
-    internal NeoAuthSession(NeoClient client, ITokenStore store)
+    private readonly IDeviceCredentialStore _devices;
+
+    internal NeoAuthSession(NeoClient client, ITokenStore store, IDeviceCredentialStore devices)
     {
         _client = client;
         _store = store;
+        _devices = devices;
     }
 
     /// <summary>로그인했거나 복원한 사용자 (토큰 발급 시점의 정보 — 최신은 <see cref="MeAsync"/>).</summary>
@@ -70,6 +73,92 @@ public sealed class NeoAuthSession
         var result = await _client.SendAsync(HttpMethod.Post, AccountRoutes.Token, request, typeof(LoginRequest), Anonymous, cancellationToken, NeoClientJsonContext.Default.TokenResponse)
             .ConfigureAwait(false);
         if (result.IsSuccess) await SignInAsync(result.Value, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>
+    /// 게스트(기기) 로그인. 기기 자격 증명이 없으면 만들어 <b>먼저 저장한 뒤</b> 보낸다 (응답을 잃어도 같은 계정으로 다시 들어온다).
+    /// 서버가 게스트를 끄면 404(account.guest_disabled), 이 기기가 이미 승격됐으면 409(account.guest_upgraded — 자격 증명을 지운다).
+    /// </summary>
+    public async Task<ApiResult<TokenResponse>> LoginAsGuestAsync(CancellationToken cancellationToken = default)
+    {
+        var credential = await _devices.LoadAsync(cancellationToken).ConfigureAwait(false);
+        if (credential is null)
+        {
+            credential = DeviceCredential.Create();
+            await _devices.SaveAsync(credential, cancellationToken).ConfigureAwait(false);
+        }
+
+        var request = new GuestLoginRequest { DeviceId = credential.DeviceId, DeviceSecret = credential.DeviceSecret, DeviceName = _client.Options.DeviceName };
+        var result = await _client.SendAsync(HttpMethod.Post, AccountRoutes.Guest, request, typeof(GuestLoginRequest), Anonymous, cancellationToken, NeoClientJsonContext.Default.TokenResponse)
+            .ConfigureAwait(false);
+        if (result.IsSuccess) await SignInAsync(result.Value, cancellationToken).ConfigureAwait(false);
+        else if (result.Error!.Code == ApiErrorCodes.GuestUpgraded) await _devices.ClearAsync(cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>
+    /// 로그인한 게스트를 이메일·비밀번호 계정으로 승격한다 (같은 사용자 ID — 진행 데이터 유지). 새 토큰으로 바꾸고 기기 자격 증명을 지운다.
+    /// 서버가 이메일 인증을 요구하면 403(account.email_not_confirmed) — 승격은 됐고, 인증 후 이메일로 로그인한다.
+    /// </summary>
+    public async Task<ApiResult<TokenResponse>> UpgradeGuestAsync(string email, string password, string? displayName = null, CancellationToken cancellationToken = default)
+    {
+        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        if (_tokens is null) return ApiResult<TokenResponse>.Failure(NotSignedIn());
+
+        var request = new GuestUpgradeRequest { Email = email, Password = password, DisplayName = displayName, DeviceName = _client.Options.DeviceName };
+        var result = await _client.SendAsync(HttpMethod.Post, AccountRoutes.GuestUpgrade, request, typeof(GuestUpgradeRequest), null, cancellationToken, NeoClientJsonContext.Default.TokenResponse)
+            .ConfigureAwait(false);
+        if (result.IsSuccess)
+        {
+            await _devices.ClearAsync(cancellationToken).ConfigureAwait(false);
+            await SignInAsync(result.Value, cancellationToken).ConfigureAwait(false);
+        }
+        else if (result.Error!.Code == ApiErrorCodes.EmailNotConfirmed)
+        {
+            // 승격은 끝났고 게스트 토큰은 서버에서 폐기됐다
+            await _devices.ClearAsync(cancellationToken).ConfigureAwait(false);
+            await EndAsync(SessionEndReason.SignedOut).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 네이티브 로그인 SDK(Sign in with Apple · Google Sign-In)가 준 ID 토큰으로 로그인 (처음이면 가입).
+    /// provider: <see cref="ExternalTokenProviders.Apple"/> · <see cref="ExternalTokenProviders.Google"/>. nonce 는 로그인 요청에 넣은 원문.
+    /// 2단계 인증 계정이면 <see cref="ApiErrorCodes.TwoFactorRequired"/> — 코드를 받아 다시 부른다.
+    /// </summary>
+    public async Task<ApiResult<TokenResponse>> LoginWithIdTokenAsync(
+        string provider, string idToken, string? nonce = null, string? displayName = null, string? twoFactorCode = null, string? recoveryCode = null,
+        CancellationToken cancellationToken = default)
+    {
+        var request = new ExternalTokenRequest
+        {
+            Provider = provider, IdToken = idToken, Nonce = nonce, DisplayName = displayName,
+            TwoFactorCode = twoFactorCode, RecoveryCode = recoveryCode, DeviceName = _client.Options.DeviceName,
+        };
+        var result = await _client.SendAsync(HttpMethod.Post, AccountRoutes.ExternalToken, request, typeof(ExternalTokenRequest), Anonymous, cancellationToken, NeoClientJsonContext.Default.TokenResponse)
+            .ConfigureAwait(false);
+        if (result.IsSuccess) await SignInAsync(result.Value, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>로그인한 계정에 ID 토큰의 Apple · Google 로그인을 연결한다. 게스트면 승격된다 (새 토큰으로 바꾸고 기기 자격 증명을 지운다).</summary>
+    public async Task<ApiResult<TokenResponse>> LinkIdTokenAsync(string provider, string idToken, string? nonce = null, CancellationToken cancellationToken = default)
+    {
+        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        if (_tokens is null) return ApiResult<TokenResponse>.Failure(NotSignedIn());
+
+        var request = new ExternalTokenRequest { Provider = provider, IdToken = idToken, Nonce = nonce, DeviceName = _client.Options.DeviceName };
+        var result = await _client.SendAsync(HttpMethod.Post, AccountRoutes.ExternalTokenLink, request, typeof(ExternalTokenRequest), null, cancellationToken, NeoClientJsonContext.Default.TokenResponse)
+            .ConfigureAwait(false);
+        if (result.IsSuccess)
+        {
+            if (!result.Value.User.IsGuest) await _devices.ClearAsync(cancellationToken).ConfigureAwait(false);
+            await SignInAsync(result.Value, cancellationToken).ConfigureAwait(false);
+        }
+
         return result;
     }
 

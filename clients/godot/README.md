@@ -11,6 +11,7 @@ net8.0 프로젝트는 SDK 의 netstandard2.1 판을 받는다 (net10.0 판은 .
 | NuGet `Neo.Client` · `Neo.Client.Realtime` | HTTP API · 회원 세션 · 실시간 연결 |
 | `addons/neo_client/GodotMainThreadDispatcher.cs` | 백그라운드 콜백을 메인 스레드 `_Process` 에서 실행 (Autoload) |
 | `addons/neo_client/FileTokenStore.cs` | 토큰을 `user://neo_tokens.json` 에 저장 — 아래 보안 한계 참고 |
+| `addons/neo_client/FileDeviceCredentialStore.cs` | 게스트 로그인의 기기 ID · 비밀값을 `user://neo_device.json` 에 저장 (로그아웃해도 남는다) |
 
 ## 설치
 
@@ -73,6 +74,22 @@ public partial class Main : Node
 `await` 뒤 이어지는 코드는 Godot 의 SynchronizationContext 로 메인 스레드에서 돈다. 디스패처는 SDK 가 백그라운드에서 일으키는
 이벤트(`SessionEnded`, `SignedIn`, 실시간 `On<T>` · `Kicked` · `StateChanged`)를 메인 스레드로 옮긴다.
 
+## 게스트 로그인 · Apple/Google 로그인
+
+```csharp
+TokenStore = new FileTokenStore(),
+DeviceCredentialStore = new FileDeviceCredentialStore(),
+
+if (!await _neo.Auth.RestoreAsync()) await _neo.Auth.LoginAsGuestAsync();   // 가입 화면 없이 게스트로 시작
+await _neo.Auth.UpgradeGuestAsync(email, password);                          // 같은 사용자 ID 로 정식 계정 전환
+
+// 모바일: 네이티브 플러그인이 준 ID 토큰을 넘긴다 (Godot 에는 Apple · Google 로그인이 내장되어 있지 않다)
+await _neo.Auth.LoginWithIdTokenAsync(ExternalTokenProviders.Google, idToken, nonce);
+await _neo.Auth.LinkIdTokenAsync(ExternalTokenProviders.Apple, idToken, rawNonce);   // 게스트면 승격
+```
+
+nonce · 클라이언트 ID · 응답 코드는 Unity 문서(`clients/unity/com.neoletsgitit.client/README.md`)의 같은 절과 같다.
+
 ## 플랫폼 제약
 
 | 대상 | 상태 |
@@ -87,3 +104,4 @@ public partial class Main : Node
 리프레시 토큰은 서버 설정 `Neo:Jwt:RefreshTokenDays`(기본 30일) 동안 유효하므로 PC·루팅 기기에서는 읽어 갈 수 있다.
 출시 빌드에서는 OS 보안 저장소(Keychain · Keystore · DPAPI)를 쓰는 `ITokenStore` 를 직접 구현해 바꾸기를 권한다.
 서버는 회전된 토큰의 재사용을 감지하면 그 로그인의 토큰을 모두 폐기한다.
+`FileDeviceCredentialStore` 의 기기 비밀값도 평문이다 — 읽히면 그 게스트 계정에 들어올 수 있다.

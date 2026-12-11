@@ -10,6 +10,7 @@ Neo.net 서버(Neo.Identity · Neo.Realtime)에 붙는 게임 클라이언트 SD
 | `Plugins/*.dll` | `Neo.Client` · `Neo.Client.Realtime` · `Neo.Identity.Contracts` 와 의존 DLL (netstandard2.1). `scripts/pack-unity.ps1` 이 채운다 |
 | `Runtime/UnityMainThreadDispatcher` | 백그라운드 콜백(HTTP 응답, 실시간 메시지)을 메인 스레드 `Update` 에서 실행 |
 | `Runtime/PlayerPrefsTokenStore` | 토큰을 PlayerPrefs 에 저장 (앱 재시작 후 자동 로그인) — 아래 보안 한계 참고 |
+| `Runtime/PlayerPrefsDeviceCredentialStore` | 게스트 로그인의 기기 ID · 비밀값을 PlayerPrefs 에 저장 (로그아웃해도 남는다) |
 | `Runtime/UnityWebRequestHandler` | WebGL 용 HTTP 처리기 (UnityWebRequest) |
 | `Runtime/link.xml` | IL2CPP 코드 제거에서 SDK·SignalR 어셈블리 보존 |
 
@@ -77,6 +78,66 @@ public class GameBootstrap : MonoBehaviour
 }
 ```
 
+## 게스트 로그인 · Apple/Google 로그인
+
+서버에서 켠다: `Neo:Identity:Guest:Enabled = true`, `Neo:Identity:External:Apple:ClientIds` · `Neo:Identity:External:Google:ClientIds` (ARCHITECTURE §5.6).
+
+```csharp
+var options = new NeoClientOptions
+{
+    // ...
+    TokenStore = new PlayerPrefsTokenStore(),
+    DeviceCredentialStore = new PlayerPrefsDeviceCredentialStore(),   // 기기 ID · 비밀값 (로그아웃해도 남는다)
+};
+
+// 1) 첫 실행: 가입 화면 없이 게스트로 시작
+if (!await _neo.Auth.RestoreAsync())
+    await _neo.Auth.LoginAsGuestAsync();                 // 처음이면 기기 자격 증명을 만들어 저장한 뒤 서버에 게스트 계정 생성
+
+// 2) 진행이 쌓이면 정식 계정으로 — 사용자 ID 가 그대로라 게임 데이터가 남는다
+var upgraded = await _neo.Auth.UpgradeGuestAsync(email, password);
+if (upgraded.IsFailure && upgraded.Error.Code == "account.duplicate") ShowError(upgraded.Error.Message);   // 409: 이미 쓰는 이메일
+```
+
+### Sign in with Apple (iOS · macOS)
+
+Unity 에는 Apple 로그인이 내장되어 있지 않다. 네이티브 플러그인(예: 오픈소스 *Sign in with Apple Unity Plugin*)이 돌려주는 **identity token** 을 그대로 넘긴다.
+nonce 를 쓰면 원문은 서버로, 원문의 SHA-256(hex)은 Apple 요청에 넣는다 — 서버는 둘 다 받아들인다.
+
+```csharp
+var rawNonce = Guid.NewGuid().ToString("N");
+var hashedNonce = Sha256Hex(rawNonce);                 // Apple 로그인 요청의 nonce 에 넣는다
+
+// 플러그인 호출 (이름은 플러그인마다 다르다) → credential.IdentityToken (JWT 문자열, UTF-8 바이트로 오면 Encoding.UTF8.GetString)
+string idToken = await AppleSignIn.LoginAsync(hashedNonce);
+
+var result = _neo.Auth.IsSignedIn && _neo.Auth.User.IsGuest
+    ? await _neo.Auth.LinkIdTokenAsync(ExternalTokenProviders.Apple, idToken, rawNonce)       // 게스트를 Apple 계정으로 승격
+    : await _neo.Auth.LoginWithIdTokenAsync(ExternalTokenProviders.Apple, idToken, rawNonce,
+          displayName: appleFullName);                 // Apple 은 이름·이메일을 첫 로그인 때만 준다 — 이름은 직접 넘긴다
+```
+
+- 사용자가 "이메일 가리기"를 고르면 `…@privaterelay.appleid.com` 중계 주소가 온다. 실제로 메일이 전달되므로 그대로 계정 이메일로 쓴다.
+- 이메일은 첫 로그인 토큰에만 들어 있을 수 있다. 서버는 첫 로그인 때 계정을 만들고, 그 뒤에는 `sub` 로 찾으므로 이메일이 없어도 된다.
+
+### Google Sign-In (Android · iOS)
+
+Google Sign-In / Credential Manager 플러그인에서 **ID 토큰**을 받는다. 플러그인에 넣는 클라이언트 ID 는 Google Cloud 의 *웹 애플리케이션* OAuth 클라이언트 ID 이고(Android 는 이것이 ID 토큰의 `aud` 가 된다), 서버의 `Neo:Identity:External:Google:ClientIds` 에 같은 값을 넣는다. iOS 전용 클라이언트 ID 로 받은 토큰이면 그 ID 도 함께 넣는다.
+
+```csharp
+string idToken = await GoogleSignIn.SignInAsync(webClientId, nonce);   // 플러그인마다 다르다
+var result = await _neo.Auth.LoginWithIdTokenAsync(ExternalTokenProviders.Google, idToken, nonce);
+if (result.IsFailure && result.Error.Code == ApiErrorCodes.TwoFactorRequired)
+    result = await _neo.Auth.LoginWithIdTokenAsync(ExternalTokenProviders.Google, idToken, nonce, twoFactorCode: await AskCode());
+```
+
+| 응답 코드 | 뜻 |
+|---|---|
+| `account.external_token_invalid` (401) | 서명 · aud(클라이언트 ID) · 만료 · nonce 검증 실패 |
+| `account.external_email_exists` (409) | 같은 이메일의 계정이 이미 있다 — 자동 연결하지 않는다. 그 계정으로 로그인한 뒤 `LinkIdTokenAsync` |
+| `account.guest_upgraded` (409) | 이 기기의 게스트는 이미 승격됐다 — SDK 가 기기 자격 증명을 지운다 |
+| `account.guest_disabled` (404) | 서버가 게스트 로그인을 켜지 않았다 |
+
 ### IL2CPP (iOS · Android · 콘솔)
 
 - 프레임워크 DTO(로그인·토큰·회원)는 `NeoClientJsonContext`(System.Text.Json 소스 생성)로 직렬화한다 — 리플렉션이 없다.
@@ -111,3 +172,4 @@ PlayerPrefs 는 **암호화되지 않는다** (Windows 레지스트리, macOS pl
 - 출시 빌드에서는 iOS Keychain · Android Keystore 를 쓰는 `ITokenStore` 를 직접 구현해 바꾸기를 권한다 (메서드 3개: Load · Save · Clear).
 - 서버는 회전된 리프레시 토큰이 다시 쓰이면 그 로그인의 토큰을 모두 폐기한다 — 복사된 토큰은 원래 기기와 복사본 중 한쪽이 갱신하는 순간 둘 다 끊긴다.
 - 로그아웃(`LogoutAsync`)은 서버에서 토큰을 폐기하고 저장소를 지운다.
+- `PlayerPrefsDeviceCredentialStore` 의 기기 비밀값도 평문이다. 읽히면 그 게스트 계정에 들어올 수 있다 — 보안 저장소 구현을 권한다. 앱을 지우면 게스트 계정을 잃으므로, 진행이 쌓이면 승격을 안내한다.

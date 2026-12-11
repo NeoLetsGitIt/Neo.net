@@ -71,6 +71,17 @@ public static class ApiErrorCodes
     public const string RefreshInvalid = "account.refresh_invalid";
 
     public const string TwoFactorRequired = "account.two_factor_required";
+
+    public const string EmailNotConfirmed = "account.email_not_confirmed";
+
+    /// <summary>이 기기의 게스트 계정은 이미 승격됐다 — 이메일 또는 연결한 계정으로 로그인한다.</summary>
+    public const string GuestUpgraded = "account.guest_upgraded";
+
+    /// <summary>서버가 게스트 로그인을 끈 상태.</summary>
+    public const string GuestDisabled = "account.guest_disabled";
+
+    /// <summary>ID 토큰 검증 실패 (서명 · aud · 만료 · nonce).</summary>
+    public const string ExternalTokenInvalid = "account.external_token_invalid";
 }
 
 /// <summary>본문 없는 호출 결과. 예외를 던지지 않고 성공/실패를 돌려준다 (취소만 OperationCanceledException).</summary>

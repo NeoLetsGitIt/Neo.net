@@ -22,17 +22,27 @@ public class ClientHostFactory : WebApplicationFactory<Program>
 {
     public ServerClock Clock { get; } = new();
 
+    /// <summary>가짜 Apple · Google (OIDC 메타데이터 · JWKS · 테스트 키로 만든 ID 토큰).</summary>
+    public Neo.Identity.TestHost.FakeIdTokenIssuer IdTokens { get; } = new();
+
     protected virtual string DuplicateConnections => "Allow";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("Neo:Database:DatabaseName", "neo-client-" + Guid.NewGuid().ToString("N"));
         builder.UseSetting("Neo:Realtime:DuplicateConnections", DuplicateConnections);
-        builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<IClock>(Clock)));
+        builder.UseSetting("Neo:Identity:Guest:Enabled", "true");
+        builder.UseSetting("Neo:Identity:External:Apple:ClientIds:0", Neo.Identity.TestHost.FakeIdTokenIssuer.AppleAudience);
+        builder.UseSetting("Neo:Identity:External:Google:ClientIds:0", Neo.Identity.TestHost.FakeIdTokenIssuer.GoogleAudience);
+        builder.ConfigureTestServices(services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IClock>(Clock));
+            services.AddHttpClient(Neo.Identity.OidcExternalIdTokenValidator.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => IdTokens.CreateHandler());
+        });
     }
 
     /// <summary>서버에 붙는 NeoClient (요청 수를 세는 처리기).</summary>
-    public (NeoClient Client, CountingHandler Handler) NewClient(ITokenStore? store = null, Func<DateTime>? clock = null, string? language = "ko")
+    public (NeoClient Client, CountingHandler Handler) NewClient(ITokenStore? store = null, Func<DateTime>? clock = null, string? language = "ko", IDeviceCredentialStore? devices = null)
     {
         var handler = new CountingHandler(Server.CreateHandler());
         var client = new NeoClient(new NeoClientOptions
@@ -43,6 +53,7 @@ public class ClientHostFactory : WebApplicationFactory<Program>
             ClientVersion = "neo-client-tests/1.0",
             DeviceName = "xunit",
             TokenStore = store,
+            DeviceCredentialStore = devices,
             UtcNow = clock ?? (() => DateTime.UtcNow),
         });
         return (client, handler);
