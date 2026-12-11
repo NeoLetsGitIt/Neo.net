@@ -11,6 +11,7 @@
       "!.publish",
       "!**/expo-env.d.ts",
       "!**/src/generated",
+      "!**/*.g.ts",
       "!openapi",
       "!**/*.css"
     ]

@@ -6,11 +6,11 @@ SDK 본체는 npm 패키지 `@neo/game-client` (React 없음, 웹 · Cocos 네�
 > **엔진 미검증** — 이 저장소의 CI 는 Cocos 엔진 없이 `cc` 형식 스텁(`types/cc.d.ts`)으로 형식만 검사한다 (`npm run typecheck:cocos`).
 > SDK 자체는 Node 단위 테스트와 실제 서버 통합 테스트로 검증했다. 엔진 안(웹 미리보기 · Android · iOS) 동작은 아직 확인하지 않았다.
 
-| 파일 | 내용 |
-|---|---|
-| `assets/neo/NeoCocos.ts` | `createCocosNeoClient` — 토큰 · 게스트 자격 증명을 `sys.localStorage` 에, 기기 이름 · 언어를 `sys` 에서 |
-| `assets/neo/NeoLoginSample.ts` | 예시 컴포넌트: 로그인 / 게스트 → 실시간 허브 연결 → 서버 푸시를 Label 에 표시 |
-| `types/cc.d.ts` | 엔진 없이 tsc 로 검사하기 위한 스텁 — 게임 프로젝트에는 복사하지 않는다 |
+| 파일                           | 내용                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `assets/neo/NeoCocos.ts`       | `createCocosNeoClient` — 토큰 · 게스트 자격 증명을 `sys.localStorage` 에, 기기 이름 · 언어를 `sys` 에서 |
+| `assets/neo/NeoLoginSample.ts` | 예시 컴포넌트: 로그인 / 게스트 → 실시간 허브 연결 → 서버 푸시를 Label 에 표시                           |
+| `types/cc.d.ts`                | 엔진 없이 tsc 로 검사하기 위한 스텁 — 게임 프로젝트에는 복사하지 않는다                                 |
 
 ## 1. 설치 (npm)
 
@@ -35,12 +35,13 @@ import { sys } from "cc";
 
 const neo = createCocosNeoClient({ baseUrl: "https://api.example.com" });
 
-if (!(await neo.auth.restore())) {                 // 지난번 세션 이어가기 (리프레시 토큰)
-  const r = await neo.auth.loginAsGuest();         // 기기 자격 증명은 sys.localStorage 에 — 같은 기기면 같은 계정
+if (!(await neo.auth.restore())) {
+  // 지난번 세션 이어가기 (리프레시 토큰)
+  const r = await neo.auth.loginAsGuest(); // 기기 자격 증명은 sys.localStorage 에 — 같은 기기면 같은 계정
   if (!r.isSuccess) console.warn(r.error.code, r.error.message);
 }
 
-const page = await neo.get<{ items: unknown[] }>("api/heroes?page=1");   // 실패도 예외 대신 ApiResult
+const page = await neo.get<{ items: unknown[] }>("api/heroes?page=1"); // 실패도 예외 대신 ApiResult
 
 const hub = new NeoRealtimeConnection(neo, "/hubs/heroes", { webSocketsOnly: sys.isNative });
 hub.on<{ name: string }>("heroes.registered", (hero) => console.log(hero.name));
@@ -54,12 +55,12 @@ await hub.start();
 
 ## 3. 플랫폼별 주의
 
-| 항목 | 웹 (브라우저) | 네이티브 (JSB: Android · iOS · Windows · macOS) |
-|---|---|---|
-| HTTP | `fetch` | `fetch` 가 없으면 SDK 가 자동으로 `XMLHttpRequest` 로 보낸다 |
-| 저장소 | `localStorage` | `sys.localStorage` (엔진이 앱 데이터 폴더에 저장) |
-| 실시간 | 협상 후 WebSocket (끊기면 SSE · 롱폴링) | `webSocketsOnly: true` — 협상 없이 WebSocket 으로 바로 (서버 WebSockets 필수) |
-| 게스트 비밀값 난수 | `crypto.getRandomValues` | 엔진에 따라 없을 수 있다 → 아래처럼 `randomBytes` 를 넣는다 |
+| 항목               | 웹 (브라우저)                           | 네이티브 (JSB: Android · iOS · Windows · macOS)                               |
+| ------------------ | --------------------------------------- | ----------------------------------------------------------------------------- |
+| HTTP               | `fetch`                                 | `fetch` 가 없으면 SDK 가 자동으로 `XMLHttpRequest` 로 보낸다                  |
+| 저장소             | `localStorage`                          | `sys.localStorage` (엔진이 앱 데이터 폴더에 저장)                             |
+| 실시간             | 협상 후 WebSocket (끊기면 SSE · 롱폴링) | `webSocketsOnly: true` — 협상 없이 WebSocket 으로 바로 (서버 WebSockets 필수) |
+| 게스트 비밀값 난수 | `crypto.getRandomValues`                | 엔진에 따라 없을 수 있다 → 아래처럼 `randomBytes` 를 넣는다                   |
 
 네이티브에 `crypto.getRandomValues` 가 없으면 `loginAsGuest` 가 오류를 낸다. 안전한 난수(Android `SecureRandom`, iOS `SecRandomCopyBytes`)를
 `native.reflection` 등으로 받아 넣는다 — `Math.random` 은 쓰지 않는다 (게스트 비밀값이 곧 계정 비밀번호다):
@@ -67,7 +68,7 @@ await hub.start();
 ```ts
 const neo = createCocosNeoClient({
   baseUrl: "https://api.example.com",
-  randomBytes: (n) => myNativeSecureRandom(n),   // Uint8Array(n)
+  randomBytes: (n) => myNativeSecureRandom(n), // Uint8Array(n)
 });
 ```
 

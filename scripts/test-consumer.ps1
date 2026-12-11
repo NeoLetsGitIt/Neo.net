@@ -10,7 +10,7 @@
     임시 폴더에서:
       1) artifacts/nuget 의 Neo.Templates 를 설치하고 dotnet new neo-solution 으로 새 저장소를 만든다
       2) nuget.config 의 Neo 피드를 artifacts/nuget 폴더로 바꾼다 (GitHub Packages 대신)
-      3) new-service.ps1 로 React+Expo 서비스, Blazor 서비스(-Model: 생성기 도구 neo-codegen, SP 저장소), 웹 없는 서비스(-Model -Data ef -Client: EF 저장소 + C# 클라이언트),
+      3) new-service.ps1 로 React+Expo 서비스, Blazor 서비스(-Model: 생성기 도구 neo-codegen, SP 저장소), 웹 없는 서비스(-Model -Data ef -Client -TsClient: EF 저장소 + C# · TS 클라이언트),
          예시 없는 서비스 둘(-NoSample: React+Expo+EF 빈 모델, Blazor+SP 빈 모델)을 만든다 (npm 은 artifacts/npm 묶음 사용)
       4) 마이그레이션 도우미 add-migration.ps1 (EF 서비스: 빈 마이그레이션 막기 · 필드 추가 → 4개 엔진 AddColumn · -Remove 로 되돌리기)
       5) .NET 빌드(경고=오류)·테스트, TS lint·typecheck·test·build
@@ -51,7 +51,7 @@ try {
     $newService = Join-Path $repo 'scripts/new-service.ps1'
     Invoke-Step '서비스: Orders (React + Expo)' { & $newService -Name Orders -Web react -Mobile expo -HttpPort 5310 -HttpsPort 7310 -LocalPackages $artifacts }
     Invoke-Step '서비스: Billing (Blazor + 엔티티 모델)' { & $newService -Name Billing -Web blazor -HttpPort 5311 -HttpsPort 7311 -SkipMigrations -Model -LocalPackages $artifacts }
-    Invoke-Step '서비스: Memos (웹 없음 + 엔티티 모델, EF 저장소 + C# 클라이언트)' { & $newService -Name Memos -Web none -HttpPort 5312 -HttpsPort 7312 -Model -Data ef -Client -LocalPackages $artifacts }
+    Invoke-Step '서비스: Memos (웹 없음 + 엔티티 모델, EF 저장소 + C# · TS 클라이언트)' { & $newService -Name Memos -Web none -HttpPort 5312 -HttpsPort 7312 -Model -Data ef -Client -TsClient -LocalPackages $artifacts }
     Invoke-Step '서비스: Tasks (React + Expo + 빈 엔티티 모델 EF, 예시 없음)' { & $newService -Name Tasks -Web react -Mobile expo -HttpPort 5313 -HttpsPort 7313 -Model -Data ef -NoSample -LocalPackages $artifacts }
     Invoke-Step '서비스: Notices (Blazor + 빈 엔티티 모델 SP, 예시 없음)' { & $newService -Name Notices -Web blazor -HttpPort 5314 -HttpsPort 7314 -SkipMigrations -Model -NoSample -LocalPackages $artifacts }
     Invoke-Step '생성기 도구: 다시 생성해도 같음' {
@@ -348,6 +348,13 @@ public class OwnerApiTests : IClassFixture<TasksFactory>
             }
         }
         if (-not (Test-Path src/Services/Memos/Neo.Memos.Client/Generated/NoteApiClient.g.cs)) { throw '생성 NoteApiClient 가 없습니다.' }
+    }
+    Invoke-Step 'TS 클라이언트 (-TsClient): 생성 MemosApi.g.ts 가 배포본 @neoletsgitit/game-client 를 쓴다' {
+        $generated = 'clients/packages/memos-game/src/generated/MemosApi.g.ts'
+        if (-not (Test-Path $generated)) { throw '생성 MemosApi.g.ts 가 없습니다.' }
+        if (-not (Select-String -Path $generated -SimpleMatch 'export class NoteApi' -Quiet)) { throw 'MemosApi.g.ts 에 NoteApi 가 없습니다.' }
+        if (-not (Select-String -Path clients/packages/memos-game/package.json -SimpleMatch 'game-client' -Quiet)) { throw '@neo/memos-game 이 game-client 를 참조하지 않습니다.' }
+        # 형식 검사는 아래 turbo typecheck 가 @neo/memos-game 도 한다
     }
 
     Set-Location (Join-Path $repo 'clients')
