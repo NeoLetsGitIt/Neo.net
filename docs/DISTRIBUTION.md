@@ -4,10 +4,11 @@ Neo.net 프레임워크는 이 저장소에서 개발합니다. 다른 저장소
 
 | 배포본 | 내용 | 받는 곳 |
 |---|---|---|
-| NuGet `Neo.*` (31개) | `src/Framework/<그룹>/*` 각 프로젝트 — 그룹(Core · Data · Business · Config · Integration · Presentation · Identity · Testing)은 폴더 정리일 뿐 패키지 ID 는 `Neo.<이름>` 그대로 | `https://nuget.pkg.github.com/neoletsgitit/index.json` |
+| NuGet `Neo.*` (34개) | `src/Framework/<그룹>/*` 각 프로젝트 — 그룹(Core · Data · Business · Config · Integration · Presentation · Identity · Client · Testing)은 폴더 정리일 뿐 패키지 ID 는 `Neo.<이름>` 그대로 | `https://nuget.pkg.github.com/neoletsgitit/index.json` |
 | npm `@neoletsgitit/client`, `i18n`, `ui`, `react`, `react-native` | `clients/packages/neo-client`, `neo-i18n`, `ui`, `neo-react`, `neo-react-native` (JS + 타입 선언) | `https://npm.pkg.github.com` |
 | NuGet `Neo.Templates` | `dotnet new neo-solution` (새 저장소), `dotnet new neo-service` (서비스) | NuGet 과 같은 피드 |
 | NuGet `Neo.CodeGen` (dotnet 도구 `neo-codegen`) | `tools/Neo.CodeGen` — 엔티티 정의 XML → DB 객체 · C# 코드 ([ENTITY_CODEGEN.md](ENTITY_CODEGEN.md)). neo-solution 의 `dotnet-tools.json` 에 같은 버전으로 들어 있다 | NuGet 과 같은 피드 |
+| 게임 클라이언트 SDK — NuGet `Neo.Client` · `Neo.Client.Realtime` (위 34개에 포함, `netstandard2.1` + `net10.0`) | .NET 앱 · Godot 4(.NET) 는 NuGet 으로 그대로 받는다. **Unity** 는 NuGet 을 직접 못 받으므로 `./scripts/pack-unity.ps1` 이 `clients/unity/com.neoletsgitit.client/Plugins` 에 DLL 을 모으고, 그 폴더를 UPM 패키지(디스크·git URL)로 넣는다 — 아직 패키지 피드로 올리지 않음 | NuGet 과 같은 피드 / Unity 는 저장소에서 직접 |
 
 모든 배포본은 **같은 버전**으로 함께 나갑니다. 받는 저장소는 `Directory.Packages.props` 의 `NeoVersion` 하나만 보면 됩니다.
 

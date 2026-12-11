@@ -1,0 +1,4 @@
+# scripts/pack-unity.ps1 이 채우는 DLL (커밋하지 않는다)
+*
+!.gitignore
+!README.md

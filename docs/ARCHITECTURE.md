@@ -61,16 +61,20 @@ Neo.net/
 │  │  ├─ Presentation/             # 화면·진입점 기반
 │  │  │  ├─ Neo.Web                # MVC/API 컨트롤러 기반, 전역 예외→ProblemDetails, JWT, Minimal API 결과, 표준 파이프라인
 │  │  │  ├─ Neo.Blazor             # Blazor 컴포넌트 기반(호출별 스코프), 서버 검증 표시, 공통 컴포넌트
+│  │  │  ├─ Neo.Realtime           # 실시간 통신(SignalR): NeoHub(프레즌스·중복 접속 정책), MessagePack, Redis 백플레인, 쿼리 JWT, IRealtimeNotifier 구현 (§5.3)
 │  │  │  ├─ Neo.App                # 앱(MAUI/WPF/WinUI): MVVM, 커맨드, 내비게이션/대화상자 추상화, 설정, 인증 세션, 로그인 ViewModel
 │  │  │  └─ Neo.Maui               # MAUI 구현: Shell 내비게이션·대화상자·소셜 로그인, {neo:T} 문구, ViewModelPage, 로그인 화면 (NuGet 묶음 밖)
 │  │  ├─ Identity/                 # 회원 기능 — 데이터·외부 연결·화면을 묶는 기능 모듈
-│  │  │  ├─ Neo.Identity.Contracts # 회원 API DTO (서버·앱 공유, 의존성 없음)
+│  │  │  ├─ Neo.Identity.Contracts # 회원 API DTO (서버·앱·게임 클라이언트 공유, 의존성 없음 — netstandard2.1;net10.0)
 │  │  │  ├─ Neo.Identity           # ASP.NET Core Identity, 쿠키+JWT 동시 인증, 회원 API, 한국어 오류
 │  │  │  └─ Neo.Identity.Blazor    # 회원 화면(로그인·가입·이메일 인증·비밀번호 재설정·2단계 인증·계정 관리)
 │  │  ├─ Config/                   # 서버 설정 기능 — model/CommonDB/Config 에서 neo-codegen 이 Generated/ 를 만든다 (docs/ENTITY_CODEGEN.md)
 │  │  │  ├─ Neo.Config.Contracts   # 설정 API DTO · 요청 · 경로 (서버·앱 공유, 의존성 없음)
 │  │  │  ├─ Neo.Config             # 저장 프로시저 기반 Repository · Service (ASP.NET 없이 워커에서도 사용)
 │  │  │  └─ Neo.Config.Web         # 설정 REST API (Minimal API) · 권한 정책
+│  │  ├─ Client/                   # 게임·앱 클라이언트 SDK — netstandard2.1(Unity·Godot) + net10.0 (§6.5)
+│  │  │  ├─ Neo.Client             # HTTP API(ApiResult·ProblemDetails→ApiError), 회원 세션(리프레시 토큰 자동 갱신), 토큰 저장소·메인 스레드 추상화
+│  │  │  └─ Neo.Client.Realtime    # Neo.Realtime 허브 연결 (SignalR 클라이언트 · 자동 재연결 · neo.kicked)
 │  │  └─ Testing/
 │  │     └─ Neo.Testing            # FakeClock, TestCurrentUser, 테스트 DI 빌더 (서비스 테스트용 패키지)
 │  │
@@ -100,7 +104,9 @@ Neo.net/
 ├─ clients/                       # ── TS 클라이언트 (npm 워크스페이스 + Turborepo + Biome) ── §6.4
 │  ├─ openapi/                     # 서비스별 API 계약(OpenAPI) — 서버 테스트가 만들고 검사한다
 │  ├─ packages/                    # @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
-│  └─ apps/                        # heroes-web(React, 서버 /app 에서 제공), heroes-mobile(Expo) …
+│  ├─ apps/                        # heroes-web(React, 서버 /app 에서 제공), heroes-mobile(Expo) …
+│  ├─ unity/com.neoletsgitit.client/ # Unity UPM 패키지: 메인 스레드 디스패처 · PlayerPrefs 토큰 저장소 · WebGL HTTP 처리기 (§6.5)
+│  └─ godot/                       # Godot 4(.NET) 어댑터: 메인 스레드 디스패처 · user:// 토큰 저장소 (§6.5)
 │
 ├─ tests/
 │  ├─ Directory.Build.props        # xunit 공통 참조, IsPackable=false
@@ -108,7 +114,8 @@ Neo.net/
 │  │  ├─ Neo.Framework.Tests       # 프레임워크 단위/통합 테스트 + 구조 규칙(FrameworkStructureTests, §1.1)
 │  │  ├─ Neo.Config.Tests          # 설정 생성 코드: dialect · 검증 · API 권한 + 실제 SQL Server CRUD (NEO_IT_SQLSERVER 있을 때)
 │  │  ├─ Neo.Identity.TestHost     # 프레임워크만으로 만든 최소 웹 앱 (회원·회원 화면·SPA 폴백·다국어) — 아래 테스트의 호스트
-│  │  ├─ Neo.Identity.Tests        # 회원(쿠키/JWT/이메일/2단계/소셜·앱 소셜)·회원 화면·SPA·다국어 + LoginViewModel ↔ 서버
+│  │  ├─ Neo.Identity.Tests        # 회원(쿠키/JWT/이메일/2단계/소셜·앱 소셜/리프레시 토큰)·회원 화면·SPA·다국어·허브 인증 + LoginViewModel ↔ 서버
+│  │  ├─ Neo.Client.Tests          # 게임 클라이언트 SDK ↔ 실제 서버(TestHost): 세션·자동 갱신·오류 매핑·실시간 허브
 │  │  └─ Neo.Integration.Tests     # 실제 서버 테스트 (SQL Server, MariaDB, PostgreSQL, MySQL, Redis, RabbitMQ, MinIO, Azurite, Mailpit) — 환경 변수 없으면 건너뜀
 │  └─ Services/                    # ── 서비스별 (tests/Services/Neo.<서비스>.Tests — new-service.ps1 이 만듦) ──
 │     ├─ Neo.Sample.Web.Tests      # Sample API/화면 통합 테스트
@@ -116,7 +123,7 @@ Neo.net/
 │
 ├─ templates/neo-service/          # dotnet new neo-service — 새 서비스 템플릿 (웹: react/blazor/none, 앱: expo/none) §11
 ├─ templates/neo-solution/         # dotnet new neo-solution — 패키지로 Neo.net 을 쓰는 새 저장소 §11.1, docs/DISTRIBUTION.md
-├─ scripts/                        # new-service.ps1(새 서비스), pack-framework.ps1·test-consumer.ps1(배포본), integration-env.(sh|ps1), e2e-smoke.sh
+├─ scripts/                        # new-service.ps1(새 서비스), pack-framework.ps1·test-consumer.ps1(배포본), pack-unity.ps1(Unity Plugins), integration-env.(sh|ps1), e2e-smoke.sh
 ├─ docker-compose.yml              # 앱 2개 + 인프라 전체 (로컬 실행·CI e2e)
 ├─ deploy/                         # 운영 서버용: docker-compose.prod.yml, Caddyfile(자동 HTTPS), deploy.sh(롤백), *.env.example
 │  └─ k8s/                         # 쿠버네티스(Kustomize): base / overlays(staging, production) / components / secrets 예시
@@ -151,6 +158,7 @@ flowchart BT
     Config[Config<br/>기능 모듈] --> Presentation
     Config --> Data
     Testing[Testing] --> Business
+    Client[Client<br/>netstandard2.1] -.->|Contracts 만| Identity
 ```
 
 | 그룹 | 역할 | 참조해도 되는 그룹 |
@@ -163,6 +171,7 @@ flowchart BT
 | **Identity** | 회원 기능 전체 (DB·외부 연결·화면을 묶는 수직 모듈) | Core, Data, Integration, Presentation |
 | **Config** | 서버 설정 기능 (엔티티 XML 에서 생성한 저장 프로시저 · Repository · API) | Core, Data, Presentation |
 | **Testing** | 서비스 테스트 도우미 | Core, Data, Business |
+| **Client** | 게임·앱 클라이언트 SDK (Unity·Godot·.NET 앱) | (자기 그룹만) + `*.Contracts` — 대상은 `netstandard2.1;net10.0`, 참조 대상도 netstandard2.1 을 포함해야 함 (테스트가 검사) |
 
 추가 규칙:
 
@@ -377,6 +386,8 @@ app.MapNeoAccountEndpoints();                                         // Web
 
 API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버·앱이 공유합니다.
 
+**리프레시 토큰** (§5.2) — 토큰 발급(`POST token`, 앱 소셜 로그인)이 액세스 토큰과 함께 리프레시 토큰을 준다. `POST token/refresh`(회전), `POST token/revoke`(로그아웃).
+
 **이메일 인증·비밀번호 재설정**
 - `Neo:Identity:RequireConfirmedEmail = true` 면 인증 전 로그인(쿠키·토큰) 거부 (`account.email_not_confirmed`, 403)
 - 메일은 `IEmailSender` 로 발송 (개발: 로그 / `Neo:Smtp` 설정 시 SMTP). 본문은 `IAccountEmailTemplates` 로 교체 가능
@@ -420,6 +431,46 @@ API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버�
 - 같은 키를 서비스 카탈로그에 넣으면 프레임워크 문구를 덮어쓸 수 있다 (예: AdventureWorks 앱의 `neo.login.subtitle`). 언어 추가: `NeoWebOptions.SupportedCultures` + `*.{문화권}.json`.
 - 프레임워크 패키지의 내장 카탈로그는 `NeoText.AddEmbedded(assembly, overwrite: false)` 로 넣는다 — 등록 순서와 상관없이 서비스 문구가 이긴다.
 - 로그와 개발자용 예외 메시지는 번역하지 않는다 (운영 로그 검색을 위해 한 언어로 유지).
+
+---
+
+## 5.2 리프레시 토큰
+
+모바일·게임 클라이언트가 액세스 토큰(`Neo:Jwt:ExpiresMinutes`, 기본 60분)이 끝날 때마다 다시 로그인하지 않게 한다.
+
+| 항목 | 동작 |
+|---|---|
+| 발급 | `POST api/account/token`(이메일·2단계 포함)과 앱 소셜 로그인이 `TokenResponse.RefreshToken` · `RefreshExpiresAtUtc` 를 함께 준다. `LoginRequest.DeviceName` 은 기기 이름으로 기록 |
+| 저장 | `NeoRefreshTokens` 테이블 — 토큰 원문은 저장하지 않고 **SHA-256 해시**만. 같은 로그인에서 이어진 토큰은 `FamilyId` 로 묶는다 |
+| 회전 | `POST api/account/token/refresh` → 새 액세스 + 새 리프레시 토큰. 이전 토큰은 폐기되고 `ReplacedByTokenId` 로 다음 토큰을 가리킨다 (조건부 UPDATE 로 원자적 — 동시에 두 번 와도 한 번만 성공) |
+| 재사용 감지 | 이미 회전된 토큰이 다시 오면 탈취로 보고 **그 로그인(family) 전체를 폐기** + 경고 로그. 원래 기기도 다음 갱신에서 끊긴다 |
+| 거부 | 만료 · 폐기 · 보안 스탬프 변경(비밀번호 변경·2단계 변경·"모든 기기 로그아웃") · 잠금(403) · 삭제된 사용자 → `account.refresh_invalid`(401, ko/en) |
+| 폐기 | `POST api/account/token/revoke` — 그 로그인의 토큰을 모두 폐기. 항상 성공(토큰 존재 여부를 알려 주지 않음) |
+| 설정 | `Neo:Jwt:RefreshTokenDays` (기본 30, 0 이면 발급하지 않음) |
+
+- 서비스 코드: `IAccountTokenService` (`RefreshTokenAsync`, `RevokeTokenAsync`, `RevokeAllTokensAsync`). 저장소는 `IRefreshTokenStore` 로 교체할 수 있다 (기본 EF).
+- `NeoIdentityDbContext` 를 쓰는 서비스는 **마이그레이션을 추가해야 한다**: `./scripts/add-migration.ps1 -Service <서비스> -Name AddRefreshTokens` (Heroes 는 4개 공급자 모두 추가됨).
+- 한계: 응답을 잃어버린 회전(네트워크가 끊겨 새 토큰을 못 받음)은 유예 시간 없이 재사용으로 처리되어 다시 로그인해야 한다. 비밀번호를 바꾸면 그 기기의 리프레시 토큰도 무효가 된다(새로 로그인).
+
+## 5.3 실시간 통신 (Neo.Realtime)
+
+```csharp
+builder.Services.AddNeoRealtime<HeroesHub>(builder.Configuration);   // SignalR + 프레즌스 + IRealtimeNotifier
+app.MapNeoHub<HeroesHub>(HeroesRealtime.HubPath);                    // 로그인 필요, ?access_token= 허용 경로로 등록
+```
+
+| 구성 | 내용 |
+|---|---|
+| `NeoHub` | 허브 기반 클래스 — `UserId`, `Presence`, `OnPresenceChangedAsync`. 프레즌스·중복 접속은 허브 필터가 처리하므로 파생 허브는 생성자 인자가 필요 없다 |
+| 중복 접속 | `Neo:Realtime:DuplicateConnections` = `Allow`(기본) / `KickPrevious` — 새 연결이 오면 이전 연결에 `neo.kicked` 를 보내고 끊는다 (게임의 "다른 기기에서 로그인") |
+| 프레즌스 | `IPresenceTracker` — 기본 메모리(인스턴스 1개), `AddNeoRedis` 가 Redis 구현으로 바꾼다 (여러 인스턴스) |
+| 서버 push | `IRealtimeNotifier` (`Neo.Infrastructure` 추상화, 기본 Null) → SignalR 구현. 비즈니스·이벤트 처리기가 SignalR 을 몰라도 사용자·그룹·전체에 보낸다 |
+| 인증 | JWT — 헤더 또는 `?access_token=`(WebSocket·브라우저). 쿼리 토큰은 `MapNeoHub` 로 등록한 경로에서만 받는다 (일반 API 는 무시). 허브 경로는 로그인 페이지로 리다이렉트하지 않고 401 |
+| 프로토콜 | JSON + MessagePack(`EnableMessagePack`, 기본 켬) — 클라이언트가 고른다. Unity IL2CPP 클라이언트는 JSON |
+| 확장 | `UseRedisBackplane`(기본 켬) — `Neo:Redis:ConnectionString` 이 있으면 Redis 백플레인으로 여러 인스턴스 사이 메시지 전달 (채널 접두사 `InstanceName`) |
+
+설정 섹션 `Neo:Realtime`: `DuplicateConnections`, `EnableMessagePack`, `UseRedisBackplane`, `EnableDetailedErrors`, `MaximumReceiveMessageSize`.
+Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroRegisteredMessage`) 를 전체에 push.
 
 ---
 
@@ -573,6 +624,56 @@ npm run dev -w @neo/heroes-mobile   # Expo — 기기·에뮬레이터는 Metro 
 - Expo 소셜 로그인: 앱 주소 `neoheroes-expo://auth` 가 `Neo:Identity:MobileRedirectUris` 에 있어야 하고, Expo Go 가 아닌 **개발 빌드**가 필요하다(Expo Go 의 `exp://` 주소는 미리 등록할 수 없다). 비밀번호 로그인은 Expo Go 에서도 된다.
 - Expo 웹 미리보기(`npm run web`)는 출처가 달라 `Neo:Web:CorsOrigins` 에 `http://localhost:8081` 을 넣어야 한다.
 - 웹의 소셜 로그인 버튼은 아직 없다 — 외부 로그인 시작이 안티포저리 폼 POST 라서, 필요하면 Blazor 로그인 화면으로 보내거나 GET 시작 엔드포인트를 추가한다.
+
+---
+
+### 6.5 게임·앱 클라이언트 SDK (Neo.Client · Neo.Client.Realtime)
+
+Unity · Godot · .NET 앱(봇·도구·부하 테스트)에서 Neo.net 서버를 부르는 C# SDK. `netstandard2.1`(엔진) + `net10.0` 를 함께 대상으로 하고, 외부 의존은 System.Text.Json(+ 실시간은 SignalR 클라이언트)뿐이다.
+
+```csharp
+var neo = new NeoClient(new NeoClientOptions
+{
+    BaseUrl = new Uri("https://api.example.com/"),
+    Language = "ko",                       // Accept-Language — 서버 오류 문구가 이 언어로 온다
+    ClientVersion = "1.4.0",               // X-Neo-Client-Version
+    TokenStore = new PlayerPrefsTokenStore(),
+    Dispatcher = UnityMainThreadDispatcher.Instance,
+});
+neo.Auth.SessionEnded += reason => ShowLogin();      // 갱신 실패(Expired) · 로그아웃(SignedOut)
+
+if (!await neo.Auth.RestoreAsync())
+{
+    var login = await neo.Auth.LoginAsync(email, password, twoFactorCode: null);
+    if (login.Error?.Code == ApiErrorCodes.TwoFactorRequired) { /* 코드 입력 */ }
+}
+
+var page = await neo.GetAsync<HeroPage>("api/heroes?page=1");                         // ApiResult<T>
+var saved = await neo.PutAsync<HeroInput, HeroDto>($"api/heroes/{id}", input, RequestOptions.WithIfMatch(hero.Version));
+if (saved.Error?.IsVersionMismatch == true) { /* 412: 다시 읽기 */ }
+var bought = await neo.PostAsync<BuyRequest, Receipt>("api/shop/buy", req, new RequestOptions { IdempotencyKey = RequestOptions.NewIdempotencyKey() });
+
+await using var hub = new NeoRealtimeConnection(neo, "/hubs/heroes");
+hub.On<HeroRegisteredMessage>("heroes.registered", m => Show(m));                      // Dispatcher 로 메인 스레드
+hub.Kicked += reason => ShowMessage("다른 기기에서 로그인했습니다.");
+var started = await hub.StartAsync();                                                   // ApiResult (401 · network_error)
+```
+
+| 구성 | 내용 |
+|---|---|
+| `ApiResult` / `ApiResult<T>` | 예외 대신 결과 — `IsSuccess`, `Value`, `Error`, `ETag`/`Version`. 서버 ProblemDetails(`code`·`detail`·`errors`·`traceId`)를 `ApiError` 로 (`Field("email")`, `IsUnauthorized`, `IsVersionMismatch`). 네트워크 오류는 `network_error`, 시간 초과는 `timeout`(Status 0). 호출자 취소만 예외 |
+| `NeoAuthSession` (`neo.Auth`) | 로그인(2단계·복구 코드)·가입·Me·로그아웃(서버 폐기)·저장 세션 복원. 만료 `RefreshBeforeExpiry`(60초) 전 또는 401 을 받으면 **한 번만** 갱신(동시 요청은 같은 갱신을 기다림) 후 재시도. 갱신이 거부되면 세션을 지우고 `SessionEnded(Expired)`, 네트워크 오류면 세션 유지 |
+| `ITokenStore` | 토큰 저장 (기본 메모리). Unity `PlayerPrefsTokenStore`, Godot `FileTokenStore` — 둘 다 암호화되지 않음(README 의 보안 한계) |
+| `IMainThreadDispatcher` | SDK 이벤트·실시간 콜백을 엔진 메인 스레드로. 기본은 바로 실행, `SynchronizationContextDispatcher` 제공 |
+| JSON | 프레임워크 DTO 는 소스 생성(`NeoClientJsonContext`) — IL2CPP·NativeAOT 안전. 게임 DTO 컨텍스트는 `JsonTypeInfoResolvers` 에 추가, `AllowReflectionSerialization = false` 로 리플렉션 금지 |
+| `NeoRealtimeConnection` | 세션 토큰 자동 사용(만료 시 갱신), 자동 재연결(`ReconnectDelays`), `On<T>`, `InvokeAsync<T>`, `StateChanged`, `Kicked`(`neo.kicked` — 재연결하지 않음) |
+
+엔진 어댑터 (**엔진에서 미검증** — 가짜 엔진 API 로 컴파일만 확인):
+
+- **Unity** `clients/unity/com.neoletsgitit.client` — UPM 패키지. `./scripts/pack-unity.ps1` 이 Plugins 에 DLL 을 모은다. WebGL 은 `UnityWebRequestHandler` 로 HTTP 만 되고 .NET SignalR 클라이언트는 동작하지 않는다 (README).
+- **Godot 4 (.NET 8)** `clients/godot` — NuGet 으로 받고 `addons/neo_client` 의 디스패처(Autoload)·토큰 저장소를 복사한다.
+
+> 왜 net10.0 도 대상인가: `Neo.Identity.Contracts` 의 `init` 속성은 netstandard2.1 판에서 폴리필 `IsExternalInit` 를, net10.0 판에서 런타임 형식을 가리킨다. netstandard2.1 판 SDK 를 net10 앱에서 쓰면 net10.0 판 Contracts 와 섞여 `MissingMethodException` 이 난다. 그래서 SDK 도 두 대상을 모두 낸다.
 
 ---
 
@@ -788,7 +889,7 @@ MAUI 앱은 템플릿에 없다 — 필요하면 Heroes 의 `Neo.Heroes.App`(Vie
 
 ### 11.1 다른 저장소에서 (패키지)
 
-Neo.net 은 NuGet `Neo.*`(31개)·npm `@neoletsgitit/client·i18n·ui·react·react-native`·템플릿 `Neo.Templates` 로 배포된다 (같은 버전, GitHub Packages).
+Neo.net 은 NuGet `Neo.*`(34개)·npm `@neoletsgitit/client·i18n·ui·react·react-native`·템플릿 `Neo.Templates` 로 배포된다 (같은 버전, GitHub Packages).
 다른 저장소는 `dotnet new neo-solution -n Acme` 로 시작하고 같은 `scripts/new-service.ps1` 로 서비스를 만든다 —
 스크립트가 `src/Framework` 가 없음을 보고 `framework=package` 로 템플릿을 실행해 `PackageReference` 와 npm 별칭(`"@neo/client": "npm:@neoletsgitit/client@^1.2.0"`)을 쓴다.
 버전은 `Directory.Packages.props` 의 `NeoVersion` 하나, 올릴 때는 `scripts/update-neo.ps1 -Version x.y.z`.
@@ -830,6 +931,9 @@ Neo.net 은 NuGet `Neo.*`(31개)·npm `@neoletsgitit/client·i18n·ui·react·re
 **배포본(패키지)**: 로컬에서 `pack-framework.ps1` 로 NuGet 28개(프레임워크 27 + 템플릿)·npm 5개를 만들고, `test-consumer.ps1` 로 `neo-solution` 저장소 + React·Expo 서비스 + Blazor 서비스를 패키지만으로 빌드(경고=오류)·테스트·TS 검사까지 통과. 패키지로 만든 Blazor 서비스는 브라우저에서 가입·로그인까지 확인. Neo.net 저장소 안(소스 참조) 생성도 그대로 통과.
 아직 확인하지 않음: 실제 GitHub Packages 업로드·다운로드(토큰 인증, 첫 `framework-v*` 태그에서 처음 실행), Docker `--secret` 빌드.
 
+**리프레시 토큰 · 실시간 · 게임 클라이언트 SDK**: 서버 리프레시 토큰(회전·저장 형식·family 폐기·기기별 폐기·비밀번호 변경·만료·잠금/삭제·동시 갱신 1회)과 허브 인증(미인증 401, 헤더/쿼리 JWT, 일반 API 는 쿼리 토큰 무시)은 `Neo.Identity.Tests`, SDK 는 `Neo.Client.Tests` 가 TestHost 에 실제로 붙여 검증 — 가입·로그인·Me·세션 복원, ProblemDetails→ApiError(401·400 필드·409·412·언어), If-Match/ETag·Idempotency-Key, 네트워크 오류·시간 초과, 만료 전 자동 갱신, 동시 401 8개에 갱신 1회, 재사용 감지 후 세션 종료, 로그아웃 폐기, 허브 연결·서버 push·Invoke·프레즌스·KickPrevious·미인증/잘못된 토큰 거부. 테스트는 SDK 의 net10.0 판으로 돈다 (netstandard2.1 판은 빌드만).
+아직 확인하지 않음: Unity·Godot 엔진 안 실행(어댑터는 가짜 엔진 API 로 컴파일만), IL2CPP·WebGL 빌드, Redis 프레즌스·백플레인(통합 테스트 없음), 여러 인스턴스에서 KickPrevious.
+
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 
 **공통 DB (`database/`)**: 로컬 PostgreSQL 17 · MySQL 8.4 · MariaDB 11.4 에 `database/scripts/verify.ps1 -Engine All` 로 DbUp 배포(migrations → programmable) + Config 스모크 테스트 통과. SQL Server `CommonDB` 는 VS MSBuild 로 dacpac 빌드까지 확인 (경고 2개: `uspPerfHealth.sql` 의 SQL71562/71502 — 시스템 DB 참조).
@@ -844,6 +948,7 @@ Neo.net 은 NuGet `Neo.*`(31개)·npm `@neoletsgitit/client·i18n·ui·react·re
 **확인하지 않은 것**: 실제 Google/카카오/네이버 왕복 로그인(개발자 콘솔의 ClientId 필요 — 테스트는 Google 리디렉션 URL 생성과 콜백 이후 로직만 검증), MAUI 앱의 기기·에뮬레이터 실행(Android `neoheroes://` 콜백 포함).
 
 **아직 포함하지 않은 것**
+- 게임 클라이언트 다음 단계: TypeScript SDK(웹·Cocos Creator — 같은 세션·자동 갱신·실시간 규칙), 게스트·Apple 로그인, CodeGen 의 C# 클라이언트 생성
 - Windows 앱 스토어(Microsoft Store, MSIX) 배포 — 현재 Windows 앱은 패키지 없이 실행(`WindowsPackageType=None`)
 - Helm 차트 (Kustomize 만 제공), GitOps(Argo CD/Flux) 구성
 - 관리형 DB·Redis·메시지 브로커 프로비저닝(Terraform 등)

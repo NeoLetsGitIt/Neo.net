@@ -1,0 +1,17 @@
+{
+  "name": "NeoLetsGitIt.Client.Unity",
+  "rootNamespace": "Neo.Client.Unity",
+  "references": [],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "Neo.Client.dll",
+    "Neo.Identity.Contracts.dll"
+  ],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
