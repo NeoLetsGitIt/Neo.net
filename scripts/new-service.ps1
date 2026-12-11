@@ -182,9 +182,10 @@ if ($useTsApi -or $TsClient) {
                 if ($LASTEXITCODE -ne 0) { throw 'TS 클라이언트 생성 실패' }
             }
             # 서비스 이름 길이에 따라 줄바꿈·import 순서가 달라지므로 생성된 TS 코드를 저장소 규칙(Biome)으로 정리한다.
-            $generated = @("packages/$lower-api", "packages/$lower-game", "apps/$lower-web", "apps/$lower-mobile") | Where-Object { Test-Path $_ }
+            # 배열로 묶는다 — 하나만 남으면 Where-Object 가 문자열을 돌려주고, 문자열 스플랫은 biome 이 디스크 전체를 훑게 만든다
+            $generated = @(@("packages/$lower-api", "packages/$lower-game", "apps/$lower-web", "apps/$lower-mobile") | Where-Object { Test-Path $_ })
             # 대상이 없으면 biome 이 저장소 전체를 고치므로 건너뛴다
-            if ($generated) { npx biome check --write @generated | Out-Null }
+            if ($generated.Count -gt 0) { npx biome check --write @generated | Out-Null }
         }
         finally { Pop-Location }
     }
