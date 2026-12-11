@@ -1,0 +1,305 @@
+import {
+  AccountRoutes,
+  type ExternalTokenProvider,
+  type RegisterRequest,
+  type TokenResponse,
+  type UserDto,
+} from "./account";
+import type { NeoClient } from "./client";
+import { ApiError, ApiErrorCodes, ApiResult } from "./errors";
+import {
+  createDeviceCredential,
+  type DeviceCredentialStore,
+  type StoredTokens,
+  storedTokensFrom,
+  type TokenStore,
+} from "./stores";
+import { clientText } from "./text";
+
+/** 세션이 끝난 이유. */
+export type SessionEndReason = "signedOut" | "expired";
+
+type Outcome =
+  | { kind: "renewed"; accessToken: string }
+  | { kind: "networkError" }
+  | { kind: "ended" };
+
+const anonymous = { anonymous: true } as const;
+
+/**
+ * 회원 세션 (JWT 액세스 토큰 + 리프레시 토큰). neo.auth 로 쓴다 — C# NeoAuthSession 과 같은 규칙:
+ * - 로그인하면 토큰을 TokenStore 에 저장하고, 다음 실행에서 restore() 로 이어간다
+ * - 액세스 토큰이 만료에 가까우면 요청 전에, 서버가 401 이면 요청 후에 리프레시한다 — 동시 요청도 갱신은 한 번(single-flight)
+ * - 리프레시가 거부되면(만료 · 폐기 · 재사용 감지) 토큰을 지우고 sessionEnded("expired") — 로그인 화면으로.
+ *   네트워크 오류로 갱신하지 못하면 세션은 유지한다 (오프라인)
+ */
+export class NeoAuthSession {
+  private tokens: StoredTokens | null = null;
+  private loaded: Promise<void> | null = null;
+  private refreshing: Promise<Outcome> | null = null;
+  private readonly signedInHandlers = new Set<(user: UserDto) => void>();
+  private readonly endedHandlers = new Set<(reason: SessionEndReason) => void>();
+  /** 지금까지 서버에 리프레시를 요청한 횟수 (진단 · 테스트용). */
+  refreshCount = 0;
+
+  constructor(
+    private readonly client: NeoClient,
+    private readonly store: TokenStore,
+    private readonly devices: DeviceCredentialStore,
+  ) {}
+
+  /** 로그인했거나 복원한 사용자 (토큰 발급 시점의 정보 — 최신은 me()). */
+  get user(): UserDto | undefined {
+    return this.tokens?.user ?? undefined;
+  }
+
+  get isSignedIn(): boolean {
+    return this.tokens !== null;
+  }
+
+  /** 로그인 성공. 해제 함수를 돌려준다. */
+  onSignedIn(handler: (user: UserDto) => void): () => void {
+    this.signedInHandlers.add(handler);
+    return () => this.signedInHandlers.delete(handler);
+  }
+
+  /** 세션이 끝났다 — 로그아웃("signedOut") 또는 갱신 거부("expired"). 해제 함수를 돌려준다. */
+  onSessionEnded(handler: (reason: SessionEndReason) => void): () => void {
+    this.endedHandlers.add(handler);
+    return () => this.endedHandlers.delete(handler);
+  }
+
+  /** 저장소의 토큰으로 세션을 이어간다. 액세스 토큰이 만료됐으면 갱신을 시도한다. 로그인 상태면 true. */
+  async restore(): Promise<boolean> {
+    await this.ensureLoaded();
+    if (!this.tokens) return false;
+    await this.getAccessToken();
+    return this.isSignedIn;
+  }
+
+  /** 이메일 · 비밀번호 로그인. 2단계 인증 계정은 "account.two_factor_required" 가 오면 코드를 받아 다시 부른다. */
+  async login(
+    email: string,
+    password: string,
+    options: { twoFactorCode?: string; recoveryCode?: string } = {},
+  ): Promise<ApiResult<TokenResponse>> {
+    const result = await this.client.post<TokenResponse>(
+      AccountRoutes.token,
+      { email, password, ...options, deviceName: this.client.options.deviceName },
+      anonymous,
+    );
+    if (result.isSuccess) await this.signIn(result.value);
+    return result;
+  }
+
+  /**
+   * 게스트(기기) 로그인. 기기 자격 증명이 없으면 만들어 **먼저 저장한 뒤** 보낸다 (응답을 잃어도 같은 계정으로 다시 들어온다).
+   * 서버가 게스트를 끄면 404(account.guest_disabled), 이 기기가 이미 승격됐으면 409(account.guest_upgraded — 자격 증명을 지운다).
+   */
+  async loginAsGuest(): Promise<ApiResult<TokenResponse>> {
+    let credential = await this.devices.load();
+    if (!credential) {
+      credential = createDeviceCredential(this.client.randomBytes);
+      await this.devices.save(credential);
+    }
+    const result = await this.client.post<TokenResponse>(
+      AccountRoutes.guest,
+      { ...credential, deviceName: this.client.options.deviceName },
+      anonymous,
+    );
+    if (result.isSuccess) await this.signIn(result.value);
+    else if (result.error.code === ApiErrorCodes.guestUpgraded) await this.devices.clear();
+    return result;
+  }
+
+  /**
+   * 로그인한 게스트를 이메일 · 비밀번호 계정으로 승격한다 (같은 사용자 ID — 진행 데이터 유지). 새 토큰으로 바꾸고 기기 자격 증명을 지운다.
+   * 서버가 이메일 인증을 요구하면 403(account.email_not_confirmed) — 승격은 됐고 세션은 끝난다. 인증 후 이메일로 로그인한다.
+   */
+  async upgradeGuest(
+    email: string,
+    password: string,
+    displayName?: string,
+  ): Promise<ApiResult<TokenResponse>> {
+    await this.ensureLoaded();
+    if (!this.tokens) return this.notSignedIn();
+    const result = await this.client.post<TokenResponse>(AccountRoutes.guestUpgrade, {
+      email,
+      password,
+      displayName,
+      deviceName: this.client.options.deviceName,
+    });
+    if (result.isSuccess) {
+      await this.devices.clear();
+      await this.signIn(result.value);
+    } else if (result.error.code === ApiErrorCodes.emailNotConfirmed) {
+      await this.devices.clear();
+      await this.end("signedOut");
+    }
+    return result;
+  }
+
+  /**
+   * 네이티브 로그인(Sign in with Apple · Google Sign-In)의 ID 토큰으로 로그인 (처음이면 가입).
+   * nonce 는 로그인 요청에 넣은 원문. 2단계 인증 계정이면 "account.two_factor_required" — 코드를 받아 다시 부른다.
+   */
+  async loginWithIdToken(
+    provider: ExternalTokenProvider,
+    idToken: string,
+    options: {
+      nonce?: string;
+      displayName?: string;
+      twoFactorCode?: string;
+      recoveryCode?: string;
+    } = {},
+  ): Promise<ApiResult<TokenResponse>> {
+    const result = await this.client.post<TokenResponse>(
+      AccountRoutes.externalToken,
+      { provider, idToken, ...options, deviceName: this.client.options.deviceName },
+      anonymous,
+    );
+    if (result.isSuccess) await this.signIn(result.value);
+    return result;
+  }
+
+  /** 로그인한 계정에 Apple · Google 로그인을 연결한다. 게스트면 승격된다 (새 토큰으로 바꾸고 기기 자격 증명을 지운다). */
+  async linkIdToken(
+    provider: ExternalTokenProvider,
+    idToken: string,
+    options: { nonce?: string } = {},
+  ): Promise<ApiResult<TokenResponse>> {
+    await this.ensureLoaded();
+    if (!this.tokens) return this.notSignedIn();
+    const result = await this.client.post<TokenResponse>(AccountRoutes.externalTokenLink, {
+      provider,
+      idToken,
+      ...options,
+      deviceName: this.client.options.deviceName,
+    });
+    if (result.isSuccess) {
+      if (!result.value.user.isGuest) await this.devices.clear();
+      await this.signIn(result.value);
+    }
+    return result;
+  }
+
+  /** 가입 (로그인하지 않는다 — 이어서 login). */
+  register(request: RegisterRequest): Promise<ApiResult<UserDto>> {
+    return this.client.post<UserDto>(AccountRoutes.register, request, anonymous);
+  }
+
+  /** 내 정보 (서버의 최신 값). 저장된 사용자 정보도 바꾼다. */
+  async me(): Promise<ApiResult<UserDto>> {
+    await this.ensureLoaded();
+    if (!this.tokens) return this.notSignedIn();
+    const result = await this.client.get<UserDto>(AccountRoutes.me);
+    if (result.isSuccess && this.tokens) {
+      this.tokens = { ...this.tokens, user: result.value };
+      await this.store.save(this.tokens);
+    }
+    return result;
+  }
+
+  /** 로그아웃: 서버의 리프레시 토큰을 폐기(이 기기)하고 저장소를 비운다. 서버에 닿지 못해도 이 기기에서는 로그아웃된다. */
+  async logout(): Promise<void> {
+    await this.ensureLoaded();
+    const refreshToken = this.tokens?.refreshToken;
+    if (refreshToken)
+      await this.client.post(AccountRoutes.tokenRevoke, { refreshToken }, anonymous);
+    await this.end("signedOut");
+  }
+
+  /** 요청에 붙일 액세스 토큰. 만료가 가까우면 먼저 갱신한다. 로그인하지 않았거나 세션이 끝났으면 null. 실시간 연결도 이것을 쓴다. */
+  async getAccessToken(): Promise<string | null> {
+    await this.ensureLoaded();
+    const tokens = this.tokens;
+    if (!tokens) return null;
+    if (
+      tokens.accessExpiresAt - this.client.now() > this.client.options.refreshBeforeExpiryMs ||
+      !tokens.refreshToken
+    ) {
+      return tokens.accessToken;
+    }
+    const outcome = await this.refresh(tokens.accessToken);
+    if (outcome.kind === "renewed") return outcome.accessToken;
+    return outcome.kind === "networkError" ? tokens.accessToken : null;
+  }
+
+  /** 401 을 받은 뒤: 그사이 다른 요청이 이미 갱신했으면 새 토큰, 아니면 한 번 갱신해서 돌려준다. 갱신할 수 없으면 null. */
+  async renewAfterUnauthorized(rejectedToken: string): Promise<string | null> {
+    const tokens = this.tokens;
+    if (!tokens) return null;
+    if (tokens.accessToken !== rejectedToken) return tokens.accessToken;
+    if (!tokens.refreshToken) {
+      await this.end("expired");
+      return null;
+    }
+    const outcome = await this.refresh(rejectedToken);
+    return outcome.kind === "renewed" ? outcome.accessToken : null;
+  }
+
+  /** 같은 토큰을 바탕으로 한 갱신은 하나만 돌린다 — 동시에 부른 쪽은 같은 Promise 를 기다린다. */
+  private refresh(basedOnAccessToken: string): Promise<Outcome> {
+    if (this.refreshing) return this.refreshing;
+    if (!this.tokens) return Promise.resolve({ kind: "ended" });
+    if (this.tokens.accessToken !== basedOnAccessToken) {
+      return Promise.resolve({ kind: "renewed", accessToken: this.tokens.accessToken });
+    }
+    this.refreshing = this.refreshCore().finally(() => {
+      this.refreshing = null;
+    });
+    return this.refreshing;
+  }
+
+  private async refreshCore(): Promise<Outcome> {
+    const refreshToken = this.tokens?.refreshToken;
+    if (!refreshToken) return { kind: "ended" };
+    this.refreshCount++;
+    const result = await this.client.post<TokenResponse>(
+      AccountRoutes.tokenRefresh,
+      { refreshToken },
+      anonymous,
+    );
+    if (result.isSuccess) {
+      this.tokens = storedTokensFrom(result.value);
+      await this.store.save(this.tokens);
+      return { kind: "renewed", accessToken: this.tokens.accessToken };
+    }
+    if (result.error.isNetworkError) return { kind: "networkError" };
+    await this.end("expired");
+    return { kind: "ended" };
+  }
+
+  private async signIn(response: TokenResponse): Promise<void> {
+    this.tokens = storedTokensFrom(response);
+    this.loaded = Promise.resolve();
+    await this.store.save(this.tokens);
+    for (const handler of [...this.signedInHandlers]) handler(response.user);
+  }
+
+  private async end(reason: SessionEndReason): Promise<void> {
+    const hadSession = this.tokens !== null;
+    this.tokens = null;
+    this.loaded = Promise.resolve();
+    await this.store.clear();
+    if (hadSession || reason === "signedOut")
+      for (const handler of [...this.endedHandlers]) handler(reason);
+  }
+
+  private ensureLoaded(): Promise<void> {
+    this.loaded ??= (async () => {
+      const tokens = await this.store.load();
+      this.tokens = tokens?.accessToken ? tokens : null;
+    })().catch((error: unknown) => {
+      this.loaded = null; // 저장소 오류 — 다음 호출에서 다시 읽는다
+      throw error;
+    });
+    return this.loaded;
+  }
+
+  private notSignedIn<T>(): ApiResult<T> {
+    return ApiResult.failure(
+      new ApiError(ApiErrorCodes.notSignedIn, clientText.notSignedIn(this.client.language), 0),
+    );
+  }
+}

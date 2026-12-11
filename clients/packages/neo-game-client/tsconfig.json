@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // DOM 은 fetch · XMLHttpRequest · AbortController 형식 때문에 — 실행 시 없으면 주입한 전송 계층을 쓴다 (Cocos 네이티브 · Node)
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": ["src"]
+}

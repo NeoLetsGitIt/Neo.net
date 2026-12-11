@@ -1,0 +1,363 @@
+import { describe, expect, it } from "vitest";
+import {
+  ApiException,
+  createNeoMutator,
+  MemoryDeviceCredentialStore,
+  MemoryTokenStore,
+  NeoClient,
+  NeoQuery,
+  type NeoTransport,
+  StorageDeviceCredentialStore,
+  StorageTokenStore,
+  type TransportRequest,
+  TransportTimeoutError,
+} from "./index";
+
+type Handler = (
+  request: TransportRequest,
+) => { status: number; body?: unknown; headers?: Record<string, string> } | Promise<never>;
+
+/** 가짜 서버: 경로별 처리기, 보낸 요청 기록. */
+function fakeServer(handler: Handler) {
+  const requests: TransportRequest[] = [];
+  const transport: NeoTransport = async (request) => {
+    requests.push(request);
+    await Promise.resolve();
+    const reply = await handler(request);
+    const headers = Object.fromEntries(
+      Object.entries(reply.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]),
+    );
+    return {
+      status: reply.status,
+      header: (name) => headers[name.toLowerCase()] ?? null,
+      body:
+        reply.body === undefined
+          ? ""
+          : typeof reply.body === "string"
+            ? reply.body
+            : JSON.stringify(reply.body),
+    };
+  };
+  return { transport, requests };
+}
+
+const path = (r: TransportRequest) => new URL(r.url).pathname;
+const bodyOf = (r?: TransportRequest): unknown => JSON.parse(r?.body ?? "null");
+const user = { id: "u1", email: "a@neo.test", roles: [] };
+const clock = Date.parse("2026-12-01T00:00:00Z");
+const token = (name: string, minutes = 60) => ({
+  accessToken: name,
+  expiresAtUtc: new Date(clock + minutes * 60_000).toISOString().replace("Z", ""), // 서버 DateTime 처럼 시간대 없이도 UTC 로 읽는다
+  refreshToken: `refresh-${name}`,
+  user,
+});
+
+function client(handler: Handler, extra: Partial<ConstructorParameters<typeof NeoClient>[0]> = {}) {
+  const server = fakeServer(handler);
+  const neo = new NeoClient({
+    baseUrl: "https://api.test/",
+    language: "en",
+    clientVersion: "1.0 (test)",
+    transport: server.transport,
+    now: () => clock,
+    ...extra,
+  });
+  return { neo, ...server };
+}
+
+describe("NeoClient", () => {
+  it("maps ProblemDetails to ApiError with field errors and trace id", async () => {
+    const { neo, requests } = client(() => ({
+      status: 400,
+      body: {
+        title: "검증",
+        detail: "Title is required.",
+        code: "validation",
+        traceId: "t-1",
+        errors: { Title: ["Title is required."] },
+      },
+    }));
+    const result = await neo.post<{ id: number }>("api/notes", { title: "" });
+
+    expect(result.isFailure).toBe(true);
+    expect(result.error?.code).toBe("validation");
+    expect(result.error?.field("title")).toBe("Title is required.");
+    expect(result.error?.traceId).toBe("t-1");
+    expect(requests[0]?.headers["Accept-Language"]).toBe("en");
+    expect(requests[0]?.headers["X-Neo-Client-Version"]).toBe("1.0 (test)");
+    expect(requests[0]?.url).toBe("https://api.test/api/notes");
+  });
+
+  it("returns network_error and timeout as results, and rethrows caller aborts", async () => {
+    const down = client(() => Promise.reject(new TypeError("fetch failed")));
+    const offline = await down.neo.get("api/x");
+    expect(offline.error?.code).toBe("network_error");
+    expect(offline.error?.isNetworkError).toBe(true);
+
+    const slow = client(() => Promise.reject(new TransportTimeoutError()));
+    expect((await slow.neo.get("api/x")).error?.code).toBe("timeout");
+
+    const controller = new AbortController();
+    controller.abort();
+    const aborted = client(() => {
+      const error = new Error("aborted");
+      error.name = "AbortError";
+      return Promise.reject(error);
+    });
+    await expect(aborted.neo.get("api/x", { signal: controller.signal })).rejects.toThrow(
+      "aborted",
+    );
+  });
+
+  it("sends If-Match and Idempotency-Key, reads ETag version, maps 412", async () => {
+    const { neo, requests } = client((r) =>
+      r.headers["If-Match"] === '"7"'
+        ? { status: 200, body: { id: 1 }, headers: { ETag: '"8"' } }
+        : { status: 412 },
+    );
+    const ok = await neo.put<{ id: number }>(
+      "api/notes/1",
+      { title: "a" },
+      { ifMatch: 7, idempotencyKey: "k-1" },
+    );
+    expect(ok.isSuccess && ok.version).toBe(8);
+    expect(requests[0]?.headers["Idempotency-Key"]).toBe("k-1");
+
+    const stale = await neo.put("api/notes/1", { title: "b" }, { ifMatch: 6 });
+    expect(stale.error?.isVersionMismatch).toBe(true);
+    expect(stale.error?.code).toBe("version_mismatch");
+  });
+
+  it("builds queries like the server expects", () => {
+    const query = new NeoQuery()
+      .add("q", "a b")
+      .add("isDone", false)
+      .add("missing", undefined)
+      .addEach("difficulty", [1, 2])
+      .add("dueTimeFrom", new Date(Date.UTC(2026, 11, 1)));
+    expect(query.appendTo("api/quests")).toBe(
+      "api/quests?q=a%20b&isDone=false&difficulty=1&difficulty=2&dueTimeFrom=2026-12-01T00%3A00%3A00.000Z",
+    );
+  });
+});
+
+describe("NeoAuthSession", () => {
+  it("refreshes once for concurrent 401s and retries every request", async () => {
+    let current = "a1";
+    const { neo, requests } = client((r) => {
+      if (path(r) === "/api/account/token") return { status: 200, body: token("a1") };
+      if (path(r) === "/api/account/token/refresh") {
+        current = "a2";
+        return { status: 200, body: token("a2") };
+      }
+      return r.headers.Authorization === `Bearer ${current}`
+        ? { status: 200, body: { ok: true } }
+        : { status: 401 };
+    });
+    await neo.auth.login("a@neo.test", "pw");
+    current = "server-rotated"; // 서버가 a1 을 더 받지 않는다 → 401
+    const pending = [neo.get("api/a"), neo.get("api/b"), neo.get("api/c")];
+    current = "a2";
+    const results = await Promise.all(pending);
+
+    expect(results.every((r) => r.isSuccess)).toBe(true);
+    expect(neo.auth.refreshCount).toBe(1);
+    expect(requests.filter((r) => path(r) === "/api/account/token/refresh")).toHaveLength(1);
+  });
+
+  it("refreshes before expiry (60s) instead of waiting for a 401", async () => {
+    const { neo, requests } = client((r) =>
+      path(r) === "/api/account/token"
+        ? { status: 200, body: token("a1", 0.5) } // 30초 남음
+        : path(r) === "/api/account/token/refresh"
+          ? { status: 200, body: token("a2") }
+          : { status: 200, body: {} },
+    );
+    await neo.auth.login("a@neo.test", "pw");
+    await neo.get("api/x");
+
+    expect(neo.auth.refreshCount).toBe(1);
+    expect(requests.at(-1)?.headers.Authorization).toBe("Bearer a2");
+  });
+
+  it("ends the session when the refresh token is rejected, keeps it on network errors", async () => {
+    let refresh: "reject" | "offline" = "offline";
+    const store = new MemoryTokenStore();
+    const { neo } = client(
+      (r) => {
+        if (path(r) === "/api/account/token") return { status: 200, body: token("a1") };
+        if (path(r) === "/api/account/token/refresh") {
+          return refresh === "offline"
+            ? Promise.reject(new TypeError("offline"))
+            : { status: 401, body: { code: "account.refresh_invalid", detail: "expired" } };
+        }
+        return { status: 401 };
+      },
+      { tokenStore: store },
+    );
+    const ended: string[] = [];
+    neo.auth.onSessionEnded((reason) => ended.push(reason));
+    await neo.auth.login("a@neo.test", "pw");
+
+    await neo.get("api/x");
+    expect(neo.auth.isSignedIn).toBe(true);
+    expect(ended).toEqual([]);
+
+    refresh = "reject";
+    const result = await neo.get("api/x");
+    expect(result.error?.isUnauthorized).toBe(true);
+    expect(neo.auth.isSignedIn).toBe(false);
+    expect(ended).toEqual(["expired"]);
+    expect(store.load()).toBeNull();
+  });
+
+  it("restores a saved session and logs out with revoke", async () => {
+    const storage = new Map<string, string>();
+    const local = {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => void storage.set(k, v),
+      removeItem: (k: string) => void storage.delete(k),
+    };
+    const first = client(
+      (r) =>
+        path(r) === "/api/account/token" ? { status: 200, body: token("a1") } : { status: 204 },
+      {
+        tokenStore: new StorageTokenStore(local),
+      },
+    );
+    await first.neo.auth.login("a@neo.test", "pw");
+
+    const second = client(() => ({ status: 204 }), { tokenStore: new StorageTokenStore(local) });
+    expect(await second.neo.auth.restore()).toBe(true);
+    expect(second.neo.auth.user?.email).toBe("a@neo.test");
+
+    await second.neo.auth.logout();
+    expect(second.requests[0]?.url).toBe("https://api.test/api/account/token/revoke");
+    expect(bodyOf(second.requests[0])).toEqual({ refreshToken: "refresh-a1" });
+    expect(storage.has("neo.tokens")).toBe(false);
+  });
+
+  it("creates the guest credential before sending and reuses it", async () => {
+    const devices = new MemoryDeviceCredentialStore();
+    const seen: unknown[] = [];
+    const { neo } = client(
+      (r) => {
+        seen.push({ body: bodyOf(r), storedAtSend: devices.load() });
+        return {
+          status: 200,
+          body: { ...token("g1"), user: { ...user, email: "", isGuest: true } },
+        };
+      },
+      { deviceCredentialStore: devices },
+    );
+    await neo.auth.loginAsGuest();
+    await neo.auth.loginAsGuest();
+
+    const [a, b] = seen as {
+      body: { deviceId: string; deviceSecret: string };
+      storedAtSend: unknown;
+    }[];
+    expect(a?.body.deviceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(a?.body.deviceSecret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(a?.storedAtSend).toEqual({
+      deviceId: a?.body.deviceId,
+      deviceSecret: a?.body.deviceSecret,
+    });
+    expect(b?.body).toEqual(a?.body);
+    expect(neo.auth.user?.isGuest).toBe(true);
+  });
+
+  it("clears the guest credential on upgrade and when the device was already upgraded", async () => {
+    const storage = new Map<string, string>();
+    const local = {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => void storage.set(k, v),
+      removeItem: (k: string) => void storage.delete(k),
+    };
+    const devices = new StorageDeviceCredentialStore(local);
+    let upgraded = false;
+    const { neo } = client(
+      (r) => {
+        if (path(r) === "/api/account/guest") {
+          return upgraded
+            ? { status: 409, body: { code: "account.guest_upgraded", detail: "upgraded" } }
+            : { status: 200, body: token("g1") };
+        }
+        if (path(r) === "/api/account/guest/upgrade") return { status: 200, body: token("u1") };
+        return { status: 404 };
+      },
+      { deviceCredentialStore: devices },
+    );
+    await neo.auth.loginAsGuest();
+    expect(storage.has("neo.device")).toBe(true);
+    expect((await neo.auth.upgradeGuest("a@neo.test", "Passw0rd!")).isSuccess).toBe(true);
+    expect(storage.has("neo.device")).toBe(false);
+
+    await neo.auth.logout();
+    devices.save({ deviceId: "d".repeat(32), deviceSecret: "s".repeat(43) });
+    upgraded = true;
+    expect((await neo.auth.loginAsGuest()).error?.code).toBe("account.guest_upgraded");
+    expect(storage.has("neo.device")).toBe(false);
+  });
+
+  it("logs in with an Apple ID token anonymously and links with the session token", async () => {
+    const { neo, requests } = client((r) => ({
+      status: 200,
+      body: token(path(r).endsWith("link") ? "linked" : "apple"),
+    }));
+    await neo.auth.loginWithIdToken("Apple", "id-token", { nonce: "n-1", displayName: "Neo" });
+    await neo.auth.linkIdToken("Google", "google-id-token");
+
+    expect(requests[0]?.headers.Authorization).toBeUndefined();
+    expect(bodyOf(requests[0])).toMatchObject({
+      provider: "Apple",
+      idToken: "id-token",
+      nonce: "n-1",
+      displayName: "Neo",
+    });
+    expect(requests[1]?.headers.Authorization).toBe("Bearer apple");
+  });
+
+  it("returns not_signed_in without sending when there is no session", async () => {
+    const { neo, requests } = client(() => ({ status: 200 }));
+    expect((await neo.auth.me()).error?.code).toBe("not_signed_in");
+    expect(requests).toHaveLength(0);
+  });
+});
+
+describe("generated-code bridges", () => {
+  it("createNeoMutator throws ApiException and passes headers through the session", async () => {
+    const { neo, requests } = client((r) =>
+      path(r) === "/api/account/token"
+        ? { status: 200, body: token("a1") }
+        : { status: 409, body: { code: "conflict", detail: "dup" } },
+    );
+    await neo.auth.login("a@neo.test", "pw");
+    const mutator = createNeoMutator(neo);
+    const error = await mutator("/api/notes", {
+      method: "POST",
+      body: JSON.stringify({ a: 1 }),
+      headers: { "If-Match": '"3"' },
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiException);
+    expect((error as ApiException).status).toBe(409);
+    expect(requests.at(-1)?.headers["if-match"]).toBe('"3"');
+    expect(requests.at(-1)?.headers.Authorization).toBe("Bearer a1");
+  });
+
+  it("neo.fetch returns a Response for @neo/client (orval hooks) with the session token", async () => {
+    const { neo, requests } = client((r) =>
+      path(r) === "/api/account/token"
+        ? { status: 200, body: token("a1") }
+        : { status: 200, body: { id: 5 }, headers: { ETag: '"2"' } },
+    );
+    await neo.auth.login("a@neo.test", "pw");
+    const response = await neo.fetch("/api/notes/5", { headers: { "Accept-Language": "ko" } });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("ETag")).toBe('"2"');
+    expect(await response.json()).toEqual({ id: 5 });
+    expect(requests.at(-1)?.headers.Authorization).toBe("Bearer a1");
+  });
+});
