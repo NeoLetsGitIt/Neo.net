@@ -34,6 +34,7 @@
             "src\\Framework\\Integration\\Neo.Observability\\Neo.Observability.csproj",
             "src\\Framework\\Presentation\\Neo.App\\Neo.App.csproj",
             "src\\Framework\\Presentation\\Neo.Blazor\\Neo.Blazor.csproj",
+            "src\\Framework\\Presentation\\Neo.Realtime\\Neo.Realtime.csproj",
             "src\\Framework\\Presentation\\Neo.Web\\Neo.Web.csproj",
             "src\\Framework\\Testing\\Neo.Testing\\Neo.Testing.csproj",
             "src\\Services\\AdventureWorks\\Neo.AdventureWorks.App\\Neo.AdventureWorks.App.csproj",

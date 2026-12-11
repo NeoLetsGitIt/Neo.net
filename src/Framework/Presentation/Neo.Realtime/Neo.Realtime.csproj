@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net 실시간 통신: ASP.NET Core SignalR 허브 기반(NeoHub), JWT(access_token 쿼리) 인증, 프레즌스·중복 접속 정책, IRealtimeNotifier SignalR 구현, MessagePack, Redis 백플레인</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Web\Neo.Web.csproj" />
+    <ProjectReference Include="..\..\Integration\Neo.Infrastructure\Neo.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
+  </ItemGroup>
+
+</Project>

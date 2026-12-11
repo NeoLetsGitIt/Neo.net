@@ -417,7 +417,9 @@ public static class IdentityExtensions
     {
         var options = context.RequestServices.GetService<NeoWebOptions>();
         var apiPrefix = options?.ApiPathPrefix ?? "/api";
-        if (context.Request.Path.StartsWithSegments(apiPrefix, StringComparison.OrdinalIgnoreCase))
+        // API 와 실시간 허브(MapNeoHub 가 등록한 경로)는 로그인 화면으로 보내지 않고 상태 코드만
+        if (context.Request.Path.StartsWithSegments(apiPrefix, StringComparison.OrdinalIgnoreCase)
+            || context.RequestServices.GetService<JwtQueryTokenPaths>()?.Matches(context.Request.Path) == true)
         {
             context.Response.StatusCode = apiStatus;
             return Task.CompletedTask;

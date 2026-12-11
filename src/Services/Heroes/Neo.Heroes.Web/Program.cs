@@ -2,10 +2,13 @@ using Neo.Heroes.Application;
 using Neo.Heroes.Infrastructure;
 using Neo.Heroes.Web.Api;
 using Neo.Heroes.Web.Components;
+using Neo.Heroes.Web.Realtime;
+using Neo.Heroes.Contracts;
 using Neo.Data;
 using Neo.Identity;
 using Neo.Identity.Blazor;
 using Neo.Observability;
+using Neo.Realtime;
 using Neo.Web;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -22,6 +25,9 @@ builder.Services.AddNeoAccountPages();   // 회원 화면 (Neo.Identity.Blazor)
 // 3) 서비스 계층
 builder.Services.AddHeroesApplication();
 builder.Services.AddHeroesInfrastructure(builder.Configuration);
+
+// 4) 실시간 (SignalR): 게임·앱 클라이언트에 push. IRealtimeNotifier → HeroesHub, Neo:Redis 가 있으면 Redis 백플레인
+builder.Services.AddNeoRealtime<HeroesHub>(builder.Configuration);
 
 var app = builder.Build();
 
@@ -41,6 +47,7 @@ app.UseNeoWeb();
 
 app.MapNeoAccountEndpoints();   // /api/account/*, /account/logout
 app.MapHeroesApi();             // /api/heroes (MAUI 앱 등 외부 클라이언트용)
+app.MapNeoHub<HeroesHub>(HeroesRealtime.HubPath);   // /hubs/heroes — 실시간 알림 (로그인 필요)
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().AddNeoAccountPages();
 app.MapNeoSpa("app");           // /app/* — React 화면 (clients/apps/heroes-web 빌드 결과, 선택)
 

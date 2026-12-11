@@ -19,6 +19,8 @@
     <PackageVersion Include="Neo.App" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Blazor" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Business" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Client" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Client.Realtime" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Config" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Config.Contracts" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Config.Web" Version="$(NeoVersion)" />
@@ -43,6 +45,7 @@
     <PackageVersion Include="Neo.Infrastructure.Smtp" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Network" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Observability" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Realtime" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Security" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Testing" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Utilities" Version="$(NeoVersion)" />

@@ -6,6 +6,7 @@ using Neo.Infrastructure.Caching;
 using Neo.Infrastructure.Locking;
 using Neo.Infrastructure.Messaging;
 using Neo.Infrastructure.Notifications;
+using Neo.Infrastructure.Realtime;
 
 namespace Neo.Infrastructure;
 
@@ -24,7 +25,7 @@ public sealed class IntegrationEventTypeRegistry
 public static class InfrastructureServiceCollectionExtensions
 {
     /// <summary>
-    /// 기본 인프라를 등록한다: 메모리 캐시, 프로세스 내 잠금, 프로세스 내 이벤트 버스, 개발용 알림 발송기.
+    /// 기본 인프라를 등록한다: 메모리 캐시, 프로세스 내 잠금, 프로세스 내 이벤트 버스, 개발용 알림 발송기, 실시간 알림(보내지 않음)·프레즌스(메모리).
     /// 어셈블리에서 IIntegrationEventHandler&lt;T&gt; 를 찾아 등록한다.
     /// 실제 구현은 AddNeoRedis / AddNeoRabbitMq / AddNeoSmtpEmail 로 교체한다 (호출 순서 무관).
     /// </summary>
@@ -43,6 +44,10 @@ public static class InfrastructureServiceCollectionExtensions
         services.TryAddSingleton<LoggingNotificationSender>();
         services.TryAddSingleton<IEmailSender>(sp => sp.GetRequiredService<LoggingNotificationSender>());
         services.TryAddSingleton<ISmsSender>(sp => sp.GetRequiredService<LoggingNotificationSender>());
+
+        // 실시간 통신: Neo.Realtime(AddNeoRealtime) 이 SignalR 로, AddNeoRedis 가 프레즌스를 Redis 로 바꾼다
+        services.TryAddSingleton<IRealtimeNotifier, NullRealtimeNotifier>();
+        services.TryAddSingleton<IPresenceTracker, InMemoryPresenceTracker>();
 
         services.AddNeoIntegrationEventHandlers(handlerAssemblies);
         return services;
