@@ -124,7 +124,7 @@ public interface IAccountTokenService
     Task<int> RevokeAllTokensAsync(string userId, CancellationToken cancellationToken = default);
 }
 
-public sealed class AccountService<TUser> : IAccountService, IAccountTokenService where TUser : NeoUser, new()
+public sealed partial class AccountService<TUser> : IAccountService, IAccountTokenService, IAccountAppLoginService where TUser : NeoUser, new()
 {
     private const int RecoveryCodeCount = 10;
 
@@ -670,7 +670,7 @@ public sealed class AccountService<TUser> : IAccountService, IAccountTokenServic
         }
 
         if (await _users.IsLockedOutAsync(user).ConfigureAwait(false)) return Result.Failure<TokenResponse>(AccountErrors.LockedOut());
-        if (_options.RequireConfirmedEmail && !user.EmailConfirmed) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
+        if (MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
 
         // 비밀번호 변경·재설정, 2단계 인증 변경, 소셜 연결 해제 등으로 보안 스탬프가 바뀌면 그 전에 받은 리프레시 토큰은 모두 무효
         if (!string.Equals(current.SecurityStamp, await _users.GetSecurityStampAsync(user).ConfigureAwait(false), StringComparison.Ordinal))
@@ -761,7 +761,7 @@ public sealed class AccountService<TUser> : IAccountService, IAccountTokenServic
     private async Task<UserDto> ToDtoAsync(TUser user)
     {
         var roles = await _users.GetRolesAsync(user).ConfigureAwait(false);
-        return new UserDto(user.Id, user.Email ?? string.Empty, user.DisplayName, roles.ToList(), user.EmailConfirmed);
+        return new UserDto(user.Id, user.Email ?? string.Empty, user.DisplayName, roles.ToList(), user.EmailConfirmed) { IsGuest = await IsGuestAsync(user).ConfigureAwait(false) };
     }
 
     private static Error? ToError(SignInResult result, bool ignoreFailure = false)

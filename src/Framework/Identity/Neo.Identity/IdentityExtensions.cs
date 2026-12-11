@@ -45,9 +45,18 @@ public sealed class NeoIdentityOptions
 
     /// <summary>
     /// 이메일을 검증된 것으로 믿을 외부 로그인 제공자 (스킴 이름). 여기에 있는 제공자로 가입하면 EmailConfirmed=true.
-    /// Google 은 검증된 주소만 제공한다. 카카오/네이버는 계정 설정에 따라 달라 기본으로 믿지 않는다.
+    /// Google 은 검증된 주소만 제공한다. Apple(네이티브 ID 토큰)은 email_verified 가 true 일 때만. 카카오/네이버는 계정 설정에 따라 달라 기본으로 믿지 않는다.
     /// </summary>
-    public string[] TrustedExternalEmailProviders { get; set; } = { "Google" };
+    public string[] TrustedExternalEmailProviders { get; set; } = { "Google", "Apple" };
+
+    /// <summary>게스트(기기) 로그인 (Neo:Identity:Guest). 기본은 꺼짐.</summary>
+    public GuestLoginOptions Guest { get; set; } = new();
+
+    /// <summary>
+    /// 인증 없이 계정을 만들 수 있는 앱 로그인 엔드포인트(guest · external-token)에 붙일 ASP.NET Core 레이트 리밋 정책 이름.
+    /// 정책은 서비스가 AddRateLimiter 로 등록하고 UseRateLimiter 를 켠다. 비우면 붙이지 않는다.
+    /// </summary>
+    public string? AppLoginRateLimitPolicy { get; set; }
 
     /// <summary>로그인 연속 실패 허용 횟수 (초과 시 잠금).</summary>
     public int MaxFailedAccessAttempts { get; set; } = 5;
@@ -155,6 +164,18 @@ public static class IdentityExtensions
         services.TryAddScoped<AccountService<TUser>>();
         services.TryAddScoped<IAccountService>(sp => sp.GetRequiredService<AccountService<TUser>>());
         services.TryAddScoped<IAccountTokenService>(sp => sp.GetRequiredService<AccountService<TUser>>());
+        services.TryAddScoped<IAccountAppLoginService>(sp => sp.GetRequiredService<AccountService<TUser>>());
+
+        // 게스트(이메일 없는 계정)를 저장할 수 있게 기본 사용자 검증을 바꾼다 — 그 밖의 규칙은 같다
+        services.Replace(ServiceDescriptor.Scoped<IUserValidator<TUser>, NeoUserValidator<TUser>>());
+
+        // 네이티브 ID 토큰(Apple · Google): ClientIds 가 있는 제공자만 켜진다
+        var external = configuration.GetSection(ExternalSectionName);
+        var idTokenProviders = new[] { ExternalTokenProviders.Apple, ExternalTokenProviders.Google }
+            .ToDictionary(p => p, p => external.GetSection(p).Get<ExternalIdTokenProviderOptions>() ?? new ExternalIdTokenProviderOptions(), StringComparer.OrdinalIgnoreCase);
+        services.AddHttpClient(OidcExternalIdTokenValidator.HttpClientName);
+        services.TryAddSingleton<IExternalIdTokenValidator>(sp => new OidcExternalIdTokenValidator(
+            idTokenProviders, sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OidcExternalIdTokenValidator>>()));
         services.TryAddScoped<IRefreshTokenStore, EfRefreshTokenStore<TContext>>();
         return services;
     }
@@ -224,6 +245,29 @@ public static class IdentityExtensions
         api.MapPost(AccountRoutes.TokenRevoke, async (RefreshTokenRequest request, IAccountTokenService tokens, HttpContext http, CancellationToken ct)
             => NeoResults.From(await tokens.RevokeTokenAsync(request, ct), http))
             .WithName("RevokeToken").Produces(StatusCodes.Status204NoContent);
+
+        // 앱·게임 로그인: 게스트(기기) · 네이티브 ID 토큰(Apple · Google). 인증 없이 계정을 만들 수 있어 레이트 리밋 정책을 붙일 수 있다.
+        var appLogin = endpoints.MapGroup(string.Empty).WithTags("Account");
+        if (endpoints.ServiceProvider.GetService<NeoIdentityOptions>()?.AppLoginRateLimitPolicy is { Length: > 0 } policy)
+            appLogin.RequireRateLimiting(policy);
+
+        appLogin.MapPost(AccountRoutes.Guest, async (GuestLoginRequest request, IAccountAppLoginService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.GuestLoginAsync(request, ct), http))
+            .WithName("GuestLogin").Produces<TokenResponse>().ProducesValidationProblem().ProducesProblem(StatusCodes.Status401Unauthorized).ProducesProblem(StatusCodes.Status409Conflict);
+
+        appLogin.MapPost(AccountRoutes.ExternalToken, async (ExternalTokenRequest request, IAccountAppLoginService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.ExternalTokenLoginAsync(request, ct), http))
+            .WithName("ExternalTokenLogin").Produces<TokenResponse>().ProducesValidationProblem().ProducesProblem(StatusCodes.Status401Unauthorized).ProducesProblem(StatusCodes.Status409Conflict);
+
+        api.MapPost(AccountRoutes.GuestUpgrade, async (GuestUpgradeRequest request, ClaimsPrincipal user, IAccountAppLoginService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.UpgradeGuestAsync(id, request, ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("UpgradeGuest").Produces<TokenResponse>().ProducesValidationProblem().ProducesProblem(StatusCodes.Status409Conflict);
+
+        api.MapPost(AccountRoutes.ExternalTokenLink, async (ExternalTokenRequest request, ClaimsPrincipal user, IAccountAppLoginService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.LinkExternalTokenAsync(id, request, ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("LinkExternalToken").Produces<TokenResponse>().ProducesProblem(StatusCodes.Status401Unauthorized).ProducesProblem(StatusCodes.Status409Conflict);
 
         // 쿠키 로그인 (같은 출처의 SPA 용 — React 등). 실패 코드가 account.two_factor_required 면 login/2fa 로 이어간다.
         // CSRF: 쿠키는 SameSite=Lax 이고, 본문이 JSON 인 POST 는 다른 사이트의 폼으로 보낼 수 없다(교차 출처면 CORS 사전 요청).
