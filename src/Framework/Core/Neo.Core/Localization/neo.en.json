@@ -77,6 +77,7 @@
   "account.two_factor_external_unsupported": "Accounts with two-factor authentication must sign in to the app with email and a verification code.",
   "account.two_factor_not_enabled": "Two-factor authentication is not enabled.",
   "account.mobile_redirect_invalid": "This app address is not allowed.",
+  "account.refresh_invalid": "Your sign-in has expired. Please sign in again.",
   "email.greeting": "Hello {0},",
   "email.default_name": "there",
   "email.fallback_link": "If the button doesn't work, paste this address into your browser:",

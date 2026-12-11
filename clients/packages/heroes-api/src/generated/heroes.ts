@@ -98,6 +98,8 @@ export interface LoginRequest {
   twoFactorCode?: string | null;
   /** @nullable */
   recoveryCode?: string | null;
+  /** @nullable */
+  deviceName?: string | null;
 }
 
 export interface ProblemDetails {
@@ -116,6 +118,10 @@ export interface ProblemDetails {
 
 export interface RecoveryCodesDto {
   codes: string[];
+}
+
+export interface RefreshTokenRequest {
+  refreshToken: string;
 }
 
 export interface RegisterRequest {
@@ -151,6 +157,10 @@ export interface TokenResponse {
   accessToken: string;
   expiresAtUtc: string;
   user: UserDto;
+  /** @nullable */
+  refreshToken?: string | null;
+  /** @nullable */
+  refreshExpiresAtUtc?: string | null;
 }
 
 export interface TwoFactorCodeRequest {
@@ -354,6 +364,142 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getIssueTokenMutationOptions(options), queryClient);
+    }
+
+export const getRefreshTokenUrl = () => {
+
+
+
+
+  return `/api/account/token/refresh`
+}
+
+export const refreshToken = async (refreshTokenRequest: RefreshTokenRequest, options?: Parameters<typeof heroesFetch>[1]): Promise<TokenResponse> => {
+
+  return heroesFetch<TokenResponse>(getRefreshTokenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(refreshTokenRequest)
+  }
+);}
+
+
+
+
+
+export const getRefreshTokenMutationKey = () => ['refreshToken'] as const;
+
+export const getRefreshTokenMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof refreshToken>>, TError,RefreshTokenMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof refreshToken>>, TError,RefreshTokenMutationVariables, TContext> => {
+
+const mutationKey = getRefreshTokenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof refreshToken>>, RefreshTokenMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  refreshToken(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RefreshTokenMutationResult = NonNullable<Awaited<ReturnType<typeof refreshToken>>>
+    export type RefreshTokenMutationBody = RefreshTokenRequest
+    export type RefreshTokenMutationError = ErrorType<ProblemDetails>
+    export type RefreshTokenMutationVariables = {data: RefreshTokenRequest}
+
+    export const useRefreshToken = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof refreshToken>>, TError,RefreshTokenMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof refreshToken>>,
+        TError,
+        RefreshTokenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRefreshTokenMutationOptions(options), queryClient);
+    }
+
+export const getRevokeTokenUrl = () => {
+
+
+
+
+  return `/api/account/token/revoke`
+}
+
+export const revokeToken = async (refreshTokenRequest: RefreshTokenRequest, options?: Parameters<typeof heroesFetch>[1]): Promise<void> => {
+
+  return heroesFetch<void>(getRevokeTokenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(refreshTokenRequest)
+  }
+);}
+
+
+
+
+
+export const getRevokeTokenMutationKey = () => ['revokeToken'] as const;
+
+export const getRevokeTokenMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeToken>>, TError,RevokeTokenMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeToken>>, TError,RevokeTokenMutationVariables, TContext> => {
+
+const mutationKey = getRevokeTokenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeToken>>, RevokeTokenMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  revokeToken(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeTokenMutationResult = NonNullable<Awaited<ReturnType<typeof revokeToken>>>
+    export type RevokeTokenMutationBody = RefreshTokenRequest
+    export type RevokeTokenMutationError = ErrorType<unknown>
+    export type RevokeTokenMutationVariables = {data: RefreshTokenRequest}
+
+    export const useRevokeToken = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeToken>>, TError,RevokeTokenMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof revokeToken>>,
+        TError,
+        RevokeTokenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRevokeTokenMutationOptions(options), queryClient);
     }
 
 export const getCookieLoginUrl = () => {

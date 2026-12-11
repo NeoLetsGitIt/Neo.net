@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Neo.Core.Abstractions;
@@ -22,6 +23,49 @@ public sealed class JwtOptions
     public string SigningKey { get; set; } = string.Empty;
 
     public int ExpiresMinutes { get; set; } = 60;
+
+    /// <summary>
+    /// 리프레시 토큰 유효 기간 (일). 토큰 발급(api/account/token) 때 함께 발급하고 token/refresh 로 회전한다.
+    /// 0 이하면 리프레시 토큰을 발급하지 않는다 (Neo.Identity).
+    /// </summary>
+    public int RefreshTokenDays { get; set; } = 30;
+}
+
+/// <summary>
+/// 쿼리 문자열 <c>access_token</c> 으로 JWT 를 받아도 되는 경로 (WebSocket 은 헤더를 붙일 수 없다 — SignalR 허브 등).
+/// Neo.Realtime 의 MapNeoHub 가 경로를 더하고, JWT 인증(OnMessageReceived)과 Neo.Identity 의 스킴 선택이 이 목록을 본다.
+/// 목록에 없는 경로의 쿼리 토큰은 무시한다 (토큰이 주소·로그에 남는 일을 허브로만 좁힌다).
+/// </summary>
+public sealed class JwtQueryTokenPaths
+{
+    public const string QueryName = "access_token";
+
+    private readonly List<string> _paths = new();
+    private readonly object _gate = new();
+
+    public void Add(string path)
+    {
+        var normalized = "/" + path.Trim().Trim('/');
+        lock (_gate)
+        {
+            if (!_paths.Contains(normalized, StringComparer.OrdinalIgnoreCase)) _paths.Add(normalized);
+        }
+    }
+
+    public bool Matches(Microsoft.AspNetCore.Http.PathString path)
+    {
+        lock (_gate)
+        {
+            return _paths.Any(p => path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>요청이 허용 경로이고 쿼리에 토큰이 있으면 그 토큰.</summary>
+    public string? GetToken(Microsoft.AspNetCore.Http.HttpRequest request)
+    {
+        var token = request.Query[QueryName].ToString();
+        return !string.IsNullOrEmpty(token) && Matches(request.Path) ? token : null;
+    }
 }
 
 public sealed record AccessToken(string Token, DateTime ExpiresAtUtc);
@@ -96,6 +140,7 @@ public static class JwtServiceCollectionExtensions
 
         services.AddSingleton(options);
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
+        services.TryAddSingleton<JwtQueryTokenPaths>();
 
         var authentication = setAsDefaultScheme
             ? services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -117,6 +162,21 @@ public static class JwtServiceCollectionExtensions
                     ClockSkew = TimeSpan.FromSeconds(30),
                     NameClaimType = ClaimTypes.Name,
                     RoleClaimType = ClaimTypes.Role,
+                };
+
+                // WebSocket(SignalR 허브)은 Authorization 헤더를 못 붙이므로 허용된 경로에서만 ?access_token= 을 받는다.
+                jwt.Events = new JwtBearerEvents
+                {
+                    OnMessageReceived = ctx =>
+                    {
+                        if (string.IsNullOrEmpty(ctx.Token)
+                            && ctx.HttpContext.RequestServices.GetService<JwtQueryTokenPaths>()?.GetToken(ctx.Request) is { } queryToken)
+                        {
+                            ctx.Token = queryToken;
+                        }
+
+                        return Task.CompletedTask;
+                    },
                 };
             });
 

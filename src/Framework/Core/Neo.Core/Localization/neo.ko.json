@@ -77,6 +77,7 @@
   "account.two_factor_external_unsupported": "2단계 인증을 사용하는 계정은 앱에서 이메일과 인증 코드로 로그인하세요.",
   "account.two_factor_not_enabled": "2단계 인증이 켜져 있지 않습니다.",
   "account.mobile_redirect_invalid": "허용되지 않은 앱 주소입니다.",
+  "account.refresh_invalid": "로그인이 만료되었습니다. 다시 로그인해 주세요.",
   "email.greeting": "{0}님, 안녕하세요.",
   "email.default_name": "회원",
   "email.fallback_link": "버튼이 동작하지 않으면 이 주소를 브라우저에 붙여 넣으세요:",

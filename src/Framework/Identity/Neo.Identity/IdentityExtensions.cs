@@ -139,7 +139,9 @@ public static class IdentityExtensions
             // 표시 이름을 비워야 외부 로그인 목록(GetExternalAuthenticationSchemesAsync)에 나오지 않는다.
             .AddPolicyScheme(SmartScheme, displayName: null, policy =>
                 policy.ForwardDefaultSelector = ctx =>
-                    jwtEnabled && ctx.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                    jwtEnabled && (ctx.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                                   // WebSocket(SignalR 허브): 허용된 경로에서만 ?access_token= 으로 JWT 를 받는다 (Neo.Realtime)
+                                   || ctx.RequestServices.GetService<JwtQueryTokenPaths>()?.GetToken(ctx.Request) is not null)
                         ? JwtBearerDefaults.AuthenticationScheme
                         : IdentityConstants.ApplicationScheme);
 
@@ -150,7 +152,10 @@ public static class IdentityExtensions
         services.TryAddSingleton<IAccountEmailTemplates, DefaultAccountEmailTemplates>();
         services.TryAddSingleton<LoggingNotificationSender>();
         services.TryAddSingleton<IEmailSender>(sp => sp.GetRequiredService<LoggingNotificationSender>());
-        services.TryAddScoped<IAccountService, AccountService<TUser>>();
+        services.TryAddScoped<AccountService<TUser>>();
+        services.TryAddScoped<IAccountService>(sp => sp.GetRequiredService<AccountService<TUser>>());
+        services.TryAddScoped<IAccountTokenService>(sp => sp.GetRequiredService<AccountService<TUser>>());
+        services.TryAddScoped<IRefreshTokenStore, EfRefreshTokenStore<TContext>>();
         return services;
     }
 
@@ -210,6 +215,15 @@ public static class IdentityExtensions
         api.MapPost(AccountRoutes.Token, async (LoginRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
             => NeoResults.From(await accounts.IssueTokenAsync(request, ct), http))
             .WithName("IssueToken").Produces<TokenResponse>().ProducesProblem(StatusCodes.Status401Unauthorized);
+
+        // 리프레시 토큰 (앱·게임 클라이언트): 회전 갱신 · 이 기기 로그아웃. 인증 헤더 없이 리프레시 토큰 자체로 호출한다.
+        api.MapPost(AccountRoutes.TokenRefresh, async (RefreshTokenRequest request, IAccountTokenService tokens, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await tokens.RefreshTokenAsync(request, ct), http))
+            .WithName("RefreshToken").Produces<TokenResponse>().ProducesProblem(StatusCodes.Status401Unauthorized);
+
+        api.MapPost(AccountRoutes.TokenRevoke, async (RefreshTokenRequest request, IAccountTokenService tokens, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await tokens.RevokeTokenAsync(request, ct), http))
+            .WithName("RevokeToken").Produces(StatusCodes.Status204NoContent);
 
         // 쿠키 로그인 (같은 출처의 SPA 용 — React 등). 실패 코드가 account.two_factor_required 면 login/2fa 로 이어간다.
         // CSRF: 쿠키는 SameSite=Lax 이고, 본문이 JSON 인 POST 는 다른 사이트의 폼으로 보낼 수 없다(교차 출처면 CORS 사전 요청).
