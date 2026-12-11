@@ -36,3 +36,4 @@ internal sealed class ItemConfiguration : IEntityTypeConfiguration<Item>
     }
 }
 #endif
+
