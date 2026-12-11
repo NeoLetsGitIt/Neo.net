@@ -117,8 +117,9 @@ public sealed class TsClientOutputTests
     [Fact]
     public void Readonly_api_and_composite_string_keys_are_url_encoded()
     {
-        var (ts, _) = Generate();
-        var itemTag = ts![ts.IndexOf("export class ItemTagApi", StringComparison.Ordinal)..];
+        var (generated, _) = Generate();
+        var ts = Assert.IsType<string>(generated);
+        var itemTag = ts[ts.IndexOf("export class ItemTagApi", StringComparison.Ordinal)..];
         itemTag = itemTag[..itemTag.IndexOf("\n}\n", StringComparison.Ordinal)];
 
         Assert.Contains("get(itemId: number, tag: string, options?: RequestOptions): Promise<ApiResult<ItemTagDto>> {", itemTag);
