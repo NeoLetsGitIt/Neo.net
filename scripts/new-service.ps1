@@ -12,6 +12,7 @@
     ./scripts/new-service.ps1 -Name Orders -Model -Data ef        # + 엔티티 모델 → 생성 코드 (EF Core 저장소, 테이블은 EF 마이그레이션)
     ./scripts/new-service.ps1 -Name Orders -Model -Data ef -NoSample   # 예시 없이: 회원 기능 · 빈 첫 화면 · 빈 모델로 시작
     ./scripts/new-service.ps1 -Name Orders -Model -Data ef -Client     # + C# API 클라이언트 Neo.Orders.Client (Unity · Godot · .NET 앱, 생성 <엔티티>ApiClient)
+    ./scripts/new-service.ps1 -Name Orders -Model -Data ef -TsClient   # + TS API 클라이언트 clients/packages/orders-game (Cocos · 웹 게임, 생성 <엔티티>Api)
 
 .NOTES
     저장소 루트에서 실행한다. Neo.net 저장소와 dotnet new neo-solution 으로 만든 저장소 양쪽에서 쓴다.
@@ -22,6 +23,7 @@
       tests/Services/Neo.<Name>.Tests
       clients/apps/<name>-web | <name>-mobile, clients/packages/<name>-api, clients/openapi/<name>.json  (React/Expo 선택 시)
       src/Services/<Name>/Neo.<Name>.Client  (-Client 선택 시 — Contracts 는 netstandard2.1;net10.0)
+      clients/packages/<name>-game  (-TsClient 선택 시 — @neo/game-client 기반 생성 TS 클라이언트)
       model/<Name> (neo-codegen.json · 예시 엔티티 Note — -NoSample 이면 빈 모델), 각 프로젝트의 Generated/, database/<Name>/<엔진>  (-Model 선택 시, database 는 -Data procedures 만)
 #>
 param(
@@ -43,7 +45,9 @@ param(
     # 예시(손코드 Item 화면 · API · 테스트, -Model 이면 생성 예시 Note)를 빼고 회원 기능 · 빈 첫 화면만 만든다 — 실제 서비스를 바로 시작할 때
     [switch]$NoSample,
     # C# API 클라이언트 프로젝트 Neo.<Name>.Client (Neo.Client 기반 — Unity · Godot · .NET 앱). -Model 이면 생성기가 엔티티 API 마다 <엔티티>ApiClient 를 만든다 (§11.6)
-    [switch]$Client
+    [switch]$Client,
+    # TS 게임 · 앱 API 클라이언트 패키지 clients/packages/<name>-game (@neo/game-client 기반 — Cocos Creator · 웹 게임). -Model 이 필요하다 (§11.7)
+    [switch]$TsClient
 )
 
 $ErrorActionPreference = 'Stop'
@@ -92,9 +96,13 @@ else {
 
 if ($NoSample) { $templateArgs += @('--sample', 'false') }
 if ($Client) { $templateArgs += @('--client', 'true') }
+if ($TsClient) {
+    if (-not $Model) { throw '-TsClient 는 -Model 과 함께 쓴다 (생성기가 엔티티 API 로 TS 클라이언트를 만든다).' }
+    $templateArgs += @('--tsClient', 'true')
+}
 if ($Model) { $templateArgs += @('--model', 'true', '--errorPrefix', $ErrorPrefix, '--modelData', $Data) }
 
-Invoke-Step "서비스 생성: $Name (web=$Web, mobile=$Mobile$(if ($Model) { ", model=$Data" })$(if ($NoSample) { ', 예시 없음' })$(if ($Client) { ', C# 클라이언트' }))" {
+Invoke-Step "서비스 생성: $Name (web=$Web, mobile=$Mobile$(if ($Model) { ", model=$Data" })$(if ($NoSample) { ', 예시 없음' })$(if ($Client) { ', C# 클라이언트' })$(if ($TsClient) { ', TS 클라이언트' }))" {
     dotnet new neo-service @templateArgs -o .
 }
 
@@ -147,19 +155,20 @@ if (-not $SkipMigrations) {
     }
 }
 
-if ($Web -eq 'react' -or $Mobile -eq 'expo') {
-    Invoke-Step 'API 계약(OpenAPI) 만들기' {
+$useTsApi = $Web -eq 'react' -or $Mobile -eq 'expo'
+if ($useTsApi -or $TsClient) {
+    if ($useTsApi) { Invoke-Step 'API 계약(OpenAPI) 만들기' {
         $env:NEO_UPDATE_OPENAPI = '1'
         try { dotnet test "tests/Services/Neo.$Name.Tests" --filter Openapi_contract -nologo -v quiet }
         finally { Remove-Item Env:NEO_UPDATE_OPENAPI }
-    }
+    } }
     Invoke-Step 'npm install + TS 클라이언트 생성' {
         Push-Location clients
         try {
             if ($LocalPackages -and -not $frameworkSource) {
                 # "npm:@owner/client@^1.2.0" → "file:<artifacts>/npm/owner-client-1.2.0.tgz"
                 $npmDir = (Resolve-Path (Join-Path $LocalPackages 'npm')).Path.Replace('\', '/')
-                Get-ChildItem "packages/$lower-api", "apps/$lower-web", "apps/$lower-mobile" -Filter package.json -ErrorAction SilentlyContinue |
+                Get-ChildItem "packages/$lower-api", "packages/$lower-game", "apps/$lower-web", "apps/$lower-mobile" -Filter package.json -ErrorAction SilentlyContinue |
                     ForEach-Object {
                         $text = [IO.File]::ReadAllText($_.FullName)
                         $text = [regex]::Replace($text, '"npm:@([a-z0-9-]+)/([a-z0-9-]+)@\^?([^"]+)"', { param($m) """file:$npmDir/$($m.Groups[1].Value)-$($m.Groups[2].Value)-$($m.Groups[3].Value).tgz""" })
@@ -168,11 +177,14 @@ if ($Web -eq 'react' -or $Mobile -eq 'expo') {
             }
             npm install --no-audit --no-fund
             if ($LASTEXITCODE -ne 0) { throw 'npm install 실패' }
-            npm run generate -w "@neo/$lower-api"
-            if ($LASTEXITCODE -ne 0) { throw 'TS 클라이언트 생성 실패' }
+            if ($useTsApi) {
+                npm run generate -w "@neo/$lower-api"
+                if ($LASTEXITCODE -ne 0) { throw 'TS 클라이언트 생성 실패' }
+            }
             # 서비스 이름 길이에 따라 줄바꿈·import 순서가 달라지므로 생성된 TS 코드를 저장소 규칙(Biome)으로 정리한다.
-            $generated = @("packages/$lower-api", "apps/$lower-web", "apps/$lower-mobile") | Where-Object { Test-Path $_ }
-            npx biome check --write @generated | Out-Null
+            $generated = @("packages/$lower-api", "packages/$lower-game", "apps/$lower-web", "apps/$lower-mobile") | Where-Object { Test-Path $_ }
+            # 대상이 없으면 biome 이 저장소 전체를 고치므로 건너뛴다
+            if ($generated) { npx biome check --write @generated | Out-Null }
         }
         finally { Pop-Location }
     }
@@ -184,6 +196,7 @@ Write-Host "  서버:  dotnet run --project src/Services/$Name/Neo.$Name.Web   (
 if ($Web -eq 'react') { Write-Host "  웹:    cd clients; npm run dev -w @neo/$lower-web   (http://localhost:5173/app/)" }
 if ($Mobile -eq 'expo') { Write-Host "  앱:    cd clients; npm run dev -w @neo/$lower-mobile" }
 Write-Host "  테스트: dotnet test tests/Services/Neo.$Name.Tests"
+if ($TsClient) { Write-Host "  TS 클라이언트: clients/packages/$lower-game (@neo/$lower-game — create$($Name)Api(neo), docs/ENTITY_CODEGEN.md §11.7)" }
 if ($Client) { Write-Host "  C# 클라이언트: src/Services/$Name/Neo.$Name.Client — Unity 는 scripts/pack-unity.ps1 처럼 netstandard2.1 DLL 을 Plugins 에 넣는다" }
 if ($Model) {
     Write-Host "  모델:  model/$Name/$Name.entity.xml 을 고친 뒤 $codegenCommand generate model/$Name"
