@@ -152,7 +152,8 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - if: steps.gate.outputs.run == 'true'
-        run: dotnet workload install maui-${{ matrix.platform }}
+        # restore 는 프로젝트의 모든 TargetFrameworks(android · ios · maccatalyst)를 보므로 한 플랫폼만 깔면 NETSDK1147
+        run: dotnet workload install maui
 
       - name: Import signing certificates
         if: steps.gate.outputs.run == 'true'
