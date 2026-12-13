@@ -107,7 +107,8 @@ jobs:
           push-to-registry: true
 
       - name: Vulnerability scan (CRITICAL/HIGH, 수정 가능 항목만 차단)
-        uses: aquasecurity/trivy-action@0.28.0
+        # 커밋 SHA 로 고정한다 — 태그는 지워지거나 옮겨질 수 있다 (0.28.0 태그가 사라져 이 작업이 시작도 못 했다)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ghcr.io/${{ steps.vars.outputs.owner }}/neo-${{ matrix.service }}@${{ steps.build.outputs.digest }}
           severity: CRITICAL,HIGH
