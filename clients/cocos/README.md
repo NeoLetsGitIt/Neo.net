@@ -3,8 +3,8 @@
 Cocos Creator **3.8+** 게임에서 Neo.net 서버(로그인 · 게스트 · Apple/Google · 엔티티 API · 실시간)를 부르는 방법.
 SDK 본체는 npm 패키지 `@neo/game-client` (React 없음, 웹 · Cocos 네이티브 · Node 공통) 이고, 이 폴더는 Cocos 연결부와 예시다.
 
-> **엔진 미검증** — 이 저장소의 CI 는 Cocos 엔진 없이 `cc` 형식 스텁(`types/cc.d.ts`)으로 형식만 검사한다 (`npm run typecheck:cocos`).
-> SDK 자체는 Node 단위 테스트와 실제 서버 통합 테스트로 검증했다. 엔진 안(웹 미리보기 · Android · iOS) 동작은 아직 확인하지 않았다.
+> **엔진 검증: Cocos Creator 3.8.8 웹(web-desktop) 빌드** — 배포본 `@neoletsgitit/game-client` 를 받은 프로젝트에서 어댑터로 실제 서버에 가입 · 로그인 · `sys.localStorage` 토큰 저장과 복원 · 허브 연결과 푸시 · 게스트(같은 기기 → 같은 계정)까지 확인했다.
+> Android · iOS 네이티브 빌드는 아직 확인하지 않았다. 이 저장소의 CI 는 엔진 없이 `cc` 형식 스텁(`types/cc.d.ts`)으로 형식만 검사한다 (`npm run typecheck:cocos`).
 
 | 파일                           | 내용                                                                                                    |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------- |

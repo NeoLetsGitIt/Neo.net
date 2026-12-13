@@ -1,7 +1,9 @@
 # Neo.net Client for Unity (com.neoletsgitit.client)
 
-> **엔진에서 미검증** — 이 패키지의 Runtime 코드(Unity 어댑터)는 아직 Unity 에디터·빌드에서 돌려 보지 않았다.
-> SDK 본체(`Neo.Client`, `Neo.Client.Realtime`)는 저장소의 통합 테스트(`tests/Framework/Neo.Client.Tests`)로 실제 서버에 붙여 검증했다.
+> **엔진 검증: Unity 6 (6000.0.64f1)** — 이 패키지(`pack-unity.ps1` 로 채운 Plugins 포함)를 프로젝트에 넣고 batchmode 로 컴파일 · 빌드해 실제 서버에 붙였다.
+> Windows Standalone(Mono) 과 WebGL(IL2CPP, Chrome) 모두에서 가입 · 로그인 · 만료 뒤 자동 갱신 · PlayerPrefs 저장과 복원 · 게스트(같은 기기 → 같은 계정) ·
+> 허브 연결과 푸시 · `neo.kicked` · 메인 스레드 전달 · 로그아웃까지 23개 항목을 확인했다. Android · iOS · Standalone IL2CPP 는 아직 확인하지 않았다.
+> SDK 본체(`Neo.Client`, `Neo.Client.Realtime`)는 저장소의 통합 테스트(`tests/Framework/Neo.Client.Tests`)로도 실제 서버에 붙여 검증한다.
 
 Neo.net 서버(Neo.Identity · Neo.Realtime)에 붙는 게임 클라이언트 SDK 의 Unity 패키지다.
 
@@ -12,7 +14,8 @@ Neo.net 서버(Neo.Identity · Neo.Realtime)에 붙는 게임 클라이언트 SD
 | `Runtime/PlayerPrefsTokenStore`                                     | 토큰을 PlayerPrefs 에 저장 (앱 재시작 후 자동 로그인) — 아래 보안 한계 참고                                                              |
 | `Runtime/PlayerPrefsDeviceCredentialStore`                          | 게스트 로그인의 기기 ID · 비밀값을 PlayerPrefs 에 저장 (로그아웃해도 남는다)                                                             |
 | `Runtime/UnityWebRequestHandler`                                    | WebGL 용 HTTP 처리기 (UnityWebRequest)                                                                                                   |
-| `Runtime/link.xml`                                                  | IL2CPP 코드 제거에서 SDK·SignalR 어셈블리 보존                                                                                           |
+| `Runtime/link.xml`                                                  | IL2CPP 코드 제거에서 SDK·SignalR 어셈블리 보존 (아래 `Editor/NeoLinkXmlProcessor` 가 UnityLinker 에 넘긴다)                              |
+| `Editor/NeoLinkXmlProcessor`                                        | Unity 는 패키지 안의 link.xml 을 스스로 읽지 않으므로 `IUnityLinkerProcessor` 로 `Runtime/link.xml` 을 넘긴다 (에디터 전용)              |
 | `Runtime/Realtime/NeoRealtime`                                      | `NeoRealtime.Create` — 플랫폼에 맞는 `INeoRealtimeConnection` (WebGL 은 브라우저 브리지, 그 밖은 SignalR .NET 클라이언트)                |
 | `Runtime/Realtime/NeoWebGLRealtimeConnection` · `NeoRealtime.jslib` | WebGL 실시간 — 브라우저 `@microsoft/signalr` 를 부른다. 토큰 · 갱신은 C# 세션이 맡는다                                                   |
 | `Plugins/WebGL/NeoRealtimeBridge.jspre`                             | WebGL 실시간 브리지 JS 묶음 (`clients/packages/neo-unity-webgl`). `scripts/pack-unity.ps1` 이 만든다 (Node 필요, `-SkipWebGL` 로 건너뜀) |
@@ -145,6 +148,7 @@ if (result.IsFailure && result.Error.Code == ApiErrorCodes.TwoFactorRequired)
 
 - 프레임워크 DTO(로그인·토큰·회원)는 `NeoClientJsonContext`(System.Text.Json 소스 생성)로 직렬화한다 — 리플렉션이 없다.
 - 게임 DTO 는 자기 소스 생성 컨텍스트를 등록한다. 등록하지 않으면 리플렉션으로 직렬화하는데, IL2CPP 에서는 코드 제거로 속성이 사라질 수 있다.
+  Unity 6 WebGL 에서 확인: Managed Stripping Level **Minimal** 은 그대로 동작하고, **High** 에서는 게임 DTO 직렬화가 실패했다 — 게임의 `Assets/link.xml` 에 DTO 어셈블리(예: `<assembly fullname="Assembly-CSharp" preserve="all" />`)를 넣으면 통과했다. SDK 쪽 어셈블리는 패키지 link.xml 이 지킨다.
 
   ```csharp
   [JsonSerializable(typeof(HeroPage))]
@@ -160,13 +164,13 @@ if (result.IsFailure && result.Error.Code == ApiErrorCodes.TwoFactorRequired)
 
 ## WebGL 제약
 
-| 항목                 | 상태                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| HTTP API · 회원 세션 | `UnityWebRequestHandler` 로 동작 (브라우저 fetch). 서버는 게임 도메인에 대한 **CORS** 를 허용해야 한다                                                                                                                                                                                                                                                                                                                                                                                |
-| 실시간               | `NeoRealtime.Create` 가 `NeoWebGLRealtimeConnection` 을 준다 — .NET SignalR 클라이언트(소켓 · 스레드 필요) 대신 브라우저 `@microsoft/signalr` 를 `.jslib` 로 부른다. 같은 `INeoRealtimeConnection` (상태 · 자동 재연결 · `On<T>` · `neo.kicked`). 다른 점: 허브 메서드 오류가 `HubException` 이 아니라 `InvalidOperationException`, `Transports` · `ConfigureHttpConnection` · `ConfigureBuilder` 는 쓰지 않는다. **엔진 미검증** — 브리지 JS 는 실제 서버로, C# 은 컴파일만 확인했다 |
-| 스레드               | WebGL 은 단일 스레드다. `Task.Run`·`Thread` 를 쓰지 말고, `.Result`·`.Wait()` 로 막으면 멈춘다 — 항상 `await`                                                                                                                                                                                                                                                                                                                                                                         |
-| 토큰 저장            | PlayerPrefs 는 IndexedDB 에 저장된다 (브라우저 저장소 정리 시 사라짐)                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| 시간 초과            | `NeoClientOptions.Timeout` 은 Task 타이머로 재므로 동작하지만, 브라우저 요청 자체는 취소되지 않고 끝까지 간다                                                                                                                                                                                                                                                                                                                                                                         |
+| 항목                 | 상태                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP API · 회원 세션 | `UnityWebRequestHandler` 로 동작 (브라우저 fetch). 서버는 게임 도메인에 대한 **CORS** 를 허용해야 한다                                                                                                                                                                                                                                                                                                                                                                              |
+| 실시간               | `NeoRealtime.Create` 가 `NeoWebGLRealtimeConnection` 을 준다 — .NET SignalR 클라이언트(소켓 · 스레드 필요) 대신 브라우저 `@microsoft/signalr` 를 `.jslib` 로 부른다. 같은 `INeoRealtimeConnection` (상태 · 자동 재연결 · `On<T>` · `neo.kicked`). 다른 점: 허브 메서드 오류가 `HubException` 이 아니라 `InvalidOperationException`, `Transports` · `ConfigureHttpConnection` · `ConfigureBuilder` 는 쓰지 않는다. Unity 6 WebGL 빌드에서 연결 · 푸시 · kick 을 실제 서버로 확인했다 |
+| 스레드               | WebGL 은 단일 스레드이고 스레드 풀이 없다. `Task.Run`·`Thread` 는 실행되지 않고, `.Result`·`.Wait()` 로 막으면 멈춘다 — 항상 `await`. 게임 코드에서 메인 스레드의 `await x.ConfigureAwait(false)` 도 x 가 나중에 끝나면 이어짐이 스레드 풀로 가 멈춘다 — Unity 코드에서는 `ConfigureAwait(false)` 를 쓰지 않는다 (SDK 안쪽은 처리기 · 저장소가 이 문제를 피한다)                                                                                                                    |
+| 토큰 저장            | PlayerPrefs 는 IndexedDB 에 저장된다 (브라우저 저장소 정리 시 사라짐)                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 시간 초과            | `NeoClientOptions.Timeout` 은 Task 타이머(`CancelAfter`)로 잰다. 브라우저 요청 자체는 취소되지 않고 끝까지 간다. WebGL 에서 시간 초과가 실제로 나는 경우는 **미검증**                                                                                                                                                                                                                                                                                                               |
 
 ## 보안 한계 — PlayerPrefsTokenStore
 

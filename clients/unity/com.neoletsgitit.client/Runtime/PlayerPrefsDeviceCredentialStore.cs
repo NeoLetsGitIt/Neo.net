@@ -1,4 +1,4 @@
-// 엔진에서 미검증: Unity 에디터·빌드에서 아직 돌려 보지 않은 코드다.
+// 엔진 검증: Unity 6 (6000.0.64f1) Standalone · WebGL 빌드에서 실제 서버로 확인했다.
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -43,21 +43,6 @@ namespace Neo.Client.Unity
                 return true;
             });
 
-        private Task<T> OnMainThread<T>(System.Func<T> work)
-        {
-            var source = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _dispatcher.Post(() =>
-            {
-                try
-                {
-                    source.SetResult(work());
-                }
-                catch (System.Exception ex)
-                {
-                    source.SetException(ex);
-                }
-            });
-            return source.Task;
-        }
+        private Task<T> OnMainThread<T>(System.Func<T> work) => UnityMainThread.Run(_dispatcher, work);
     }
 }

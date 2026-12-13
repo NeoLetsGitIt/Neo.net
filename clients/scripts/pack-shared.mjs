@@ -9,9 +9,18 @@
 // 그래서 서비스 코드의 import "@neo/client" 는 두 저장소에서 똑같다.
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const { values: args } = parseArgs({
@@ -35,13 +44,43 @@ const isWindows = process.platform === "win32";
 
 /** 배포할 패키지: 폴더 → 배포 이름 */
 const packages = [
-  { dir: "neo-client", name: "client" },
-  { dir: "neo-game-client", name: "game-client" }, // 게임 · 앱 SDK (React 없음). 실시간은 @microsoft/signalr 를 peer 로
-  { dir: "neo-i18n", name: "i18n" },
+  { dir: "neo-client", name: "client", node: true },
+  // 게임 · 앱 SDK (React 없음). 실시간은 @microsoft/signalr 를 peer 로. node: 묶은 뒤 Node ESM 으로 진입점을 불러 본다
+  { dir: "neo-game-client", name: "game-client", node: true },
+  { dir: "neo-i18n", name: "i18n", node: true },
   { dir: "ui", name: "ui" },
   { dir: "neo-react", name: "react" }, // client·i18n·ui 를 peer 로 쓴다
   { dir: "neo-react-native", name: "react-native" }, // client·react 와 Expo 모듈을 peer 로 쓴다 (Metro 가 번들)
 ];
+
+/**
+ * tsc(Bundler 해석)는 상대 import 를 "./account" 처럼 확장자 없이 내보낸다. 번들러는 괜찮지만
+ * 엄격한 ESM 해석(Node, 브라우저, Cocos Creator 의 모듈 해석)은 파일을 찾지 못한다 → ".js" (폴더면 "/index.js") 를 붙인다.
+ */
+function addJsExtensions(dir) {
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) {
+      addJsExtensions(path);
+      continue;
+    }
+    if (!/\.(js|d\.ts)$/.test(entry)) continue;
+    const text = readFileSync(path, "utf8");
+    const fixed = text.replace(
+      /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(\.\.?\/[^"']*?)\2/g,
+      (match, lead, quote, spec) => {
+        if (/\.(m?js|json|css)$/.test(spec)) return match;
+        const base = resolve(dirname(path), spec);
+        if (existsSync(`${base}.js`) || existsSync(`${base}.d.ts`))
+          return `${lead}${quote}${spec}.js${quote}`;
+        if (existsSync(join(base, "index.js")) || existsSync(join(base, "index.d.ts")))
+          return `${lead}${quote}${spec}/index.js${quote}`;
+        return match;
+      },
+    );
+    if (fixed !== text) writeFileSync(path, fixed);
+  }
+}
 
 /**
  * 워크스페이스 안의 "@neo/client": "*" 같은 참조를 배포 버전 범위로 바꾼다.
@@ -89,6 +128,7 @@ for (const pkg of packages) {
   );
   const tsc = join(clients, "node_modules", "typescript", "bin", "tsc");
   execFileSync(process.execPath, [tsc, "-p", join(target, "tsconfig.json")], { stdio: "inherit" });
+  addJsExtensions(join(target, "dist"));
 
   // 2) 진입점: "./src/web/index.ts" → { types: "./dist/web/index.d.ts", default: "./dist/web/index.js" }
   //    CSS 같은 비 TS 파일은 그대로 복사
@@ -130,6 +170,22 @@ for (const pkg of packages) {
       `"${manifest.name}": "npm:${published.name}@^${args.version}"\n` +
       "```\n\nhttps://github.com/NeoLetsGitIt/Neo.net/blob/master/docs/DISTRIBUTION.md\n",
   );
+
+  // 3-1) React 없는 패키지는 Node ESM 으로 진입점마다 불러 본다 (엄격한 해석에서 깨지는 import 를 배포 전에 잡는다)
+  //      선택 peer(@microsoft/signalr 등)는 clients/node_modules 에 있는 것을 쓴다
+  if (pkg.node) {
+    for (const entry of Object.values(exports)) {
+      if (typeof entry === "string") continue;
+      const url = pathToFileURL(join(target, entry.default)).href;
+      try {
+        await import(url);
+      } catch (error) {
+        throw new Error(
+          `${published.name} 의 ${entry.default} 를 Node ESM 으로 불러오지 못했습니다: ${error.message}`,
+        );
+      }
+    }
+  }
 
   // 4) 묶기 (.tgz)
   // Windows 의 npm 은 .cmd 라서 cmd.exe 로 실행한다 (인자는 고정값뿐)

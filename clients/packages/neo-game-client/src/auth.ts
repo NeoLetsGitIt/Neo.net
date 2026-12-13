@@ -37,6 +37,7 @@ export class NeoAuthSession {
   private tokens: StoredTokens | null = null;
   private loaded: Promise<void> | null = null;
   private refreshing: Promise<Outcome> | null = null;
+  // 핸들러 Set 은 Array.from 으로 복사한다: Babel loose 변환(Cocos Creator 3.8 스크립트 빌드)은 [...set] 을 [].concat(set) 으로 바꿔 Set 자체를 원소로 만든다
   private readonly signedInHandlers = new Set<(user: UserDto) => void>();
   private readonly endedHandlers = new Set<(reason: SessionEndReason) => void>();
   /** 지금까지 서버에 리프레시를 요청한 횟수 (진단 · 테스트용). */
@@ -274,7 +275,7 @@ export class NeoAuthSession {
     this.tokens = storedTokensFrom(response);
     this.loaded = Promise.resolve();
     await this.store.save(this.tokens);
-    for (const handler of [...this.signedInHandlers]) handler(response.user);
+    for (const handler of Array.from(this.signedInHandlers)) handler(response.user);
   }
 
   private async end(reason: SessionEndReason): Promise<void> {
@@ -283,7 +284,7 @@ export class NeoAuthSession {
     this.loaded = Promise.resolve();
     await this.store.clear();
     if (hadSession || reason === "signedOut")
-      for (const handler of [...this.endedHandlers]) handler(reason);
+      for (const handler of Array.from(this.endedHandlers)) handler(reason);
   }
 
   private ensureLoaded(): Promise<void> {

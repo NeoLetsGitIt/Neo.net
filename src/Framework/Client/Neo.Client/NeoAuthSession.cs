@@ -235,6 +235,7 @@ public sealed class NeoAuthSession
     /// </summary>
     private Task<RefreshOutcome> RefreshAsync(string basedOnAccessToken)
     {
+        TaskCompletionSource<RefreshOutcome> source;
         lock (_refreshGate)
         {
             if (_refreshing is not null) return _refreshing;
@@ -242,42 +243,58 @@ public sealed class NeoAuthSession
             if (!string.Equals(_tokens.AccessToken, basedOnAccessToken, StringComparison.Ordinal))
                 return Task.FromResult(RefreshOutcome.Renewed(_tokens.AccessToken));
 
-            // Task.Run: 갱신이 동기로 끝나도 lock 안에서 _refreshing 을 비우지 않게 (finally 가 lock 을 기다린다)
-            _refreshing = Task.Run(RefreshCoreAsync);
-            return _refreshing;
+            // 먼저 _refreshing 에 걸어 두고 lock 밖에서 시작한다 → 갱신이 동기로 끝나도 순서가 맞는다.
+            // Task.Run 을 쓰지 않는다: 스레드 풀이 없는 곳(Unity WebGL)에서는 시작조차 하지 않는다.
+            source = new TaskCompletionSource<RefreshOutcome>();
+            _refreshing = source.Task;
         }
+
+        _ = RunRefreshAsync(source);
+        return source.Task;
+    }
+
+    private async Task RunRefreshAsync(TaskCompletionSource<RefreshOutcome> source)
+    {
+        RefreshOutcome outcome;
+        try
+        {
+            outcome = await RefreshCoreAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            lock (_refreshGate) _refreshing = null;
+            source.TrySetException(ex);
+            return;
+        }
+
+        // 기다리던 쪽이 이어서 돌 때는 이미 다음 갱신을 시작할 수 있어야 한다
+        lock (_refreshGate) _refreshing = null;
+        source.TrySetResult(outcome);
     }
 
     private async Task<RefreshOutcome> RefreshCoreAsync()
     {
-        try
+        var refreshToken = _tokens?.RefreshToken;
+        if (refreshToken is null) return RefreshOutcome.Ended;
+
+        Interlocked.Increment(ref _refreshCount);
+        // 한 호출자의 취소로 모두가 기다리는 갱신을 끊지 않는다 (시간 제한은 Options.Timeout)
+        var result = await _client.SendAsync(
+            HttpMethod.Post, AccountRoutes.TokenRefresh, new RefreshTokenRequest { RefreshToken = refreshToken }, typeof(RefreshTokenRequest), Anonymous,
+            CancellationToken.None, NeoClientJsonContext.Default.TokenResponse).ConfigureAwait(false);
+
+        if (result.IsSuccess)
         {
-            var refreshToken = _tokens?.RefreshToken;
-            if (refreshToken is null) return RefreshOutcome.Ended;
-
-            Interlocked.Increment(ref _refreshCount);
-            // 한 호출자의 취소로 모두가 기다리는 갱신을 끊지 않는다 (시간 제한은 Options.Timeout)
-            var result = await _client.SendAsync(
-                HttpMethod.Post, AccountRoutes.TokenRefresh, new RefreshTokenRequest { RefreshToken = refreshToken }, typeof(RefreshTokenRequest), Anonymous,
-                CancellationToken.None, NeoClientJsonContext.Default.TokenResponse).ConfigureAwait(false);
-
-            if (result.IsSuccess)
-            {
-                var tokens = StoredTokens.From(result.Value);
-                _tokens = tokens;
-                await _store.SaveAsync(tokens).ConfigureAwait(false);
-                return RefreshOutcome.Renewed(tokens.AccessToken);
-            }
-
-            if (result.Error!.IsNetworkError) return RefreshOutcome.NetworkError;
-
-            await EndAsync(SessionEndReason.Expired).ConfigureAwait(false);
-            return RefreshOutcome.Ended;
+            var tokens = StoredTokens.From(result.Value);
+            _tokens = tokens;
+            await _store.SaveAsync(tokens).ConfigureAwait(false);
+            return RefreshOutcome.Renewed(tokens.AccessToken);
         }
-        finally
-        {
-            lock (_refreshGate) _refreshing = null;
-        }
+
+        if (result.Error!.IsNetworkError) return RefreshOutcome.NetworkError;
+
+        await EndAsync(SessionEndReason.Expired).ConfigureAwait(false);
+        return RefreshOutcome.Ended;
     }
 
     private async Task SignInAsync(TokenResponse response, CancellationToken cancellationToken)

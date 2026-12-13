@@ -1,16 +1,18 @@
 <!-- IL2CPP 코드 제거(managed stripping)에서 SDK 어셈블리를 지킨다. 프레임워크 DTO 는 소스 생성 직렬화라 리플렉션이 없지만,
-     SignalR 클라이언트(Microsoft.AspNetCore.*)는 내부에서 리플렉션을 쓴다. -->
+     SignalR 클라이언트(Microsoft.AspNetCore.*)는 내부에서 리플렉션을 쓴다.
+     Unity 는 패키지 안의 link.xml 을 스스로 읽지 않는다 — Editor/NeoLinkXmlProcessor 가 UnityLinker 에 넘긴다.
+     게임 DTO 자체(Assembly-CSharp 등)는 게임 쪽 link.xml 이나 소스 생성 컨텍스트로 지킨다 (README). -->
 <linker>
-  <assembly fullname="Neo.Client" preserve="all" />
-  <assembly fullname="Neo.Client.Realtime" preserve="all" />
-  <assembly fullname="Neo.Identity.Contracts" preserve="all" />
-  <assembly fullname="Microsoft.AspNetCore.SignalR.Client" preserve="all" />
-  <assembly fullname="Microsoft.AspNetCore.SignalR.Client.Core" preserve="all" />
-  <assembly fullname="Microsoft.AspNetCore.SignalR.Common" preserve="all" />
-  <assembly fullname="Microsoft.AspNetCore.SignalR.Protocols.Json" preserve="all" />
-  <assembly fullname="Microsoft.AspNetCore.Http.Connections.Client" preserve="all" />
-  <assembly fullname="Microsoft.AspNetCore.Http.Connections.Common" preserve="all" />
-  <assembly fullname="Microsoft.Extensions.DependencyInjection" preserve="all" />
-  <assembly fullname="Microsoft.Extensions.Logging" preserve="all" />
-  <assembly fullname="Microsoft.Extensions.Options" preserve="all" />
+  <assembly fullname="Neo.Client" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Neo.Client.Realtime" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Neo.Identity.Contracts" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Microsoft.AspNetCore.SignalR.Client" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Microsoft.AspNetCore.SignalR.Client.Core" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Microsoft.AspNetCore.SignalR.Common" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Microsoft.AspNetCore.SignalR.Protocols.Json" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Microsoft.AspNetCore.Http.Connections.Client" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Microsoft.AspNetCore.Http.Connections.Common" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Microsoft.Extensions.DependencyInjection" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Microsoft.Extensions.Logging" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Microsoft.Extensions.Options" preserve="all" ignoreIfMissing="1" />
 </linker>

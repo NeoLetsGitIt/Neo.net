@@ -1,4 +1,4 @@
-// 엔진에서 미검증: Unity 에디터·빌드에서 아직 돌려 보지 않은 코드다 (브리지 JS 는 Node 와 실제 서버로 검증).
+// 엔진 검증: Unity 6 (6000.0.64f1) WebGL 빌드에서 실제 서버로 확인했다 (Chrome — 연결 · 푸시 · kick · 토큰 요청).
 #nullable enable
 using System;
 using System.Collections.Generic;
