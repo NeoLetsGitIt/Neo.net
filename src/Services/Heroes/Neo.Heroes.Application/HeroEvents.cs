@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging;
 using Neo.Business.Events;
+using Neo.Heroes.Contracts;
 using Neo.Heroes.Domain;
 using Neo.Infrastructure.Messaging;
+using Neo.Infrastructure.Realtime;
 
 namespace Neo.Heroes.Application;
 
@@ -40,4 +42,18 @@ public sealed class LogHeroRegistered : IIntegrationEventHandler<HeroRegisteredI
         _logger.LogInformation("새 히어로 등록 알림: {HeroName} (by {User})", e.HeroName, e.RegisteredBy ?? "익명");
         return Task.CompletedTask;
     }
+}
+
+/// <summary>
+/// 통합 이벤트 → 연결된 클라이언트에 실시간 push. 애플리케이션은 IRealtimeNotifier(추상화)만 알고 SignalR 은 모른다 —
+/// 웹이 AddNeoRealtime&lt;HeroesHub&gt; 로 SignalR 구현을 붙인다. 서버가 여러 대면 Redis 백플레인이 다른 서버의 연결에도 전달한다.
+/// </summary>
+public sealed class PushHeroRegistered : IIntegrationEventHandler<HeroRegisteredIntegrationEvent>
+{
+    private readonly IRealtimeNotifier _notifier;
+
+    public PushHeroRegistered(IRealtimeNotifier notifier) => _notifier = notifier;
+
+    public Task HandleAsync(HeroRegisteredIntegrationEvent e, CancellationToken cancellationToken)
+        => _notifier.BroadcastAsync(HeroesRealtime.HeroRegistered, new HeroRegisteredMessage(e.HeroName, e.ComicId, e.RegisteredBy), cancellationToken);
 }

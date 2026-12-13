@@ -13,6 +13,7 @@
     <ProjectReference Include="..\Neo.Heroes.Migrations.MySql\Neo.Heroes.Migrations.MySql.csproj" />
     <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity.Blazor\Neo.Identity.Blazor.csproj" />
     <ProjectReference Include="..\..\..\Framework\Integration\Neo.Observability\Neo.Observability.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Presentation\Neo.Realtime\Neo.Realtime.csproj" />
   </ItemGroup>
 
 </Project>

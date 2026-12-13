@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\..\src\Framework\Identity\Neo.Identity.Blazor\Neo.Identity.Blazor.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.InMemory\Neo.Data.InMemory.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Integration\Neo.Infrastructure\Neo.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Presentation\Neo.Realtime\Neo.Realtime.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    게임·앱 클라이언트 SDK (Unity · Godot · 콘솔 · 도구). Unity·Godot 가 받는 netstandard2.1 과 net10.0 을 함께 대상으로 한다.
+    net10.0 판이 있어야 .NET 앱(봇·부하 테스트·도구)이 Contracts 의 net10.0 판과 같은 init 메타데이터로 묶인다
+    (netstandard2.1 판은 IsExternalInit 폴리필을 가리키므로 net10.0 Contracts 와 섞으면 MissingMethodException).
+    net10 프로젝트(Neo.Core 등)는 참조하지 않는다 — Contracts(netstandard2.1 대상 포함)만. 외부 의존은 System.Text.Json 하나.
+    IL2CPP(AOT): 프레임워크 DTO 는 System.Text.Json 소스 생성 컨텍스트(NeoClientJsonContext)로 직렬화한다 (리플렉션 없음).
+  -->
+  <PropertyGroup>
+    <Description>Neo.net 게임·앱 클라이언트 SDK (netstandard2.1 — Unity·Godot, net10.0): HTTP API 호출(ApiResult·ProblemDetails→ApiError), 회원 세션(로그인·가입·2단계·리프레시 토큰 자동 갱신), 토큰 저장소·메인 스레드 추상화</Description>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+    <PackageTags>$(PackageTags);unity;godot;game;client</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Identity\Neo.Identity.Contracts\Neo.Identity.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Text.Json" Condition="'$(TargetFramework)' == 'netstandard2.1'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Neo.Client.Realtime" />
+    <InternalsVisibleTo Include="Neo.Client.Tests" />
+  </ItemGroup>
+
+</Project>

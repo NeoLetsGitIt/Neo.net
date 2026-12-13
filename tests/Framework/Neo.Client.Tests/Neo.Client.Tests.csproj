@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    게임·앱 클라이언트 SDK(Neo.Client · Neo.Client.Realtime — netstandard2.1) 를 실제 서버(Neo.Identity.TestHost)에 붙여 검증한다.
+    테스트는 net10.0 에서 돈다 (Unity · Godot 엔진 안의 동작은 clients/unity · clients/godot README 의 수동 확인 항목).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Identity.TestHost\Neo.Identity.TestHost.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,12 @@
+{
+  "name": "com.neoletsgitit.client",
+  "version": "0.1.0",
+  "displayName": "Neo.net Client",
+  "description": "Neo.net 서버용 게임 클라이언트 SDK: HTTP API(ApiResult), 회원 세션(리프레시 토큰 자동 갱신), SignalR 실시간 연결. Plugins 폴더의 DLL 은 scripts/pack-unity.ps1 로 채운다.",
+  "unity": "2022.3",
+  "author": {
+    "name": "Neo"
+  },
+  "keywords": ["neo", "client", "signalr", "auth"],
+  "samples": []
+}

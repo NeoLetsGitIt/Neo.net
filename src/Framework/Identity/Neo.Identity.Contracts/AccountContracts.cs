@@ -20,6 +20,15 @@ public sealed class LoginRequest
 
     /// <summary>토큰 발급 시: 인증 앱 대신 쓰는 복구 코드 (한 번만 사용 가능).</summary>
     public string? RecoveryCode { get; set; }
+
+    /// <summary>토큰 발급 시: 리프레시 토큰에 기록할 기기 이름 (선택, 예: "Galaxy S24 · Unity"). 기기별 로그아웃·감사용.</summary>
+    public string? DeviceName { get; set; }
+}
+
+/// <summary>리프레시 토큰 갱신(POST token/refresh) · 폐기(POST token/revoke) 요청.</summary>
+public sealed class RefreshTokenRequest
+{
+    public string RefreshToken { get; set; } = string.Empty;
 }
 
 /// <summary>2단계 인증 코드 (활성화 확인, 쿠키 로그인 2단계).</summary>
@@ -76,14 +85,29 @@ public sealed record ExternalProviderDto(string Name, string DisplayName);
 /// <summary>계정에 연결된 로그인 수단.</summary>
 public sealed record AccountLoginsDto(bool HasPassword, IReadOnlyList<ExternalProviderDto> Linked, IReadOnlyList<ExternalProviderDto> Available);
 
-/// <summary>POST /api/account/token 응답.</summary>
-public sealed record TokenResponse(string AccessToken, DateTime ExpiresAtUtc, UserDto User);
+/// <summary>
+/// POST /api/account/token · token/refresh 응답.
+/// 리프레시 토큰은 서버에 Neo:Jwt:SigningKey 가 있고 Neo:Jwt:RefreshTokenDays &gt; 0 일 때만 들어 있다 (없으면 null — 기존 클라이언트 호환).
+/// </summary>
+public sealed record TokenResponse(string AccessToken, DateTime ExpiresAtUtc, UserDto User)
+{
+    /// <summary>액세스 토큰이 만료되면 token/refresh 로 새 토큰을 받는 데 쓴다. 한 번 쓰면 바뀐다(회전) — 응답의 새 값으로 바꿔 저장할 것.</summary>
+    public string? RefreshToken { get; init; }
+
+    public DateTime? RefreshExpiresAtUtc { get; init; }
+}
 
 /// <summary>회원 API/화면 경로 (서버 매핑과 클라이언트 호출이 같은 상수를 쓴다).</summary>
 public static class AccountRoutes
 {
     public const string Register = "api/account/register";
     public const string Token = "api/account/token";
+
+    /// <summary>리프레시 토큰 → 새 액세스 토큰 + 새 리프레시 토큰 (이전 리프레시 토큰은 폐기 — 회전).</summary>
+    public const string TokenRefresh = "api/account/token/refresh";
+
+    /// <summary>리프레시 토큰 폐기 (이 기기 로그아웃). 토큰이 없거나 이미 폐기됐어도 204.</summary>
+    public const string TokenRevoke = "api/account/token/revoke";
 
     /// <summary>쿠키 로그인 (같은 출처의 SPA). 앱·외부 클라이언트는 Token 을 쓴다.</summary>
     public const string Login = "api/account/login";

@@ -36,3 +36,16 @@ public static class HeroRoutes
 
     public static string Hero(int id) => $"api/heroes/{id}";
 }
+
+/// <summary>실시간 알림 (SignalR 허브 — 게임·앱 클라이언트가 Neo.Client.Realtime 으로 구독).</summary>
+public static class HeroesRealtime
+{
+    /// <summary>허브 경로 (로그인 필요).</summary>
+    public const string HubPath = "/hubs/heroes";
+
+    /// <summary>새 영웅이 등록됐다. 인자: <see cref="HeroRegisteredMessage"/>.</summary>
+    public const string HeroRegistered = "heroes.registered";
+}
+
+/// <summary><see cref="HeroesRealtime.HeroRegistered"/> 메시지.</summary>
+public sealed record HeroRegisteredMessage(string HeroName, int ComicId, string? RegisteredBy);

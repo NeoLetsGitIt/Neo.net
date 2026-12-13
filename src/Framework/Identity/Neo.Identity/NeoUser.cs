@@ -27,10 +27,14 @@ public abstract class NeoIdentityDbContext<TUser> : IdentityDbContext<TUser>
     {
     }
 
+    /// <summary>앱·게임 클라이언트의 리프레시 토큰 (해시만 저장, 회전).</summary>
+    public DbSet<NeoRefreshToken> RefreshTokens => Set<NeoRefreshToken>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.Entity<TUser>().Property(u => u.DisplayName).HasMaxLength(100);
+        RefreshTokenValues.Configure<TUser>(builder);
         NeoModelConventions.Apply(builder, GetType().Assembly, this);
     }
 }

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Neo.net Redis: 분산 캐시(ICacheService), 분산 잠금(IDistributedLock), DataProtection 키 공유</Description>
+    <Description>Neo.net Redis: 분산 캐시(ICacheService), 분산 잠금(IDistributedLock), 실시간 프레즌스(IPresenceTracker), DataProtection 키 공유</Description>
   </PropertyGroup>
 
   <ItemGroup>
