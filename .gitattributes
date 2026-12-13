@@ -1,7 +1,7 @@
 ###############################################################################
 # Set default behavior to automatically normalize line endings.
 ###############################################################################
-* text=auto
+* text=auto eol=lf
 
 ###############################################################################
 # Set default behavior for command prompt diff.
@@ -62,7 +62,21 @@
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
 
-# Neo.net: 리눅스 컨테이너/CI 에서 실행되는 파일은 항상 LF
+# Neo.net: 텍스트 파일은 모든 OS 에서 LF 로 체크아웃한다 (위 * text=auto eol=lf).
+# Windows 의 core.autocrlf=true 체크아웃에서 CRLF 가 되면 CodeGen 테스트(원시 문자열 비교)와
+# biome 서식 검사가 CI(Linux)와 다르게 실패했다.
+# 예외: Windows 도구가 CRLF 를 기대하는 파일
+*.sln text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+# 바이너리
+*.png binary
+*.jpg binary
+*.ico binary
+# UTF-16 (SSDT 가 만든 스키마) — 줄바꿈 변환하지 않는다
+database/CommonDB.SQLServer/Model/xsd_Schema.xsd -text
+
+# 리눅스 컨테이너/CI 에서 실행되는 파일은 항상 LF (위 기본값과 같지만 명시해 둔다)
 *.sh text eol=lf
 Dockerfile text eol=lf
 .env.example text eol=lf
