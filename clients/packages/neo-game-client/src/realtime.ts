@@ -6,19 +6,30 @@
  * - MessagePack: protocol 에 `new MessagePackHubProtocol()` (@microsoft/signalr-protocol-msgpack) 을 넣는다 (기본 JSON)
  * - Cocos 네이티브 등 협상(HTTP)을 쓰기 어려운 곳: { webSocketsOnly: true } — 협상 없이 WebSocket 만 (토큰은 ?access_token=)
  */
-import {
-  HttpError,
-  HttpTransportType,
-  type HubConnection,
+
+import type {
+  HubConnection,
   HubConnectionBuilder,
-  HubConnectionState,
-  type IHttpConnectionOptions,
-  type IHubProtocol,
+  IHttpConnectionOptions,
+  IHubProtocol,
   LogLevel,
 } from "@microsoft/signalr";
+import * as signalRModule from "@microsoft/signalr";
 import type { NeoClient } from "./client";
 import { ApiError, ApiErrorCodes, ApiResult } from "./errors";
 import { clientText } from "./text";
+
+/**
+ * @microsoft/signalr 은 "main"(CJS) 과 "module"(ESM) 을 함께 낸다. 일부 도구(Cocos Creator 3.8 의 스크립트 빌드)는 CJS 판을 받고
+ * 이름 있는 export(HubConnectionBuilder …)를 찾지 못해 빌드가 실패한다 → 이름 있는 import 대신 네임스페이스에서 꺼내고,
+ * 그쪽에 없으면 default(= module.exports) 에서 꺼낸다. 키를 변수로 둬 번들러가 "default 없음" 경고를 내지 않게 한다.
+ */
+const signalR: typeof signalRModule = (() => {
+  const ns = signalRModule as unknown as Record<string, unknown>;
+  if (typeof ns.HubConnectionBuilder === "function") return signalRModule;
+  const key = "default";
+  return (ns[key] as typeof signalRModule | undefined) ?? signalRModule;
+})();
 
 export type RealtimeState = "disconnected" | "connecting" | "connected" | "reconnecting";
 
@@ -79,15 +90,15 @@ export class NeoRealtimeConnection {
       headers,
       ...(options.webSocketsOnly && {
         skipNegotiation: true,
-        transport: HttpTransportType.WebSockets,
+        transport: signalR.HttpTransportType.WebSockets,
       }),
     };
     options.configureHttpConnection?.(http);
 
-    const builder = new HubConnectionBuilder()
+    const builder = new signalR.HubConnectionBuilder()
       .withUrl(client.url(hubPath), http)
       .withAutomaticReconnect(options.reconnectDelaysMs ?? defaultDelays)
-      .configureLogging(options.logLevel ?? LogLevel.Warning);
+      .configureLogging(options.logLevel ?? signalR.LogLevel.Warning);
     if (options.protocol) builder.withHubProtocol(options.protocol);
     options.configureBuilder?.(builder);
     this.connection = builder.build();
@@ -96,7 +107,7 @@ export class NeoRealtimeConnection {
     this.connection.onreconnected(() => this.setState("connected"));
     this.connection.onclose((error) => {
       this.setState("disconnected");
-      for (const handler of [...this.closedHandlers]) handler(error);
+      for (const handler of Array.from(this.closedHandlers)) handler(error);
     });
     this.connection.on(NeoRealtimeMethods.kicked, (message?: KickedMessage) =>
       this.onKickedMessage(message),
@@ -155,7 +166,7 @@ export class NeoRealtimeConnection {
         new ApiError(ApiErrorCodes.notSignedIn, clientText.notSignedIn(this.client.language), 401),
       );
     }
-    if (this.connection.state !== HubConnectionState.Disconnected)
+    if (this.connection.state !== signalR.HubConnectionState.Disconnected)
       return ApiResult.success(undefined, 200);
     this.kicked = false;
     this.setState("connecting");
@@ -192,20 +203,22 @@ export class NeoRealtimeConnection {
       .stop()
       .catch(() => undefined)
       .then(() => {
-        for (const handler of [...this.kickedHandlers]) handler(reason);
+        for (const handler of Array.from(this.kickedHandlers)) handler(reason);
       });
   }
 
   private setState(state: RealtimeState) {
     if (this.currentState === state) return;
     this.currentState = state;
-    for (const handler of [...this.stateHandlers]) handler(state);
+    for (const handler of Array.from(this.stateHandlers)) handler(state);
   }
 
   private toError(error: unknown): ApiError {
     const message = error instanceof Error ? error.message : String(error);
     const status =
-      error instanceof HttpError ? error.statusCode : /\b(401|403|404)\b/.exec(message)?.[1];
+      error instanceof signalR.HttpError
+        ? error.statusCode
+        : /\b(401|403|404)\b/.exec(message)?.[1];
     switch (Number(status)) {
       case 401:
         return new ApiError("unauthorized", clientText.notSignedIn(this.client.language), 401);
