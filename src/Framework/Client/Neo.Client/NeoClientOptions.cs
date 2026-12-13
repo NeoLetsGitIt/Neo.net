@@ -23,6 +23,9 @@ public sealed class NeoClientOptions
     /// <summary>토큰 저장소 (기본 메모리 — 앱을 끄면 로그아웃). 엔진 어댑터의 저장소를 넣는다.</summary>
     public ITokenStore? TokenStore { get; set; }
 
+    /// <summary>게스트 로그인의 기기 자격 증명 저장소 (기본 메모리). 토큰 저장소와 따로 둔다 — 로그아웃해도 남아야 한다.</summary>
+    public IDeviceCredentialStore? DeviceCredentialStore { get; set; }
+
     /// <summary>이벤트·실시간 콜백을 넘길 메인 스레드 (기본: 바로 실행). 엔진 어댑터의 디스패처를 넣는다.</summary>
     public IMainThreadDispatcher? Dispatcher { get; set; }
 

@@ -388,8 +388,10 @@ API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버�
 
 **리프레시 토큰** (§5.2) — 토큰 발급(`POST token`, 앱 소셜 로그인)이 액세스 토큰과 함께 리프레시 토큰을 준다. `POST token/refresh`(회전), `POST token/revoke`(로그아웃).
 
+**앱 · 게임 로그인** (§5.4) — 게스트(기기) 로그인 `POST guest` · 승격 `POST guest/upgrade`, 네이티브 ID 토큰(Sign in with Apple · Google Sign-In) `POST external-token` · 연결 `POST external-token/link`.
+
 **이메일 인증·비밀번호 재설정**
-- `Neo:Identity:RequireConfirmedEmail = true` 면 인증 전 로그인(쿠키·토큰) 거부 (`account.email_not_confirmed`, 403)
+- `Neo:Identity:RequireConfirmedEmail = true` 면 인증 전 로그인(쿠키·토큰) 거부 (`account.email_not_confirmed`, 403). **예외: 이메일이 없는 게스트 계정** (인증할 주소가 없다, §5.4) — 이메일로 승격하면 그때부터 같은 규칙
 - 메일은 `IEmailSender` 로 발송 (개발: 로그 / `Neo:Smtp` 설정 시 SMTP). 본문은 `IAccountEmailTemplates` 로 교체 가능
 - 링크 주소는 `Neo:Identity:PublicBaseUrl` (리버스 프록시 뒤에서는 필수), 유효 시간 `TokenLifespanHours`
 - "비밀번호 찾기"·"인증 메일 재발송"은 **가입 여부와 관계없이 같은 응답** (계정 존재 노출 방지). 재설정 링크는 한 번만 쓸 수 있음
@@ -473,6 +475,36 @@ app.MapNeoHub<HeroesHub>(HeroesRealtime.HubPath);                    // 로그�
 
 설정 섹션 `Neo:Realtime`: `DuplicateConnections`, `EnableMessagePack`, `UseRedisBackplane`, `EnableDetailedErrors`, `MaximumReceiveMessageSize`.
 Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroRegisteredMessage`) 를 전체에 push.
+
+## 5.4 앱 · 게임 로그인 (게스트 · 네이티브 ID 토큰)
+
+모바일 · 게임은 가입 화면 없이 바로 시작하고(게스트), 나중에 정식 계정으로 바꾸거나, OS 의 Apple · Google 로그인으로 들어온다. 모두 `TokenResponse`(액세스 + 리프레시 토큰)를 돌려준다. 서비스 코드: `IAccountAppLoginService`.
+
+| API | 동작 |
+|---|---|
+| `POST api/account/guest` `{deviceId, deviceSecret, deviceName?}` | 처음 보는 기기 ID 면 **이메일 없는 게스트 계정**을 만들고, 있으면 비밀값을 확인해 로그인. 기기 ID 8~100자 `[A-Za-z0-9_-]`, 비밀값 `MinSecretLength`(32)~256자. 틀린 비밀값 401 `unauthorized`, 꺼져 있으면 404 `account.guest_disabled` |
+| `POST api/account/guest/upgrade` (로그인) `{email, password, displayName?}` | 게스트 → 이메일·비밀번호 계정. **사용자 ID 그대로**(게임 데이터 유지). 이미 쓰는 이메일 409 `account.duplicate`, 비밀번호 정책 400 (이메일만 바뀌는 반쪽 승격 없음), 게스트가 아니면 409 `account.not_guest`. 성공하면 게스트 비밀값 삭제 + **이전 리프레시 토큰 모두 폐기** + 새 토큰 |
+| `POST api/account/external-token` `{provider: apple|google, idToken, nonce?, displayName?, twoFactorCode?, recoveryCode?}` | 제공자의 OIDC 메타데이터 · JWKS 로 **서명 · iss · aud(설정한 클라이언트 ID) · 만료 · nonce** 검증 → 연결된 계정이면 로그인, 처음이면 가입. 실패 401 `account.external_token_invalid`, 꺼진 제공자 400 |
+| `POST api/account/external-token/link` (로그인) | 로그인한 계정에 Apple · Google 을 연결. **게스트면 승격** (토큰의 이메일이 비어 있지 않고 다른 계정이 쓰지 않으면 그 이메일도 넣는다, 이전 리프레시 토큰 폐기). 다른 계정에 연결된 제공자 계정이면 409 `account.login_already_linked` |
+
+- **저장 (스키마 변경 없음 — 마이그레이션 불필요)**: 게스트는 Identity 의 기존 테이블을 쓴다 — `AspNetUserLogins`(LoginProvider `Neo.Guest`, ProviderKey = 기기 ID), `AspNetUserTokens`(`Neo.Guest` / `DeviceSecret` = 비밀값의 **PasswordHasher 해시**). UserName `guest-<guid>`, Email 없음 (`NeoUserValidator` 가 게스트만 이메일 없이 저장하게 허용). `UserDto.IsGuest` 로 구분 (init 속성 — 기존 생성자 그대로)
+- **남용 방지**: 승격한 기기의 로그인 행은 남겨 두어 **같은 기기 ID 로 게스트를 다시 만들 수 없다** (409 `account.guest_upgraded`). 같은 기기 ID 로 동시에 두 번 오면 키(LoginProvider, ProviderKey) 가 하나만 받는다 (나중 요청 409). 계정을 만들 수 있는 `guest` · `external-token` 에는 `Neo:Identity:AppLoginRateLimitPolicy` 로 ASP.NET Core 레이트 리밋 정책을 붙인다 (정책은 서비스가 `AddRateLimiter` 로 등록하고 `UseRateLimiter`)
+- **ID 토큰 규칙은 웹 소셜 로그인과 같다**: 로그인 제공자 이름이 `Apple` · `Google` 이라 웹에서 연결한 Google 과 앱의 Google 이 같은 연결이다. 같은 이메일의 기존 계정에 **자동 연결하지 않는다** (409 `account.external_email_exists` → 그 계정으로 로그인 후 link). 처음인데 토큰에 이메일이 없으면 400. 2단계 계정은 `twoFactorCode` 가 함께 와야 한다 (`account.two_factor_required`). `email_verified` 가 true 이고 `TrustedExternalEmailProviders`(기본 Google · Apple) 에 있으면 인증된 이메일
+- **Apple**: 이메일은 첫 로그인 토큰에만 있을 수 있고(그 뒤에는 `sub` 로 찾는다), "이메일 가리기"면 `…@privaterelay.appleid.com` 중계 주소다 — 실제로 메일이 전달되므로 그대로 쓴다. 이름은 토큰에 없어 클라이언트가 `displayName` 으로 넘긴다. nonce 는 원문 또는 원문의 SHA-256(hex) 둘 다 받는다 (Apple 은 요청에 해시를 넣는다)
+- **키 캐시**: 제공자마다 `ConfigurationManager` 가 메타데이터 · JWKS 를 캐시하고, 모르는 `kid` 가 오면 한 번 다시 받는다 (키 교체). HTTP 는 이름 있는 클라이언트 `Neo.IdToken` (테스트는 처리기를 바꿔 가짜 JWKS)
+- 설정:
+
+  ```jsonc
+  "Neo": { "Identity": {
+    "Guest": { "Enabled": true, "MinSecretLength": 32 },          // 기본 Enabled=false
+    "AppLoginRateLimitPolicy": "app-login",                        // 선택
+    "External": {
+      "Apple":  { "ClientIds": [ "com.example.game" ] },           // iOS 번들 ID (웹 Sign in with Apple 은 Services ID 도)
+      "Google": { "ClientIds": [ "1234-web.apps.googleusercontent.com", "1234-ios.apps.googleusercontent.com" ] }
+    } } }
+  ```
+  `ClientIds` 는 웹 OAuth 의 `ClientId/ClientSecret` 과 따로다 (ID 토큰의 aud 목록). 비우면 그 제공자의 ID 토큰 로그인은 꺼진다. 웹의 Apple 로그인 버튼(OAuth 리디렉션)은 넣지 않았다 — 필요하면 `AddExternalProviders` 에 Apple OAuth 처리기를 더한다
+- 클라이언트: `neo.Auth.LoginAsGuestAsync()` · `UpgradeGuestAsync` · `LoginWithIdTokenAsync` · `LinkIdTokenAsync` (§6.5)
 
 ---
 
@@ -666,6 +698,8 @@ var started = await hub.StartAsync();                                           
 | `ApiResult` / `ApiResult<T>` | 예외 대신 결과 — `IsSuccess`, `Value`, `Error`, `ETag`/`Version`. 서버 ProblemDetails(`code`·`detail`·`errors`·`traceId`)를 `ApiError` 로 (`Field("email")`, `IsUnauthorized`, `IsVersionMismatch`). 네트워크 오류는 `network_error`, 시간 초과는 `timeout`(Status 0). 호출자 취소만 예외 |
 | `NeoAuthSession` (`neo.Auth`) | 로그인(2단계·복구 코드)·가입·Me·로그아웃(서버 폐기)·저장 세션 복원. 만료 `RefreshBeforeExpiry`(60초) 전 또는 401 을 받으면 **한 번만** 갱신(동시 요청은 같은 갱신을 기다림) 후 재시도. 갱신이 거부되면 세션을 지우고 `SessionEnded(Expired)`, 네트워크 오류면 세션 유지 |
 | `ITokenStore` | 토큰 저장 (기본 메모리). Unity `PlayerPrefsTokenStore`, Godot `FileTokenStore` — 둘 다 암호화되지 않음(README 의 보안 한계) |
+| 게스트 · ID 토큰 (§5.4) | `neo.Auth.LoginAsGuestAsync()` — 기기 자격 증명(`DeviceCredential`: Guid 기기 ID + 32바이트 비밀값)을 `IDeviceCredentialStore` 에서 읽고, 없으면 만들어 **먼저 저장한 뒤** 보낸다 (응답을 잃어도 같은 계정). 로그아웃해도 남는다. `UpgradeGuestAsync(email, pw)` · `LinkIdTokenAsync(provider, idToken, nonce)` 가 승격되면 지운다. `LoginWithIdTokenAsync(provider, idToken, nonce, displayName, twoFactorCode)`. 저장소: Unity `PlayerPrefsDeviceCredentialStore`, Godot `FileDeviceCredentialStore` |
+| 생성 API 클라이언트 | neo-codegen 의 `client` 출력 (ENTITY_CODEGEN §11.6) — 엔티티마다 `<엔티티>ApiClient` (`neo.ConfigServers().ListAsync(q: "web")`, `UpdateAsync(id, req, rowVersion)`), 소스 생성 JSON 컨텍스트. `ApiPage<T>` · `NeoQuery` · 요청 `JsonTypeInfo` 를 받는 `SendAsync` 는 손으로 쓰는 호출에도 쓴다. 예: `Neo.Config.Client`, 서비스 `new-service.ps1 -Client` |
 | `IMainThreadDispatcher` | SDK 이벤트·실시간 콜백을 엔진 메인 스레드로. 기본은 바로 실행, `SynchronizationContextDispatcher` 제공 |
 | JSON | 프레임워크 DTO 는 소스 생성(`NeoClientJsonContext`) — IL2CPP·NativeAOT 안전. 게임 DTO 컨텍스트는 `JsonTypeInfoResolvers` 에 추가, `AllowReflectionSerialization = false` 로 리플렉션 금지 |
 | `NeoRealtimeConnection` | 세션 토큰 자동 사용(만료 시 갱신), 자동 재연결(`ReconnectDelays`), `On<T>`, `InvokeAsync<T>`, `StateChanged`, `Kicked`(`neo.kicked` — 재연결하지 않음) |
@@ -891,7 +925,7 @@ MAUI 앱은 템플릿에 없다 — 필요하면 Heroes 의 `Neo.Heroes.App`(Vie
 
 ### 11.1 다른 저장소에서 (패키지)
 
-Neo.net 은 NuGet `Neo.*`(34개)·npm `@neoletsgitit/client·i18n·ui·react·react-native`·템플릿 `Neo.Templates` 로 배포된다 (같은 버전, GitHub Packages).
+Neo.net 은 NuGet `Neo.*`(35개)·npm `@neoletsgitit/client·i18n·ui·react·react-native`·템플릿 `Neo.Templates` 로 배포된다 (같은 버전, GitHub Packages).
 다른 저장소는 `dotnet new neo-solution -n Acme` 로 시작하고 같은 `scripts/new-service.ps1` 로 서비스를 만든다 —
 스크립트가 `src/Framework` 가 없음을 보고 `framework=package` 로 템플릿을 실행해 `PackageReference` 와 npm 별칭(`"@neo/client": "npm:@neoletsgitit/client@^1.2.0"`)을 쓴다.
 버전은 `Directory.Packages.props` 의 `NeoVersion` 하나, 올릴 때는 `scripts/update-neo.ps1 -Version x.y.z`.

@@ -31,6 +31,68 @@ public sealed class RefreshTokenRequest
     public string RefreshToken { get; set; } = string.Empty;
 }
 
+/// <summary>
+/// 게스트(기기) 로그인 (POST guest). 클라이언트가 처음 실행할 때 만든 기기 ID 와 기기 비밀값을 보낸다 —
+/// 처음 보는 기기 ID 면 이메일 없는 게스트 계정을 만들고, 이미 있으면 비밀값을 확인해 로그인한다. 서버는 비밀값의 해시만 저장한다.
+/// </summary>
+public sealed class GuestLoginRequest
+{
+    /// <summary>기기 ID (8~100자, 영문·숫자·-·_). 앱 설치마다 한 번 만든다 (예: Guid "N" 형식).</summary>
+    public string DeviceId { get; set; } = string.Empty;
+
+    /// <summary>기기 비밀값 (32자 이상 난수, 예: 32바이트 Base64Url). 잃어버리면 게스트 계정에 다시 들어올 수 없다 — 그 전에 승격을 권한다.</summary>
+    public string DeviceSecret { get; set; } = string.Empty;
+
+    /// <summary>리프레시 토큰에 기록할 기기 이름 (선택).</summary>
+    public string? DeviceName { get; set; }
+}
+
+/// <summary>게스트 승격 (POST guest/upgrade, 로그인 필요): 같은 사용자 ID 를 유지한 채 이메일·비밀번호 계정으로 바꾼다.</summary>
+public sealed class GuestUpgradeRequest
+{
+    public string Email { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+    public string? DisplayName { get; set; }
+
+    /// <summary>새로 발급할 리프레시 토큰의 기기 이름 (선택).</summary>
+    public string? DeviceName { get; set; }
+}
+
+/// <summary>
+/// 네이티브 ID 토큰 로그인 (POST external-token) · 연결 (POST external-token/link).
+/// 게임·앱이 기기의 네이티브 로그인 SDK(Sign in with Apple, Google Sign-In)로 받은 OIDC ID 토큰을 서버가 검증한다.
+/// </summary>
+public sealed class ExternalTokenRequest
+{
+    /// <summary>제공자: <see cref="ExternalTokenProviders.Apple"/> 또는 <see cref="ExternalTokenProviders.Google"/> (대소문자 무시).</summary>
+    public string Provider { get; set; } = string.Empty;
+
+    public string IdToken { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 로그인 요청에 넣었던 nonce 원문 (재전송 방지, 선택). 토큰의 nonce 가 이 값이거나 이 값의 SHA-256(16진수)이면 통과한다
+    /// (Sign in with Apple 은 보통 SHA-256 을 요청에 넣는다).
+    /// </summary>
+    public string? Nonce { get; set; }
+
+    /// <summary>처음 가입할 때 쓸 표시 이름 (선택 — Apple 은 이름을 토큰이 아니라 첫 로그인 응답에만 준다).</summary>
+    public string? DisplayName { get; set; }
+
+    /// <summary>2단계 인증이 켜진 계정: 인증 앱 코드 또는 복구 코드 (없으면 account.two_factor_required).</summary>
+    public string? TwoFactorCode { get; set; }
+
+    public string? RecoveryCode { get; set; }
+
+    public string? DeviceName { get; set; }
+}
+
+/// <summary>네이티브 ID 토큰 제공자 이름 (외부 로그인 연결 이름 — 웹 OAuth 로그인과 같은 이름이라 웹·앱이 같은 연결을 쓴다).</summary>
+public static class ExternalTokenProviders
+{
+    public const string Apple = "Apple";
+    public const string Google = "Google";
+}
+
 /// <summary>2단계 인증 코드 (활성화 확인, 쿠키 로그인 2단계).</summary>
 public sealed class TwoFactorCodeRequest
 {
@@ -77,7 +139,11 @@ public sealed class ChangePasswordRequest
     public string NewPassword { get; set; } = string.Empty;
 }
 
-public sealed record UserDto(string Id, string Email, string? DisplayName, IReadOnlyList<string> Roles, bool EmailConfirmed = false);
+public sealed record UserDto(string Id, string Email, string? DisplayName, IReadOnlyList<string> Roles, bool EmailConfirmed = false)
+{
+    /// <summary>게스트(기기) 계정 — 이메일·비밀번호가 없다. 승격(guest/upgrade 또는 ID 토큰 연결)하면 false.</summary>
+    public bool IsGuest { get; init; }
+}
 
 /// <summary>외부 로그인 제공자 (화면 버튼 표시용).</summary>
 public sealed record ExternalProviderDto(string Name, string DisplayName);
@@ -108,6 +174,18 @@ public static class AccountRoutes
 
     /// <summary>리프레시 토큰 폐기 (이 기기 로그아웃). 토큰이 없거나 이미 폐기됐어도 204.</summary>
     public const string TokenRevoke = "api/account/token/revoke";
+
+    /// <summary>게스트(기기) 로그인 — 처음이면 게스트 계정 생성 (Neo:Identity:Guest:Enabled 일 때만).</summary>
+    public const string Guest = "api/account/guest";
+
+    /// <summary>로그인한 게스트를 이메일·비밀번호 계정으로 승격 (같은 사용자 ID).</summary>
+    public const string GuestUpgrade = "api/account/guest/upgrade";
+
+    /// <summary>네이티브 ID 토큰(Apple · Google) 로그인 — 처음이면 가입.</summary>
+    public const string ExternalToken = "api/account/external-token";
+
+    /// <summary>로그인한 계정에 네이티브 ID 토큰의 외부 로그인을 연결 (게스트면 승격).</summary>
+    public const string ExternalTokenLink = "api/account/external-token/link";
 
     /// <summary>쿠키 로그인 (같은 출처의 SPA). 앱·외부 클라이언트는 Token 을 쓴다.</summary>
     public const string Login = "api/account/login";

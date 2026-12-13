@@ -188,7 +188,7 @@ public sealed partial class CSharpEmitter
                 return "{" + (IsReference(CrudShape.Resolve(input.Sp.Type!, model)) ? $"Uri.EscapeDataString({input.Arg})" : input.Arg) + "}";
             });
             sb.Append($"    public static string {p.Op}({string.Join(", ", args.Select(i => $"{ParamType(i.Sp, false)} {i.Arg}"))}){Nl}");
-            sb.Append($"        => string.Create(CultureInfo.InvariantCulture, $\"{path}\");{Nl}");
+            sb.Append($"        => FormattableString.Invariant($\"{path}\");{Nl}");
         }
         return sb.ToString();
     }

@@ -11,6 +11,7 @@
     ./scripts/new-service.ps1 -Name Orders -Model                 # + 엔티티 모델(model/Orders) → 생성 코드 · SQL
     ./scripts/new-service.ps1 -Name Orders -Model -Data ef        # + 엔티티 모델 → 생성 코드 (EF Core 저장소, 테이블은 EF 마이그레이션)
     ./scripts/new-service.ps1 -Name Orders -Model -Data ef -NoSample   # 예시 없이: 회원 기능 · 빈 첫 화면 · 빈 모델로 시작
+    ./scripts/new-service.ps1 -Name Orders -Model -Data ef -Client     # + C# API 클라이언트 Neo.Orders.Client (Unity · Godot · .NET 앱, 생성 <엔티티>ApiClient)
 
 .NOTES
     저장소 루트에서 실행한다. Neo.net 저장소와 dotnet new neo-solution 으로 만든 저장소 양쪽에서 쓴다.
@@ -20,6 +21,7 @@
       src/Services/<Name>/Neo.<Name>.{Domain(예시가 있을 때만),Contracts,Application,Infrastructure,Migrations.*,Web}
       tests/Services/Neo.<Name>.Tests
       clients/apps/<name>-web | <name>-mobile, clients/packages/<name>-api, clients/openapi/<name>.json  (React/Expo 선택 시)
+      src/Services/<Name>/Neo.<Name>.Client  (-Client 선택 시 — Contracts 는 netstandard2.1;net10.0)
       model/<Name> (neo-codegen.json · 예시 엔티티 Note — -NoSample 이면 빈 모델), 각 프로젝트의 Generated/, database/<Name>/<엔진>  (-Model 선택 시, database 는 -Data procedures 만)
 #>
 param(
@@ -39,7 +41,9 @@ param(
     # -Model 의 데이터 접근 (§11.5): procedures = 생성 저장 프로시저 + DB 스크립트(database/<Name>), ef = EF Core 저장소 (테이블은 EF 마이그레이션)
     [ValidateSet('procedures', 'ef')][string]$Data = 'procedures',
     # 예시(손코드 Item 화면 · API · 테스트, -Model 이면 생성 예시 Note)를 빼고 회원 기능 · 빈 첫 화면만 만든다 — 실제 서비스를 바로 시작할 때
-    [switch]$NoSample
+    [switch]$NoSample,
+    # C# API 클라이언트 프로젝트 Neo.<Name>.Client (Neo.Client 기반 — Unity · Godot · .NET 앱). -Model 이면 생성기가 엔티티 API 마다 <엔티티>ApiClient 를 만든다 (§11.6)
+    [switch]$Client
 )
 
 $ErrorActionPreference = 'Stop'
@@ -87,9 +91,10 @@ else {
 }
 
 if ($NoSample) { $templateArgs += @('--sample', 'false') }
+if ($Client) { $templateArgs += @('--client', 'true') }
 if ($Model) { $templateArgs += @('--model', 'true', '--errorPrefix', $ErrorPrefix, '--modelData', $Data) }
 
-Invoke-Step "서비스 생성: $Name (web=$Web, mobile=$Mobile$(if ($Model) { ", model=$Data" })$(if ($NoSample) { ', 예시 없음' }))" {
+Invoke-Step "서비스 생성: $Name (web=$Web, mobile=$Mobile$(if ($Model) { ", model=$Data" })$(if ($NoSample) { ', 예시 없음' })$(if ($Client) { ', C# 클라이언트' }))" {
     dotnet new neo-service @templateArgs -o .
 }
 
@@ -179,6 +184,7 @@ Write-Host "  서버:  dotnet run --project src/Services/$Name/Neo.$Name.Web   (
 if ($Web -eq 'react') { Write-Host "  웹:    cd clients; npm run dev -w @neo/$lower-web   (http://localhost:5173/app/)" }
 if ($Mobile -eq 'expo') { Write-Host "  앱:    cd clients; npm run dev -w @neo/$lower-mobile" }
 Write-Host "  테스트: dotnet test tests/Services/Neo.$Name.Tests"
+if ($Client) { Write-Host "  C# 클라이언트: src/Services/$Name/Neo.$Name.Client — Unity 는 scripts/pack-unity.ps1 처럼 netstandard2.1 DLL 을 Plugins 에 넣는다" }
 if ($Model) {
     Write-Host "  모델:  model/$Name/$Name.entity.xml 을 고친 뒤 $codegenCommand generate model/$Name"
     if ($Data -eq 'ef') { Write-Host "         EF 저장소 — 엔티티를 바꾼 뒤 ./scripts/add-migration.ps1 -Service $Name -Name <이름> (생성 + 4개 엔진, docs/ENTITY_CODEGEN.md §11.5)" }

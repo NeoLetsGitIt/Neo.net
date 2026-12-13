@@ -126,6 +126,12 @@
       "description": "예시(손코드 Item 목록·편집 화면 · API · 테스트 · 도메인 프로젝트 Neo.<이름>.Domain, model=true 면 생성 예시 Note)를 넣는다. false 면 회원 기능과 빈 첫 화면만 — 실제 서비스를 바로 시작할 때 (scripts/new-service.ps1 -NoSample). 도메인 모델이 필요하면 나중에 Domain 프로젝트를 더한다",
       "defaultValue": "true"
     },
+    "client": {
+      "type": "parameter",
+      "datatype": "bool",
+      "description": "C# API 클라이언트 프로젝트 Neo.<이름>.Client (Neo.Client 기반 — Unity · Godot · .NET 앱)를 넣는다. Contracts 가 netstandard2.1 도 대상으로 하고, model=true 면 생성기가 엔티티 API 마다 <엔티티>ApiClient 를 만든다 (docs/ENTITY_CODEGEN.md §11.6)",
+      "defaultValue": "false"
+    },
     "addToSolution": {
       "type": "parameter",
       "datatype": "bool",
@@ -184,6 +190,14 @@
     "useModelEf": {
       "type": "computed",
       "value": "(model && modelData == \"ef\")"
+    },
+    "useClient": {
+      "type": "computed",
+      "value": "(client)"
+    },
+    "useClientTests": {
+      "type": "computed",
+      "value": "(client && model && modelData == \"ef\" && sample)"
     }
   },
   "SpecialCustomOperations": {
@@ -313,6 +327,19 @@
           ]
         },
         {
+          "condition": "(!useClient)",
+          "exclude": [
+            "src/Services/Starter/Neo.Starter.Client/**",
+            "src/Services/Starter/Neo.Starter.Contracts/IsExternalInit.cs"
+          ]
+        },
+        {
+          "condition": "(!useClientTests)",
+          "exclude": [
+            "tests/Services/Neo.Starter.Tests/NotesClientTests.cs"
+          ]
+        },
+        {
           "condition": "(!useTsClients)",
           "exclude": [
             "clients/**",
@@ -351,6 +378,10 @@
     },
     {
       "path": "src/Services/Starter/Neo.Starter.Web/Neo.Starter.Web.csproj"
+    },
+    {
+      "condition": "(useClient)",
+      "path": "src/Services/Starter/Neo.Starter.Client/Neo.Starter.Client.csproj"
     },
     {
       "path": "tests/Services/Neo.Starter.Tests/Neo.Starter.Tests.csproj"

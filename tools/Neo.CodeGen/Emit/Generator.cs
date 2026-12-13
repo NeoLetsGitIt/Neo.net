@@ -116,6 +116,17 @@ public sealed class Generator(PipelineResult analysis, DateTime? now = null)
                 changes.AddRange(Sync(directory!, [.. files.Where(f => f.Output == name)], "*.g.cs", check));
         }
 
+        // ── C# API 클라이언트 (선택, §11.6): Neo.Client 기반 <엔티티>ApiClient + 소스 생성 JSON 컨텍스트 ──
+        if (config.ResolveOutput(modelDirectory, CSharpEmitter.ClientOutput) is { } clientDirectory)
+        {
+            var emitter = new CSharpEmitter(analysis.Model, config.Namespace, SourceOf, analysis.Signatures, schemaVersions, config.Layout, config.IsEf);
+            foreach (var (entity, field) in emitter.NetStandardIncompatibleFields())
+                d.Warning(Codes.ClientRule,
+                    $"{entity.Name}.{field.Name} 은 date(DateOnly) 라 Contracts 를 netstandard2.1(Unity)로 빌드할 수 없습니다 — Unity 에서 쓰려면 datetime 으로 바꾸거나, 클라이언트 · Contracts 를 net8.0 이상만 대상으로 하세요.",
+                    field.Location);
+            changes.AddRange(Sync(clientDirectory, [.. emitter.EmitClient()], "*.g.cs", check));
+        }
+
         // 잠금 파일도 생성 결과의 일부다 (생성한 모델 = 잠긴 모델)
         if (!d.HasErrors)
         {

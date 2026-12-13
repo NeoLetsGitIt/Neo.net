@@ -42,7 +42,7 @@ public sealed class NeoClient : IDisposable
 
         Json = NeoJson.Create(options);
         Dispatcher = options.Dispatcher ?? ImmediateDispatcher.Instance;
-        Auth = new NeoAuthSession(this, options.TokenStore ?? new MemoryTokenStore());
+        Auth = new NeoAuthSession(this, options.TokenStore ?? new MemoryTokenStore(), options.DeviceCredentialStore ?? new MemoryDeviceCredentialStore());
     }
 
     public NeoClientOptions Options { get; }
@@ -89,10 +89,14 @@ public sealed class NeoClient : IDisposable
         => SendAsync(HttpMethod.Delete, path, null, null, options, cancellationToken);
 
     /// <summary>본문이 있는 응답. responseType 을 주면 그 소스 생성 정보로(IL2CPP 안전), 없으면 <see cref="Json"/> 으로 읽는다.</summary>
-    public async Task<ApiResult<T>> SendAsync<T>(
+    public Task<ApiResult<T>> SendAsync<T>(
         HttpMethod method, string path, object? body, Type? bodyType, RequestOptions? options, CancellationToken cancellationToken, JsonTypeInfo<T>? responseType = null)
+        => SendAsync(method, path, body, bodyType, options, cancellationToken, responseType, null);
+
+    private async Task<ApiResult<T>> SendAsync<T>(
+        HttpMethod method, string path, object? body, Type? bodyType, RequestOptions? options, CancellationToken cancellationToken, JsonTypeInfo<T>? responseType, byte[]? serialized)
     {
-        var (response, error) = await ExecuteAsync(method, path, Serialize(body, bodyType), options, cancellationToken).ConfigureAwait(false);
+        var (response, error) = await ExecuteAsync(method, path, serialized ?? Serialize(body, bodyType), options, cancellationToken).ConfigureAwait(false);
         if (response is null) return ApiResult<T>.Failure(error!);
 
         using (response)
@@ -118,7 +122,15 @@ public sealed class NeoClient : IDisposable
         }
     }
 
-    /// <summary>본문 없는 응답 (204 등).</summary>
+    /// <summary>
+    /// 요청 · 응답 모두 소스 생성 정보로 직렬화한다 (리플렉션 없음 — IL2CPP · NativeAOT 안전). 생성 C# 클라이언트가 쓴다.
+    /// </summary>
+    public Task<ApiResult<TResponse>> SendAsync<TRequest, TResponse>(
+        HttpMethod method, string path, TRequest body, JsonTypeInfo<TRequest> requestType, JsonTypeInfo<TResponse> responseType,
+        RequestOptions? options = null, CancellationToken cancellationToken = default)
+        => SendAsync(method, path, body, requestType.Type, options, cancellationToken, responseType, JsonSerializer.SerializeToUtf8Bytes(body, requestType));
+
+        /// <summary>본문 없는 응답 (204 등).</summary>
     public async Task<ApiResult> SendAsync(HttpMethod method, string path, object? body, Type? bodyType, RequestOptions? options, CancellationToken cancellationToken)
     {
         var (response, error) = await ExecuteAsync(method, path, Serialize(body, bodyType), options, cancellationToken).ConfigureAwait(false);

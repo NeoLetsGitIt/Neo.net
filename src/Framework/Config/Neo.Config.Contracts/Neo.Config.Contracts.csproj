@@ -1,7 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Neo.net 설정 API 계약 (DTO · 요청 · 경로 · enum). 서버와 앱(Blazor · MAUI 등)이 함께 참조한다 — 의존성 없음. Generated/ 는 neo-codegen 이 만든다 (model/CommonDB/Config)</Description>
+    <Description>Neo.net 설정 API 계약 (DTO · 요청 · 경로 · enum). 서버와 앱(Blazor · MAUI 등) · 게임 클라이언트(Neo.Config.Client)가 함께 참조한다 — 의존성 없음. Generated/ 는 neo-codegen 이 만든다 (model/CommonDB/Config)</Description>
+    <!-- netstandard2.1: Unity 가 받는 대상 (생성 C# 클라이언트 Neo.Config.Client). net10.0: 서버·앱 -->
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
   </PropertyGroup>
+
+  <!-- netstandard2.1 에는 System.Text.Json (생성 DTO 의 JsonPropertyName) · DataAnnotations (요청 DTO 의 [Required] 등) 이 없다 -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <PackageReference Include="System.Text.Json" />
+    <PackageReference Include="System.ComponentModel.Annotations" />
+  </ItemGroup>
 
 </Project>

@@ -78,6 +78,8 @@
     <!-- 10.0.16: 10.0.15 까지 GHSA-jhxf-6qff-p2jg (위 Microsoft.Bcl.Cryptography 와 같은 권고) -->
     <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="$(AspNetCoreVersion)" />
+    <!-- 생성 Contracts 의 요청 DTO 검증 특성 ([Required] · [StringLength]) — netstandard2.1 에는 없다. 5.0.0 이 마지막 판 (이후는 런타임에 포함) -->
+    <PackageVersion Include="System.ComponentModel.Annotations" Version="5.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="Test">
