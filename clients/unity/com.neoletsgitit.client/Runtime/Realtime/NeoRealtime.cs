@@ -1,4 +1,4 @@
-// 엔진에서 미검증: Unity 에디터·빌드에서 아직 돌려 보지 않은 코드다.
+// 엔진 검증: Unity 6 (6000.0.64f1) Standalone · WebGL 빌드에서 실제 서버로 확인했다.
 #nullable enable
 using Neo.Client.Realtime;
 
