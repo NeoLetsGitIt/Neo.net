@@ -269,11 +269,13 @@ jobs:
         # 프로젝트의 TargetFrameworks 에 net10.0-android 가 있어 restore 가 android 워크로드도 요구한다 (NETSDK1147)
         run: dotnet workload install maui
 
+      # 서명 없는 Debug 빌드라 Apple 타임스탬프 서버가 필요 없다 — 러너 시계가 어긋나면 codesign 이
+      # "timestamps differ by N seconds" 로 실패한다. 스토어 빌드(mobile-release.yml)는 그대로 타임스탬프를 쓴다.
       - name: Build iOS (simulator)
-        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-ios -p:TreatWarningsAsErrors=true
+        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-ios -p:TreatWarningsAsErrors=true "-p:CodesignExtraArgs=--timestamp=none"
 
       - name: Build Mac Catalyst
-        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true
+        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true "-p:CodesignExtraArgs=--timestamp=none"
 
   # ── 6) 쿠버네티스 매니페스트 검증 (kustomize 빌드 + 스키마 검사) ────────
   k8s-manifests:
