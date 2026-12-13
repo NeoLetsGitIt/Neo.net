@@ -780,7 +780,7 @@ const saved = await quests.update(q.questId, { ...toSaveQuestRequest(q), isDone:
 if (saved.error?.isVersionMismatch) { /* 412 — 다시 읽기 */ }
 ```
 
-- 줄 끝은 C# 출력처럼 CRLF (Windows 체크아웃과 같아야 `--check` 가 맞다), BOM 없음. `generated/` 는 biome 검사에서 빠진다
+- 줄 끝은 C# 출력처럼 CRLF, BOM 없음 (`--check` 는 줄 끝 차이를 보지 않는다 — 저장소는 LF 로 체크아웃된다). `generated/` 는 biome 검사에서 빠진다
 - 생성 파일이 `import ... from "@neo/game-client"` 를 하므로 그 패키지에서 `@neo/game-client` 를 의존성(또는 peer)으로 둔다
 - 예: `model/CommonDB/Config` → `@neo/config-api/game` (`createConfigApi(neo).configServers`, vitest 3개). React 용 orval SDK(루트 `@neo/config-api`)와 한 패키지에 같이 있고, `@tanstack/react-query` peer 는 선택이 됐다
 - **새 서비스**: `./scripts/new-service.ps1 -Name Orders -Model -Data ef -TsClient` (템플릿 `--tsClient true`, `--model` 필요) — `clients/packages/orders-game` (`@neo/orders-game`, `export * from "./generated/OrdersApi.g"`) 와 `neo-codegen.json` 의 `tsClient` 를 만든다. `-Web` · `-Mobile` 없이도 `clients/` 에 npm install 을 한다

@@ -2,8 +2,8 @@
 
 웹/앱 서비스를 빠르고 일관되게 만들기 위한 **.NET 10 기반 공통 프레임워크**와, 그 위에 서비스를 얹는 **표준 구조**를 정의합니다.
 
-- 대상: .NET 10 (LTS, 2028년 11월까지 지원), C# 14 — 서버·라이브러리·MAUI 앱 모두 net10.0
-- EF Core 만 9.0.x: MariaDB 공급자(Pomelo)의 EF Core 10 판이 아직 없다 (EF Core 9 지원은 2026-11-10 종료). Identity 의 EF 저장소 패키지도 EF 버전을 따른다. Pomelo 10 이 나오면 `EfCoreVersion` 과 `dotnet-tools.json` 의 dotnet-ef 를 함께 올린다
+- 대상: .NET 10 (LTS, 2028년 11월까지 지원), C# 14 — 서버·라이브러리·MAUI 앱 모두 net10.0. 게임 클라이언트 SDK(`Neo.Client` · `Neo.Client.Realtime` · `Neo.Config.Client`)와 그 계약은 `netstandard2.1`(Unity · Godot) + `net10.0`
+- EF Core 만 9.0.x: MariaDB 공급자(Pomelo)의 EF Core 10 판이 아직 없다 (EF Core 9 공식 지원은 2026-11-10 에 끝났다 — 보안 패치가 더 나오지 않으므로 Pomelo 10 을 계속 확인한다). Identity 의 EF 저장소 패키지도 EF 버전을 따른다. Pomelo 10 이 나오면 `EfCoreVersion` 과 `dotnet-tools.json` 의 dotnet-ef 를 함께 올린다
 - 원칙: **계층 분리 · 추상화에 의존 · 설정으로 교체 · 규칙은 한 곳에**
 
 ---
@@ -446,9 +446,10 @@ API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버�
 |---|---|
 | 발급 | `POST api/account/token`(이메일·2단계 포함)과 앱 소셜 로그인이 `TokenResponse.RefreshToken` · `RefreshExpiresAtUtc` 를 함께 준다. `LoginRequest.DeviceName` 은 기기 이름으로 기록 |
 | 저장 | `NeoRefreshTokens` 테이블 — 토큰 원문은 저장하지 않고 **SHA-256 해시**만. 같은 로그인에서 이어진 토큰은 `FamilyId` 로 묶는다 |
-| 회전 | `POST api/account/token/refresh` → 새 액세스 + 새 리프레시 토큰. 이전 토큰은 폐기되고 `ReplacedByTokenId` 로 다음 토큰을 가리킨다 (조건부 UPDATE 로 원자적 — 동시에 두 번 와도 한 번만 성공) |
+| 회전 | `POST api/account/token/refresh` → 새 액세스 + 새 리프레시 토큰. 이전 토큰은 폐기(`rotated`)되고 `ReplacedByTokenId` 로 다음 토큰을 가리킨다 (조건부 UPDATE 로 원자적 — 동시에 두 번 와도 한 번만 성공). 회전은 두 단계다: 이전 토큰 폐기(다음 Id 기록) → 다음 토큰 저장 |
 | 재사용 감지 | 이미 회전된 토큰이 다시 오면 탈취로 보고 **그 로그인(family) 전체를 폐기** + 경고 로그. 원래 기기도 다음 갱신에서 끊긴다 |
-| 유예 시간 | 회전된 토큰이 `RefreshReuseGraceSeconds`(기본 30초) 안에 다시 오고 **후속 토큰이 아직 쓰이지 않았으면** 재사용이 아니라 응답을 잃은 재시도로 본다 → 후속 토큰을 조건부로 폐기하고 새 쌍 발급. 후속 토큰이 이미 쓰였거나 유예가 지났으면 재사용 |
+| 유예 시간 | 회전된 토큰이 `RefreshReuseGraceSeconds`(기본 30초) 안에 다시 오고 **후속 토큰을 그 주인이 아직 쓰지 않았으면** 재사용이 아니라 응답을 잃은 재시도로 본다 → 후속 토큰을 조건부로 폐기(`retried`)하고 새 쌍 발급. 후속 토큰을 주인이 썼거나(`rotated`) 유예가 지났으면 재사용 |
+| 동시 갱신 | 같은 토큰으로 여러 요청이 한꺼번에 와도(앱 여러 곳에서 동시에 갱신) 로그인이 끊기지 않는다. ① 회전이 아직 끝나지 않아 후속 토큰이 저장되기 전이면 "진행 중"으로 보고 그 요청만 거부(401, family 는 그대로). ② 다른 유예 재요청이 후속 토큰을 대신 회전했으면(`retried`) 사슬을 따라 지금 살아 있는 토큰을 회전(최대 8단계). 어떤 순서든 family 에 살아 있는 토큰은 하나 |
 | 거부 | 만료 · 폐기 · 보안 스탬프 변경(비밀번호 변경·2단계 변경·"모든 기기 로그아웃") · 잠금(403) · 삭제된 사용자 → `account.refresh_invalid`(401, ko/en) |
 | 폐기 | `POST api/account/token/revoke` — 그 로그인의 토큰을 모두 폐기. 항상 성공(토큰 존재 여부를 알려 주지 않음) |
 | 설정 | `Neo:Jwt:RefreshTokenDays` (기본 30, 0 이면 발급하지 않음), `Neo:Jwt:RefreshReuseGraceSeconds` (기본 30, 0 이면 유예 없이 바로 family 폐기) |
@@ -456,6 +457,7 @@ API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버�
 - 서비스 코드: `IAccountTokenService` (`RefreshTokenAsync`, `RevokeTokenAsync`, `RevokeAllTokensAsync`). 저장소는 `IRefreshTokenStore` 로 교체할 수 있다 (기본 EF).
 - `NeoIdentityDbContext` 를 쓰는 서비스는 **마이그레이션을 추가해야 한다**: `./scripts/add-migration.ps1 -Service <서비스> -Name AddRefreshTokens` (Heroes 는 4개 공급자 모두 추가됨).
 - 유예 방식을 고른 이유: 서버는 토큰 원문을 저장하지 않으므로 잃어버린 응답(후속 토큰)을 그대로 다시 줄 수 없다. 그래서 후속 토큰을 대신 회전한다 — family 안에 살아 있는 토큰은 언제나 하나이고, 같은 토큰이 동시에 여러 번 와도 조건부 UPDATE 로 겹치지 않는다. 대가: 유예 시간 안에 옛 토큰을 쓴 공격자도 새 쌍을 받을 수 있지만, 그러면 정상 기기의 후속 토큰이 폐기되어 다음 갱신이 (유예 밖이면) 재사용으로 감지되고 family 가 통째로 끊긴다. 창을 좁게(초 단위) 두는 이유다.
+- 폐기 이유(`RevokedReason`): `rotated`(주인이 회전) · `retried`(유예 재요청이 대신 회전) · `logout` · `reuse`(재사용 감지) · `stamp`(보안 스탬프 변경) · `user`(사용자 없음).
 - 한계: 비밀번호를 바꾸면 그 기기의 리프레시 토큰도 무효가 된다(새로 로그인).
 
 ## 5.3 실시간 통신 (Neo.Realtime)
@@ -710,6 +712,8 @@ var started = await hub.StartAsync();                                           
 엔진 어댑터 (**엔진 검증** — Unity 6 (6000.0.64f1) Standalone(Mono) · WebGL(IL2CPP), Godot 4.7.2 .NET 에서 실제 Heroes 서버로 로그인 · 갱신 · 게스트 · 실시간 · kick 을 확인. 모바일 빌드는 미검증):
 
 - **Unity** `clients/unity/com.neoletsgitit.client` — UPM 패키지. `./scripts/pack-unity.ps1` 이 Plugins 에 DLL 을 모은다. WebGL 은 HTTP 를 `UnityWebRequestHandler` 로, 실시간을 `NeoRealtime.Create` → `NeoWebGLRealtimeConnection`(브라우저 SignalR JS 브리지, §6.6) 으로 한다. 두 실시간 구현은 같은 `INeoRealtimeConnection` 이다 (README).
+  - WebGL 에는 스레드 풀이 없다: SDK 는 응답 · 저장소 작업을 메인 스레드에서 바로 이어 가고(`Task.Run` 을 쓰지 않음), 게임 코드도 `ConfigureAwait(false)` 뒤에 Unity API 를 부르지 않는다.
+  - IL2CPP 코드 제거: Unity 는 패키지 안의 `link.xml` 을 스스로 읽지 않으므로 에디터 전용 `NeoLinkXmlProcessor`(`IUnityLinkerProcessor`)가 넘긴다. Managed Stripping **High** 에서는 리플렉션으로 직렬화하는 게임 DTO 가 지워질 수 있다 — 게임의 `Assets/link.xml` 로 보존하거나 소스 생성 컨텍스트를 등록한다 (Unity 6 WebGL 에서 Minimal · High 둘 다 확인).
 - **Godot 4 (.NET 8)** `clients/godot` — NuGet 으로 받고 `addons/neo_client` 의 디스패처(Autoload)·토큰 저장소를 복사한다.
 
 > 왜 net10.0 도 대상인가: `Neo.Identity.Contracts` 의 `init` 속성은 netstandard2.1 판에서 폴리필 `IsExternalInit` 를, net10.0 판에서 런타임 형식을 가리킨다. netstandard2.1 판 SDK 를 net10 앱에서 쓰면 net10.0 판 Contracts 와 섞여 `MissingMethodException` 이 난다. 그래서 SDK 도 두 대상을 모두 낸다.
@@ -809,7 +813,7 @@ RabbitMQ 소비자 동작: 성공 → ack, 첫 실패 → 재전달, 재전달�
 | 파일 | 내용 |
 |---|---|
 | `src/Services/*/Neo.*.Web/Dockerfile` | 멀티 스테이지(sdk:10.0 → aspnet:10.0), 비루트 `app` 사용자, 8080 포트. 빌드 컨텍스트는 저장소 루트 |
-| `docker-compose.yml` | Heroes(SQL Server·Redis·RabbitMQ·Mailpit·MinIO) + Sample(MariaDB) + PostgreSQL·MySQL(통합 테스트용) + Azurite + Aspire 대시보드 |
+| `docker-compose.yml` | Heroes(SQL Server·Redis·RabbitMQ·Mailpit·MinIO) + Sample(MariaDB) + PostgreSQL·MySQL(통합 테스트용) + Azurite + Aspire 대시보드. MinIO 는 `cgr.dev/chainguard/minio:latest-dev` — `minio/minio` 는 2026-09 Docker Hub 에서 내려갔고 quay.io 판도 익명 pull 이 막혔다 (`-dev` 태그에 헬스체크용 `mc` 가 있다) |
 | `.env.example` | 비밀값 템플릿 → `.env` 로 복사 (`.env` 는 커밋 금지) |
 
 ```powershell
@@ -833,7 +837,7 @@ docker compose up -d --build
 | (테스트 분리) | `tests/Framework` 의 프레임워크 테스트(`Neo.Framework.Tests`·`Neo.Identity.Tests`·`Neo.Integration.Tests`)는 샘플 서비스를 참조하지 않고, 서비스 테스트는 `tests/Services/Neo.<서비스>.Tests` 에 둔다. 프레임워크 동작은 `Neo.Identity.TestHost`(프레임워크만 쓰는 최소 앱)로, 서비스 동작은 서비스 테스트로 검증한다. `publish-framework.yml` 은 `Neo.Framework.slnf`(프레임워크 + 프레임워크 테스트)만 빌드·테스트하므로 샘플이 깨져도 프레임워크 배포는 막히지 않는다 |
 | Framework packages | `scripts/pack-framework.ps1` 로 NuGet·npm·템플릿 배포본을 만들고 `scripts/test-consumer.ps1` 로 임시 `neo-solution` 저장소에 서비스 2개(react+expo / blazor)를 만들어 경고=오류 빌드·테스트·TS 검사 — 올리지는 않음 (배포는 `publish-framework.yml`, `framework-v*` 태그) |
 | Docker & e2e | 두 이미지 빌드(Heroes 는 React 화면 빌드 단계 포함) → 전체 스택 기동 → `scripts/e2e-smoke.sh` (마이그레이션·시드, `/app` 화면, 가입→메일 도착→토큰→등록, 401, RabbitMQ 소비자, MariaDB) |
-| MAUI | windows-latest 에서 Windows·Android 빌드, macos-latest 에서 iOS(시뮬레이터)·Mac Catalyst 빌드 (서명 없음) |
+| MAUI | windows-latest 에서 Windows·Android 빌드, macos-latest 에서 iOS(시뮬레이터)·Mac Catalyst 빌드 (서명 없음). macOS 는 `dotnet workload install maui` 전체 (TargetFrameworks 에 android 가 있어 restore 가 요구), 최신 Xcode + `ValidateXcodeVersion=false` (러너 기본 SDK 11 이 net10.0-ios 에 쓰는 iOS 팩 26.0 은 Xcode 26.0 만 허용하는데 그 Xcode 에는 러너의 시뮬레이터 런타임이 없다), iOS 시뮬레이터는 `-r iossimulator-x64` (런타임 팩 Mono.iossimulator-arm64 10.0.16 의 서명 문제, dotnet/runtime#139072) |
 | Kubernetes manifests | `kubectl kustomize` 로 overlay 를 만들고 `kubeconform -strict` 로 스키마 검사 (Gateway API 등 CRD 포함) |
 
 ### 9.3 릴리스 · 배포 (`release.yml` + `deploy.yml` + `deploy/`)
@@ -1013,6 +1017,7 @@ Neo.net 은 NuGet `Neo.*`(35개)·npm `@neoletsgitit/client·i18n·ui·react·re
 - 비밀값(연결 문자열 비밀번호, JWT 키, 암호화 키, SMTP 비밀번호)은 커밋하지 말고 User Secrets / 환경 변수 / Key Vault 사용
   (`appsettings.Development.json` 의 JWT 키는 개발 전용)
 - EF 운영 스키마 변경은 `InitializeMode: Migrate` + `dotnet ef migrations` (EnsureCreated 는 개발·테스트용)
+- 줄 끝은 LF: `.gitattributes` 가 모든 OS 에서 텍스트 파일을 LF 로 체크아웃한다 (`* text=auto eol=lf`, 예외 `*.sln` · `*.cmd` · `*.bat` 는 CRLF). Windows 의 `core.autocrlf=true` 로 CRLF 가 되면 원시 문자열을 비교하는 테스트와 biome 서식 검사가 CI 와 다르게 실패했다. 이미 받아 둔 작업 트리는 한 번 다시 체크아웃한다: `git rm -r --cached . -q; git reset --hard` (변경 사항이 없을 때만)
 
 ---
 
@@ -1023,28 +1028,28 @@ Neo.net 은 NuGet `Neo.*`(35개)·npm `@neoletsgitit/client·i18n·ui·react·re
 **TS 클라이언트**: `@neo/client`·`@neo/i18n`·`@neo/react`·React 화면 컴포넌트 테스트(vitest), 서버 SPA 지원 테스트(JSON 쿠키 로그인, `/app` 폴백, API 계약). 실제 서버에 붙여 브라우저에서 확인: React 웹(가입·검증 오류·중복 409·영어 전환·등록, Blazor 와 같은 데이터), Expo 웹 미리보기(JWT 가입·로그인·등록). 템플릿은 세 가지 조합을 생성·빌드·테스트했고 Blazor 조합은 브라우저에서 가입까지 확인.
 아직 확인하지 않음: Expo 앱의 실기기·에뮬레이터 실행과 소셜 로그인(개발 빌드 필요), 실제 EAS 빌드·제출(Expo 계정 필요), Docker 이미지의 React 빌드 단계.
 
-**배포본(패키지)**: 로컬에서 `pack-framework.ps1` 로 NuGet 28개(프레임워크 27 + 템플릿)·npm 5개를 만들고, `test-consumer.ps1` 로 `neo-solution` 저장소 + React·Expo 서비스 + Blazor 서비스를 패키지만으로 빌드(경고=오류)·테스트·TS 검사까지 통과. 패키지로 만든 Blazor 서비스는 브라우저에서 가입·로그인까지 확인. Neo.net 저장소 안(소스 참조) 생성도 그대로 통과.
+**배포본(패키지)**: 로컬에서 `pack-framework.ps1` 로 NuGet 37개(프레임워크 35 + `Neo.CodeGen` + `Neo.Templates`)·npm 6개를 만들고, `test-consumer.ps1` 로 `neo-solution` 저장소 + React·Expo 서비스 + Blazor 서비스를 패키지만으로 빌드(경고=오류)·테스트·TS 검사까지 통과. 패키지로 만든 Blazor 서비스는 브라우저에서 가입·로그인까지 확인. Neo.net 저장소 안(소스 참조) 생성도 그대로 통과.
 아직 확인하지 않음: 실제 GitHub Packages 업로드·다운로드(토큰 인증, 첫 `framework-v*` 태그에서 처음 실행), Docker `--secret` 빌드.
 
-**리프레시 토큰 · 실시간 · 게임 클라이언트 SDK**: 서버 리프레시 토큰(회전·저장 형식·family 폐기·유예 안 재시도·후속 토큰 사용 뒤 재사용·유예 0·기기별 폐기·비밀번호 변경·만료·잠금/삭제·동시 갱신 후 살아 있는 토큰 1개)과 허브 인증(미인증 401, 헤더/쿼리 JWT, 일반 API 는 쿼리 토큰 무시)은 `Neo.Identity.Tests`, SDK 는 `Neo.Client.Tests` 가 TestHost 에 실제로 붙여 검증 — 가입·로그인·Me·세션 복원, ProblemDetails→ApiError(401·400 필드·409·412·언어), If-Match/ETag·Idempotency-Key, 네트워크 오류·시간 초과, 만료 전 자동 갱신, 동시 401 8개에 갱신 1회, 재사용 감지 후 세션 종료, 로그아웃 폐기, 허브 연결·서버 push·Invoke·프레즌스·KickPrevious·미인증/잘못된 토큰 거부. 테스트는 SDK 의 net10.0 판으로 돈다 (netstandard2.1 판은 빌드만).
-엔진 안 실행: Godot 4.7.2 .NET(헤드리스), Unity 6 Standalone(Mono) · WebGL(IL2CPP, Chrome), Cocos Creator 3.8.8 웹 빌드에서 실제 Heroes 서버로 가입 · 로그인 · 갱신 · 복원 · 게스트 · 실시간 푸시 · kick 을 확인 (저장소 밖 시험 프로젝트).
-아직 확인하지 않음: Android · iOS · Cocos 네이티브 · Unity Standalone IL2CPP, Redis 프레즌스·백플레인(통합 테스트 없음), 여러 인스턴스에서 KickPrevious.
+**리프레시 토큰 · 실시간 · 게임 클라이언트 SDK**: 서버 리프레시 토큰(회전·저장 형식·family 폐기·유예 안 재시도·후속 토큰 사용 뒤 재사용·유예 0·기기별 폐기·비밀번호 변경·만료·잠금/삭제·동시 갱신 후 살아 있는 토큰 1개, 회전 진행 중에 온 같은 토큰 · 유예 안 재요청 세 번이 family 를 폐기하지 않음 — 두 경합은 순서를 고정한 테스트로 재현)과 허브 인증(미인증 401, 헤더/쿼리 JWT, 일반 API 는 쿼리 토큰 무시)은 `Neo.Identity.Tests`, SDK 는 `Neo.Client.Tests` 가 TestHost 에 실제로 붙여 검증 — 가입·로그인·Me·세션 복원, ProblemDetails→ApiError(401·400 필드·409·412·언어), If-Match/ETag·Idempotency-Key, 네트워크 오류·시간 초과, 만료 전 자동 갱신, 동시 401 8개에 갱신 1회, 재사용 감지 후 세션 종료, 로그아웃 폐기, 허브 연결·서버 push·Invoke·프레즌스·KickPrevious·미인증/잘못된 토큰 거부. 테스트는 SDK 의 net10.0 판으로 돈다 (netstandard2.1 판은 빌드만).
+엔진 안 실행: Godot 4.7.2 .NET(헤드리스, 19개 항목), Unity 6 (6000.0.64f1) Standalone(Mono) · WebGL(IL2CPP, Chrome, Managed Stripping Minimal · High — 각 23개 항목), Cocos Creator 3.8.8 웹 빌드(12개 항목)에서 실제 Heroes 서버로 가입 · 로그인 · 갱신 · 복원 · 게스트 · 실시간 푸시 · kick · 메인 스레드 전달을 확인 (저장소 밖 시험 프로젝트). 이 과정에서 고친 것: Unity asmdef 참조, WebGL 에서 await 가 멈추던 HTTP 처리기 · PlayerPrefs 저장소, `Task.Run` 없는 토큰 갱신, Unity 가 읽지 않던 패키지 link.xml, 배포본 TS 의 확장자 없는 import · SignalR CJS 판 · Set 펼치기.
+아직 확인하지 않음: Android · iOS · Cocos 네이티브 · Unity Standalone IL2CPP(SDK link.xml 이 실제로 필요한 .NET SignalR 경로), WebGL 에서 요청 시간 초과, Redis 프레즌스·백플레인(통합 테스트 없음), 여러 인스턴스에서 KickPrevious.
 
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 
 **공통 DB (`database/`)**: 로컬 PostgreSQL 17 · MySQL 8.4 · MariaDB 11.4 에 `database/scripts/verify.ps1 -Engine All` 로 DbUp 배포(migrations → programmable) + Config 스모크 테스트 통과. SQL Server `CommonDB` 는 VS MSBuild 로 dacpac 빌드까지 확인 (경고 2개: `uspPerfHealth.sql` 의 SQL71562/71502 — 시스템 DB 참조).
 아직 하지 않음: CI 에서 DB 배포·스모크 테스트 (현재 로컬 전용), `atlas migrate lint` (Atlas Pro 필요).
 
-**CI 에서 검증되도록 작성됨 (이 PC 에 Docker 가 없어 로컬 미실행)**: 실제 SQL Server·MariaDB·PostgreSQL·MySQL 마이그레이션 적용과 저장소, Redis, RabbitMQ, MinIO(S3), Azurite, Mailpit 통합 테스트, Docker 이미지 빌드와 전체 스택 e2e. 첫 CI 실행 결과를 꼭 확인하세요.
+**CI 에서 검증 (이 PC 에 Docker 가 없어 로컬 미실행)**: 실제 SQL Server·MariaDB·PostgreSQL·MySQL 마이그레이션 적용과 저장소, Redis, RabbitMQ, MinIO(S3), Azurite, Mailpit 통합 테스트, Docker 이미지 빌드와 전체 스택 e2e — CI 의 `Integration` · `Docker images & e2e` 작업이 통과한다. 처음 통과시키며 고친 것: MinIO 이미지 위치, http MinIO 에서 S3 서명 URL 이 https 로 만들어지던 문제(`S3FileStore`), e2e 스크립트의 `curl | grep -q`(pipefail 에서 타이밍에 따라 실패), RabbitMQ 소비자 수 확인 대기.
 
 **배포 파이프라인 (실행해 보지 않음)**: `release.yml`/`deploy.yml`/`deploy-k8s.yml`/`mobile-release.yml` 은 GitHub 저장소 설정(Environments, secrets/vars)과 대상 서버·클러스터·스토어 계정이 있어야 동작합니다. 처음에는 `workflow_dispatch` 로 staging(앱은 internal 트랙)에 수동 실행해 확인하세요. 쿠버네티스 매니페스트는 이 PC 에 kubectl 이 없어 CI 의 `Kubernetes manifests` 작업에서 처음 검증됩니다.
 
-**iOS/macOS**: Windows 에서 C# 컴파일(`-p:NeoAppleTargets=true`)까지만 확인했습니다. 앱 번들 생성·서명·시뮬레이터 실행은 Mac(또는 CI 의 macOS 작업)에서 처음 확인됩니다.
+**iOS/macOS**: CI 의 `MAUI app (Apple)` 작업이 iOS 시뮬레이터 · Mac Catalyst 앱 번들을 서명 없이 빌드한다 (§9.2 의 우회 포함). 시뮬레이터 · 기기 실행과 스토어 서명 빌드(`mobile-release.yml`)는 아직 확인하지 않았습니다.
 
 **확인하지 않은 것**: 실제 Google/카카오/네이버 왕복 로그인(개발자 콘솔의 ClientId 필요 — 테스트는 Google 리디렉션 URL 생성과 콜백 이후 로직만 검증), MAUI 앱의 기기·에뮬레이터 실행(Android `neoheroes://` 콜백 포함).
 
 **아직 포함하지 않은 것**
-- 게임 클라이언트 다음 단계: TypeScript SDK(웹·Cocos Creator — 같은 세션·자동 갱신·실시간 규칙), 게스트·Apple 로그인, CodeGen 의 C# 클라이언트 생성
+- 게임 클라이언트: 모바일(Android · iOS) 엔진 빌드 검증, Unity 패키지를 UPM 피드로 배포 (지금은 저장소에서 직접)
 - Windows 앱 스토어(Microsoft Store, MSIX) 배포 — 현재 Windows 앱은 패키지 없이 실행(`WindowsPackageType=None`)
 - Helm 차트 (Kustomize 만 제공), GitOps(Argo CD/Flux) 구성
 - 관리형 DB·Redis·메시지 브로커 프로비저닝(Terraform 등)
