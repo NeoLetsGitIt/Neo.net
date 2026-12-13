@@ -269,13 +269,14 @@ jobs:
         # 프로젝트의 TargetFrameworks 에 net10.0-android 가 있어 restore 가 android 워크로드도 요구한다 (NETSDK1147)
         run: dotnet workload install maui
 
-      # 서명 없는 Debug 빌드라 Apple 타임스탬프 서버가 필요 없다 — 러너 시계가 어긋나면 codesign 이
-      # "timestamps differ by N seconds" 로 실패한다. 스토어 빌드(mobile-release.yml)는 그대로 타임스탬프를 쓴다.
+      # iossimulator-x64: .NET 런타임 팩 Mono.iossimulator-arm64 10.0.16 의 libmono-component-hot_reload.dylib 서명이
+      # 잘못돼 있어(타임스탬프 182초 차이) Debug 빌드의 codesign 이 "timestamps differ by 182 seconds" 로 실패한다.
+      # x64 팩은 멀쩡하다. https://github.com/dotnet/runtime/issues/139072 가 고쳐지면 -r 을 빼도 된다.
       - name: Build iOS (simulator)
-        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-ios -p:TreatWarningsAsErrors=true "-p:CodesignExtraArgs=--timestamp=none"
+        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-ios -r iossimulator-x64 -p:TreatWarningsAsErrors=true
 
       - name: Build Mac Catalyst
-        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true "-p:CodesignExtraArgs=--timestamp=none"
+        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true
 
   # ── 6) 쿠버네티스 매니페스트 검증 (kustomize 빌드 + 스키마 검사) ────────
   k8s-manifests:
