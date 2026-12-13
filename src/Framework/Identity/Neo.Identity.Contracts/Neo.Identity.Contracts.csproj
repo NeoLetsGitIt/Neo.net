@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net 회원 API 계약 (요청/응답 DTO). 서버와 앱(MAUI 등)이 함께 참조한다 — 의존성 없음</Description>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,15 @@
+@import "tailwindcss";
+@import "@neo/ui/theme.css";
+/* 공용 UI 패키지의 클래스도 Tailwind 가 스캔하도록 합니다. */
+/*#if (frameworkSource) */
+@source "../../../packages/ui/src";
+@source "../../../packages/neo-react/src";
+/*#else */
+@source "../../../node_modules/@neo/ui/dist";
+@source "../../../node_modules/@neo/react/dist";
+/*#endif */
+
+body {
+  background: var(--neo-color-background);
+  color: var(--neo-color-text);
+}

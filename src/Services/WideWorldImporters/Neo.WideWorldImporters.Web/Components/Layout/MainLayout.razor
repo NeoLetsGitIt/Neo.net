@@ -1,0 +1,52 @@
+@inherits LayoutComponentBase
+@using System.Globalization
+@inject NavigationManager Navigation
+
+<nav class="navbar navbar-expand navbar-dark bg-dark mb-4">
+    <div class="container">
+        <a class="navbar-brand" href="">Neo WideWorldImporters</a>
+        <ul class="navbar-nav me-auto">
+            <li class="nav-item"><NavLink class="nav-link" href="stock-items">@T["nav.stock_items"]</NavLink></li>
+            <li class="nav-item"><a class="nav-link" href="swagger">@T["nav.api"]</a></li>
+        </ul>
+
+        @* 언어 변경: /culture/{c} 가 쿠키를 설정하고 현재 화면으로 돌아온다 *@
+        <div class="btn-group btn-group-sm me-3" role="group" aria-label="language">
+            @foreach (var (code, label) in Languages)
+            {
+                <a class="btn @(IsCurrent(code) ? "btn-light" : "btn-outline-light")" href="@($"culture/{code}?returnUrl={Uri.EscapeDataString(CurrentPath)}")">@label</a>
+            }
+        </div>
+
+        <AuthorizeView>
+            <Authorized>
+                <a class="navbar-text text-light me-3" href="account/manage">@context.User.Identity?.Name</a>
+                <form action="account/logout" method="post" class="d-inline">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="returnUrl" value="/" />
+                    <button type="submit" class="btn btn-sm btn-outline-light">@T["nav.logout"]</button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <a class="btn btn-sm btn-outline-light me-2" href="account/login">@T["nav.login"]</a>
+                <a class="btn btn-sm btn-light" href="account/register">@T["nav.register"]</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
+</nav>
+
+<main class="container pb-5">
+    @Body
+</main>
+
+<div id="blazor-error-ui" class="alert alert-danger fixed-bottom m-3" style="display:none">
+    @T["ui.error_ui"] <a href="" class="reload">@T["ui.reload"]</a>
+</div>
+
+@code {
+    private static readonly (string Code, string Label)[] Languages = { ("ko", "한국어"), ("en", "English") };
+
+    private string CurrentPath => "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+
+    private static bool IsCurrent(string code) => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == code;
+}

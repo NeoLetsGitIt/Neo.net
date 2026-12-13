@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  로그인 화면 (Neo.App.Account.LoginViewModel). 문구 키 neo.login.* (Neo.Core 카탈로그 — 앱 카탈로그에서 바꿀 수 있다).
+  제목은 앱 카탈로그의 app.brand, 없으면 앱 이름(ApplicationTitle).
+  앱 리소스(App.xaml)에 Primary·Muted 색과 Error 라벨 스타일이 있어야 한다.
+-->
+<neo:ViewModelPage x:TypeArguments="account:LoginViewModel"
+                   xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                   xmlns:neo="clr-namespace:Neo.Maui"
+                   xmlns:account="clr-namespace:Neo.App.Account;assembly=Neo.App"
+                   xmlns:dto="clr-namespace:Neo.Identity.Contracts;assembly=Neo.Identity.Contracts"
+                   x:Class="Neo.Maui.LoginPage"
+                   x:DataType="account:LoginViewModel"
+                   Shell.NavBarIsVisible="False">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="28" Spacing="14" VerticalOptions="Center" MaximumWidthRequest="420">
+            <Label x:Name="BrandLabel" FontSize="30" FontAttributes="Bold" HorizontalOptions="Center" />
+            <Label Text="{neo:T neo.login.subtitle}" TextColor="{StaticResource Muted}" HorizontalOptions="Center" HorizontalTextAlignment="Center" />
+
+            <Entry Placeholder="{neo:T neo.login.email}" Keyboard="Email" Text="{Binding Email}" />
+            <Entry Placeholder="{neo:T neo.login.password}" IsPassword="True" Text="{Binding Password}" ReturnCommand="{Binding LoginCommand}" />
+
+            <!-- 서버가 2단계 인증을 요구하면 나타난다 -->
+            <VerticalStackLayout Spacing="6" IsVisible="{Binding RequiresTwoFactor}">
+                <Label Text="{neo:T neo.login.two_factor_hint}" FontSize="13" />
+                <Entry Placeholder="{neo:T neo.login.two_factor}" Keyboard="Numeric" Text="{Binding TwoFactorCode}" ReturnCommand="{Binding LoginCommand}" />
+            </VerticalStackLayout>
+
+            <Label Text="{Binding ErrorMessage}" Style="{StaticResource Error}" IsVisible="{Binding HasError}" />
+
+            <Button Text="{neo:T neo.login.submit}" Command="{Binding LoginCommand}" />
+            <Button Text="{neo:T neo.login.register}" Command="{Binding RegisterCommand}" BackgroundColor="Transparent" TextColor="{StaticResource Primary}" />
+
+            <!-- 소셜 로그인 (서버 설정 + 플랫폼 지원 시) -->
+            <VerticalStackLayout Spacing="8" BindableLayout.ItemsSource="{Binding Providers}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="dto:ExternalProviderDto">
+                        <Button Text="{Binding DisplayName}"
+                                BackgroundColor="White" TextColor="Black" BorderColor="#DEE2E6" BorderWidth="1"
+                                Command="{Binding Source={RelativeSource AncestorType={x:Type account:LoginViewModel}}, Path=SocialLoginCommand, x:DataType=account:LoginViewModel}"
+                                CommandParameter="{Binding .}" />
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</neo:ViewModelPage>

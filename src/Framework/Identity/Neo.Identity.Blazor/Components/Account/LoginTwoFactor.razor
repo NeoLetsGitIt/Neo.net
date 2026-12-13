@@ -1,0 +1,76 @@
+@page "/account/login-2fa"
+@* 로그인 2단계: 비밀번호(또는 외부 로그인) 확인 후 Identity 가 만든 2단계 대기 쿠키로 사용자를 찾는다. *@
+@inject IAccountService Accounts
+@inject NavigationManager Navigation
+
+<PageTitle>@T["neo.account.tfa.title"]</PageTitle>
+
+<div class="row justify-content-center">
+    <div class="col-md-5">
+        <h1 class="h3 mb-3">@T["neo.account.tfa.title"]</h1>
+        <ResultAlert Message="@message" />
+
+        @if (Recovery)
+        {
+            <p class="text-muted">@T["neo.account.tfa.recovery_prompt"]</p>
+            <EditForm Model="RecoveryInput" method="post" OnValidSubmit="RecoveryAsync" FormName="login-recovery">
+                <div class="mb-3">
+                    <label class="form-label" for="recovery">@T["neo.account.tfa.recovery_code"]</label>
+                    <InputText id="recovery" class="form-control" @bind-Value="RecoveryInput.Code" autocomplete="off" />
+                </div>
+                <button type="submit" class="btn btn-primary w-100">@T["neo.account.tfa.verify"]</button>
+            </EditForm>
+            <p class="mt-3 small"><a href="@Link(recovery: false)">@T["neo.account.tfa.use_app"]</a></p>
+        }
+        else
+        {
+            <p class="text-muted">@T["neo.account.tfa.prompt"]</p>
+            <EditForm Model="Input" method="post" OnValidSubmit="VerifyAsync" FormName="login-2fa">
+                <div class="mb-3">
+                    <label class="form-label" for="code">@T["neo.account.tfa.code"]</label>
+                    <InputText id="code" class="form-control" @bind-Value="Input.Code" autocomplete="one-time-code" inputmode="numeric" />
+                </div>
+                <div class="form-check mb-3">
+                    <InputCheckbox id="remember-machine" class="form-check-input" @bind-Value="Input.RememberMachine" />
+                    <label class="form-check-label" for="remember-machine">@T["neo.account.tfa.remember_machine"]</label>
+                </div>
+                <button type="submit" class="btn btn-primary w-100">@T["neo.account.tfa.verify"]</button>
+            </EditForm>
+            <p class="mt-3 small"><a href="@Link(recovery: true)">@T["neo.account.tfa.use_recovery"]</a></p>
+        }
+    </div>
+</div>
+
+@code {
+    private TwoFactorCodeRequest? inputForm;
+    [SupplyParameterFromForm(FormName = "login-2fa")]
+    private TwoFactorCodeRequest Input { get => inputForm ??= new(); set => inputForm = value; }
+
+    private TwoFactorCodeRequest? recoveryInputForm;
+    [SupplyParameterFromForm(FormName = "login-recovery")]
+    private TwoFactorCodeRequest RecoveryInput { get => recoveryInputForm ??= new(); set => recoveryInputForm = value; }
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] private bool RememberMe { get; set; }
+    [SupplyParameterFromQuery] private bool Recovery { get; set; }
+
+    private string? message;
+
+    private string Link(bool recovery)
+        => $"account/login-2fa?returnUrl={Uri.EscapeDataString(IdentityExtensions.Local(ReturnUrl))}&rememberMe={RememberMe}&recovery={recovery}";
+
+    private async Task VerifyAsync()
+    {
+        Input.RememberMe = RememberMe;
+        var result = await Accounts.TwoFactorSignInAsync(Input);
+        if (result.IsSuccess) Navigation.NavigateTo(IdentityExtensions.Local(ReturnUrl));
+        else message = result.Error.Message;
+    }
+
+    private async Task RecoveryAsync()
+    {
+        var result = await Accounts.RecoveryCodeSignInAsync(RecoveryInput.Code);
+        if (result.IsSuccess) Navigation.NavigateTo(IdentityExtensions.Local(ReturnUrl));
+        else message = result.Error.Message;
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "product.name_required": "Enter a product name.",
+  "product.number_required": "Enter a product number.",
+  "product.price_non_negative": "Must be 0 or more.",
+  "product.level_positive": "Must be 1 or more.",
+  "product.stock_levels_positive": "Safety stock and reorder point must be 1 or more.",
+  "product.prices_non_negative": "Standard cost and list price must be 0 or more.",
+  "product.subcategory_not_found": "That subcategory does not exist.",
+  "product.duplicate_name": "A product named '{0}' already exists.",
+  "product.duplicate_number": "Product number '{0}' already exists.",
+  "product.in_use": "'{0}' is used in {1} and can't be deleted. Discontinue it instead."
+}

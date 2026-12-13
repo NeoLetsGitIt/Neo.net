@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Heroes 앱 공통 로직: API 클라이언트 + ViewModel + 화면 문구(ko/en) (플랫폼 독립, 단위 테스트 가능). MAUI/WPF 등 UI 프로젝트가 참조한다</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Heroes.Contracts\Neo.Heroes.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Presentation\Neo.App\Neo.App.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity.Contracts\Neo.Identity.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Localization\*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
+
+</Project>

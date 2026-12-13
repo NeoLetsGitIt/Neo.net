@@ -361,3 +361,26 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Neo.net
+.env
+App_Data/
+logs/
+
+# 쿠버네티스 비밀 값 (deploy/k8s/secrets/*.env.example 만 커밋)
+deploy/k8s/secrets/*.env
+.env.production
+deploy/*.env
+
+# clients/ (npm 워크스페이스)
+clients/**/node_modules/
+clients/**/dist/
+clients/**/.turbo/
+clients/**/.expo/
+clients/.turbo/
+clients/.publish/
+# 위의 NuGet 규칙(**/[Pp]ackages/*)이 npm 워크스페이스 패키지까지 숨기므로 되살린다 (TS SDK · 공용 패키지는 커밋 대상)
+!clients/packages/*
+!templates/*/clients/packages/*
+artifacts/
+# SPA 빌드 결과 (NEO_SPA_OUT=…/wwwroot/app) — 이미지 빌드 때 다시 만든다
+src/Services/*/Neo.*.Web/wwwroot/app/

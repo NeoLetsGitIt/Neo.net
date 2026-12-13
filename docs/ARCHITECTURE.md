@@ -1,0 +1,849 @@
+# Neo.net 아키텍처
+
+웹/앱 서비스를 빠르고 일관되게 만들기 위한 **.NET 10 기반 공통 프레임워크**와, 그 위에 서비스를 얹는 **표준 구조**를 정의합니다.
+
+- 대상: .NET 10 (LTS, 2028년 11월까지 지원), C# 14 — 서버·라이브러리·MAUI 앱 모두 net10.0
+- EF Core 만 9.0.x: MariaDB 공급자(Pomelo)의 EF Core 10 판이 아직 없다 (EF Core 9 지원은 2026-11-10 종료). Identity 의 EF 저장소 패키지도 EF 버전을 따른다. Pomelo 10 이 나오면 `EfCoreVersion` 과 `dotnet-tools.json` 의 dotnet-ef 를 함께 올린다
+- 원칙: **계층 분리 · 추상화에 의존 · 설정으로 교체 · 규칙은 한 곳에**
+
+---
+
+## 1. 전체 구조
+
+저장소는 **네 영역**으로 나뉩니다. 서로 섞이지 않게 폴더부터 나눠 두었습니다.
+
+| 영역 | 폴더 | 내용 | 배포 |
+|---|---|---|---|
+| 프레임워크 | `src/Framework/<그룹>/` | 모든 서비스가 공유하는 재사용 코드 — **서비스 코드를 참조하지 않음** | NuGet `Neo.*` (`framework-v*` 태그) |
+| 서비스 (실구현) | `src/Services/<서비스>/` | 프레임워크 위에 올린 실제 서비스·샘플 | 컨테이너 이미지 (`release.yml`) |
+| 데이터베이스 | `database/` | 공통 DB(CommonDB) — SQL Server(SSDT) · PostgreSQL · MySQL · MariaDB | dacpac / DbUp 실행기 |
+| 클라이언트 | `clients/` | TS 화면 (React 웹 · Expo 앱) 과 npm 패키지 | npm `@neoletsgitit/*` |
+
+테스트도 같은 기준으로 `tests/Framework`(프레임워크만) 와 `tests/Services`(서비스별) 로 나뉩니다.
+
+```
+Neo.net/
+├─ Directory.Packages.props        # NuGet 버전 중앙 관리 (모든 버전은 여기서만)
+├─ build/Neo.Common.props          # 공통 빌드 설정 (net10.0, nullable, C# 14 ...)
+├─ Neo.net.sln                     # 전체 (MAUI 워크로드·SSDT 필요 — Visual Studio)
+├─ Neo.net.Server.slnf             # MAUI·SQL 프로젝트를 뺀 전체 (CI·워크로드 없는 PC)
+├─ Neo.Framework.slnf              # 프레임워크 + 프레임워크 테스트만 (프레임워크 배포 워크플로)
+├─ Neo.Database.slnf               # DB 배포 실행기 3개 (PostgreSQL·MySQL·MariaDB)
+│
+├─ src/
+│  ├─ Framework/                   # ── 재사용 프레임워크: 기능별 그룹 (§1.1) ──
+│  │  ├─ Directory.Build.props     # 이 아래 프로젝트는 모두 NuGet 패키지 (IsPackable, SourceLink, PACKAGE.md)
+│  │  ├─ Core/                     # 기반 — 다른 모든 그룹이 참조
+│  │  │  ├─ Neo.Core               # Result/Error, 예외, Entity/AggregateRoot, Specification, Paging, IClock, ICurrentUser, 문구 카탈로그, 추적 소스
+│  │  │  ├─ Neo.Utilities          # 문자열/날짜/컬렉션/변환 확장, 해시, 파일, 재시도, ID 생성, 한국 특화 헬퍼
+│  │  │  └─ Neo.Security           # 비밀번호 해시(PBKDF2), AES-GCM 암호화, 보안 토큰
+│  │  ├─ Data/                     # 데이터 접근 — 추상화 1개 + 공급자 여러 개
+│  │  │  ├─ Neo.Data               # IRepository / IUnitOfWork / ISqlExecutor(Dapper) / 연결 팩토리 (추상화)
+│  │  │  ├─ Neo.Data.EntityFramework # NeoDbContext, NeoModelConventions, EfRepository, 감사·소프트삭제·도메인이벤트 인터셉터
+│  │  │  ├─ Neo.Data.SqlServer     # MS-SQL 공급자
+│  │  │  ├─ Neo.Data.PostgreSql    # PostgreSQL 공급자 (Npgsql)
+│  │  │  ├─ Neo.Data.MySql         # MySQL 공급자 (Pomelo)
+│  │  │  ├─ Neo.Data.MariaDB       # MariaDB 공급자 (Pomelo)
+│  │  │  ├─ Neo.Data.InMemory      # 메모리 DB (SQLite 메모리 + 순수 메모리 저장소)
+│  │  │  ├─ Neo.Data.Providers     # 공급자 묶음 — 설정으로 고르는 AddNeoDatabase<TContext>
+│  │  │  ├─ Neo.Data.Files         # JSON/XML/CSV 직렬화, IFileStore(로컬), 파일 기반 Repository
+│  │  │  ├─ Neo.Data.Files.Azure   # IFileStore → Azure Blob Storage
+│  │  │  └─ Neo.Data.Files.S3      # IFileStore → Amazon S3 / MinIO / R2 / NCP Object Storage
+│  │  ├─ Business/
+│  │  │  └─ Neo.Business           # 서비스 기반 클래스, CRUD 서비스, 검증, CQRS 디스패처, 도메인 이벤트
+│  │  ├─ Integration/              # 외부 시스템 연결 — 추상화 + 교체 가능한 구현
+│  │  │  ├─ Neo.Infrastructure     # 추상화 + 기본 구현: 캐시, 분산 잠금, 이벤트 버스, 알림, 백그라운드 작업
+│  │  │  ├─ Neo.Infrastructure.Redis    # 캐시·분산 잠금 → Redis
+│  │  │  ├─ Neo.Infrastructure.RabbitMQ # 이벤트 버스 → RabbitMQ (발행 + 소비 + dead-letter)
+│  │  │  ├─ Neo.Infrastructure.Smtp     # 이메일 → SMTP (MailKit)
+│  │  │  ├─ Neo.Observability      # Serilog 구조화 로그 + OpenTelemetry 추적/메트릭 (OTLP)
+│  │  │  └─ Neo.Network            # HTTP API 클라이언트 기반, 재시도/로깅/토큰 핸들러, TCP 메시지 서버/클라이언트
+│  │  ├─ Presentation/             # 화면·진입점 기반
+│  │  │  ├─ Neo.Web                # MVC/API 컨트롤러 기반, 전역 예외→ProblemDetails, JWT, Minimal API 결과, 표준 파이프라인
+│  │  │  ├─ Neo.Blazor             # Blazor 컴포넌트 기반(호출별 스코프), 서버 검증 표시, 공통 컴포넌트
+│  │  │  ├─ Neo.App                # 앱(MAUI/WPF/WinUI): MVVM, 커맨드, 내비게이션/대화상자 추상화, 설정, 인증 세션, 로그인 ViewModel
+│  │  │  └─ Neo.Maui               # MAUI 구현: Shell 내비게이션·대화상자·소셜 로그인, {neo:T} 문구, ViewModelPage, 로그인 화면 (NuGet 묶음 밖)
+│  │  ├─ Identity/                 # 회원 기능 — 데이터·외부 연결·화면을 묶는 기능 모듈
+│  │  │  ├─ Neo.Identity.Contracts # 회원 API DTO (서버·앱 공유, 의존성 없음)
+│  │  │  ├─ Neo.Identity           # ASP.NET Core Identity, 쿠키+JWT 동시 인증, 회원 API, 한국어 오류
+│  │  │  └─ Neo.Identity.Blazor    # 회원 화면(로그인·가입·이메일 인증·비밀번호 재설정·2단계 인증·계정 관리)
+│  │  ├─ Config/                   # 서버 설정 기능 — model/CommonDB/Config 에서 neo-codegen 이 Generated/ 를 만든다 (docs/ENTITY_CODEGEN.md)
+│  │  │  ├─ Neo.Config.Contracts   # 설정 API DTO · 요청 · 경로 (서버·앱 공유, 의존성 없음)
+│  │  │  ├─ Neo.Config             # 저장 프로시저 기반 Repository · Service (ASP.NET 없이 워커에서도 사용)
+│  │  │  └─ Neo.Config.Web         # 설정 REST API (Minimal API) · 권한 정책
+│  │  └─ Testing/
+│  │     └─ Neo.Testing            # FakeClock, TestCurrentUser, 테스트 DI 빌더 (서비스 테스트용 패키지)
+│  │
+│  └─ Services/                    # ── 실구현: 서비스마다 폴더 하나 (§2 의 계층 구조) ──
+│     ├─ Sample/                   # 최소 예시: MVC + API (상품)
+│     │  ├─ Neo.Sample.Domain / Application / Infrastructure / Web
+│     │  └─ Neo.Sample.Migrations.SqlServer / .MariaDb / .PostgreSql / .MySql   # 공급자별 EF 마이그레이션
+│     ├─ Heroes/                   # 전체 예시: Blazor + 회원 + API + MAUI 앱
+│     │  ├─ Neo.Heroes.Domain          # 엔터티·규칙·도메인 이벤트
+│     │  ├─ Neo.Heroes.Contracts       # API DTO (서버·Blazor·앱 공유)
+│     │  ├─ Neo.Heroes.Application     # 유스케이스·검증·이벤트 처리
+│     │  ├─ Neo.Heroes.Infrastructure  # DbContext(+회원), 공급자·외부 서비스 연결
+│     │  ├─ Neo.Heroes.Migrations.SqlServer / .MariaDb / .PostgreSql / .MySql
+│     │  ├─ Neo.Heroes.Web             # Blazor Web App + REST API (진입점)
+│     │  ├─ Neo.Heroes.App             # 앱 공통 로직: API 클라이언트 + ViewModel (net10.0, 테스트 가능)
+│     │  └─ Neo.Heroes.Maui            # MAUI 앱 (Android/Windows/iOS/macOS) — 화면과 플랫폼 구현만
+│     ├─ AdventureWorks/ · WideWorldImporters/   # 기존 DB 위에 올린 샘플 (§10.1)
+│     └─ Samples.Common/           # 기존 DB 샘플 두 개가 함께 쓰는 코드
+│
+├─ database/                      # ── 공통 DB (CommonDB) — §1.3 ──
+│  ├─ CommonDB/                    # SQL Server: SSDT 프로젝트(.sqlproj) → dacpac (Visual Studio)
+│  ├─ CommonDB.PostgreSQL/         # PostgreSQL: Atlas(테이블 변경 생성) + DbUp(실행) 콘솔
+│  ├─ CommonDB.MySql/              # MySQL 8.4
+│  ├─ CommonDB.MariaDB/            # MariaDB 11.4
+│  └─ scripts/verify.ps1           # 배포 + 스모크 테스트 (엔진별 또는 All)
+│
+├─ clients/                       # ── TS 클라이언트 (npm 워크스페이스 + Turborepo + Biome) ── §6.4
+│  ├─ openapi/                     # 서비스별 API 계약(OpenAPI) — 서버 테스트가 만들고 검사한다
+│  ├─ packages/                    # @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
+│  └─ apps/                        # heroes-web(React, 서버 /app 에서 제공), heroes-mobile(Expo) …
+│
+├─ tests/
+│  ├─ Directory.Build.props        # xunit 공통 참조, IsPackable=false
+│  ├─ Framework/                   # ── 프레임워크만 (샘플 서비스를 참조하지 않음 — Neo.Framework.slnf) ──
+│  │  ├─ Neo.Framework.Tests       # 프레임워크 단위/통합 테스트 + 구조 규칙(FrameworkStructureTests, §1.1)
+│  │  ├─ Neo.Config.Tests          # 설정 생성 코드: dialect · 검증 · API 권한 + 실제 SQL Server CRUD (NEO_IT_SQLSERVER 있을 때)
+│  │  ├─ Neo.Identity.TestHost     # 프레임워크만으로 만든 최소 웹 앱 (회원·회원 화면·SPA 폴백·다국어) — 아래 테스트의 호스트
+│  │  ├─ Neo.Identity.Tests        # 회원(쿠키/JWT/이메일/2단계/소셜·앱 소셜)·회원 화면·SPA·다국어 + LoginViewModel ↔ 서버
+│  │  └─ Neo.Integration.Tests     # 실제 서버 테스트 (SQL Server, MariaDB, PostgreSQL, MySQL, Redis, RabbitMQ, MinIO, Azurite, Mailpit) — 환경 변수 없으면 건너뜀
+│  └─ Services/                    # ── 서비스별 (tests/Services/Neo.<서비스>.Tests — new-service.ps1 이 만듦) ──
+│     ├─ Neo.Sample.Web.Tests      # Sample API/화면 통합 테스트
+│     └─ Neo.Heroes.Tests          # Heroes 화면·API·OpenAPI 계약·마이그레이션(+ 실제 DB, Category=Integration) + 앱 ViewModel ↔ 서버
+│
+├─ templates/neo-service/          # dotnet new neo-service — 새 서비스 템플릿 (웹: react/blazor/none, 앱: expo/none) §11
+├─ templates/neo-solution/         # dotnet new neo-solution — 패키지로 Neo.net 을 쓰는 새 저장소 §11.1, docs/DISTRIBUTION.md
+├─ scripts/                        # new-service.ps1(새 서비스), pack-framework.ps1·test-consumer.ps1(배포본), integration-env.(sh|ps1), e2e-smoke.sh
+├─ docker-compose.yml              # 앱 2개 + 인프라 전체 (로컬 실행·CI e2e)
+├─ deploy/                         # 운영 서버용: docker-compose.prod.yml, Caddyfile(자동 HTTPS), deploy.sh(롤백), *.env.example
+│  └─ k8s/                         # 쿠버네티스(Kustomize): base / overlays(staging, production) / components / secrets 예시
+├─ .github/workflows/
+│  ├─ ci.yml                       # 빌드·테스트·취약점 / TS / 템플릿 / 소비자 저장소 / 실제 서버 통합 / Docker e2e / MAUI
+│  ├─ publish-framework.yml        # framework-v* 태그 → NuGet·npm·템플릿 → GitHub Packages
+│  ├─ release.yml                  # GHCR 푸시(SBOM·출처 증명·Trivy) → staging / production(승인) 배포 → GitHub Release
+│  ├─ deploy.yml · deploy-k8s.yml  # 재사용: SSH + docker compose / 쿠버네티스 배포 (실패 시 롤백)
+│  ├─ mobile-release.yml           # 앱 스토어: Google Play(.aab) / TestFlight(.ipa) / Mac App Store(.pkg)
+│  └─ expo-release.yml             # Expo 앱: EAS Build·Submit
+└─ docs/                           # ARCHITECTURE.md(이 문서), DISTRIBUTION.md(패키지 배포)
+```
+
+> 프로젝트 이름·네임스페이스·NuGet 패키지 ID 는 폴더 그룹과 상관없이 `Neo.<이름>` 그대로입니다. 그룹은 **폴더와 솔루션 탐색기에서의 정리 단위**이고, 받는 쪽(패키지 사용자)에는 보이지 않습니다.
+>
+> 정리한 기존 코드: `Neo.Library`, `Neo.Services`(새 구조가 대체), `Neo.Web.Blazor`(net6 + IdentityServer → `Services/Heroes` 로 재작성). git 이력에 남아 있으므로 필요하면 복구할 수 있습니다.
+
+### 1.1 프레임워크 그룹과 의존 방향
+
+프레임워크 프로젝트는 **기능별 그룹 폴더** 안에 있고, 그룹 사이의 참조는 한 방향으로만 흐릅니다. 규칙은 `tests/Framework/Neo.Framework.Tests/FrameworkStructureTests.cs` 가 빌드마다 검사합니다 — 잘못된 그룹에 두거나 거꾸로 참조하면 테스트가 실패합니다.
+
+```mermaid
+flowchart BT
+    Data[Data] --> Core[Core]
+    Business[Business] --> Data
+    Integration[Integration] --> Core
+    Presentation[Presentation] --> Data
+    Presentation --> Integration
+    Identity[Identity<br/>기능 모듈] --> Presentation
+    Identity --> Data
+    Identity --> Integration
+    Config[Config<br/>기능 모듈] --> Presentation
+    Config --> Data
+    Testing[Testing] --> Business
+```
+
+| 그룹 | 역할 | 참조해도 되는 그룹 |
+|---|---|---|
+| **Core** | 모든 코드의 바탕 — 결과/오류, 엔터티, 시간·사용자 추상화, 보안 기본 | (자기 그룹만) |
+| **Data** | 저장소 추상화(`Neo.Data`) + 공급자별 구현 | Core |
+| **Business** | 유스케이스 기반 클래스·검증·CQRS·이벤트 | Core, Data |
+| **Integration** | 캐시·메시지·메일·관측성·네트워크 — 추상화(`Neo.Infrastructure`) + 교체 구현 | Core |
+| **Presentation** | 웹·Blazor·앱(MVVM)·MAUI 기반 | Core, Data, Integration |
+| **Identity** | 회원 기능 전체 (DB·외부 연결·화면을 묶는 수직 모듈) | Core, Data, Integration, Presentation |
+| **Config** | 서버 설정 기능 (엔티티 XML 에서 생성한 저장 프로시저 · Repository · API) | Core, Data, Presentation |
+| **Testing** | 서비스 테스트 도우미 | Core, Data, Business |
+
+추가 규칙:
+
+- `*.Contracts` 프로젝트(예: `Neo.Identity.Contracts`)는 **다른 프로젝트를 참조하지 않는** DTO 묶음이라 어느 그룹에서든 참조할 수 있습니다 (`Neo.App` → `Neo.Identity.Contracts`).
+- 프레임워크는 `src/Services`, `tests` 를 절대 참조하지 않습니다 (테스트가 검사).
+- 한 그룹 안에서는 **추상화 프로젝트 1개 + 구현 프로젝트 여러 개** 모양을 따릅니다: `Neo.Data` ← `Neo.Data.SqlServer` …, `Neo.Infrastructure` ← `Neo.Infrastructure.Redis` …, `Neo.Data.Files` ← `Neo.Data.Files.S3` …. 서비스는 추상화에만 의존하고, 구현은 설정(§7)으로 고릅니다.
+
+### 1.2 프레임워크에 기능 추가하기
+
+**기존 프로젝트에 기능 추가** — 기능이 속한 프로젝트에 폴더(네임스페이스) 단위로 추가합니다. 외부 패키지가 새로 필요하면 `Directory.Packages.props` 에 버전을 적고 프로젝트에는 버전 없이 `PackageReference` 만 둡니다.
+
+**새 구현 추가** (예: 새 캐시 공급자, 새 파일 저장소) — 같은 그룹에 `<추상화>.<구현>` 이름으로 새 프로젝트를 만듭니다:
+
+1. `src/Framework/<그룹>/Neo.<이름>/Neo.<이름>.csproj` — `Directory.Build.props` 가 패키지 설정을 자동으로 붙입니다 (csproj 에는 참조만)
+2. 참조는 §1.1 표가 허락하는 그룹만 (보통 같은 그룹의 추상화 하나)
+3. 등록할 곳 세 군데:
+   - `Neo.net.sln` — `dotnet sln add --include-references false -s src/Framework/<그룹> <csproj>`
+   - `Neo.Framework.slnf` · `Neo.net.Server.slnf` 의 `projects` (빠뜨리면 `FrameworkStructureTests` 가 실패)
+   - `templates/neo-solution/Directory.Packages.props` 의 `PackageVersion` (빠뜨리면 `pack-framework.ps1` 이 실패)
+4. 테스트: `tests/Framework/Neo.Framework.Tests` (단위) / `Neo.Integration.Tests` (실제 서버 — 환경 변수가 없으면 건너뛰게)
+5. 확인: `dotnet test Neo.Framework.slnf` → `./scripts/pack-framework.ps1 -Version 0.0.0-local` → `./scripts/test-consumer.ps1`
+
+**새 그룹** — 기존 그룹으로 설명되지 않는 기능 영역일 때만 만듭니다. `FrameworkStructureTests.AllowedGroups` 와 위 §1.1 표에 함께 추가합니다.
+
+### 1.3 데이터베이스 프로젝트 (`database/`)
+
+서비스 DB 는 각 서비스의 EF 마이그레이션(§3.1.1)이 관리하고, `database/` 는 여러 서비스·운영 도구가 함께 쓰는 **공통 DB(CommonDB)** — 성능 수집, 유지 관리, 설정(Config), 데이터 이관 프로시저 — 를 엔진별로 둡니다.
+
+| 프로젝트 | 엔진 | 방식 | 빌드·배포 |
+|---|---|---|---|
+| `CommonDB` | SQL Server | SSDT 데이터베이스 프로젝트 → dacpac | Visual Studio (또는 VS MSBuild) 빌드 → SqlPackage / VS 게시 |
+| `CommonDB.PostgreSQL` | PostgreSQL 17 | Atlas + DbUp | `dotnet run` (콘솔 실행기) |
+| `CommonDB.MySql` | MySQL 8.4 | Atlas + DbUp | 〃 |
+| `CommonDB.MariaDB` | MariaDB 11.4 | Atlas + DbUp | 〃 |
+
+Atlas + DbUp 혼합 방식 (세 엔진 공통):
+
+- `schema/` — 원하는 최종 테이블 모양(선언형). 바꾼 뒤 `atlas migrate diff <이름> --env dev` 로 `migrations/` 에 변경 스크립트를 **생성**합니다 (`atlas.sum` 이 무결성 검사 — `.gitattributes` 가 LF 로 고정).
+- `migrations/` — DbUp 이 **한 번만**, 이름 순서로 실행하고 `schemaversions` 테이블에 기록합니다.
+- `programmable/` — 프로시저·함수. 배포마다 **전부 다시** 만듭니다 (기록하지 않음).
+- `test/config_smoke.sql` — 배포 뒤 Config 프로시저 동작 확인. 실패하면 오류로 끝납니다.
+
+```powershell
+# 배포 + 스모크 테스트 (연결 정보는 pgpass.conf / client.cnf 에서 — 비밀번호는 출력하지 않음)
+./database/scripts/verify.ps1 -Engine All
+./database/scripts/verify.ps1 -Engine PostgreSql -Database commondb -ListOnly   # 실행할 스크립트만 보기
+dotnet build Neo.Database.slnf                                                  # 실행기 3개만 빌드
+```
+
+엔진별 상세(설치, 인자, 오류 코드, 엔진 차이)는 각 폴더의 `README.md` 를 참고하세요.
+
+---
+
+## 2. 계층과 의존 방향
+
+```mermaid
+flowchart TD
+    Maui[Service.Maui<br/>화면 · 플랫폼 구현] --> AppCore[Service.App<br/>ViewModel · API 클라이언트]
+    AppCore -->|HTTP| Web
+    AppCore --> Contracts[Service.Contracts<br/>DTO]
+
+    Web[Service.Web<br/>Blazor · MVC · REST API] --> App[Service.Application<br/>유스케이스 · 검증]
+    Web --> Infra[Service.Infrastructure<br/>DbContext · 외부 서비스 연결]
+    Infra --> App
+    App --> Domain[Service.Domain<br/>엔터티 · 규칙 · 이벤트]
+    App --> Contracts
+```
+
+| 계층 | 책임 | 하면 안 되는 것 |
+|---|---|---|
+| **Domain** | 엔터티 상태와 규칙. 메서드로만 상태 변경 (`hero.Update()`) | EF·HTTP·설정 등 기술 참조 |
+| **Contracts** | 외부에 공개되는 DTO·요청·경로 상수 | 로직, 무거운 의존성 (앱이 참조하므로) |
+| **Application** | 유스케이스 흐름: 검증 → 도메인 호출 → 저장. `IRepository` 에만 의존 | DbContext 직접 사용, HTTP 개념 |
+| **Infrastructure** | 저장소/외부 시스템 구현 선택, 매핑, 초기화 | 업무 규칙 |
+| **Web** | 입력 수신, 화면, Result → HTTP 변환 | 업무 로직 (컨트롤러/페이지는 얇게) |
+| **App (core)** | 화면 상태(ViewModel), API 호출 — 플랫폼 독립 | MAUI/WPF 타입 참조 |
+| **Maui** | XAML 화면, 플랫폼 서비스 구현 | 업무 로직 |
+
+**핵심 규칙: 의존은 항상 안쪽(Domain)으로.** DB 를 바꾸거나 화면을 앱으로 바꿔도 Domain/Application 은 그대로입니다.
+
+---
+
+## 3. 데이터 핸들링
+
+### 3.1 하나의 계약, 여러 저장소
+
+서비스 코드는 `IRepository<TEntity, TKey>` + `IUnitOfWork` 만 사용합니다. 저장소는 **설정 한 줄**로 바뀝니다.
+
+```jsonc
+"Neo": { "Database": { "Provider": "SqlServer", "ConnectionString": "..." } }
+```
+
+| Provider | 구현 | 용도 |
+|---|---|---|
+| `SqlServer` | EF Core + `Microsoft.Data.SqlClient` | 운영 (MS-SQL) |
+| `MariaDb` | EF Core(Pomelo) + `MySqlConnector` | 운영 (MariaDB, 기본 서버 버전 10.11) |
+| `PostgreSql` | EF Core(Npgsql) + `Npgsql` | 운영 (PostgreSQL). 원시 SQL 은 식별자를 `"Heroes"` 처럼 따옴표로 감싸고, `DateTime` 은 UTC 만 저장 |
+| `MySql` | EF Core(Pomelo) + `MySqlConnector` | 운영 (MySQL, 기본 서버 버전 8.4) |
+| `SqliteMemory` | EF Core + SQLite 메모리 DB | 개발·통합 테스트. 관계형 동작(트랜잭션/SQL) 그대로 |
+| `InMemory` | `ConcurrentDictionary` | 가장 가벼운 메모리 저장소 |
+| `JsonFile` / `XmlFile` | 엔터티 타입별 파일 1개 | 소규모·설정성 데이터, 데모 |
+
+모든 구현이 동일하게 제공: **감사 필드 자동 기록**(`IAuditable`), **소프트 삭제**(`ISoftDeletable`), **명세 기반 조회/페이징**, **도메인 이벤트 발행**(EF).
+`RepositoryTests` 가 모든 공급자에 같은 테스트를 돌려 보장합니다.
+
+> ASP.NET Core Identity 를 함께 쓰는 서비스는 `NeoIdentityDbContext<TUser>` 를 상속합니다. 같은 규칙(`NeoModelConventions`)이 적용되고, 회원 테이블과 서비스 테이블이 한 DB/한 마이그레이션에 들어갑니다.
+
+### 3.1.1 EF 마이그레이션
+
+EF Core 는 한 어셈블리에 같은 DbContext 의 마이그레이션을 공급자별로 두 벌 둘 수 없으므로 **서비스 × 공급자마다 마이그레이션 프로젝트**를 둡니다
+(`Neo.{서비스}.Migrations.SqlServer`, `.MariaDb`, `.PostgreSql`, `.MySql`). Infrastructure 가 `MigrationsAssembly` 이름으로 선택하고, 웹 프로젝트가 네 어셈블리를 함께 배포합니다.
+각 프로젝트의 `DesignTimeDbContextFactory` 덕분에 **마이그레이션 생성에는 DB 가 필요 없습니다.**
+
+```powershell
+# 엔터티를 바꾼 뒤 — 네 공급자 모두 한 번에 (모델이 있으면 먼저 생성, 바뀐 것이 없으면 빈 마이그레이션을 지우고 멈춘다)
+./scripts/add-migration.ps1 -Service Heroes -Name AddHeroPower
+./scripts/add-migration.ps1 -Service Heroes -Remove          # 마지막 마이그레이션 되돌리기 (DB 에 적용 전, DB 접속 없음)
+
+# 직접 하려면 공급자마다 (dotnet tool restore 로 dotnet-ef 설치)
+dotnet ef migrations add AddHeroPower --project src/Services/Heroes/Neo.Heroes.Migrations.SqlServer
+dotnet ef migrations add AddHeroPower --project src/Services/Heroes/Neo.Heroes.Migrations.MariaDb
+dotnet ef migrations add AddHeroPower --project src/Services/Heroes/Neo.Heroes.Migrations.PostgreSql
+dotnet ef migrations add AddHeroPower --project src/Services/Heroes/Neo.Heroes.Migrations.MySql
+
+# 운영 적용 방법 (택1)
+#  a) 앱 시작 시 자동:  Neo:Database:InitializeMode = Migrate   (docker-compose 기본값, 인스턴스 1개일 때)
+#  b) 마이그레이션 전용 실행 후 종료:  dotnet Neo.Heroes.Web.dll --migrate-only   (쿠버네티스 Job — 여러 파드가 동시에 마이그레이션하지 않게)
+#  c) DBA 검토용 멱등 스크립트:
+dotnet ef migrations script --idempotent --project src/Services/Heroes/Neo.Heroes.Migrations.SqlServer -o heroes.sql
+```
+
+`MigrationTests` 가 모델과 스냅샷을 비교해 **마이그레이션을 빠뜨리면 CI 가 실패**합니다 (`MigrationDiagnostics.GetPendingModelChanges`).
+
+### 3.2 직접 SQL / 저장 프로시저 (Dapper)
+
+```csharp
+var rows = await sql.QueryProcedureAsync<SalesRow>("dbo.uspGetDailySales", new { Date = today });
+await sql.InTransactionAsync(async (conn, tx) => { ... });
+```
+
+EF 와 같은 연결 설정을 공유합니다. 추가 DB 는 이름으로 등록: `AddNeoSqlServerConnection(cs, name: "Legacy")`.
+
+### 3.3 파일 데이터 / 파일 저장소
+
+- 직렬화: `JsonDataSerializer`(한글 그대로, private setter 엔터티 지원), `XmlDataSerializer`(POCO), `CsvConverter`(RFC 4180)
+- 저장소 `IFileStore` — 설정 `Neo:Storage:Provider` 로 교체
+
+| Provider | 패키지 | 비고 |
+|---|---|---|
+| `Local` | Neo.Data.Files | 원자적 쓰기, 루트 밖 경로 차단 |
+| `AzureBlob` | Neo.Data.Files.Azure | 로컬 개발: Azurite (`UseDevelopmentStorage=true`) |
+| `S3` | Neo.Data.Files.S3 | AWS / MinIO / Cloudflare R2 / NCP. `GetPreSignedDownloadUrl` 로 직접 다운로드 URL 발급 |
+
+세 구현 모두 `FileStoreBase` 를 상속해 경로 규칙(`/` 구분, `..` 차단)과 목록 필터(와일드카드·재귀)가 동일합니다.
+
+---
+
+## 4. 비즈니스 로직 기반 (Neo.Business)
+
+### 4.1 결과 처리: `Result` / `Error`
+
+예상 가능한 실패(검증, 미존재, 중복, 규칙 위반)는 **예외가 아니라 `Result`** 로 반환하고, 웹 계층이 HTTP 상태로 매핑합니다 (`Validation→400`, `NotFound→404`, `Conflict→409`, `Unauthorized→401` …).
+
+### 4.2 세 가지 작성 방식
+
+| 상황 | 사용 | 예시 |
+|---|---|---|
+| 단순 CRUD | `CrudServiceBase<…>` — 매핑 3개만 구현. `BeforeMapAsync` 로 연관 데이터 일괄 조회(N+1 방지) | `ProductService`, `HeroService` |
+| 서비스 고유 로직 | `ApplicationServiceBase` + `ExecuteAsync` / `InTransactionAsync` | 주문 처리 등 |
+| 업무 명령/조회 분리 | `ICommand<T>` / `IQuery<T>` + 핸들러, `IDispatcher.SendAsync()` | `ChangeProductPriceCommand` |
+
+디스패처 파이프라인: `Logging → Validation → Handler` (+ OpenTelemetry 스팬). `IPipelineBehavior<,>` 로 권한·캐시·트랜잭션 등을 추가합니다.
+
+### 4.3 검증
+
+`ValidatorBase<T>` 로 작성하면 `AddNeoBusiness(assembly)` 가 자동 등록하고 CRUD 서비스·디스패처가 자동 실행합니다. **검증의 단일 기준은 서비스 계층**이며, 필드별 오류는 MVC(`AddErrors`), Blazor(`NeoServerValidator`), 앱(`ErrorMessage`)에 그대로 표시됩니다.
+
+### 4.4 이벤트
+
+| 종류 | 범위 | 처리 |
+|---|---|---|
+| 도메인 이벤트 `IDomainEvent` | 같은 서비스, 저장 직후 | `IDomainEventHandler<T>` |
+| 통합 이벤트 `IIntegrationEvent` | 다른 서비스 | `IEventBus` → `IIntegrationEventHandler<T>` |
+
+Heroes 예: `HeroCreated`(도메인) → `PublishHeroRegistered` 처리기 → `HeroRegisteredIntegrationEvent`(통합, 이름 `heroes.hero-registered`) 발행.
+통합 이벤트 이름은 서비스 간 계약이므로 `[IntegrationEventName]` 으로 고정합니다.
+
+---
+
+## 5. 회원 관리 (Neo.Identity)
+
+```csharp
+services.AddNeoIdentity<NeoUser, HeroesDbContext>(configuration);   // Infrastructure
+app.MapNeoAccountEndpoints();                                         // Web
+```
+
+- **인증 방식 자동 선택**: `Authorization: Bearer` 헤더가 있으면 JWT, 없으면 쿠키 (`Neo.Smart` 정책 스킴). 같은 API 를 Blazor 화면과 MAUI 앱이 함께 사용
+- `/api/**` 요청은 로그인 페이지로 리다이렉트하지 않고 401/403 을 반환
+- `IAccountService` 하나를 화면(Blazor 정적 SSR 페이지)과 API 가 공유
+- 비밀번호 정책·잠금은 `Neo:Identity` 로 설정, 오류 메시지는 한국어(`KoreanIdentityErrorDescriber`)
+- JWT 는 `Neo:Jwt:SigningKey` 가 있을 때만 활성화 (**운영 키는 비밀 저장소에서 주입**)
+- 감사 필드(`CreatedBy` 등)에는 쿠키/JWT 어느 쪽이든 로그인 사용자 ID 가 기록됨
+
+| 기능 | API (JSON) | 화면 |
+|---|---|---|
+| 가입 / 토큰 / 내 정보 | `POST register`, `POST token`, `GET me` | `/account/register`, `/account/login` |
+| 이메일 인증 | `POST confirm-email`, `POST resend-confirmation` | 메일 링크 → `/account/confirm-email`, `/account/resend-confirmation` |
+| 비밀번호 찾기·재설정 | `POST forgot-password`, `POST reset-password` | `/account/forgot-password` → 메일 링크 → `/account/reset-password` |
+| 비밀번호 변경/설정 | `POST change-password` (로그인 필요) | `/account/manage` |
+| 소셜 로그인 | — | 로그인 화면 버튼 → `/account/external-login` → `/account/external-callback` |
+| 소셜 계정 연결/해제 | — | `/account/manage` |
+
+API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버·앱이 공유합니다.
+
+**이메일 인증·비밀번호 재설정**
+- `Neo:Identity:RequireConfirmedEmail = true` 면 인증 전 로그인(쿠키·토큰) 거부 (`account.email_not_confirmed`, 403)
+- 메일은 `IEmailSender` 로 발송 (개발: 로그 / `Neo:Smtp` 설정 시 SMTP). 본문은 `IAccountEmailTemplates` 로 교체 가능
+- 링크 주소는 `Neo:Identity:PublicBaseUrl` (리버스 프록시 뒤에서는 필수), 유효 시간 `TokenLifespanHours`
+- "비밀번호 찾기"·"인증 메일 재발송"은 **가입 여부와 관계없이 같은 응답** (계정 존재 노출 방지). 재설정 링크는 한 번만 쓸 수 있음
+
+**2단계 인증 (TOTP 인증 앱)**
+- 계정 관리 → `/account/manage/2fa`: QR 코드(서버에서 생성, 비밀키를 외부로 보내지 않음) 또는 키 입력 → 6자리 코드 확인 → 켜기 + **복구 코드 10개**(발급 시 한 번만 표시)
+- 쿠키 로그인: 비밀번호 확인 후 `/account/login-2fa` 에서 코드(또는 복구 코드) 입력, "이 브라우저 기억하기" 지원
+- 토큰(API/앱): `LoginRequest.TwoFactorCode` 또는 `RecoveryCode` 가 없으면 `account.two_factor_required`(401) — 앱은 코드 입력란을 보여 주고 다시 요청.
+  `CheckPasswordSignInAsync` 는 2단계를 검사하지 않으므로 서비스가 직접 검증하며, 틀린 코드는 로그인 실패 횟수(잠금)에 포함
+- 소셜 로그인도 2단계를 건너뛰지 않음 (`bypassTwoFactor: false` → 코드 입력 화면으로 이동)
+- API: `GET 2fa`, `POST 2fa/setup`, `POST 2fa/enable`, `POST 2fa/disable`, `POST 2fa/recovery-codes`
+
+**소셜 로그인 (Google / 카카오 / 네이버)**
+- `Neo:Identity:External:{Google|KakaoTalk|Naver}:ClientId/ClientSecret` 이 있는 제공자만 활성화되고 로그인 화면에 버튼이 나타남
+- 개발자 콘솔에 등록할 리디렉션 URI: `/signin-google`, `/signin-kakaotalk`, `/signin-naver`
+- 처음 들어오면 가입 후 로그인. **같은 이메일의 기존 계정에 자동 연결하지 않음** (검증 안 된 이메일로 계정을 가로채는 공격 방지) → 비밀번호로 로그인 후 계정 관리에서 연결
+- `TrustedExternalEmailProviders`(기본: Google)로 가입한 계정만 이메일을 인증된 것으로 간주
+- 마지막 로그인 수단(비밀번호 없는 계정의 유일한 소셜 연결)은 해제할 수 없음
+- **앱 소셜 로그인**: 앱이 시스템 브라우저(`WebAuthenticator`)로 `/account/mobile-login/{provider}?redirectUri=neoheroes://auth` 를 열면,
+  제공자 로그인 후 서버가 쿠키 대신 **JWT 를 발급해 `neoheroes://auth#access_token=...` 로 돌려줌** (URL 조각이라 서버 로그·Referer 에 남지 않음).
+  돌려받을 앱 주소는 `Neo:Identity:MobileRedirectUris` 허용 목록과 정확히 일치해야 함 (임의 앱/사이트로 토큰 유출 방지).
+  2단계 인증 계정은 브라우저 왕복 중 코드를 받을 수 없어 이메일 + 코드 로그인으로 안내. MAUI Windows 는 WebAuthenticator 미지원이라 버튼을 숨김
+
+---
+
+## 5.1 다국어 (ko 기본, en)
+
+| 구성 | 내용 |
+|---|---|
+| `NeoText` (Neo.Core) | 문화권별 JSON 카탈로그. 조회: 현재 UI 문화권(en-US) → 상위(en) → 기본(ko) → 키. DI 없이 검증기·도메인 규칙·ViewModel 에서 사용 |
+| 프레임워크 메시지 | `Neo.Core/Localization/neo.{ko,en}.json` — 검증 기본 문구, 오류·ProblemDetails 제목, 회원(Identity 오류·계정·메일), 네트워크 오류 |
+| 서비스 메시지 | 애플리케이션 계층에 내장 카탈로그(`heroes-app.*.json`, `sample-app.*.json`, `NeoText.AddEmbedded`) — 도메인 규칙·검증·오류 문구 |
+| 화면 문구 | 웹 `Resources/*.{ko,en}.json` → Blazor `_Imports.razor` 의 `@inject IStringLocalizer<App> T`, MVC `_ViewImports.cshtml` 의 `@inject IStringLocalizer<Program> T`, 컨트롤러는 생성자로 `IStringLocalizer<T>` 주입 → `@T["heroes.title"]` |
+| 요청 언어 | `?culture=en` → 쿠키(`/culture/en?returnUrl=…` 로 설정, 화면 상단 전환 버튼) → `Accept-Language` → 기본(ko). 응답에 `Content-Language` |
+| 앱 | `Neo.Heroes.App` 내장 카탈로그 + XAML `{neo:T app.hero.save}` (Neo.Maui). API 클라이언트가 기기 언어를 `Accept-Language` 로 보내 서버 오류도 같은 언어로 받음 |
+| 프레임워크 화면 문구 | 회원 화면(Blazor) `neo.account.*` — `Neo.Identity.Blazor` 내장. 로그인(MAUI·React·Expo) `neo.login.*`, 대화상자 `neo.dialog.*`, 공통 UI `neo.ui.*` — `Neo.Core` 카탈로그, TS 는 `@neo/react` 의 `neoCatalogs` (테스트가 C# 쪽과 같은지 확인) |
+
+- 내장 카탈로그는 csproj 에 `WithCulture="false"` 를 꼭 붙인다 — 없으면 MSBuild 가 `*.ko.json` 을 위성 어셈블리로 옮겨 찾지 못한다.
+- 같은 키를 서비스 카탈로그에 넣으면 프레임워크 문구를 덮어쓸 수 있다 (예: AdventureWorks 앱의 `neo.login.subtitle`). 언어 추가: `NeoWebOptions.SupportedCultures` + `*.{문화권}.json`.
+- 프레임워크 패키지의 내장 카탈로그는 `NeoText.AddEmbedded(assembly, overwrite: false)` 로 넣는다 — 등록 순서와 상관없이 서비스 문구가 이긴다.
+- 로그와 개발자용 예외 메시지는 번역하지 않는다 (운영 로그 검색을 위해 한 언어로 유지).
+
+---
+
+## 6. 웹 / Blazor / 앱
+
+### 6.1 웹 (Neo.Web)
+
+```csharp
+builder.AddNeoObservability();                    // 로그·추적·메트릭
+builder.AddNeoWeb();                              // 예외처리, ProblemDetails, 현재 사용자, Swagger, 헬스체크, CORS, 인증, 안티포저리
+builder.Services.AddNeoControllersWithViews();    // (MVC 서비스인 경우)
+...
+app.UseNeoRequestLogging();
+app.UseNeoWeb();                                  // 표준 미들웨어 순서
+```
+
+- `NeoApiControllerBase.FromResult()` / Minimal API 용 `NeoResults.From()` — 같은 응답 규칙
+- 전역 예외: API 요청은 ProblemDetails JSON, 화면 요청은 오류 페이지
+- `X-Correlation-ID` 를 요청·응답·로그·외부 호출까지 전파
+
+### 6.2 Blazor (Neo.Blazor)
+
+Blazor Server 는 회로(브라우저 탭)가 살아 있는 동안 DI 스코프가 유지되므로 DbContext 를 직접 주입하면 오래된 데이터·동시성 오류가 납니다.
+`NeoComponentBase` 는 **서비스 호출마다 새 스코프**를 만들고 로그인 사용자를 그 스코프의 `ICurrentUser` 로 넘깁니다.
+
+```razor
+@inherits NeoComponentBase
+...
+var result = await Use<IHeroService>().RunAsync(s => s.CreateAsync(model));   // IsBusy / ErrorMessage / LastError 자동
+<EditForm Model="model" OnValidSubmit="SaveAsync">
+    <NeoServerValidator Error="LastError" />                                   // 서비스 검증 오류를 필드에 표시
+```
+
+- 렌더링: 목록/편집은 `InteractiveServer`, 로그인/가입은 쿠키 설정을 위해 **정적 SSR**
+- 공통 컴포넌트: `ResultAlert`, `Pager`
+
+**회원 화면 (Neo.Identity.Blazor)** — `/account/login`, `register`, `confirm-email`, `resend-confirmation`, `forgot-password`, `reset-password`,
+`login-2fa`, `manage`, `manage/2fa`, `access-denied`. 서비스는 페이지를 복사하지 않고 세 군데만 붙인다:
+
+```csharp
+builder.Services.AddNeoAccountPages();                                                   // 화면 문구 (neo.account.*)
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode().AddNeoAccountPages();     // 페이지 라우팅
+```
+```razor
+<Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="NeoAccountPages.Assemblies">
+    … <NotAuthorized><NeoRedirectToLogin /></NotAuthorized> …
+```
+
+- 페이지는 앱의 기본 레이아웃(`AuthorizeRouteView DefaultLayout`) 안에 Bootstrap 클래스로 그려진다. 문구는 서비스 카탈로그에 같은 키를 넣어 바꾼다.
+- 주소는 `NeoIdentityOptions` 의 기본 경로(`/account/…`)와 같다. 경로를 바꾸려면 이 묶음 대신 서비스가 페이지를 직접 둔다.
+
+### 6.3 앱 (Neo.App + Service.App + Service.Maui)
+
+| 위치 | 내용 |
+|---|---|
+| `Neo.App` (프레임워크) | `ObservableObject`, `ViewModelBase`, `AsyncRelayCommand`, `INavigationService`, `IDialogService`, `ISettingsStore`, `IAuthSession`, 로그인 `Neo.App.Account`(`AccountApiClient`, `LoginViewModel`, `AddNeoAppAccount`) |
+| `Neo.Maui` (프레임워크) | `ShellNavigationService`, `MauiDialogService`, `MauiExternalAuthenticator`, XAML `{neo:T 키}`, `ViewModelPage<T>`, `LoginPage` — `AddNeoMaui()` |
+| `Neo.Heroes.App` (net10.0) | `HeroesApiClient`, `HeroListViewModel`, `HeroDetailViewModel`, `HeroesAppOptions`·`AppRoutes` |
+| `Neo.Heroes.Maui` (net10) | 서비스 XAML 페이지, `AppShell`(Route="login" 은 `neo:LoginPage`), 플랫폼 진입점·소셜 로그인 콜백 액티비티 |
+
+```csharp
+// 서비스 App: 로그인 뒤 갈 화면과 소셜 로그인 앱 주소만 정한다
+services.AddNeoAppAccount(options.ApiBaseAddress, o => { o.HomeRoute = AppRoutes.Heroes; o.MobileRedirectUri = "neoheroes://auth"; });
+// 서비스 Maui
+builder.Services.AddNeoMaui();
+```
+
+- `LoginPage` 제목은 앱 카탈로그의 `app.brand`, 없으면 앱 이름(`ApplicationTitle`). 앱 리소스(`App.xaml`)에 `Primary`·`Muted` 색과 `Error` 라벨 스타일이 있어야 한다.
+- `Neo.Maui` 는 MAUI 워크로드가 필요해서 NuGet 묶음(`Neo.Framework.slnf` — 프레임워크 프로젝트 + 프레임워크 테스트, `pack-framework.ps1`)에 넣지 않는다 (`IsPackable=false`). 이 저장소의 앱은 ProjectReference 로 쓴다.
+
+ViewModel 을 UI 프로젝트와 분리했기 때문에 **`Neo.Heroes.Tests` 가 실제 서버에 붙여 로그인 → 등록 → 수정 → 삭제를 UI 없이 검증**합니다.
+`IAuthSession` 이 `ITokenProvider` 를 구현하므로 로그인 후 API 호출에 토큰이 자동으로 붙습니다.
+
+실행: 서버(`Neo.Heroes.Web`, http://localhost:5190)를 먼저 띄우고 MAUI 앱을 실행합니다. Android 에뮬레이터는 `10.0.2.2` 로 PC 에 접속합니다.
+
+| 플랫폼 | 설정 파일 | 내용 |
+|---|---|---|
+| Android | `Platforms/Android/AndroidManifest.xml`, `Resources/xml/network_security_config.xml` | 평문(http)은 개발 주소(10.0.2.2, localhost)만 허용, Custom Tabs 조회, `neoheroes://auth` 콜백 액티비티 |
+| iOS | `Platforms/iOS/Info.plist`, `PrivacyInfo.xcprivacy` | URL 스킴 `neoheroes`, 언어(ko/en), 로컬 네트워크만 http 허용, 수출 규정(암호화) 면제 선언, 개인정보 매니페스트(App Store 필수) |
+| macOS (Mac Catalyst) | `Platforms/MacCatalyst/Info.plist`, `Entitlements.plist` | 위와 같음 + 샌드박스(Mac App Store 필수) · 나가는 네트워크 권한 |
+| Windows | — | 소셜 로그인(WebAuthenticator) 미지원 → 버튼 숨김 |
+
+- 운영 API 주소: `-p:HeroesApiBaseAddress=https://...` 로 빌드하면 어셈블리 메타데이터로 들어가고 `MauiProgram` 이 읽는다 (없으면 개발 주소).
+- Windows PC 에서 iOS/macOS 코드 컴파일만 확인: `dotnet build src/Services/Heroes/Neo.Heroes.Maui -f net10.0-ios -p:NeoAppleTargets=true` (서명된 앱 패키지는 Mac 필요).
+- 스토어 배포: §9.4.
+
+### 6.4 TS 클라이언트 (`clients/`: React 웹 · Expo 앱)
+
+서버는 언제나 ASP.NET Core 하나이고, **화면만 서비스 성격에 따라 고른다**. 두 방식이 같은 REST API·회원·문구 카탈로그를 쓴다.
+
+| 프로필 | 웹 | 모바일 | 로그인 | 예시 |
+|---|---|---|---|---|
+| C# | Blazor Server | MAUI | 웹: 쿠키(정적 SSR 폼) / 앱: JWT | Heroes 의 `Neo.Heroes.Web` 화면 + `Neo.Heroes.Maui` |
+| TS | React (Vite + TanStack Query) | Expo (React Native) | 웹: 쿠키(`api/account/login`, 같은 출처) / 앱: JWT | Heroes 의 `clients/apps/heroes-web` + `heroes-mobile` |
+
+한 서버에 두 프로필을 함께 붙일 수 있다 — Heroes 는 `/heroes`(Blazor) 와 `/app/heroes`(React) 를 같은 서버에서 제공한다.
+
+**계약 하나, 클라이언트 둘**
+```
+C# DTO (Neo.Heroes.Contracts) ──► Swagger ──► clients/openapi/heroes.json ──► orval ──► @neo/heroes-api (타입 + TanStack Query 훅)
+                └── MAUI 앱은 Contracts 를 직접 참조                    ▲ SpaClientTests.Openapi_contract... 가 서버와 같은지 검사
+```
+- API 를 바꾸면: `NEO_UPDATE_OPENAPI=1 dotnet test --filter Openapi_contract` → `cd clients && npm run generate` → 둘 다 커밋 (CI 가 어긋남을 잡는다).
+- 엔드포인트에 `.WithName("GetHeroes")` 를 붙이면 그 이름이 함수·훅 이름이 된다(`useGetHeroes`). `.Produces<T>()` 가 응답 타입이 된다.
+- Swagger 는 C# 의 null 허용 여부를 그대로 따른다 (`string` → 필수, `string?` → 선택) — `RequiredPropertiesSchemaFilter`.
+- 숫자로 주고받는 enum 은 `x-enum-varnames` 로 C# 이름을 함께 내보낸다 — orval 이 `NUMBER_0` 대신 `Priority.High` 같은 상수를 만든다 (`EnumNamesSchemaFilter`).
+- 헤더 매개변수(If-Match)는 orval `headers: true` 로 함수 · 훅 인자가 된다: `updateNote(id, data, { "If-Match": ifMatch(note.rowVersion) })` (`ifMatch` · `isVersionMismatch` 는 `@neo/client`).
+- 업무 검증 규칙(필수·길이·중복)은 OpenAPI 에 담기지 않으므로 화면에서 다시 만들지 않는다. 서버의 ProblemDetails(`errors` 는 필드별, 이미 번역됨)를 `@neo/react` 의 `useServerErrors` 로 입력 아래에 보여 준다.
+
+**패키지**
+| 패키지 | 역할 |
+|---|---|
+| `@neo/client` | `neoFetch`: 기준 주소, 쿠키(웹) 또는 `Authorization: Bearer`(앱), `Accept-Language`, 오류 → `ApiError`(ProblemDetails·`code`·필드 오류), 401 알림. 회원 API `neoAccount`(쿠키 로그인·2단계·JWT 발급·가입 — 서비스 SDK 와 무관하게 프레임워크 화면이 쓴다) |
+| `@neo/i18n` | Neo 카탈로그(`*.ko.json`/`*.en.json`, `{0}` 자리표시자)를 그대로 쓰는 작은 번역기 — 없는 키는 기본 언어 → 키 (NeoText 와 같은 규칙) |
+| `@neo/heroes-api` | orval 생성 SDK + 앱 문구 카탈로그(`Neo.Heroes.App/Localization` — MAUI 앱과 같은 파일) |
+| `@neo/config-api` | 설정 API(`api/config/…`, Neo.Config) 의 orval 생성 SDK — 계약 `clients/openapi/neo-config.json` 은 `ConfigOpenApiContractTests` 가 만들고 검사한다 (서버 쪽은 엔티티 XML 에서 생성, docs/ENTITY_CODEGEN.md) |
+| `@neo/react` | React 기반 코드 — Blazor 의 `Neo.Blazor` 에 해당. 루트는 웹·Expo 공통(`NeoI18nProvider`, `useServerErrors`, `currentUserQueryOptions` …), `@neo/react/web` 은 웹 컴포넌트(`Field`, `Alert`, `Pager` …)와 로그인 화면 `NeoLoginPage` |
+| `@neo/react-native` | Expo 앱 공통 — `NeoSessionProvider`/`useNeoSession`(JWT 를 SecureStore 에, 401 이면 로그아웃), `useSocialLogin`(서버 `account/mobile-login/{공급자}` → 앱 주소로 복귀), `devServerApiUrl`, RN 컴포넌트(`Field`, `Button`, `Alert`, `Loading`, `Pager`), 로그인 화면 `NeoLoginForm`(비밀번호·2단계·가입·소셜)과 `colors`(= `tokens.css`) |
+| `@neo/ui` | 디자인 토큰(`tokens.css`) → Tailwind 테마(`bg-primary`, `rounded-neo` …), `Button` |
+
+**@neo/react — Neo.Blazor 와의 대응**
+| Neo.Blazor (C#) | @neo/react (TS) | 하는 일 |
+|---|---|---|
+| `NeoComponentBase.ErrorMessage` · `LastError` | `useServerErrors()` → `message`, `error` | 실패를 화면 상태로. 필드 오류가 없을 때만 한 줄 메시지 |
+| `NeoServerValidator` | `errors.field("heroName")`, `clearField` | ProblemDetails 필드 오류를 입력 아래에, 고치면 그 필드만 지움 |
+| `RunAsync` 의 `IsBusy`·오류 관리 | `useXxx({ mutation: { ...errors.handlers, onSuccess } })` | 시작할 때 지우고 실패하면 담음 (진행 중은 TanStack Query 의 `isPending`) |
+| `NeoText` + 요청 언어 | `NeoI18nProvider`, `useNeoI18n()` | 화면 문구 + `Accept-Language`, 언어 바꾸면 조회 다시 |
+| `ResultAlert` | `<Alert message tone onDismiss>` | 오류·알림 한 줄 (메시지 없으면 안 그림) |
+| `Pager` | `<Pager page totalPages onPageChange>`, `pageWindow()` | 같은 쪽 번호 계산 |
+| 폼 입력 + `ValidationMessage` | `<Field label error>`, `TextInput`, `Select`, `TextArea` | 라벨 + 입력 + 오류 문구 |
+| — | `LanguageSelect`, `Loading`, `retryUnlessUnauthorized`, `queryKeyStartsWith` | 언어 고르기, 로딩 표시, 401 재시도 안 함, 주소로 캐시 무효화 |
+
+- 프레임워크 문구(`neo.ui.*`)는 `neoCatalogs` 로 들어 있고 `NeoI18nProvider` 가 앱 카탈로그 밑에 자동으로 깐다. C# `Neo.Core/Localization/neo.*.json` 과 같은지 테스트가 확인한다.
+- 웹 앱의 `index.css` 는 `@neo/react` 도 Tailwind 가 스캔하게 한다 (`@source`, 템플릿이 넣어 준다).
+- Expo 앱은 루트(`@neo/react`)와 `@neo/react-native` 를 쓴다. 앱에 남는 것은 화면과 서버 주소 한 줄(`process.env.EXPO_PUBLIC_API_URL || devServerApiUrl(5190)` — Expo 는 앱 코드에 그대로 적힌 `EXPO_PUBLIC_*` 만 값으로 바꾼다)뿐이다.
+- `@neo/react-native` 의 `colors` 는 `@neo/ui/tokens.css` 와 같은 값인지 테스트가 확인한다.
+
+**서버 쪽 지원**
+- `api/account/login` · `login/2fa` · `login/recovery` · `logout` — SPA 용 JSON 쿠키 로그인. 실패 코드 `account.two_factor_required` 면 2단계로 이어간다. CSRF: 쿠키는 `SameSite=Lax`, 본문이 JSON 인 요청은 다른 사이트 폼으로 보낼 수 없다.
+- `app.MapNeoSpa("app")` — `wwwroot/app` 의 빌드 결과를 제공하고 `/app/*` 깊은 주소를 `index.html` 로 보낸다 (`index.html` 은 캐시 안 함).
+- 브라우저 폼·리디렉션용 엔드포인트(`account/logout`, 외부 로그인 …)는 API 계약에서 뺐다.
+
+**실행**
+```powershell
+dotnet run --project src/Services/Heroes/Neo.Heroes.Web --launch-profile Neo.Heroes.Web   # http://localhost:5190
+cd clients; npm install
+npm run dev -w @neo/heroes-web      # http://localhost:5173/app/  (/api 는 5190 으로 프록시 → 쿠키 로그인 그대로)
+npm run dev -w @neo/heroes-mobile   # Expo — 기기·에뮬레이터는 Metro 가 뜬 PC 주소:5190 으로 API 호출
+```
+- 서버에서 바로 제공하려면 `NEO_SPA_OUT=<repo>/src/Services/Heroes/Neo.Heroes.Web/wwwroot/app npm run build -w @neo/heroes-web` (Docker 이미지는 이 단계를 스스로 한다).
+- Expo 소셜 로그인: 앱 주소 `neoheroes-expo://auth` 가 `Neo:Identity:MobileRedirectUris` 에 있어야 하고, Expo Go 가 아닌 **개발 빌드**가 필요하다(Expo Go 의 `exp://` 주소는 미리 등록할 수 없다). 비밀번호 로그인은 Expo Go 에서도 된다.
+- Expo 웹 미리보기(`npm run web`)는 출처가 달라 `Neo:Web:CorsOrigins` 에 `http://localhost:8081` 을 넣어야 한다.
+- 웹의 소셜 로그인 버튼은 아직 없다 — 외부 로그인 시작이 안티포저리 폼 POST 라서, 필요하면 Blazor 로그인 화면으로 보내거나 GET 시작 엔드포인트를 추가한다.
+
+---
+
+## 7. 외부 서비스 연결 (설정만으로 교체)
+
+`AddNeoInfrastructure()` 가 개발용 기본 구현을 등록하고, 아래 확장이 실제 구현으로 교체합니다 (**호출 순서 무관**).
+Heroes 는 설정 섹션이 있으면 자동으로 연결합니다.
+
+| 기능 | 기본 (개발) | 실제 구현 | 설정 섹션 |
+|---|---|---|---|
+| 캐시 `ICacheService` | 메모리 | `AddNeoRedis` → Redis | `Neo:Redis` |
+| 분산 잠금 `IDistributedLock` | 프로세스 내 | `AddNeoRedis` → Redis (SET NX PX) | `Neo:Redis` |
+| 이벤트 버스 `IEventBus` | 프로세스 내 | `AddNeoRabbitMq` → topic exchange + 서비스별 큐 + dead-letter | `Neo:RabbitMq` |
+| 이메일 `IEmailSender` | 로그 출력 | `AddNeoSmtpEmail` → MailKit SMTP (첨부·CC·BCC) | `Neo:Smtp` |
+| 파일 `IFileStore` | 로컬 디스크 | Azure Blob / S3 | `Neo:Storage` |
+
+RabbitMQ 소비자 동작: 성공 → ack, 첫 실패 → 재전달, 재전달도 실패 → dead-letter 큐(`{큐}.dead`), 모르는 이벤트 → ack 후 무시. 브로커가 꺼져 있으면 10초마다 재연결합니다.
+
+---
+
+## 8. 관측성 (Neo.Observability)
+
+```jsonc
+"Neo": { "Observability": { "ServiceName": "heroes-web", "OtlpEndpoint": "http://localhost:4317", "LogFilePath": "logs/heroes-.log" } }
+```
+
+- **로그**: Serilog. 콘솔(기본) + 파일(옵션) + OTLP(옵션). `CorrelationId`, `Service`, `Environment` 속성 자동 부여. `Serilog` 섹션으로 세부 조정
+- **추적**: ASP.NET Core, HttpClient, Neo 디스패처(명령/조회별 스팬, 실패 시 오류 코드 태그)
+- **메트릭**: ASP.NET Core, HttpClient, .NET 런타임
+- `OtlpEndpoint` 하나로 로그·트레이스·메트릭을 모두 Aspire 대시보드 / Jaeger / Grafana / OTel Collector 로 보냅니다
+
+---
+
+## 9. 컨테이너 / CI
+
+### 9.1 Docker
+
+| 파일 | 내용 |
+|---|---|
+| `src/Services/*/Neo.*.Web/Dockerfile` | 멀티 스테이지(sdk:10.0 → aspnet:10.0), 비루트 `app` 사용자, 8080 포트. 빌드 컨텍스트는 저장소 루트 |
+| `docker-compose.yml` | Heroes(SQL Server·Redis·RabbitMQ·Mailpit·MinIO) + Sample(MariaDB) + PostgreSQL·MySQL(통합 테스트용) + Azurite + Aspire 대시보드 |
+| `.env.example` | 비밀값 템플릿 → `.env` 로 복사 (`.env` 는 커밋 금지) |
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --build
+# Heroes http://localhost:8081 · Sample http://localhost:8082 · 메일 http://localhost:8025 · 로그/추적 http://localhost:18888
+```
+
+컨테이너 실행에 필요한 웹 설정 (Dockerfile 에 기본 지정):
+- `Neo:Web:DataProtectionKeysPath` — 로그인 쿠키·메일 토큰 암호화 키를 **볼륨에 저장** (없으면 재시작마다 로그아웃되고 메일 링크가 무효가 됨). 여러 인스턴스는 같은 키 저장소와 `DataProtectionApplicationName` 을 공유해야 함
+- `Neo:Web:UseForwardedHeaders` — 리버스 프록시 뒤에서 원래 스킴/호스트/IP 사용
+
+### 9.2 CI (`.github/workflows/ci.yml`)
+
+| 작업 | 내용 |
+|---|---|
+| Build & test | `Neo.net.Server.slnf` Release 빌드(**경고 = 오류**), 취약 패키지 검사, 전체 테스트(마이그레이션 누락 검사 포함) |
+| Integration | `docker compose` 로 SQL Server·MariaDB·PostgreSQL·MySQL·Redis·RabbitMQ·MinIO·Azurite·Mailpit 를 띄워 `Neo.Integration.Tests`(프레임워크) + `Neo.Heroes.Tests --filter Category=Integration`(서비스 마이그레이션) 실행 (하나라도 건너뛰면 실패) |
+| TS clients | `clients/` 에서 `npm ci` → 생성 SDK 가 계약과 같은지(`npm run generate` 후 diff) → Biome → typecheck·test·build → Expo 웹 번들 |
+| Service template | `scripts/new-service.ps1` 로 서비스 4개(react+expo / blazor / API 만 / react 예시 없음)를 만들어 경고=오류 빌드·테스트·TS 검사 — 템플릿이 프레임워크 변경을 따라오는지 확인 |
+| (테스트 분리) | `tests/Framework` 의 프레임워크 테스트(`Neo.Framework.Tests`·`Neo.Identity.Tests`·`Neo.Integration.Tests`)는 샘플 서비스를 참조하지 않고, 서비스 테스트는 `tests/Services/Neo.<서비스>.Tests` 에 둔다. 프레임워크 동작은 `Neo.Identity.TestHost`(프레임워크만 쓰는 최소 앱)로, 서비스 동작은 서비스 테스트로 검증한다. `publish-framework.yml` 은 `Neo.Framework.slnf`(프레임워크 + 프레임워크 테스트)만 빌드·테스트하므로 샘플이 깨져도 프레임워크 배포는 막히지 않는다 |
+| Framework packages | `scripts/pack-framework.ps1` 로 NuGet·npm·템플릿 배포본을 만들고 `scripts/test-consumer.ps1` 로 임시 `neo-solution` 저장소에 서비스 2개(react+expo / blazor)를 만들어 경고=오류 빌드·테스트·TS 검사 — 올리지는 않음 (배포는 `publish-framework.yml`, `framework-v*` 태그) |
+| Docker & e2e | 두 이미지 빌드(Heroes 는 React 화면 빌드 단계 포함) → 전체 스택 기동 → `scripts/e2e-smoke.sh` (마이그레이션·시드, `/app` 화면, 가입→메일 도착→토큰→등록, 401, RabbitMQ 소비자, MariaDB) |
+| MAUI | windows-latest 에서 Windows·Android 빌드, macos-latest 에서 iOS(시뮬레이터)·Mac Catalyst 빌드 (서명 없음) |
+| Kubernetes manifests | `kubectl kustomize` 로 overlay 를 만들고 `kubeconform -strict` 로 스키마 검사 (Gateway API 등 CRD 포함) |
+
+### 9.3 릴리스 · 배포 (`release.yml` + `deploy.yml` + `deploy/`)
+
+```
+master/main 푸시 ─┐                                   ┌→ staging 배포 (자동)
+v1.2.3 태그 ─────┼→ 빌드·테스트 → 이미지(GHCR) ──────┤
+수동 실행 ────────┘   + 마이그레이션 SQL(산출물)       └→ production 배포 (Environment 승인) → GitHub Release(+SQL)
+```
+
+| 단계 | 내용 |
+|---|---|
+| 이미지 | `ghcr.io/<owner>/neo-heroes-web`, `neo-sample-web` — 태그 `sha-<커밋>`(배포용, 불변), `1.2.3`, `1.2`, 브랜치, `latest`(태그 릴리스). SBOM·빌드 출처 증명(attestation) 포함, GitHub Actions 캐시 |
+| 취약점 | Trivy 로 CRITICAL/HIGH 중 수정 가능한 항목이 있으면 배포 중단 |
+| 마이그레이션 | 공급자별 멱등 SQL 스크립트를 산출물/릴리스에 첨부 (DBA 검토용). 앱은 시작 시 `InitializeMode=Migrate` 로도 적용 |
+| 배포 (compose, 기본) | SSH 로 서버의 `deploy.sh` 실행 → `docker compose pull` → `up --wait`(헬스 체크) → **실패 시 직전 태그로 자동 롤백** → 공개 주소 `/health` 확인 |
+| 배포 (kubernetes) | 저장소 변수 `DEPLOY_TARGET=kubernetes` 면 `deploy-k8s.yml` 사용 — §9.5 |
+| 서버 구성 | Caddy(자동 HTTPS) + 앱 2개 + Redis + RabbitMQ. DB 는 관리형 권장, 한 서버에 두려면 `COMPOSE_PROFILES=db` |
+
+준비할 것 (GitHub → Settings → Environments → `staging`, `production`):
+- secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`
+- vars: `DEPLOY_PATH`(예: `/opt/neo`), `PUBLIC_URL`
+- production 에 **Required reviewers** 지정 (승인 후 배포)
+- 서버: Docker + compose 플러그인, `DEPLOY_PATH` 에 `.env.production`(공통) · `heroes.env` · `sample.env`(서비스별) — `deploy/*.example` 참고.
+  서비스별 파일로 나눈 이유: 한 파일이면 Sample 이 Heroes 의 DB 연결 문자열을 받아 Heroes DB 에 마이그레이션한다.
+- 서버가 이미지를 받을 때는 배포 작업 동안만 유효한 `GITHUB_TOKEN` 을 쓰고 끝나면 로그아웃합니다 (별도 PAT 불필요)
+
+> 롤백은 앱만 되돌립니다. DB 마이그레이션은 되돌리지 않으므로 **이전 버전과 호환되게(컬럼 추가 → 배포 → 정리) 작성**하세요.
+
+### 9.4 앱 스토어 배포 (`mobile-release.yml`)
+
+```
+app-v1.2.0 태그 / 수동 실행 → Android .aab ──→ Google Play (internal 트랙 기본)
+                           → iOS .ipa ──────→ App Store Connect (TestFlight)
+                           → macOS .pkg ────→ App Store Connect (Mac App Store)
+```
+
+| 항목 | 내용 |
+|---|---|
+| 버전 | 표시 버전 = 태그(`app-v1.2.0` → 1.2.0), 빌드 번호 = 1000 + 실행 번호 (스토어는 빌드 번호가 항상 커져야 함) |
+| Android | ubuntu 에서 업로드 키로 서명한 `.aab` → `r0adkll/upload-google-play` (서비스 계정) |
+| iOS / macOS | macos 에서 배포 인증서 가져오기 → App Store Connect API 로 프로비저닝 프로필 내려받기 → `dotnet publish` → `xcrun altool --upload-app` |
+| 이후 | 심사 제출·단계적 출시는 각 콘솔에서 결정 (워크플로는 업로드까지) |
+
+준비할 것 (Environment `app-store`, 승인자 지정 권장 — 값 목록은 워크플로 상단 주석):
+- Google Play Console: 앱(`com.neo.heroes`) 생성, **첫 .aab 는 콘솔에서 수동 업로드**(API 업로드는 그 뒤부터 가능), Play App Signing 사용, 서비스 계정에 릴리스 권한
+- Apple Developer: App ID `com.neo.heroes`(iOS + Mac Catalyst), 배포 인증서(Apple Distribution, Mac Installer Distribution), App Store Connect 앱 레코드, API 키(App Manager)
+- `ApplicationId` 와 URL 스킴(`neoheroes`)은 실제 서비스 값으로 바꾼다 (서버 `Neo:Identity:MobileRedirectUris` 도 함께)
+- 스토어 정보: 개인정보 처리방침 URL, 계정 삭제 방법(앱에서 가입 가능하면 Apple·Google 모두 요구), 스크린샷, 연령 등급
+
+### 9.4.1 Expo 앱 배포 (`expo-release.yml`)
+
+```
+expo-<앱>-v1.2.0 태그 / 수동 실행 → EAS Build (Expo 클라우드, Android·iOS) → EAS Submit → Google Play internal / TestFlight
+```
+
+MAUI 와 달리 빌드·서명은 EAS 가 한다 (Mac·키스토어를 GitHub 에 두지 않음, 비밀값은 `EXPO_TOKEN` 하나). 앱별 `eas.json` 에 `preview`(내부 배포 APK)·`production` 프로필, 빌드 번호는 EAS 가 올린다. 태그 버전은 `app.json` 의 `version` 과 같아야 하고 `extra.eas.projectId` 가 있어야 한다 — 없으면 워크플로가 이유를 말하고 멈춘다. 같은 워크플로가 `neo-solution` 저장소에도 들어간다. 처음 한 번 할 일: [DISTRIBUTION.md §3](DISTRIBUTION.md).
+
+### 9.5 쿠버네티스 (`deploy/k8s` + `deploy-k8s.yml`)
+
+| 구성 | 내용 |
+|---|---|
+| `base/` | heroes-web · sample-web (Deployment + Service + HPA + PDB), 마이그레이션 Job 2개, Redis · RabbitMQ (StatefulSet), Gateway API (Gateway + HTTPRoute, cert-manager 로 TLS) |
+| `overlays/staging` | 네임스페이스 `neo-staging`, 파드 1개, 호스트 이름 |
+| `overlays/production` | 네임스페이스 `neo-production`, 파드 2~6개(HPA), 고정 세션 컴포넌트, 호스트 이름 |
+| `components/sticky-sessions` | Heroes(Blazor Server)를 여러 파드로 띄울 때 쿠키 고정 세션 (Gateway 구현체가 `sessionPersistence` 를 지원해야 함) |
+| `secrets/*.env.example` | Secret `heroes-secrets` · `sample-secrets` · `rabbitmq-secrets` 내용 형식 (실제 값은 GitHub Environment secret) |
+
+배포 순서 (`deploy-k8s.yml`): 이미지 태그 지정(`kustomize edit set image`) → 네임스페이스·Secret 적용 → 이전 마이그레이션 Job 삭제 → ConfigMap + Job 만 적용하고 **완료까지 대기**(실패하면 앱은 그대로) → 전체 적용 → `rollout status` → **실패 시 `rollout undo`** → 공개 주소 `/health` 확인.
+
+여러 파드로 운영하기 위해 바꾼 점:
+- DataProtection 키(로그인 쿠키·위조 방지·이메일/2단계 토큰 암호화)를 Redis 에 공유: `Neo:Redis:PersistDataProtectionKeys=true` (파일 저장은 끔). 끄면 다른 파드로 간 요청에서 로그인이 풀린다.
+- 앱 파드는 `InitializeMode=None`, 스키마 변경은 `--migrate-only` Job 만 한다.
+- 보안: 비루트(uid 1654), 읽기 전용 루트 파일 시스템, 권한 상승 금지, 네임스페이스에 Pod Security `restricted` 적용.
+- 살아 있음 검사(liveness)는 TCP 로만 한다 — DB 장애 때 파드가 재시작을 반복하지 않도록.
+
+준비할 것: 클러스터(1.30+ — `preStop.sleep` 사용), Gateway API CRD + 구현체(기본 GatewayClass 이름 `eg` = Envoy Gateway), cert-manager(`letsencrypt` ClusterIssuer, Gateway 지원 켜기), 저장소 변수 `DEPLOY_TARGET=kubernetes`, 각 Environment 의 `KUBE_CONFIG` · `K8S_HEROES_ENV` · `K8S_SAMPLE_ENV` · `K8S_RABBITMQ_ENV` (비공개 이미지면 `GHCR_PULL_TOKEN`).
+
+로컬에서 통합 테스트 실행:
+```powershell
+docker compose up -d --wait sqlserver mariadb postgres mysql redis rabbitmq minio azurite mailpit
+. ./scripts/integration-env.ps1
+dotnet test tests/Framework/Neo.Integration.Tests                     # 프레임워크
+dotnet test tests/Services/Neo.Heroes.Tests --filter Category=Integration   # Heroes 마이그레이션을 실제 DB 에
+```
+
+---
+
+## 10. 그 외 카테고리
+
+| 카테고리 | 위치 | 내용 |
+|---|---|---|
+| 보안 | `Neo.Security` | PBKDF2 해시(재해시 판단), AES-256-GCM 암호화, 인증번호/토큰 |
+| 백그라운드 작업 | `Neo.Infrastructure.BackgroundJobs` | `RecurringBackgroundService` — 주기 실행, 실행마다 DI 스코프, 실패 격리 (+`IDistributedLock` 으로 다중 서버 중복 실행 방지) |
+| 네트워크 | `Neo.Network` | 타입 지정 HTTP 클라이언트(Result 변환·재시도·토큰·추적), TCP 메시지 서버/클라이언트 |
+| 테스트 | `Neo.Testing` | `FakeClock`, `TestCurrentUser`, `TestServices.Build()` |
+
+### 10.1 기존 DB 위에 올린 샘플 (AdventureWorks · WideWorldImporters)
+
+이미 있는 업무 DB(스키마를 우리가 소유하지 않는 DB)에 프레임워크를 붙이는 예시다. 마이그레이션은 없고
+(`Neo:Database:InitializeMode = None`), EF 매핑이 기존 테이블·컬럼 이름에 맞춘다. 화면은 Heroes 와 같은 5가지
+(Blazor 서버 · React 웹 · Expo 앱 · MAUI 앱 · orval TS SDK)이고 모두 전체 CRUD 다.
+
+| 샘플 | 대상 | HTTP/HTTPS | React (Vite) | Expo 웹 | SDK 패키지 |
+|---|---|---|---|---|---|
+| AdventureWorks | `AdventureWorks2017` `Production.Product` (+ Category/Subcategory) | 5210 / 7210 | 5174 | 8082 | `@neo/adventureworks-api` |
+| WideWorldImporters | `WideWorldImporters` `Warehouse.StockItems` (+ Suppliers/Colors) | 5220 / 7220 | 5175 | 8083 | `@neo/wideworldimporters-api` |
+
+- **업무 DB 연결**: `appsettings.json` 의 `Neo:Database:ConnectionString` (기본 `Server=.` + Windows 인증).
+- **회원 DB 분리**: 업무 DB 에 Identity 테이블을 만들지 않는다. `Neo.Samples.Common` 의 `SampleIdentityDbContext` 가
+  별도 DB `NeoSamplesIdentity` (`Neo:IdentityDatabase:ConnectionString`, 없으면 `EnsureCreated`) 를 쓰고, 두 샘플이 함께 쓴다 —
+  한 계정으로 두 샘플에 로그인한다. 별도 어셈블리인 이유: `NeoIdentityDbContext` 는 자기 어셈블리의 엔터티 구성을 모두 적용한다.
+- **삭제 전 참조 확인**: `SqlReferences.FindReferenceAsync` 가 `sys.foreign_keys` 로 참조 테이블을 찾아 FK 오류 대신
+  409 `product.in_use` / `stock_item.in_use` 를 돌려준다. 판매 이력이 있는 AdventureWorks 제품은 삭제 대신
+  판매 중지/재개(`SellEndDate`) 를 쓴다.
+- **WWI 특이점**: `StockItems`·`Suppliers`·`Colors` 는 시스템 버전 임시 테이블(`IsTemporal` 매핑), 키는 시퀀스 기본값
+  (`NEXT VALUE FOR [Sequences].[StockItemID]`), `LastEditedBy` 는 `Neo:WideWorldImporters:EditedByPersonId` (기본 1).
+- **API 계약 → SDK**: 서버를 켠 뒤 `node scripts/save-openapi.mjs adventureworks http://localhost:5210`
+  (clients 폴더) → `npm run generate -w @neo/adventureworks-api`. 앱 문구 카탈로그는 `*.App/Localization/*-mobile.{ko,en}.json`
+  하나를 MAUI·React·Expo 가 같이 쓴다.
+- **Expo 웹으로 볼 때**: 서버에 `Neo__Web__CorsOrigins__0=http://localhost:8082` (WWI 는 8083), 앱에 `EXPO_PUBLIC_API_URL` 을 준다.
+
+---
+
+## 11. 새 서비스 만들기
+
+```powershell
+./scripts/new-service.ps1 -Name Orders                         # 서버 + React 웹 (기본)
+./scripts/new-service.ps1 -Name Orders -Web blazor             # 서버 + Blazor 화면
+./scripts/new-service.ps1 -Name Orders -Web react -Mobile expo -HttpPort 5230
+./scripts/new-service.ps1 -Name Orders -Web none               # API 만
+./scripts/new-service.ps1 -Name Orders -NoSample               # 예시(Item · Note) 없이 회원 기능 · 빈 첫 화면만
+```
+
+스크립트가 하는 일: `dotnet new neo-service`(템플릿 `templates/neo-service`) → `Neo.net.sln`·`Neo.net.Server.slnf` 등록 → 빌드 →
+공급자별 첫 마이그레이션(`InitialCreate`) → (React/Expo 를 고르면) API 계약 생성 + `npm install` + TS SDK 생성 + Biome 정리.
+
+> 솔루션 등록은 스크립트가 `dotnet sln add --include-references false` 로 한다. .NET 10 의 `dotnet sln add` 는 참조한 프로젝트까지 따라 넣으려 해서(기본값 `--include-references true`) 이미 들어 있는 프레임워크 프로젝트와 충돌하기 때문이다. 템플릿 자체의 등록(post action)은 패키지 모드(`framework=package`)에서 `dotnet new neo-service` 를 직접 쓸 때만 동작한다 — `new-service.ps1` 은 `--addToSolution false` 로 끄고 직접 등록한다 (실패 메시지가 두 번 나지 않게).
+
+만들어지는 것: `src/Services/Orders/Neo.Orders.{Domain,Contracts,Application,Infrastructure,Migrations.SqlServer,Migrations.MariaDb,Migrations.PostgreSql,Migrations.MySql,Web}`,
+`tests/Services/Neo.Orders.Tests`(CRUD·JWT·쿠키 로그인·계약 테스트), 선택에 따라 `clients/apps/orders-web`·`orders-mobile`·`clients/packages/orders-api`.
+예시 엔터티 `Item`(이름·설명, 감사·소프트 삭제)을 실제 개념으로 바꾸며 시작한다.
+`-NoSample` 이면 예시가 없다: 서버는 회원 API 만, 화면은 빈 첫 화면(React `HomePage` · Blazor `Home.razor` · Expo `index.tsx`), 테스트는 쿠키 로그인 · 계약 테스트, `-Model` 이면 엔티티 없는 모델, 빈 `Domain` 프로젝트도 만들지 않는다 (도메인 모델이 필요해지면 그때 더한다) — 실제 서비스를 바로 만들 때 쓴다.
+DB 공급자는 `Infrastructure/DependencyInjection.cs` 의 `services.AddNeoDatabase<<이름>DbContext>(db, MigrationAssemblies.ByConvention("Neo.<이름>.Migrations"))` 한 줄이 설정(`Neo:Database:Provider`)으로 고른다 (`Neo.Data.Providers` — 서비스마다 공급자 switch 를 복사하지 않는다).
+테스트 팩토리(`<이름>Factory`)는 DB 를 SqliteMemory 로 고정한다 — `appsettings.Development.json` 에 개발 DB 를 설정해도 테스트는 그 DB 에 붙지 않는다.
+개발 DB 연결 문자열에는 비밀번호를 쓰지 않는다 (`appsettings.json` 의 주석: SQL Server 는 Windows 인증, PostgreSQL 은 pgpass, MySQL · MariaDB 는 환경 변수 `Neo__Database__ConnectionString`).
+MAUI 앱은 템플릿에 없다 — 필요하면 Heroes 의 `Neo.Heroes.App`(ViewModel·API 클라이언트) + `Neo.Heroes.Maui` 를 참고한다 (로그인·플랫폼 구현은 `Neo.App.Account` + `Neo.Maui` 에 있어 서비스 화면만 만들면 된다).
+
+### 11.1 다른 저장소에서 (패키지)
+
+Neo.net 은 NuGet `Neo.*`(31개)·npm `@neoletsgitit/client·i18n·ui·react·react-native`·템플릿 `Neo.Templates` 로 배포된다 (같은 버전, GitHub Packages).
+다른 저장소는 `dotnet new neo-solution -n Acme` 로 시작하고 같은 `scripts/new-service.ps1` 로 서비스를 만든다 —
+스크립트가 `src/Framework` 가 없음을 보고 `framework=package` 로 템플릿을 실행해 `PackageReference` 와 npm 별칭(`"@neo/client": "npm:@neoletsgitit/client@^1.2.0"`)을 쓴다.
+버전은 `Directory.Packages.props` 의 `NeoVersion` 하나, 올릴 때는 `scripts/update-neo.ps1 -Version x.y.z`.
+배포 절차·토큰·버전 규칙은 [DISTRIBUTION.md](DISTRIBUTION.md).
+
+직접 만들 때의 규칙:
+
+1. `src/Services/{Name}/` 에 프로젝트를 만든다.
+2. Domain: `AggregateRoot<TKey>` 상속, 상태 변경은 메서드로, 규칙은 `IBusinessRule` + `CheckRule()`.
+3. Contracts: 외부 공개 DTO/요청. 앱이 있으면 반드시 분리.
+4. Application: 검증기 + `CrudServiceBase`/`ApplicationServiceBase`/명령 핸들러. `AddNeoBusiness(assembly)`.
+5. Infrastructure: `NeoDbContext`(회원 포함 시 `NeoIdentityDbContext<TUser>`) + `IEntityTypeConfiguration<T>`, 공급자·외부 서비스 연결.
+6. Web: `AddNeoObservability()` → `AddNeoWeb()` → 화면/API → `UseNeoRequestLogging()` → `UseNeoWeb()`.
+7. 테스트: `WebApplicationFactory<Program>` + SQLite 메모리 DB (테스트 클래스마다 `Neo:Database:DatabaseName` 을 다르게 — `HeroesFactory` 참고).
+
+---
+
+## 12. 코딩 규칙
+
+- **패키지 버전은 `Directory.Packages.props` 에서만** 관리 (MAUI 프로젝트만 예외: 워크로드의 `$(MauiVersion)` 사용)
+- `Microsoft.*` 패키지는 런타임과 같은 10.0.x 로 맞춘다 (예외: EF Core 와 Identity EF 저장소는 9.0.x — 위 "대상" 참고)
+- 시간은 `IClock`, DB 에는 UTC 저장, 표시할 때 `ToKst()`
+- 예상 가능한 실패는 `Result`, 진짜 예외 상황만 예외
+- 엔터티 setter 를 열지 말 것 / 컨트롤러·페이지에 업무 로직 금지
+- 문자열 검색은 DB 마다 대소문자 규칙이 다르므로 명세에서 `ToLower()` 로 맞춘다
+- 비밀값(연결 문자열 비밀번호, JWT 키, 암호화 키, SMTP 비밀번호)은 커밋하지 말고 User Secrets / 환경 변수 / Key Vault 사용
+  (`appsettings.Development.json` 의 JWT 키는 개발 전용)
+- EF 운영 스키마 변경은 `InitializeMode: Migrate` + `dotnet ef migrations` (EnsureCreated 는 개발·테스트용)
+
+---
+
+## 13. 검증 범위와 다음 단계
+
+**로컬 자동 테스트로 검증됨**: 모든 저장소 공급자(SQLite 메모리/메모리/JSON/XML), Dapper, 검증·디스패처, 보안, HTTP 클라이언트·TCP, SMTP(가짜 SMTP 서버), 파일 저장소 공통 규칙, 이벤트 버스·잠금, 마이그레이션 누락 검사(SQL Server·MariaDB, DB 불필요), Sample MVC/API, Heroes Blazor 화면·쿠키 로그인(정적 SSR 폼)·JWT API·이메일 인증·비밀번호 재설정/변경·소셜 로그인 콜백(가입/자동 연결 거부/명시적 연결)·2단계 인증(TOTP 코드 계산, 쿠키·토큰·복구 코드)·앱 소셜 로그인(모바일 콜백 → JWT, 허용 주소 검사)·다국어(Accept-Language·쿠키 전환·검증/Identity 메시지)·앱 ViewModel.
+
+**TS 클라이언트**: `@neo/client`·`@neo/i18n`·`@neo/react`·React 화면 컴포넌트 테스트(vitest), 서버 SPA 지원 테스트(JSON 쿠키 로그인, `/app` 폴백, API 계약). 실제 서버에 붙여 브라우저에서 확인: React 웹(가입·검증 오류·중복 409·영어 전환·등록, Blazor 와 같은 데이터), Expo 웹 미리보기(JWT 가입·로그인·등록). 템플릿은 세 가지 조합을 생성·빌드·테스트했고 Blazor 조합은 브라우저에서 가입까지 확인.
+아직 확인하지 않음: Expo 앱의 실기기·에뮬레이터 실행과 소셜 로그인(개발 빌드 필요), 실제 EAS 빌드·제출(Expo 계정 필요), Docker 이미지의 React 빌드 단계.
+
+**배포본(패키지)**: 로컬에서 `pack-framework.ps1` 로 NuGet 28개(프레임워크 27 + 템플릿)·npm 5개를 만들고, `test-consumer.ps1` 로 `neo-solution` 저장소 + React·Expo 서비스 + Blazor 서비스를 패키지만으로 빌드(경고=오류)·테스트·TS 검사까지 통과. 패키지로 만든 Blazor 서비스는 브라우저에서 가입·로그인까지 확인. Neo.net 저장소 안(소스 참조) 생성도 그대로 통과.
+아직 확인하지 않음: 실제 GitHub Packages 업로드·다운로드(토큰 인증, 첫 `framework-v*` 태그에서 처음 실행), Docker `--secret` 빌드.
+
+**구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
+
+**공통 DB (`database/`)**: 로컬 PostgreSQL 17 · MySQL 8.4 · MariaDB 11.4 에 `database/scripts/verify.ps1 -Engine All` 로 DbUp 배포(migrations → programmable) + Config 스모크 테스트 통과. SQL Server `CommonDB` 는 VS MSBuild 로 dacpac 빌드까지 확인 (경고 2개: `uspPerfHealth.sql` 의 SQL71562/71502 — 시스템 DB 참조).
+아직 하지 않음: CI 에서 DB 배포·스모크 테스트 (현재 로컬 전용), `atlas migrate lint` (Atlas Pro 필요).
+
+**CI 에서 검증되도록 작성됨 (이 PC 에 Docker 가 없어 로컬 미실행)**: 실제 SQL Server·MariaDB·PostgreSQL·MySQL 마이그레이션 적용과 저장소, Redis, RabbitMQ, MinIO(S3), Azurite, Mailpit 통합 테스트, Docker 이미지 빌드와 전체 스택 e2e. 첫 CI 실행 결과를 꼭 확인하세요.
+
+**배포 파이프라인 (실행해 보지 않음)**: `release.yml`/`deploy.yml`/`deploy-k8s.yml`/`mobile-release.yml` 은 GitHub 저장소 설정(Environments, secrets/vars)과 대상 서버·클러스터·스토어 계정이 있어야 동작합니다. 처음에는 `workflow_dispatch` 로 staging(앱은 internal 트랙)에 수동 실행해 확인하세요. 쿠버네티스 매니페스트는 이 PC 에 kubectl 이 없어 CI 의 `Kubernetes manifests` 작업에서 처음 검증됩니다.
+
+**iOS/macOS**: Windows 에서 C# 컴파일(`-p:NeoAppleTargets=true`)까지만 확인했습니다. 앱 번들 생성·서명·시뮬레이터 실행은 Mac(또는 CI 의 macOS 작업)에서 처음 확인됩니다.
+
+**확인하지 않은 것**: 실제 Google/카카오/네이버 왕복 로그인(개발자 콘솔의 ClientId 필요 — 테스트는 Google 리디렉션 URL 생성과 콜백 이후 로직만 검증), MAUI 앱의 기기·에뮬레이터 실행(Android `neoheroes://` 콜백 포함).
+
+**아직 포함하지 않은 것**
+- Windows 앱 스토어(Microsoft Store, MSIX) 배포 — 현재 Windows 앱은 패키지 없이 실행(`WindowsPackageType=None`)
+- Helm 차트 (Kustomize 만 제공), GitOps(Argo CD/Flux) 구성
+- 관리형 DB·Redis·메시지 브로커 프로비저닝(Terraform 등)

@@ -1,0 +1,115 @@
+@page "/stock-items"
+@rendermode InteractiveServer
+@inherits NeoComponentBase
+
+<PageTitle>@T["stock.title"]</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">@T["stock.title"] @(items is null ? "" : $"({items.TotalCount})")</h1>
+    <a class="btn btn-primary" href="stock-items/new">@T["stock.add"]</a>
+</div>
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <select class="form-select" value="@supplierId" @onchange="OnSupplierChanged" aria-label="@T["stock.all_suppliers"]">
+            <option value="">@T["stock.all_suppliers"]</option>
+            @foreach (var s in lookups?.Suppliers ?? [])
+            {
+                <option value="@s.Id">@s.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-8">
+        <div class="input-group">
+            <input class="form-control" placeholder="@T["stock.search_placeholder"]" @bind="keyword" @bind:event="oninput" @onkeyup="OnKeyUp" />
+            <button class="btn btn-outline-secondary" @onclick="SearchAsync">@T["stock.search"]</button>
+        </div>
+    </div>
+</div>
+
+@if (items is null)
+{
+    <p class="text-muted">@T["ui.loading"]</p>
+}
+else
+{
+    <table class="table table-hover align-middle">
+        <thead>
+            <tr>
+                <th>@T["stock.col.name"]</th>
+                <th>@T["stock.col.supplier"]</th>
+                <th class="text-end">@T["stock.col.price"]</th>
+                <th class="text-end">@T["stock.col.retail"]</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var s in items.Items)
+            {
+                <tr>
+                    <td>
+                        <span class="fw-semibold">@s.Name</span>
+                        @if (s.IsChillerStock)
+                        {
+                            <span class="badge text-bg-info ms-1">@T["stock.chiller"]</span>
+                        }
+                        @if (s.Brand is not null)
+                        {
+                            <span class="small text-muted ms-1">@s.Brand</span>
+                        }
+                    </td>
+                    <td><span class="badge text-bg-secondary">@s.SupplierName</span></td>
+                    <td class="text-end">@s.UnitPrice.ToString("N2")</td>
+                    <td class="text-end">@s.RecommendedRetailPrice?.ToString("N2")</td>
+                    <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="stock-items/@s.Id">@T["stock.edit"]</a></td>
+                </tr>
+            }
+            @if (items.Items.Count == 0)
+            {
+                <tr><td colspan="5" class="text-center text-muted py-4">@T["stock.empty"]</td></tr>
+            }
+        </tbody>
+    </table>
+
+    <Pager Page="items.Page" TotalPages="items.TotalPages" OnPageChanged="GoToPageAsync" />
+}
+
+@code {
+    private PagedResult<StockItemDto>? items;
+    private StockItemLookupsDto? lookups;
+    private string? keyword;
+    private int? supplierId;
+    private int page = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        lookups = await Use<IStockItemService>().GetAsync(s => s.GetLookupsAsync());
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Use<IStockItemService>().GetAsync(s => s.SearchAsync(keyword, supplierId, new PageRequest(page, 15)));
+        items = result.Value;
+    }
+
+    private Task SearchAsync()
+    {
+        page = 1;
+        return LoadAsync();
+    }
+
+    private Task OnSupplierChanged(ChangeEventArgs e)
+    {
+        supplierId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        return SearchAsync();
+    }
+
+    private Task OnKeyUp(KeyboardEventArgs e) => e.Key == "Enter" ? SearchAsync() : Task.CompletedTask;
+
+    private Task GoToPageAsync(int target)
+    {
+        page = target;
+        return LoadAsync();
+    }
+}

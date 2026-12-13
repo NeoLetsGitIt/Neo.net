@@ -1,0 +1,10 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Operations Version="1.0" xmlns="http://schemas.microsoft.com/sqlserver/dac/Serialization/2012/02">
+  <Operation Name="Rename Refactor" Key="75a547e4-efa4-4fcd-bfe9-c142d7fe9d06" ChangeDateTime="01/12/2026 14:39:52">
+    <Property Name="ElementName" Value="[dbo].[LogError].[NestLvel]" />
+    <Property Name="ElementType" Value="SqlSimpleColumn" />
+    <Property Name="ParentElementName" Value="[dbo].[LogError]" />
+    <Property Name="ParentElementType" Value="SqlTable" />
+    <Property Name="NewName" Value="NestLevel" />
+  </Operation>
+</Operations>

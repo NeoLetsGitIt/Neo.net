@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    엔티티 정의(XML) 기반 코드 생성기 — docs/ENTITY_CODEGEN.md
+    실행: README.md 참고 (이 저장소에서는 dotnet run 으로 프로젝트를 직접 실행)
+    배포: dotnet 도구 Neo.CodeGen — scripts/pack-framework.ps1 이 프레임워크와 같은 버전으로 묶고,
+          neo-solution 저장소의 dotnet-tools.json 에 등록된다 (dotnet tool restore → dotnet neo-codegen …)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Neo.CodeGen</RootNamespace>
+    <AssemblyName>neo-codegen</AssemblyName>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>neo-codegen</ToolCommandName>
+    <!-- 새 .NET 만 설치된 곳에서도 돈다 -->
+    <RollForward>Major</RollForward>
+    <InvariantGlobalization>true</InvariantGlobalization>
+
+    <!-- tools/ 는 기본이 IsPackable=false (build/Neo.Common.props) — 생성기만 패키지로 낸다 -->
+    <IsPackable>true</IsPackable>
+    <PackageId>Neo.CodeGen</PackageId>
+    <Description>Neo.net 엔티티 정의(XML) → DB 객체 · C# 코드 생성기 (dotnet 도구: neo-codegen)</Description>
+    <PackageTags>neo;neo.net;codegen;dotnet-tool</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/NeoLetsGitIt/Neo.net</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/NeoLetsGitIt/Neo.net</PackageProjectUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="PACKAGE.md" Pack="true" PackagePath="README.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Schema\Entity.xsd" LogicalName="Neo.CodeGen.Schema.Entity.xsd" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 손으로 쓴 SP 의 시그니처를 .sql 에서 읽는다 (docs/ENTITY_CODEGEN.md §6.3) -->
+    <PackageReference Include="Microsoft.SqlServer.TransactSql.ScriptDom" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Neo.CodeGen.Tests" />
+  </ItemGroup>
+
+</Project>

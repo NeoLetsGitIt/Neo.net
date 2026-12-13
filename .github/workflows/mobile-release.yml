@@ -1,0 +1,209 @@
+# 앱 스토어 배포 (Heroes MAUI 앱)
+#   app-v* 태그 푸시 (예: app-v1.2.0) → Android(.aab) → Google Play,  iOS(.ipa) → TestFlight,  macOS(.pkg) → App Store Connect
+#   수동 실행                      → 플랫폼·트랙 선택
+#
+# 스토어에 올라간 빌드는 각 콘솔에서 심사 제출/단계적 출시를 결정한다 (이 워크플로는 업로드까지).
+# 필요한 설정 (Settings → Environments → app-store, 승인자 지정 권장):
+#   vars    HEROES_API_BASE_URL        운영 API 주소 (예: https://heroes.example.com/)
+#           APPLE_CODESIGN_KEY         예: "Apple Distribution: Neo Corp (TEAMID1234)"
+#           APPLE_INSTALLER_KEY        예: "3rd Party Mac Developer Installer: Neo Corp (TEAMID1234)"
+#   secrets ANDROID_KEYSTORE_BASE64    업로드 키스토어(.jks/.keystore) base64
+#           ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON   Play Console API 권한이 있는 서비스 계정 키(JSON)
+#           APPLE_CERTIFICATES_P12_BASE64      배포 인증서(+ Mac Installer 인증서)를 묶은 .p12 base64
+#           APPLE_CERTIFICATES_PASSWORD
+#           APPSTORE_ISSUER_ID, APPSTORE_KEY_ID, APPSTORE_PRIVATE_KEY   App Store Connect API 키(.p8 내용)
+name: Mobile release
+
+on:
+  push:
+    tags: ["app-v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 표시 버전 (예 1.2.0)
+        required: true
+        default: "1.0.0"
+      platforms:
+        description: 배포할 플랫폼
+        type: choice
+        options: [all, android, ios, maccatalyst]
+        default: all
+      play_track:
+        description: Google Play 트랙
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+
+concurrency:
+  group: mobile-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  PROJECT: src/Services/Heroes/Neo.Heroes.Maui/Neo.Heroes.Maui.csproj
+  APP_ID: com.neo.heroes
+
+jobs:
+  # ── 버전 결정: 표시 버전 = 태그/입력, 빌드 번호 = 실행 번호 (스토어는 빌드 번호가 항상 커져야 한다) ──
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      display: ${{ steps.v.outputs.display }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - id: v
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then display="${GITHUB_REF_NAME#app-v}"; else display="${{ inputs.version }}"; fi
+          if ! echo "$display" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then echo "잘못된 버전: $display" >&2; exit 1; fi
+          echo "display=$display" >> "$GITHUB_OUTPUT"
+          echo "build=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
+  # ── Android → Google Play ─────────────────────────────────────────
+  android:
+    name: Android → Google Play
+    needs: version
+    if: github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'android'
+    runs-on: ubuntu-latest
+    environment: app-store
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: "17"
+      - run: dotnet workload install maui-android
+
+      - name: Restore upload keystore
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+
+      - name: Publish .aab
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: >
+          dotnet publish "$PROJECT" -c Release -f net10.0-android
+          -p:ApplicationDisplayVersion=${{ needs.version.outputs.display }}
+          -p:ApplicationVersion=${{ needs.version.outputs.build }}
+          -p:HeroesApiBaseAddress=${{ vars.HEROES_API_BASE_URL }}
+          -p:AndroidSigningKeyStore="$RUNNER_TEMP/upload.keystore"
+          -p:AndroidSigningKeyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD
+          -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD
+          -o artifacts/android
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ needs.version.outputs.display }}
+          path: artifacts/android/*-Signed.aab
+
+      - name: Upload to Google Play
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.APP_ID }}
+          releaseFiles: artifacts/android/*-Signed.aab
+          track: ${{ inputs.play_track || 'internal' }}
+          status: completed
+
+  # ── iOS / macOS → App Store Connect ───────────────────────────────
+  apple:
+    name: ${{ matrix.name }} → App Store Connect
+    needs: version
+    runs-on: macos-latest
+    environment: app-store
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iOS
+            platform: ios
+            tfm: net10.0-ios
+            profile-type: IOS_APP_STORE
+            altool-type: ios
+            package: "*.ipa"
+          - name: macOS
+            platform: maccatalyst
+            tfm: net10.0-maccatalyst
+            profile-type: MAC_CATALYST_APP_STORE
+            altool-type: macos
+            package: "*.pkg"
+    steps:
+      - name: Skip unselected platform
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.platforms }}" = "all" ] || [ "${{ inputs.platforms }}" = "${{ matrix.platform }}" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; fi
+
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@v4
+      - if: steps.gate.outputs.run == 'true'
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - if: steps.gate.outputs.run == 'true'
+        run: dotnet workload install maui-${{ matrix.platform }}
+
+      - name: Import signing certificates
+        if: steps.gate.outputs.run == 'true'
+        uses: apple-actions/import-codesign-certs@v3
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATES_P12_BASE64 }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATES_PASSWORD }}
+
+      - name: Download provisioning profile
+        if: steps.gate.outputs.run == 'true'
+        id: profile
+        uses: apple-actions/download-provisioning-profiles@v4
+        with:
+          bundle-id: ${{ env.APP_ID }}
+          profile-type: ${{ matrix.profile-type }}
+          issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ secrets.APPSTORE_KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+
+      - name: Publish
+        if: steps.gate.outputs.run == 'true'
+        env:
+          PROFILES: ${{ steps.profile.outputs.profiles }}
+        run: |
+          profile_name=$(echo "$PROFILES" | jq -r '.[0].name')
+          dotnet publish "$PROJECT" -c Release -f ${{ matrix.tfm }} \
+            -p:ApplicationDisplayVersion=${{ needs.version.outputs.display }} \
+            -p:ApplicationVersion=${{ needs.version.outputs.build }} \
+            -p:HeroesApiBaseAddress=${{ vars.HEROES_API_BASE_URL }} \
+            -p:CodesignKey="${{ vars.APPLE_CODESIGN_KEY }}" \
+            -p:CodesignProvision="$profile_name" \
+            ${{ matrix.platform == 'maccatalyst' && format('-p:PackageSigningKey="{0}"', vars.APPLE_INSTALLER_KEY) || '' }} \
+            -o artifacts/${{ matrix.platform }}
+
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}-${{ needs.version.outputs.display }}
+          path: artifacts/${{ matrix.platform }}/${{ matrix.package }}
+
+      - name: Upload to App Store Connect
+        if: steps.gate.outputs.run == 'true'
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          echo "$APPSTORE_PRIVATE_KEY" > ~/.appstoreconnect/private_keys/AuthKey_${APPSTORE_KEY_ID}.p8
+          for f in artifacts/${{ matrix.platform }}/${{ matrix.package }}; do
+            xcrun altool --upload-app --type ${{ matrix.altool-type }} -f "$f" \
+              --apiKey "$APPSTORE_KEY_ID" --apiIssuer "$APPSTORE_ISSUER_ID"
+          done
+          rm -f ~/.appstoreconnect/private_keys/AuthKey_${APPSTORE_KEY_ID}.p8

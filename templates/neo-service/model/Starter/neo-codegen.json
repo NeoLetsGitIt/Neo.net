@@ -1,0 +1,26 @@
+{
+  // 엔티티 모델 → 코드 생성 설정 (docs/ENTITY_CODEGEN.md §11.2). 경로는 root(저장소 루트) 기준
+  //   생성: dotnet tool restore; dotnet neo-codegen generate model/Starter   (CI: --check)
+  //         Neo.net 저장소 안에서는 dotnet run --project tools/Neo.CodeGen -- generate model/Starter
+  "layout": "service",
+//#if (useModelEf)
+  // 데이터 접근: EF Core (§11.5) — 엔티티 · 구성 · 저장소를 Infrastructure 에 만든다. 테이블은 EF 마이그레이션 (Neo.Starter.Migrations.*)
+  //   엔티티를 고친 뒤: ./scripts/add-migration.ps1 -Service Starter -Name <이름> (생성 + 엔진마다 migrations add) — DB 스크립트 출력은 쓰지 않는다
+  "data": "ef",
+//#endif
+  "namespace": "Neo.Starter",
+  "root": "../..",
+  "outputs": {
+//#if (useModelProcs)
+    // DB 스크립트 — EF 마이그레이션과 따로 배포한다 (SQL Server: *.g.sql + 손으로 쓴 uspLogErrorHandle.sql, 그 밖: schema/ · programmable/)
+    "sqlserver": "database/Starter/SQLServer",
+    "postgresql": "database/Starter/PostgreSQL",
+    "mysql": "database/Starter/MySql",
+    "mariadb": "database/Starter/MariaDB",
+//#endif
+    "contracts": "src/Services/Starter/Neo.Starter.Contracts/Generated",
+    "application": "src/Services/Starter/Neo.Starter.Application/Generated",
+    "infrastructure": "src/Services/Starter/Neo.Starter.Infrastructure/Generated",
+    "web": "src/Services/Starter/Neo.Starter.Web/Generated"
+  }
+}

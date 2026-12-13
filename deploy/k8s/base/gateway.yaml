@@ -1,0 +1,88 @@
+# 외부 진입점: Gateway API (Ingress 대신 — ingress-nginx 는 2026년 3월 지원 종료).
+# 필요한 것: Gateway API CRD + 구현체(Envoy Gateway, Cilium, NGINX Gateway Fabric, Istio 등),
+#           cert-manager (Gateway 주석으로 TLS 인증서 자동 발급 — gateway-api 기능 켜기).
+# 호스트 이름은 overlay 에서 바꾼다. 클러스터에 공용 Gateway 가 이미 있으면 이 Gateway 를 빼고
+# HTTPRoute 의 parentRefs 만 그 Gateway 로 바꾼다.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: neo
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  gatewayClassName: eg          # 구현체의 GatewayClass 이름 (Envoy Gateway 기본값: eg)
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces: { from: Same }
+    - name: heroes-https
+      protocol: HTTPS
+      port: 443
+      hostname: heroes.example.com
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: heroes-tls
+      allowedRoutes:
+        namespaces: { from: Same }
+    - name: sample-https
+      protocol: HTTPS
+      port: 443
+      hostname: sample.example.com
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: sample-tls
+      allowedRoutes:
+        namespaces: { from: Same }
+---
+# http → https 이동
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+spec:
+  parentRefs:
+    - name: neo
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: heroes-web
+spec:
+  parentRefs:
+    - name: neo
+      sectionName: heroes-https
+  hostnames:
+    - heroes.example.com
+  rules:
+    - backendRefs:
+        - name: heroes-web
+          port: 80
+      # Blazor Server(WebSocket) 연결이 끊기지 않도록 요청 시간 제한을 두지 않는다
+      timeouts:
+        request: "0s"
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: sample-web
+spec:
+  parentRefs:
+    - name: neo
+      sectionName: sample-https
+  hostnames:
+    - sample.example.com
+  rules:
+    - backendRefs:
+        - name: sample-web
+          port: 80

@@ -1,0 +1,64 @@
+# 쿠버네티스 기본 매니페스트 (Kustomize). 직접 적용하지 말고 overlays/{staging,production} 을 적용한다.
+#   kubectl kustomize deploy/k8s/overlays/staging        # 결과 확인
+#   자세한 절차: docs/ARCHITECTURE.md §9.5
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: neo
+    includeSelectors: false
+
+resources:
+  - heroes-web.yaml
+  - sample-web.yaml
+  - migrations.yaml
+  - redis.yaml
+  - rabbitmq.yaml
+  - gateway.yaml
+
+# 비밀이 아닌 설정. 비밀 값(DB 연결 문자열, JWT 키, SMTP 비밀번호 …)은 Secret heroes-secrets / sample-secrets 로
+# 따로 만든다 (secrets/*.env.example, deploy-k8s.yml).
+# 이 ConfigMap 들은 마이그레이션 Job 도 쓰므로 component=config 레이블로 먼저 적용할 수 있게 한다.
+configMapGenerator:
+  - name: heroes-config
+    options:
+      labels:
+        app.kubernetes.io/component: config
+    literals:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - Neo__Observability__ServiceName=heroes-web
+      # 스키마 변경은 마이그레이션 Job 만 한다 (여러 파드가 동시에 마이그레이션하지 않도록)
+      - Neo__Database__InitializeMode=None
+      - Neo__Database__Seed=false
+      # 파드가 여러 개이므로 DataProtection 키는 파일이 아니라 Redis 에 둔다
+      - Neo__Web__DataProtectionKeysPath=
+      - Neo__Redis__ConnectionString=redis:6379
+      - Neo__Redis__InstanceName=heroes:
+      - Neo__Redis__PersistDataProtectionKeys=true
+      - Neo__RabbitMq__QueueName=heroes
+      - Neo__Jwt__Issuer=neo-heroes
+      - Neo__Jwt__Audience=neo-heroes
+      - Neo__Identity__RequireConfirmedEmail=true
+  - name: sample-config
+    options:
+      labels:
+        app.kubernetes.io/component: config
+    literals:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - Neo__Observability__ServiceName=sample-web
+      - Neo__Database__InitializeMode=None
+      - Neo__Database__Seed=false
+      - Neo__Web__DataProtectionKeysPath=
+      - Neo__Redis__ConnectionString=redis:6379
+      - Neo__Redis__InstanceName=sample:
+      - Neo__Redis__PersistDataProtectionKeys=true
+
+# CI 가 overlay 에서 태그를 바꾼다: kustomize edit set image neo-heroes-web=ghcr.io/<owner>/neo-heroes-web:sha-...
+images:
+  - name: neo-heroes-web
+    newName: ghcr.io/OWNER/neo-heroes-web
+    newTag: latest
+  - name: neo-sample-web
+    newName: ghcr.io/OWNER/neo-sample-web
+    newTag: latest

@@ -1,0 +1,87 @@
+@page "/account/login"
+@* 정적 SSR 페이지: 쿠키를 설정해야 하므로 대화형으로 렌더링하지 않는다. *@
+@inject IAccountService Accounts
+@inject NavigationManager Navigation
+
+<PageTitle>@T["neo.account.login.title"]</PageTitle>
+
+<div class="row justify-content-center">
+    <div class="col-md-5">
+        <h1 class="h3 mb-3">@T["neo.account.login.title"]</h1>
+        <ResultAlert Message="@(message ?? Error)" />
+
+        <EditForm Model="Input" method="post" OnValidSubmit="LoginAsync" FormName="login">
+            <div class="mb-3">
+                <label class="form-label" for="email">@T["neo.account.login.email"]</label>
+                <InputText id="email" type="email" class="form-control" @bind-Value="Input.Email" autocomplete="username" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="password">@T["neo.account.login.password"]</label>
+                <InputText id="password" type="password" class="form-control" @bind-Value="Input.Password" autocomplete="current-password" />
+            </div>
+            <div class="form-check mb-3">
+                <InputCheckbox id="remember" class="form-check-input" @bind-Value="Input.RememberMe" />
+                <label class="form-check-label" for="remember">@T["neo.account.login.remember"]</label>
+            </div>
+            <button type="submit" class="btn btn-primary w-100">@T["neo.account.login.submit"]</button>
+        </EditForm>
+
+        @if (providers.Count > 0)
+        {
+            <div class="text-center text-muted small my-3">@T["neo.account.login.or"]</div>
+            <form action="@AccountRoutes.ExternalLogin" method="post" class="d-grid gap-2">
+                <AntiforgeryToken />
+                <input type="hidden" name="returnUrl" value="@IdentityExtensions.Local(ReturnUrl)" />
+                @foreach (var provider in providers)
+                {
+                    <button type="submit" name="provider" value="@provider.Name" class="btn btn-outline-dark">@T["neo.account.login.continue_with", provider.DisplayName]</button>
+                }
+            </form>
+        }
+
+        <div class="mt-3 small d-flex justify-content-between">
+            <a href="account/register">@T["neo.account.login.register"]</a>
+            <span>
+                <a href="account/forgot-password">@T["neo.account.login.forgot"]</a> ·
+                <a href="account/resend-confirmation">@T["neo.account.login.resend"]</a>
+            </span>
+        </div>
+    </div>
+</div>
+
+@code {
+    private LoginRequest? inputForm;
+    [SupplyParameterFromForm]
+    private LoginRequest Input { get => inputForm ??= new(); set => inputForm = value; }
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    /// <summary>외부 로그인 실패 등 다른 엔드포인트에서 넘어온 메시지.</summary>
+    [SupplyParameterFromQuery]
+    private string? Error { get; set; }
+
+    private IReadOnlyList<ExternalProviderDto> providers = Array.Empty<ExternalProviderDto>();
+    private string? message;
+
+    protected override async Task OnInitializedAsync() => providers = await Accounts.GetExternalProvidersAsync();
+
+    private async Task LoginAsync()
+    {
+        var result = await Accounts.SignInAsync(Input);
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo(IdentityExtensions.Local(ReturnUrl));
+            return;
+        }
+
+        // 비밀번호는 맞았고 2단계 인증이 필요하다 → 코드 입력 화면
+        if (result.Error.Code == AccountErrors.TwoFactorRequiredCode)
+        {
+            Navigation.NavigateTo($"account/login-2fa?returnUrl={Uri.EscapeDataString(IdentityExtensions.Local(ReturnUrl))}&rememberMe={Input.RememberMe}");
+            return;
+        }
+
+        message = result.Error.Message;
+    }
+}

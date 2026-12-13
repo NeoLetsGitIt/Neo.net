@@ -1,0 +1,421 @@
+using System.Security.Claims;
+using AspNet.Security.OAuth.KakaoTalk;
+using AspNet.Security.OAuth.Naver;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Neo.Core.Localization;
+using Neo.Identity.Contracts;
+using Neo.Infrastructure.Notifications;
+using Neo.Web;
+using Neo.Web.Errors;
+using Neo.Web.Security;
+
+namespace Neo.Identity;
+
+/// <summary>appsettings 의 "Neo:Identity" 섹션.</summary>
+public sealed class NeoIdentityOptions
+{
+    public const string SectionName = "Neo:Identity";
+
+    /// <summary>메일 제목·본문에 쓰는 서비스 이름.</summary>
+    public string ServiceName { get; set; } = "Neo";
+
+    /// <summary>메일 링크의 기준 주소 (예: https://heroes.example.com). 비우면 현재 요청 주소를 사용한다.</summary>
+    public string? PublicBaseUrl { get; set; }
+
+    public int PasswordMinLength { get; set; } = 8;
+    public bool PasswordRequireDigit { get; set; } = true;
+    public bool PasswordRequireUppercase { get; set; }
+    public bool PasswordRequireNonAlphanumeric { get; set; }
+
+    /// <summary>true 면 이메일 인증 전에는 로그인(쿠키/토큰)할 수 없다.</summary>
+    public bool RequireConfirmedEmail { get; set; }
+
+    /// <summary>가입 시 인증 메일을 보낸다 (RequireConfirmedEmail 과 별개로, 주소 확인용).</summary>
+    public bool SendConfirmationEmail { get; set; } = true;
+
+    /// <summary>
+    /// 이메일을 검증된 것으로 믿을 외부 로그인 제공자 (스킴 이름). 여기에 있는 제공자로 가입하면 EmailConfirmed=true.
+    /// Google 은 검증된 주소만 제공한다. 카카오/네이버는 계정 설정에 따라 달라 기본으로 믿지 않는다.
+    /// </summary>
+    public string[] TrustedExternalEmailProviders { get; set; } = { "Google" };
+
+    /// <summary>로그인 연속 실패 허용 횟수 (초과 시 잠금).</summary>
+    public int MaxFailedAccessAttempts { get; set; } = 5;
+
+    public int LockoutMinutes { get; set; } = 10;
+
+    /// <summary>이메일 인증·비밀번호 재설정 링크 유효 시간.</summary>
+    public int TokenLifespanHours { get; set; } = 24;
+
+    public string LoginPath { get; set; } = "/account/login";
+    public string AccessDeniedPath { get; set; } = "/account/access-denied";
+    public string ManagePath { get; set; } = "/account/manage";
+
+    /// <summary>2단계 인증 코드 입력 화면 (비밀번호·외부 로그인 후 이동).</summary>
+    public string TwoFactorPath { get; set; } = "/account/login-2fa";
+
+    /// <summary>
+    /// 앱 소셜 로그인 후 토큰을 돌려줄 수 있는 앱 주소 (예: "neoheroes://auth"). 목록에 없는 주소로는 토큰을 보내지 않는다.
+    /// </summary>
+    public string[] MobileRedirectUris { get; set; } = Array.Empty<string>();
+
+    public int CookieExpireDays { get; set; } = 14;
+}
+
+public static class IdentityExtensions
+{
+    /// <summary>요청에 따라 쿠키(화면) 또는 JWT(Authorization: Bearer — API/앱)로 인증하는 스킴.</summary>
+    public const string SmartScheme = "Neo.Smart";
+
+    /// <summary>외부 로그인 설정 섹션: Neo:Identity:External:{Google|KakaoTalk|Naver}:{ClientId,ClientSecret}</summary>
+    public const string ExternalSectionName = NeoIdentityOptions.SectionName + ":External";
+
+    /// <summary>
+    /// ASP.NET Core Identity(회원/역할/비밀번호/잠금/이메일 인증/소셜 로그인)를 등록한다.
+    /// - 화면: 쿠키 인증 (/api 요청은 로그인 페이지로 리다이렉트하지 않고 401/403)
+    /// - API/앱: Neo:Jwt:SigningKey 가 있으면 JWT 도 함께 받는다 (요청 헤더로 자동 선택)
+    /// - 소셜: Neo:Identity:External:* 의 ClientId 가 있는 제공자만 활성화
+    /// TContext 는 NeoIdentityDbContext&lt;TUser&gt; 를 상속하고, AddNeoSqlServer 등으로 등록돼 있어야 한다.
+    /// </summary>
+    public static IServiceCollection AddNeoIdentity<TUser, TContext>(this IServiceCollection services, IConfiguration configuration, Action<NeoIdentityOptions>? configure = null)
+        where TUser : NeoUser, new()
+        where TContext : DbContext
+    {
+        var options = configuration.GetSection(NeoIdentityOptions.SectionName).Get<NeoIdentityOptions>() ?? new NeoIdentityOptions();
+        configure?.Invoke(options);
+        services.AddSingleton(options);
+
+        services.AddIdentity<TUser, IdentityRole>(o =>
+            {
+                o.User.RequireUniqueEmail = true;
+                o.SignIn.RequireConfirmedEmail = options.RequireConfirmedEmail;
+                o.Password.RequiredLength = options.PasswordMinLength;
+                o.Password.RequireDigit = options.PasswordRequireDigit;
+                o.Password.RequireUppercase = options.PasswordRequireUppercase;
+                o.Password.RequireNonAlphanumeric = options.PasswordRequireNonAlphanumeric;
+                o.Password.RequireLowercase = false;
+                o.Lockout.MaxFailedAccessAttempts = options.MaxFailedAccessAttempts;
+                o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(options.LockoutMinutes);
+            })
+            .AddEntityFrameworkStores<TContext>()
+            .AddErrorDescriber<LocalizedIdentityErrorDescriber>()
+            .AddDefaultTokenProviders();
+
+        services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromHours(options.TokenLifespanHours));
+
+        services.ConfigureApplicationCookie(cookie =>
+        {
+            cookie.LoginPath = options.LoginPath;
+            cookie.AccessDeniedPath = options.AccessDeniedPath;
+            cookie.ExpireTimeSpan = TimeSpan.FromDays(options.CookieExpireDays);
+            cookie.SlidingExpiration = true;
+            cookie.Cookie.HttpOnly = true;
+            cookie.Cookie.SameSite = SameSiteMode.Lax;
+            cookie.Events.OnRedirectToLogin = ctx => ApiAwareRedirect(ctx.HttpContext, ctx.RedirectUri, StatusCodes.Status401Unauthorized);
+            cookie.Events.OnRedirectToAccessDenied = ctx => ApiAwareRedirect(ctx.HttpContext, ctx.RedirectUri, StatusCodes.Status403Forbidden);
+        });
+
+        var jwtEnabled = !string.IsNullOrWhiteSpace(configuration[$"{JwtOptions.SectionName}:SigningKey"]);
+        if (jwtEnabled)
+            services.AddNeoJwtAuthentication(configuration, setAsDefaultScheme: false);
+
+        var authentication = services.AddAuthentication(o =>
+            {
+                o.DefaultScheme = SmartScheme;
+                o.DefaultAuthenticateScheme = SmartScheme;
+                o.DefaultChallengeScheme = SmartScheme;
+                o.DefaultForbidScheme = SmartScheme;
+            })
+            // 표시 이름을 비워야 외부 로그인 목록(GetExternalAuthenticationSchemesAsync)에 나오지 않는다.
+            .AddPolicyScheme(SmartScheme, displayName: null, policy =>
+                policy.ForwardDefaultSelector = ctx =>
+                    jwtEnabled && ctx.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                        ? JwtBearerDefaults.AuthenticationScheme
+                        : IdentityConstants.ApplicationScheme);
+
+        AddExternalProviders(authentication, configuration.GetSection(ExternalSectionName));
+
+        services.AddHttpContextAccessor();
+        services.TryAddScoped<AccountLinkBuilder>();
+        services.TryAddSingleton<IAccountEmailTemplates, DefaultAccountEmailTemplates>();
+        services.TryAddSingleton<LoggingNotificationSender>();
+        services.TryAddSingleton<IEmailSender>(sp => sp.GetRequiredService<LoggingNotificationSender>());
+        services.TryAddScoped<IAccountService, AccountService<TUser>>();
+        return services;
+    }
+
+    /// <summary>
+    /// 설정된 소셜 로그인 제공자를 등록한다. 각 개발자 콘솔에 등록할 리디렉션 URI:
+    /// Google: /signin-google, 카카오: /signin-kakaotalk, 네이버: /signin-naver
+    /// </summary>
+    private static void AddExternalProviders(AuthenticationBuilder authentication, IConfigurationSection external)
+    {
+        if (TryGetClient(external, "Google", out var google))
+        {
+            authentication.AddGoogle(o =>
+            {
+                (o.ClientId, o.ClientSecret) = google;
+                o.ClaimActions.MapJsonKey("urn:google:picture", "picture");
+            });
+        }
+
+        if (TryGetClient(external, "KakaoTalk", out var kakao))
+        {
+            authentication.AddKakaoTalk(KakaoTalkAuthenticationDefaults.AuthenticationScheme, "카카오", o =>
+            {
+                (o.ClientId, o.ClientSecret) = kakao;
+                o.Scope.Add("account_email");
+            });
+        }
+
+        if (TryGetClient(external, "Naver", out var naver))
+        {
+            authentication.AddNaver(NaverAuthenticationDefaults.AuthenticationScheme, "네이버", o => (o.ClientId, o.ClientSecret) = naver);
+        }
+    }
+
+    private static bool TryGetClient(IConfigurationSection external, string provider, out (string ClientId, string ClientSecret) client)
+    {
+        var section = external.GetSection(provider);
+        client = (section["ClientId"] ?? string.Empty, section["ClientSecret"] ?? string.Empty);
+        return !string.IsNullOrWhiteSpace(client.ClientId);
+    }
+
+    /// <summary>
+    /// 회원 엔드포인트를 등록한다.
+    /// <list type="bullet">
+    /// <item>API(JSON): register, token, me, confirm-email, resend-confirmation, forgot-password, reset-password, change-password</item>
+    /// <item>화면(폼/리디렉션): logout, external-login, external-callback, link-external(+callback), unlink-external</item>
+    /// </list>
+    /// </summary>
+    public static IEndpointRouteBuilder MapNeoAccountEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var api = endpoints.MapGroup(string.Empty).WithTags("Account");
+
+        // ── API ────────────────────────────────────────────
+        api.MapPost(AccountRoutes.Register, async (RegisterRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.RegisterAsync(request, ct), http))
+            .WithName("Register").Produces<UserDto>().ProducesValidationProblem().ProducesProblem(StatusCodes.Status409Conflict);
+
+        api.MapPost(AccountRoutes.Token, async (LoginRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.IssueTokenAsync(request, ct), http))
+            .WithName("IssueToken").Produces<TokenResponse>().ProducesProblem(StatusCodes.Status401Unauthorized);
+
+        // 쿠키 로그인 (같은 출처의 SPA 용 — React 등). 실패 코드가 account.two_factor_required 면 login/2fa 로 이어간다.
+        // CSRF: 쿠키는 SameSite=Lax 이고, 본문이 JSON 인 POST 는 다른 사이트의 폼으로 보낼 수 없다(교차 출처면 CORS 사전 요청).
+        api.MapPost(AccountRoutes.Login, async (LoginRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.SignInAsync(request, ct), http))
+            .WithName("CookieLogin").Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status401Unauthorized);
+
+        api.MapPost(AccountRoutes.LoginTwoFactor, async (TwoFactorCodeRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.TwoFactorSignInAsync(request, ct), http))
+            .WithName("CookieLoginTwoFactor").Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status401Unauthorized);
+
+        api.MapPost(AccountRoutes.LoginRecovery, async (TwoFactorCodeRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.RecoveryCodeSignInAsync(request.Code, ct), http))
+            .WithName("CookieLoginRecovery").Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status401Unauthorized);
+
+        api.MapPost(AccountRoutes.SignOut, async (IAccountService accounts) =>
+        {
+            await accounts.SignOutAsync();
+            return Results.NoContent();
+        }).WithName("CookieLogout").Produces(StatusCodes.Status204NoContent);
+
+        api.MapGet(AccountRoutes.Me, async (ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.GetUserAsync(id, ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("GetMe").Produces<UserDto>().ProducesProblem(StatusCodes.Status401Unauthorized);
+
+        api.MapPost(AccountRoutes.ConfirmEmail, async (ConfirmEmailRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.ConfirmEmailAsync(request, ct), http))
+            .WithName("ConfirmEmail").Produces(StatusCodes.Status204NoContent).ProducesValidationProblem();
+
+        api.MapPost(AccountRoutes.ResendConfirmation, async (EmailRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.ResendConfirmationAsync(request, ct), http))
+            .WithName("ResendConfirmation").Produces(StatusCodes.Status204NoContent);
+
+        api.MapPost(AccountRoutes.ForgotPassword, async (EmailRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.ForgotPasswordAsync(request, ct), http))
+            .WithName("ForgotPassword").Produces(StatusCodes.Status204NoContent);
+
+        api.MapPost(AccountRoutes.ResetPassword, async (ResetPasswordRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await accounts.ResetPasswordAsync(request, ct), http))
+            .WithName("ResetPassword").Produces(StatusCodes.Status204NoContent).ProducesValidationProblem();
+
+        api.MapPost(AccountRoutes.ChangePassword, async (ChangePasswordRequest request, ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct) =>
+        {
+            var id = UserId(user);
+            if (id is null) return Results.Unauthorized();
+            var viaCookie = user.Identity?.AuthenticationType == IdentityConstants.ApplicationScheme;
+            return NeoResults.From(await accounts.ChangePasswordAsync(id, request, refreshCookie: viaCookie, ct), http);
+        }).RequireAuthorization()
+            .WithName("ChangePassword").Produces(StatusCodes.Status204NoContent).ProducesValidationProblem();
+
+        api.MapGet(AccountRoutes.ExternalProviders, async (IAccountService accounts) => Results.Ok(await accounts.GetExternalProvidersAsync()))
+            .WithName("GetExternalProviders").Produces<IReadOnlyList<ExternalProviderDto>>();
+
+        // ── 2단계 인증 (앱/API 에서 관리) ──────────────────────
+        api.MapGet(AccountRoutes.TwoFactor, async (ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.GetTwoFactorStatusAsync(id, ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("GetTwoFactorStatus").Produces<TwoFactorStatusDto>();
+
+        api.MapPost(AccountRoutes.TwoFactorSetup, async (ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.GetAuthenticatorSetupAsync(id, ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("SetupTwoFactor").Produces<TwoFactorSetupDto>();
+
+        api.MapPost(AccountRoutes.TwoFactorEnable, async (TwoFactorCodeRequest request, ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.EnableTwoFactorAsync(id, request.Code, ViaCookie(user), ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("EnableTwoFactor").Produces<RecoveryCodesDto>().ProducesValidationProblem();
+
+        api.MapPost(AccountRoutes.TwoFactorDisable, async (ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.DisableTwoFactorAsync(id, ViaCookie(user), ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("DisableTwoFactor").Produces(StatusCodes.Status204NoContent);
+
+        api.MapPost(AccountRoutes.TwoFactorRecoveryCodes, async (ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.RegenerateRecoveryCodesAsync(id, ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("RegenerateRecoveryCodes").Produces<RecoveryCodesDto>();
+
+        // ── 앱 소셜 로그인 (시스템 브라우저 ↔ 앱 주소) ────────────
+        endpoints.MapGet("account/mobile-login/{provider}", async (string provider, string redirectUri, IAccountService accounts, NeoIdentityOptions options) =>
+        {
+            if (!IsAllowedMobileRedirect(options, redirectUri) || !await IsProviderAsync(accounts, provider)) return Results.BadRequest();
+            var callback = $"/{AccountRoutes.MobileCallback}?redirectUri={Uri.EscapeDataString(redirectUri)}";
+            return Results.Challenge(accounts.CreateExternalLoginProperties(provider, callback), new[] { provider });
+        }).ExcludeFromDescription();
+
+        endpoints.MapGet(AccountRoutes.MobileCallback, async (string redirectUri, string? remoteError, IAccountService accounts, NeoIdentityOptions options) =>
+        {
+            if (!IsAllowedMobileRedirect(options, redirectUri)) return Results.BadRequest(NeoText.Get("account.mobile_redirect_invalid"));
+            if (!string.IsNullOrEmpty(remoteError)) return Results.Redirect(MobileError(redirectUri, "account.external_cancelled", NeoText.Get("account.external_cancelled")));
+
+            var result = await accounts.IssueTokenForExternalLoginAsync();
+            if (result.IsFailure) return Results.Redirect(MobileError(redirectUri, result.Error.Code, result.Error.Message));
+
+            // 토큰은 URL 조각(#)으로 넘긴다 — 서버 로그·Referer 에 남지 않는다.
+            var t = result.Value;
+            var fragment = string.Join('&',
+                "access_token=" + Uri.EscapeDataString(t.AccessToken),
+                "expires_at=" + new DateTimeOffset(DateTime.SpecifyKind(t.ExpiresAtUtc, DateTimeKind.Utc)).ToUnixTimeSeconds(),
+                "user_id=" + Uri.EscapeDataString(t.User.Id),
+                "email=" + Uri.EscapeDataString(t.User.Email),
+                "name=" + Uri.EscapeDataString(t.User.DisplayName ?? t.User.Email));
+            return Results.Redirect($"{redirectUri}#{fragment}");
+        }).ExcludeFromDescription();
+
+        // ── 화면용 (폼 POST 는 안티포저리 토큰 검증) ──────────────
+        // API 계약(OpenAPI)에는 넣지 않는다 — 브라우저 폼·리디렉션용이라 TS 클라이언트 생성 대상이 아니다.
+        var pages = endpoints.MapGroup(string.Empty).ExcludeFromDescription();
+        pages.MapPost(AccountRoutes.Logout, async (IAccountService accounts, [FromForm] string? returnUrl) =>
+        {
+            await accounts.SignOutAsync();
+            return Results.LocalRedirect(Local(returnUrl));
+        });
+
+        pages.MapPost(AccountRoutes.ExternalLogin, async ([FromForm] string provider, [FromForm] string? returnUrl, IAccountService accounts) =>
+        {
+            if (!await IsProviderAsync(accounts, provider)) return Results.BadRequest();
+            var callback = $"/{AccountRoutes.ExternalCallback}?returnUrl={Uri.EscapeDataString(Local(returnUrl))}";
+            return Results.Challenge(accounts.CreateExternalLoginProperties(provider, callback), new[] { provider });
+        });
+
+        pages.MapGet(AccountRoutes.ExternalCallback, async (string? returnUrl, string? remoteError, IAccountService accounts, NeoIdentityOptions options) =>
+        {
+            if (!string.IsNullOrEmpty(remoteError))
+                return Results.Redirect(WithError(options.LoginPath, NeoText.Get("account.external_cancelled")));
+
+            var result = await accounts.SignInWithExternalLoginAsync();
+            if (result.IsSuccess) return Results.LocalRedirect(Local(returnUrl));
+
+            // 2단계 인증 계정: Identity 가 2단계 대기 쿠키를 만들었으므로 코드 입력 화면으로 보낸다.
+            return result.Error.Code == AccountErrors.TwoFactorRequiredCode
+                ? Results.LocalRedirect($"{options.TwoFactorPath}?returnUrl={Uri.EscapeDataString(Local(returnUrl))}")
+                : Results.Redirect(WithError(options.LoginPath, result.Error.Message));
+        });
+
+        pages.MapPost(AccountRoutes.LinkExternal, async ([FromForm] string provider, ClaimsPrincipal user, IAccountService accounts) =>
+        {
+            if (UserId(user) is not { } id || !await IsProviderAsync(accounts, provider)) return Results.BadRequest();
+            return Results.Challenge(accounts.CreateExternalLoginProperties(provider, "/" + AccountRoutes.LinkExternalCallback, id), new[] { provider });
+        }).RequireAuthorization();
+
+        pages.MapGet(AccountRoutes.LinkExternalCallback, async (ClaimsPrincipal user, IAccountService accounts, NeoIdentityOptions options) =>
+        {
+            var result = UserId(user) is { } id ? await accounts.LinkExternalLoginAsync(id) : Neo.Core.Results.Result.Failure(Neo.Core.Results.Error.Unauthorized());
+            return Results.Redirect(result.IsSuccess ? WithMessage(options.ManagePath, NeoText.Get("account.login_linked")) : WithError(options.ManagePath, result.Error.Message));
+        }).RequireAuthorization();
+
+        pages.MapPost(AccountRoutes.UnlinkExternal, async ([FromForm] string provider, ClaimsPrincipal user, IAccountService accounts, NeoIdentityOptions options) =>
+        {
+            var result = UserId(user) is { } id ? await accounts.UnlinkExternalLoginAsync(id, provider) : Neo.Core.Results.Result.Failure(Neo.Core.Results.Error.Unauthorized());
+            return Results.Redirect(result.IsSuccess ? WithMessage(options.ManagePath, NeoText.Get("account.login_unlinked")) : WithError(options.ManagePath, result.Error.Message));
+        }).RequireAuthorization();
+
+        return endpoints;
+    }
+
+    /// <summary>역할이 없으면 만든다 (시작 시 시드용).</summary>
+    public static async Task EnsureRolesAsync(this IServiceProvider services, params string[] roles)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var manager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        foreach (var role in roles)
+        {
+            if (!await manager.RoleExistsAsync(role))
+                await manager.CreateAsync(new IdentityRole(role));
+        }
+    }
+
+    private static async Task<bool> IsProviderAsync(IAccountService accounts, string provider)
+        => (await accounts.GetExternalProvidersAsync()).Any(p => p.Name == provider);
+
+    private static string? UserId(ClaimsPrincipal user)
+        => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
+
+    private static bool ViaCookie(ClaimsPrincipal user) => user.Identity?.AuthenticationType == IdentityConstants.ApplicationScheme;
+
+    /// <summary>토큰을 보낼 앱 주소는 설정의 허용 목록과 정확히 일치해야 한다 (임의 주소로 토큰 유출 방지).</summary>
+    private static bool IsAllowedMobileRedirect(NeoIdentityOptions options, string? redirectUri)
+        => !string.IsNullOrWhiteSpace(redirectUri) && options.MobileRedirectUris.Contains(redirectUri, StringComparer.Ordinal);
+
+    private static string MobileError(string redirectUri, string code, string message)
+        => $"{redirectUri}#error={Uri.EscapeDataString(code)}&error_description={Uri.EscapeDataString(message)}";
+
+    private static string WithError(string path, string message) => $"{path}?error={Uri.EscapeDataString(message)}";
+
+    private static string WithMessage(string path, string message) => $"{path}?message={Uri.EscapeDataString(message)}";
+
+    private static Task ApiAwareRedirect(HttpContext context, string redirectUri, int apiStatus)
+    {
+        var options = context.RequestServices.GetService<NeoWebOptions>();
+        var apiPrefix = options?.ApiPathPrefix ?? "/api";
+        if (context.Request.Path.StartsWithSegments(apiPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = apiStatus;
+            return Task.CompletedTask;
+        }
+
+        context.Response.Redirect(redirectUri);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>오픈 리다이렉트 방지: 같은 사이트의 상대 경로만 허용한다.</summary>
+    public static string Local(string? url)
+        => !string.IsNullOrEmpty(url) && url.StartsWith('/') && !url.StartsWith("//", StringComparison.Ordinal) && !url.StartsWith("/\\", StringComparison.Ordinal)
+            ? url
+            : "/";
+}

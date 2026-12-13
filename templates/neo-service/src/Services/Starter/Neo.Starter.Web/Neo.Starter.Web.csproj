@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <Description>Starter 웹: REST API + 회원 (쿠키·JWT)</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Starter.Infrastructure\Neo.Starter.Infrastructure.csproj" />
+    <!-- 공급자별 마이그레이션 (런타임에 MigrationsAssembly 이름으로 로드) -->
+    <ProjectReference Include="..\Neo.Starter.Migrations.SqlServer\Neo.Starter.Migrations.SqlServer.csproj" />
+    <ProjectReference Include="..\Neo.Starter.Migrations.MariaDb\Neo.Starter.Migrations.MariaDb.csproj" />
+    <ProjectReference Include="..\Neo.Starter.Migrations.PostgreSql\Neo.Starter.Migrations.PostgreSql.csproj" />
+    <ProjectReference Include="..\Neo.Starter.Migrations.MySql\Neo.Starter.Migrations.MySql.csproj" />
+<!--#if (frameworkSource) -->
+    <ProjectReference Include="..\..\..\Framework\Presentation\Neo.Web\Neo.Web.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Observability\Neo.Observability.csproj" />
+<!--#else -->
+    <PackageReference Include="Neo.Web" />
+    <PackageReference Include="Neo.Observability" />
+<!--#endif -->
+<!--#if (useBlazor) -->
+<!--#if (frameworkSource) -->
+    <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity.Blazor\Neo.Identity.Blazor.csproj" />
+<!--#else -->
+    <PackageReference Include="Neo.Identity.Blazor" />
+<!--#endif -->
+<!--#endif -->
+  </ItemGroup>
+
+</Project>

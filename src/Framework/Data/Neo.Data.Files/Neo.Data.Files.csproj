@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net 파일 데이터: JSON/XML/CSV 직렬화, 로컬 파일 저장소, 파일 기반 Repository</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Data\Neo.Data.csproj" />
+  </ItemGroup>
+
+</Project>

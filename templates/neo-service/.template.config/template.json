@@ -1,0 +1,372 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Neo",
+  "classifications": [
+    "Neo",
+    "Web",
+    "API",
+    "Service"
+  ],
+  "identity": "Neo.Service.Template",
+  "name": "Neo.net service",
+  "description": "Neo.net 표준 서비스 (C# 서버 + 선택: Blazor/React 웹, Expo 앱). 저장소 루트에서 -o . 로 실행한다 (보통 scripts/new-service.ps1 이 실행).",
+  "shortName": "neo-service",
+  "sourceName": "Starter",
+  "preferNameDirectory": false,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "symbols": {
+    "web": {
+      "type": "parameter",
+      "datatype": "choice",
+      "description": "웹 화면",
+      "choices": [
+        {
+          "choice": "react",
+          "description": "React (Vite + TanStack Query, clients/apps/<name>-web) — 서버가 /app 에서 제공"
+        },
+        {
+          "choice": "blazor",
+          "description": "Blazor Server (C# 화면, 서버 프로젝트 안)"
+        },
+        {
+          "choice": "none",
+          "description": "API 만"
+        }
+      ],
+      "defaultValue": "react"
+    },
+    "mobile": {
+      "type": "parameter",
+      "datatype": "choice",
+      "description": "모바일 앱",
+      "choices": [
+        {
+          "choice": "expo",
+          "description": "Expo (React Native, clients/apps/<name>-mobile) — JWT 로그인"
+        },
+        {
+          "choice": "none",
+          "description": "없음 (MAUI 앱은 Heroes 의 Neo.Heroes.App/Maui 를 참고해 추가)"
+        }
+      ],
+      "defaultValue": "none"
+    },
+    "framework": {
+      "type": "parameter",
+      "datatype": "choice",
+      "description": "프레임워크를 가져오는 방법",
+      "choices": [
+        {
+          "choice": "package",
+          "description": "NuGet·npm 패키지 (다른 저장소: dotnet new neo-solution 으로 만든 저장소)"
+        },
+        {
+          "choice": "source",
+          "description": "같은 저장소의 src/Framework 소스 (Neo.net 저장소 안)"
+        }
+      ],
+      "defaultValue": "package"
+    },
+    "neoVersion": {
+      "type": "parameter",
+      "datatype": "string",
+      "description": "framework=package 일 때 npm 패키지(@neo/client 등) 버전. NuGet 버전은 Directory.Packages.props 의 NeoVersion",
+      "defaultValue": "0.0.0-neo",
+      "replaces": "0.0.0-neo"
+    },
+    "packageOwner": {
+      "type": "parameter",
+      "datatype": "string",
+      "description": "npm 패키지 소유자(GitHub 조직, 소문자). @<owner>/client 로 받는다",
+      "defaultValue": "neoletsgitit",
+      "replaces": "neoletsgitit"
+    },
+    "httpPort": {
+      "type": "parameter",
+      "datatype": "integer",
+      "description": "개발용 HTTP 포트 (웹 프록시·앱이 이 포트로 API 를 부른다)",
+      "defaultValue": "5200",
+      "replaces": "5299"
+    },
+    "httpsPort": {
+      "type": "parameter",
+      "datatype": "integer",
+      "description": "개발용 HTTPS 포트",
+      "defaultValue": "7200",
+      "replaces": "7299"
+    },
+    "model": {
+      "type": "parameter",
+      "datatype": "bool",
+      "description": "엔티티 모델 폴더(model/<이름>)와 생성 코드 연결을 넣는다 (docs/ENTITY_CODEGEN.md). 만든 뒤 생성기를 돌려야 빌드된다 — scripts/new-service.ps1 -Model 이 함께 한다",
+      "defaultValue": "false"
+    },
+    "modelData": {
+      "type": "parameter",
+      "datatype": "choice",
+      "description": "model=true 일 때 생성 저장소의 데이터 접근 (docs/ENTITY_CODEGEN.md §11.5)",
+      "choices": [
+        {
+          "choice": "procedures",
+          "description": "생성 저장 프로시저 — DB 스크립트(database/<이름>)를 EF 마이그레이션과 따로 배포"
+        },
+        {
+          "choice": "ef",
+          "description": "EF Core — 엔티티 · 구성 · 저장소를 생성, 테이블은 EF 마이그레이션 (SqliteMemory 에서도 동작)"
+        }
+      ],
+      "defaultValue": "procedures"
+    },
+    "sample": {
+      "type": "parameter",
+      "datatype": "bool",
+      "description": "예시(손코드 Item 목록·편집 화면 · API · 테스트 · 도메인 프로젝트 Neo.<이름>.Domain, model=true 면 생성 예시 Note)를 넣는다. false 면 회원 기능과 빈 첫 화면만 — 실제 서비스를 바로 시작할 때 (scripts/new-service.ps1 -NoSample). 도메인 모델이 필요하면 나중에 Domain 프로젝트를 더한다",
+      "defaultValue": "true"
+    },
+    "addToSolution": {
+      "type": "parameter",
+      "datatype": "bool",
+      "description": "만든 프로젝트를 저장소의 .sln 에 등록한다 (new-service.ps1 은 false 로 주고 빠진 프로젝트만 직접 등록한다)",
+      "defaultValue": "true"
+    },
+    "errorPrefix": {
+      "type": "parameter",
+      "datatype": "string",
+      "description": "model=true 일 때 도메인 오류 SQLSTATE 접두어 (대문자 + 대문자·숫자 두 글자, 예: OR)",
+      "defaultValue": "SV",
+      "replaces": "NEO_ERROR_PREFIX"
+    },
+    "lowerName": {
+      "type": "generated",
+      "generator": "casing",
+      "parameters": {
+        "source": "name",
+        "toLower": true
+      },
+      "replaces": "starter",
+      "fileRename": "starter"
+    },
+    "useBlazor": {
+      "type": "computed",
+      "value": "(web == \"blazor\")"
+    },
+    "useReact": {
+      "type": "computed",
+      "value": "(web == \"react\")"
+    },
+    "useExpo": {
+      "type": "computed",
+      "value": "(mobile == \"expo\")"
+    },
+    "useTsClients": {
+      "type": "computed",
+      "value": "(web == \"react\" || mobile == \"expo\")"
+    },
+    "frameworkSource": {
+      "type": "computed",
+      "value": "(framework == \"source\")"
+    },
+    "useSample": {
+      "type": "computed",
+      "value": "(sample)"
+    },
+    "useModel": {
+      "type": "computed",
+      "value": "(model)"
+    },
+    "useModelProcs": {
+      "type": "computed",
+      "value": "(model && modelData != \"ef\")"
+    },
+    "useModelEf": {
+      "type": "computed",
+      "value": "(model && modelData == \"ef\")"
+    }
+  },
+  "SpecialCustomOperations": {
+    "**/*.ts": {
+      "operations": [
+        {
+          "type": "conditional",
+          "configuration": {
+            "if": [ "//#if" ],
+            "else": [ "//#else" ],
+            "elseif": [ "//#elseif" ],
+            "endif": [ "//#endif" ],
+            "trim": true,
+            "wholeLine": true
+          }
+        }
+      ]
+    },
+    "**/*.tsx": {
+      "operations": [
+        {
+          "type": "conditional",
+          "configuration": {
+            "if": [ "//#if" ],
+            "else": [ "//#else" ],
+            "elseif": [ "//#elseif" ],
+            "endif": [ "//#endif" ],
+            "trim": true,
+            "wholeLine": true
+          }
+        }
+      ]
+    },
+    "**/Dockerfile": {
+      "operations": [
+        {
+          "type": "conditional",
+          "configuration": {
+            "if": [
+              "#if"
+            ],
+            "else": [
+              "#else"
+            ],
+            "elseif": [
+              "#elseif"
+            ],
+            "endif": [
+              "#endif"
+            ],
+            "trim": true,
+            "wholeLine": true
+          }
+        }
+      ]
+    }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "condition": "(!useBlazor)",
+          "exclude": [
+            "src/Services/Starter/Neo.Starter.Web/Components/**",
+            "src/Services/Starter/Neo.Starter.Web/Resources/**",
+            "src/Services/Starter/Neo.Starter.Web/wwwroot/**"
+          ]
+        },
+        {
+          "condition": "(!useReact)",
+          "exclude": [
+            "clients/apps/starter-web/**"
+          ]
+        },
+        {
+          "condition": "(!useExpo)",
+          "exclude": [
+            "clients/apps/starter-mobile/**"
+          ]
+        },
+        {
+          "condition": "(!useModel)",
+          "exclude": [
+            "model/**",
+            "tests/Services/Neo.Starter.Tests/NotesApiTests.cs"
+          ]
+        },
+        {
+          "condition": "(useSample)",
+          "exclude": [
+            "src/Services/Starter/Neo.Starter.Web/Components/Pages/Home.razor",
+            "clients/apps/starter-web/src/pages/HomePage.tsx",
+            "clients/apps/starter-mobile/src/app/index.empty.tsx"
+          ]
+        },
+        {
+          "condition": "(!useSample)",
+          "exclude": [
+            "src/Services/Starter/Neo.Starter.Domain/**",
+            "src/Services/Starter/Neo.Starter.Contracts/ItemContracts.cs",
+            "src/Services/Starter/Neo.Starter.Application/ItemService.cs",
+            "src/Services/Starter/Neo.Starter.Infrastructure/NoteEntityConfiguration.cs",
+            "src/Services/Starter/Neo.Starter.Web/Api/**",
+            "src/Services/Starter/Neo.Starter.Web/Components/Pages/Items.razor",
+            "src/Services/Starter/Neo.Starter.Web/Components/Pages/ItemEdit.razor",
+            "clients/apps/starter-web/src/pages/ItemsPage.tsx",
+            "clients/apps/starter-web/src/pages/ItemEditPage.tsx",
+            "clients/apps/starter-mobile/src/app/index.tsx",
+            "clients/apps/starter-mobile/src/app/item/**",
+            "tests/Services/Neo.Starter.Tests/ItemsApiTests.cs",
+            "tests/Services/Neo.Starter.Tests/NotesApiTests.cs"
+          ],
+          "rename": {
+            "clients/apps/starter-mobile/src/app/index.empty.tsx": "clients/apps/starter-mobile/src/app/index.tsx"
+          }
+        },
+        {
+          "condition": "(!useModelProcs)",
+          "exclude": [
+            "database/**"
+          ]
+        },
+        {
+          "condition": "(!useModelEf)",
+          "exclude": [
+            "src/Services/Starter/Neo.Starter.Infrastructure/NoteEntityConfiguration.cs"
+          ]
+        },
+        {
+          "condition": "(!useTsClients)",
+          "exclude": [
+            "clients/**",
+            "tests/Services/Neo.Starter.Tests/OpenApiContractTests.cs",
+            "src/Services/Starter/Neo.Starter.Contracts/Localization/**"
+          ]
+        }
+      ]
+    }
+  ],
+  "primaryOutputs": [
+    {
+      "condition": "(useSample)",
+      "path": "src/Services/Starter/Neo.Starter.Domain/Neo.Starter.Domain.csproj"
+    },
+    {
+      "path": "src/Services/Starter/Neo.Starter.Contracts/Neo.Starter.Contracts.csproj"
+    },
+    {
+      "path": "src/Services/Starter/Neo.Starter.Application/Neo.Starter.Application.csproj"
+    },
+    {
+      "path": "src/Services/Starter/Neo.Starter.Infrastructure/Neo.Starter.Infrastructure.csproj"
+    },
+    {
+      "path": "src/Services/Starter/Neo.Starter.Migrations.SqlServer/Neo.Starter.Migrations.SqlServer.csproj"
+    },
+    {
+      "path": "src/Services/Starter/Neo.Starter.Migrations.MariaDb/Neo.Starter.Migrations.MariaDb.csproj"
+    },
+    {
+      "path": "src/Services/Starter/Neo.Starter.Migrations.PostgreSql/Neo.Starter.Migrations.PostgreSql.csproj"
+    },
+    {
+      "path": "src/Services/Starter/Neo.Starter.Migrations.MySql/Neo.Starter.Migrations.MySql.csproj"
+    },
+    {
+      "path": "src/Services/Starter/Neo.Starter.Web/Neo.Starter.Web.csproj"
+    },
+    {
+      "path": "tests/Services/Neo.Starter.Tests/Neo.Starter.Tests.csproj"
+    }
+  ],
+  "postActions": [
+    {
+      "condition": "(framework != \"source\" && addToSolution)",
+      "description": "Neo.net.sln 에 프로젝트 추가",
+      "manualInstructions": [
+        {
+          "text": "dotnet sln Neo.net.sln add <생성된 csproj …>"
+        }
+      ],
+      "actionId": "D396686C-DE0E-4DE6-906D-291CD29FC5DE",
+      "continueOnError": true
+    }
+  ]
+}

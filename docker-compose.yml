@@ -1,0 +1,204 @@
+# Neo.net 로컬 전체 실행 환경 (앱 + 실제 인프라)
+#   cp .env.example .env
+#   docker compose up -d --build
+#
+#   Heroes (Blazor·회원·API)  http://localhost:8081   /swagger
+#   Sample (MVC·API, MariaDB) http://localhost:8082
+#   메일 확인 (Mailpit)       http://localhost:8025
+#   RabbitMQ 관리             http://localhost:15672
+#   MinIO 콘솔                http://localhost:9001
+#   로그·추적·메트릭 (Aspire)  http://localhost:18888
+#
+# 인프라만 띄우고 앱은 IDE 에서 실행:  docker compose up -d sqlserver mariadb postgres mysql redis rabbitmq mailpit minio azurite aspire-dashboard
+
+name: neo
+
+x-dotnet-env: &dotnet-env
+  ASPNETCORE_ENVIRONMENT: Production
+  Neo__Web__SwaggerInProduction: "true"
+  Neo__Observability__OtlpEndpoint: http://aspire-dashboard:18889
+
+services:
+  # ── 애플리케이션 ─────────────────────────────────────────────
+  heroes-web:
+    build:
+      context: .
+      dockerfile: src/Services/Heroes/Neo.Heroes.Web/Dockerfile
+    ports: ["8081:8080"]
+    environment:
+      <<: *dotnet-env
+      Neo__Database__Provider: SqlServer
+      Neo__Database__ConnectionString: Server=sqlserver;Database=NeoHeroes;User Id=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True
+      Neo__Database__InitializeMode: Migrate
+      Neo__Database__Seed: "true"
+      Neo__Identity__PublicBaseUrl: http://localhost:8081
+      Neo__Jwt__Issuer: neo-heroes
+      Neo__Jwt__Audience: neo-heroes
+      Neo__Jwt__SigningKey: ${JWT_SIGNING_KEY}
+      Neo__Redis__ConnectionString: redis:6379
+      Neo__Redis__InstanceName: "heroes:"
+      Neo__RabbitMq__Uri: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      Neo__RabbitMq__QueueName: heroes
+      Neo__Smtp__Host: mailpit
+      Neo__Smtp__Port: "1025"
+      Neo__Smtp__Security: None
+      Neo__Smtp__FromAddress: no-reply@heroes.local
+      Neo__Smtp__FromName: Neo Heroes
+      Neo__Storage__Provider: S3
+      Neo__Storage__S3__ServiceUrl: http://minio:9000
+      Neo__Storage__S3__BucketName: heroes
+      Neo__Storage__S3__ForcePathStyle: "true"
+      Neo__Storage__S3__CreateBucketIfNotExists: "true"
+      Neo__Storage__S3__AccessKey: ${MINIO_ROOT_USER}
+      Neo__Storage__S3__SecretKey: ${MINIO_ROOT_PASSWORD}
+      Neo__Observability__ServiceName: heroes-web
+    volumes:
+      - heroes-keys:/app/keys
+    depends_on:
+      sqlserver: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      mailpit: { condition: service_started }
+      minio: { condition: service_healthy }
+    healthcheck:
+      # aspnet 이미지에는 curl 이 없으므로 bash 의 /dev/tcp 로 /health 를 확인한다
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  sample-web:
+    build:
+      context: .
+      dockerfile: src/Services/Sample/Neo.Sample.Web/Dockerfile
+    ports: ["8082:8080"]
+    environment:
+      <<: *dotnet-env
+      Neo__Database__Provider: MariaDb
+      Neo__Database__ConnectionString: Server=mariadb;Database=neo_sample;User=root;Password=${MARIADB_ROOT_PASSWORD}
+      Neo__Database__ServerVersion: "11.4"
+      Neo__Database__InitializeMode: Migrate
+      Neo__Database__Seed: "true"
+    volumes:
+      - sample-keys:/app/keys
+    depends_on:
+      mariadb: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  # ── 인프라 ───────────────────────────────────────────────────
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SQL_SA_PASSWORD}
+    ports: ["1433:1433"]
+    volumes: [sqlserver-data:/var/opt/mssql]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
+    ports: ["3306:3306"]
+    volumes: [mariadb-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # PostgreSQL·MySQL: 앱 기본 구성에서는 쓰지 않는다 (통합 테스트·공급자 시험용 — Neo:Database:Provider = PostgreSql | MySql)
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports: ["5432:5432"]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    ports: ["3307:3306"]   # 3306 은 mariadb
+    volumes: [mysql-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["1025:1025", "8025:8025"]
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [minio-data:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
+    ports: ["10000:10000"]
+
+  aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:9.0
+    environment:
+      DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports: ["18888:18888"]
+
+volumes:
+  heroes-keys:
+  sample-keys:
+  sqlserver-data:
+  mariadb-data:
+  postgres-data:
+  mysql-data:
+  minio-data:

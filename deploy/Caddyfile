@@ -1,0 +1,15 @@
+# Caddy: 도메인별 HTTPS 인증서(Let's Encrypt)를 자동으로 발급·갱신하고 앱으로 전달한다.
+# 도메인과 연락처는 .env.production 의 HEROES_DOMAIN, SAMPLE_DOMAIN, ACME_EMAIL.
+{
+	email {$ACME_EMAIL}
+}
+
+{$HEROES_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy heroes-web:8080
+}
+
+{$SAMPLE_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy sample-web:8080
+}

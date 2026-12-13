@@ -1,0 +1,85 @@
+@page "/items/new"
+@page "/items/{Id:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits NeoComponentBase
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsNew ? T["item.new_title"] : T["item.edit_title"])</PageTitle>
+
+<h1 class="h3 mb-3">@(IsNew ? T["item.new_title"] : T["item.edit_title"])</h1>
+
+@if (loading)
+{
+    <p class="text-muted">@T["ui.loading"]</p>
+}
+else
+{
+    <ResultAlert Message="@ErrorMessage" OnDismiss="ClearError" />
+
+    @* 서버 검증 오류(ValidatorBase)를 각 입력 아래에 보여 준다 *@
+    <EditForm Model="model" OnValidSubmit="SaveAsync" class="col-lg-6">
+        <NeoServerValidator Error="LastError" />
+
+        <div class="mb-3">
+            <label class="form-label" for="name">@T["item.name"]</label>
+            <InputText id="name" class="form-control" @bind-Value="model.Name" />
+            <ValidationMessage For="() => model.Name" class="text-danger small" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="description">@T["item.description"]</label>
+            <InputTextArea id="description" class="form-control" rows="3" @bind-Value="model.Description" />
+            <ValidationMessage For="() => model.Description" class="text-danger small" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@IsBusy">@T["item.save"]</button>
+        <a class="btn btn-link" href="items">@T["item.back"]</a>
+
+        @if (!IsNew)
+        {
+            <button type="button" class="btn btn-outline-danger float-end" @onclick="DeleteAsync" disabled="@IsBusy">@T["item.delete"]</button>
+        }
+    </EditForm>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private SaveItemRequest model = new();
+    private bool loading = true;
+
+    private bool IsNew => Id is null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loading = true;
+        if (Id is { } id)
+        {
+            var item = await Use<IItemService>().GetAsync(s => s.GetAsync(id));
+            if (item.IsFailure)
+            {
+                Navigation.NavigateTo("items");
+                return;
+            }
+
+            model = new SaveItemRequest { Name = item.Value.Name, Description = item.Value.Description };
+        }
+
+        loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        var result = Id is { } id
+            ? await Use<IItemService>().RunAsync(s => s.UpdateAsync(id, model))
+            : await Use<IItemService>().RunAsync(s => s.CreateAsync(model));
+
+        if (result.IsSuccess) Navigation.NavigateTo("items");
+    }
+
+    private async Task DeleteAsync()
+    {
+        var result = await Use<IItemService>().RunAsync(s => s.DeleteAsync(Id!.Value));
+        if (result.IsSuccess) Navigation.NavigateTo("items");
+    }
+}

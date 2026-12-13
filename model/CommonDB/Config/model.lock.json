@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "name": "ConfigServer",
+      "table": "ConfigServer",
+      "fields": [
+        {
+          "id": 1,
+          "name": "config_server_id",
+          "type": "int32"
+        },
+        {
+          "id": 2,
+          "name": "server_type",
+          "type": "uint8"
+        },
+        {
+          "id": 3,
+          "name": "host_name",
+          "type": "string(100)"
+        },
+        {
+          "id": 4,
+          "name": "server_no",
+          "type": "int32"
+        },
+        {
+          "id": 5,
+          "name": "registered_time",
+          "type": "datetime(0)"
+        },
+        {
+          "id": 6,
+          "name": "row_version",
+          "type": "rowversion"
+        }
+      ],
+      "retiredFieldIds": []
+    },
+    {
+      "id": 2,
+      "name": "ConfigKeyValue",
+      "table": "ConfigKeyValue",
+      "fields": [
+        {
+          "id": 1,
+          "name": "node_id",
+          "type": "int32"
+        },
+        {
+          "id": 2,
+          "name": "config_server_id",
+          "type": "int32"
+        },
+        {
+          "id": 3,
+          "name": "server_type",
+          "type": "uint8"
+        },
+        {
+          "id": 4,
+          "name": "channel",
+          "type": "string(100)"
+        },
+        {
+          "id": 5,
+          "name": "full_key",
+          "type": "string(700)"
+        },
+        {
+          "id": 6,
+          "name": "parent_key",
+          "type": "string(700)"
+        },
+        {
+          "id": 7,
+          "name": "depth",
+          "type": "uint8"
+        },
+        {
+          "id": 8,
+          "name": "key",
+          "type": "string(200)"
+        },
+        {
+          "id": 9,
+          "name": "type",
+          "type": "enum:ConfigValueType"
+        },
+        {
+          "id": 10,
+          "name": "type_desc",
+          "type": "string(6)"
+        },
+        {
+          "id": 11,
+          "name": "value",
+          "type": "string(max)"
+        },
+        {
+          "id": 12,
+          "name": "ordinal",
+          "type": "int32"
+        },
+        {
+          "id": 13,
+          "name": "updated",
+          "type": "datetime(3)"
+        },
+        {
+          "id": 14,
+          "name": "updated_by",
+          "type": "sysname"
+        }
+      ],
+      "retiredFieldIds": []
+    },
+    {
+      "id": 3,
+      "name": "LogConfigRequest",
+      "table": "LogConfigRequest",
+      "fields": [
+        {
+          "id": 1,
+          "name": "log_id",
+          "type": "int64"
+        },
+        {
+          "id": 2,
+          "name": "config_server_id",
+          "type": "int32"
+        },
+        {
+          "id": 3,
+          "name": "server_type",
+          "type": "uint8"
+        },
+        {
+          "id": 4,
+          "name": "channel",
+          "type": "string(100)"
+        },
+        {
+          "id": 5,
+          "name": "config_path",
+          "type": "string(700)"
+        },
+        {
+          "id": 6,
+          "name": "procedure_name",
+          "type": "sysname"
+        },
+        {
+          "id": 7,
+          "name": "login_name",
+          "type": "sysname"
+        },
+        {
+          "id": 8,
+          "name": "client_host",
+          "type": "string(128)"
+        },
+        {
+          "id": 9,
+          "name": "value",
+          "type": "string(max)"
+        },
+        {
+          "id": 10,
+          "name": "requested_at",
+          "type": "datetime(3)"
+        }
+      ],
+      "retiredFieldIds": []
+    }
+  ],
+  "retiredEntityIds": []
+}

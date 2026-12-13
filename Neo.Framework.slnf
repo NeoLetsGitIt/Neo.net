@@ -1,0 +1,43 @@
+{
+    "solution": {
+        "path": "Neo.net.sln",
+        "projects": [
+            "src\\Framework\\Business\\Neo.Business\\Neo.Business.csproj",
+            "src\\Framework\\Config\\Neo.Config.Contracts\\Neo.Config.Contracts.csproj",
+            "src\\Framework\\Config\\Neo.Config.Web\\Neo.Config.Web.csproj",
+            "src\\Framework\\Config\\Neo.Config\\Neo.Config.csproj",
+            "src\\Framework\\Core\\Neo.Core\\Neo.Core.csproj",
+            "src\\Framework\\Core\\Neo.Security\\Neo.Security.csproj",
+            "src\\Framework\\Core\\Neo.Utilities\\Neo.Utilities.csproj",
+            "src\\Framework\\Data\\Neo.Data.EntityFramework\\Neo.Data.EntityFramework.csproj",
+            "src\\Framework\\Data\\Neo.Data.Files.Azure\\Neo.Data.Files.Azure.csproj",
+            "src\\Framework\\Data\\Neo.Data.Files.S3\\Neo.Data.Files.S3.csproj",
+            "src\\Framework\\Data\\Neo.Data.Files\\Neo.Data.Files.csproj",
+            "src\\Framework\\Data\\Neo.Data.InMemory\\Neo.Data.InMemory.csproj",
+            "src\\Framework\\Data\\Neo.Data.MariaDB\\Neo.Data.MariaDB.csproj",
+            "src\\Framework\\Data\\Neo.Data.MySql\\Neo.Data.MySql.csproj",
+            "src\\Framework\\Data\\Neo.Data.PostgreSql\\Neo.Data.PostgreSql.csproj",
+            "src\\Framework\\Data\\Neo.Data.Providers\\Neo.Data.Providers.csproj",
+            "src\\Framework\\Data\\Neo.Data.SqlServer\\Neo.Data.SqlServer.csproj",
+            "src\\Framework\\Data\\Neo.Data\\Neo.Data.csproj",
+            "src\\Framework\\Identity\\Neo.Identity.Blazor\\Neo.Identity.Blazor.csproj",
+            "src\\Framework\\Identity\\Neo.Identity.Contracts\\Neo.Identity.Contracts.csproj",
+            "src\\Framework\\Identity\\Neo.Identity\\Neo.Identity.csproj",
+            "src\\Framework\\Integration\\Neo.Infrastructure.RabbitMQ\\Neo.Infrastructure.RabbitMQ.csproj",
+            "src\\Framework\\Integration\\Neo.Infrastructure.Redis\\Neo.Infrastructure.Redis.csproj",
+            "src\\Framework\\Integration\\Neo.Infrastructure.Smtp\\Neo.Infrastructure.Smtp.csproj",
+            "src\\Framework\\Integration\\Neo.Infrastructure\\Neo.Infrastructure.csproj",
+            "src\\Framework\\Integration\\Neo.Network\\Neo.Network.csproj",
+            "src\\Framework\\Integration\\Neo.Observability\\Neo.Observability.csproj",
+            "src\\Framework\\Presentation\\Neo.App\\Neo.App.csproj",
+            "src\\Framework\\Presentation\\Neo.Blazor\\Neo.Blazor.csproj",
+            "src\\Framework\\Presentation\\Neo.Web\\Neo.Web.csproj",
+            "src\\Framework\\Testing\\Neo.Testing\\Neo.Testing.csproj",
+            "tests\\Framework\\Neo.Config.Tests\\Neo.Config.Tests.csproj",
+            "tests\\Framework\\Neo.Framework.Tests\\Neo.Framework.Tests.csproj",
+            "tests\\Framework\\Neo.Identity.TestHost\\Neo.Identity.TestHost.csproj",
+            "tests\\Framework\\Neo.Identity.Tests\\Neo.Identity.Tests.csproj",
+            "tests\\Framework\\Neo.Integration.Tests\\Neo.Integration.Tests.csproj"
+        ]
+    }
+}

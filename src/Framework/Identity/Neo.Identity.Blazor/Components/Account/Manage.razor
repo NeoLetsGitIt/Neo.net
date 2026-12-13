@@ -1,0 +1,128 @@
+@page "/account/manage"
+@attribute [Authorize]
+@using System.Security.Claims
+@inject IAccountService Accounts
+@inject NavigationManager Navigation
+
+<PageTitle>@T["neo.account.manage.title"]</PageTitle>
+
+<h1 class="h3 mb-3">@T["neo.account.manage.title"]</h1>
+<ResultAlert Message="@Message" Type="success" />
+<ResultAlert Message="@(passwordMessage ?? Error)" />
+
+@if (user is not null && logins is not null && twoFactor is not null)
+{
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="card"><div class="card-body">
+                <h2 class="h6">@T["neo.account.manage.profile"]</h2>
+                <dl class="row small mb-0">
+                    <dt class="col-4">@T["neo.account.manage.email"]</dt>
+                    <dd class="col-8">
+                        @user.Email
+                        @if (user.EmailConfirmed) { <span class="badge text-bg-success ms-1">@T["neo.account.manage.confirmed"]</span> }
+                        else { <a class="ms-1" href="account/resend-confirmation">@T["neo.account.manage.confirm_now"]</a> }
+                    </dd>
+                    <dt class="col-4">@T["neo.account.manage.display_name"]</dt>
+                    <dd class="col-8">@(user.DisplayName ?? "-")</dd>
+                </dl>
+            </div></div>
+
+            <div class="card mt-4"><div class="card-body">
+                <h2 class="h6">@(logins.HasPassword ? T["neo.account.manage.change_password"] : T["neo.account.manage.set_password"])</h2>
+                <EditForm Model="Password" method="post" OnValidSubmit="ChangePasswordAsync" FormName="change-password">
+                    <NeoServerValidator Error="passwordError" />
+                    @if (logins.HasPassword)
+                    {
+                        <div class="mb-2">
+                            <InputText type="password" class="form-control" placeholder="@T["neo.account.manage.current_password"]" @bind-Value="Password.CurrentPassword" autocomplete="current-password" />
+                            <ValidationMessage For="() => Password.CurrentPassword" class="text-danger small" />
+                        </div>
+                    }
+                    <div class="mb-2">
+                        <InputText type="password" class="form-control" placeholder="@T["neo.account.manage.new_password"]" @bind-Value="Password.NewPassword" autocomplete="new-password" />
+                        <ValidationMessage For="() => Password.NewPassword" class="text-danger small" />
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">@T["neo.account.manage.save"]</button>
+                </EditForm>
+            </div></div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card"><div class="card-body d-flex justify-content-between align-items-center">
+                <span>
+                    <span class="h6 me-2">@T["neo.account.manage.tfa"]</span>
+                    @if (twoFactor.Enabled) { <span class="badge text-bg-success">@T["neo.account.manage.tfa_on"]</span> }
+                    else { <span class="badge text-bg-secondary">@T["neo.account.manage.tfa_off"]</span> }
+                </span>
+                <a class="btn btn-sm btn-outline-primary" href="account/manage/2fa">@T["neo.account.manage.tfa_manage"]</a>
+            </div></div>
+
+            <div class="card mt-4"><div class="card-body">
+                <h2 class="h6">@T["neo.account.manage.social"]</h2>
+                @if (logins.Linked.Count == 0 && logins.Available.Count == 0)
+                {
+                    <p class="text-muted small mb-0">@T["neo.account.manage.social_none"]</p>
+                }
+                @foreach (var p in logins.Linked)
+                {
+                    <form action="@AccountRoutes.UnlinkExternal" method="post" class="d-flex justify-content-between align-items-center mb-2">
+                        <AntiforgeryToken />
+                        <span>@p.DisplayName <span class="badge text-bg-success">@T["neo.account.manage.linked"]</span></span>
+                        <button type="submit" name="provider" value="@p.Name" class="btn btn-sm btn-outline-danger">@T["neo.account.manage.unlink"]</button>
+                    </form>
+                }
+                @foreach (var p in logins.Available)
+                {
+                    <form action="@AccountRoutes.LinkExternal" method="post" class="d-flex justify-content-between align-items-center mb-2">
+                        <AntiforgeryToken />
+                        <span>@p.DisplayName</span>
+                        <button type="submit" name="provider" value="@p.Name" class="btn btn-sm btn-outline-primary">@T["neo.account.manage.link"]</button>
+                    </form>
+                }
+            </div></div>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    private ChangePasswordRequest? passwordForm;
+    [SupplyParameterFromForm(FormName = "change-password")]
+    private ChangePasswordRequest Password { get => passwordForm ??= new(); set => passwordForm = value; }
+
+    [SupplyParameterFromQuery] private string? Message { get; set; }
+    [SupplyParameterFromQuery] private string? Error { get; set; }
+
+    private UserDto? user;
+    private AccountLoginsDto? logins;
+    private TwoFactorStatusDto? twoFactor;
+    private Neo.Core.Results.Error? passwordError;
+    private string? passwordMessage;
+
+    private string UserId => HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        user = (await Accounts.GetUserAsync(UserId)).GetValueOrDefault(null!);
+        logins = (await Accounts.GetLoginsAsync(UserId)).GetValueOrDefault(null!);
+        twoFactor = (await Accounts.GetTwoFactorStatusAsync(UserId)).GetValueOrDefault(null!);
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        var result = await Accounts.ChangePasswordAsync(UserId, Password, refreshCookie: true);
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo("account/manage?message=" + Uri.EscapeDataString(T["neo.account.manage.password_saved"]));
+            return;
+        }
+
+        passwordError = result.Error;
+        passwordMessage = result.Error.Details is { Count: > 0 } ? null : result.Error.Message;
+        await LoadAsync();
+    }
+}

@@ -1,0 +1,2 @@
+-- Modify "config_key_value" table
+ALTER TABLE `config_key_value` DROP CHECK `ck_config_key_value_type`, ADD CONSTRAINT `ck_config_key_value_type` CHECK (`type` between 0 and 6), MODIFY COLUMN `type_desc` varchar(6) AS (case `type` when 0 then _utf8mb4'null' when 1 then _utf8mb4'string' when 2 then _utf8mb4'number' when 3 then _utf8mb4'bool' when 4 then _utf8mb4'list' when 5 then _utf8mb4'json' when 6 then _utf8mb4'secret' end) VIRTUAL NULL;

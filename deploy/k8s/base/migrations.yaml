@@ -1,0 +1,103 @@
+# DB 마이그레이션 Job: 새 이미지로 "--migrate-only" 실행 → 스키마 적용 후 종료.
+# 앱 파드(InitializeMode=None)보다 먼저 적용하고 완료를 기다린다 (deploy-k8s.yml 이 순서를 지킨다):
+#   1) 이전 Job 삭제  2) component=config,migration 만 적용 → 완료 대기  3) 전체 적용 → 롤아웃 대기
+# 이전 버전과 호환되는(추가 위주) 마이그레이션만 쓸 것 — 롤아웃 중에는 이전 버전 파드도 새 스키마로 동작한다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: heroes-migrate
+  labels:
+    app.kubernetes.io/name: heroes-migrate
+    app.kubernetes.io/component: migration
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: heroes-migrate
+        app.kubernetes.io/component: migration
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      # 비공개 GHCR 패키지면 필요 (deploy-k8s.yml 이 GHCR_PULL_TOKEN 으로 만든다. 공개 패키지면 없어도 된다)
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: neo-heroes-web
+          args: ["--migrate-only"]
+          envFrom:
+            - configMapRef:
+                name: heroes-config
+            - secretRef:
+                name: heroes-secrets
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sample-migrate
+  labels:
+    app.kubernetes.io/name: sample-migrate
+    app.kubernetes.io/component: migration
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sample-migrate
+        app.kubernetes.io/component: migration
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      # 비공개 GHCR 패키지면 필요 (deploy-k8s.yml 이 GHCR_PULL_TOKEN 으로 만든다. 공개 패키지면 없어도 된다)
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: neo-sample-web
+          args: ["--migrate-only"]
+          envFrom:
+            - configMapRef:
+                name: sample-config
+            - secretRef:
+                name: sample-secrets
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }

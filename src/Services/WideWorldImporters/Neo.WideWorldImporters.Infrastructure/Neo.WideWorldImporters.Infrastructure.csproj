@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>WideWorldImporters 인프라: 기존 WideWorldImporters 스키마 매핑(DbContext), 별도 회원 DB 연결</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.WideWorldImporters.Application\Neo.WideWorldImporters.Application.csproj" />
+    <ProjectReference Include="..\..\Samples.Common\Neo.Samples.Common\Neo.Samples.Common.csproj" />
+  </ItemGroup>
+
+</Project>

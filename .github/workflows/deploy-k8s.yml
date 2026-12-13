@@ -1,0 +1,121 @@
+# 재사용 워크플로: 지정한 이미지 태그를 쿠버네티스(deploy/k8s/overlays/<environment>)에 배포한다.
+# release.yml 이 저장소 변수 DEPLOY_TARGET=kubernetes 일 때 deploy.yml(docker compose) 대신 호출한다.
+#
+# 각 Environment(staging/production)에 설정할 값:
+#   secrets  KUBE_CONFIG        대상 클러스터 kubeconfig (base64). 해당 네임스페이스 권한만 가진 계정 권장
+#            K8S_HEROES_ENV     heroes-secrets 내용   (deploy/k8s/secrets/heroes.env.example)
+#            K8S_SAMPLE_ENV     sample-secrets 내용   (deploy/k8s/secrets/sample.env.example)
+#            K8S_RABBITMQ_ENV   rabbitmq-secrets 내용 (deploy/k8s/secrets/rabbitmq.env.example)
+#            GHCR_PULL_TOKEN    (비공개 패키지일 때) read:packages 권한의 토큰 — 파드 재시작 때도 쓰이므로 GITHUB_TOKEN 은 안 된다
+#   vars     PUBLIC_URL         배포 후 확인할 주소 (예: https://heroes.example.com)
+name: Deploy (Kubernetes)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      image_tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }} (k8s)
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.PUBLIC_URL }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      OVERLAY: deploy/k8s/overlays/${{ inputs.environment }}
+      NAMESPACE: neo-${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-kubectl@v4
+
+      - name: Kubeconfig
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          install -m 700 -d ~/.kube
+          echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+          kubectl version
+
+      - name: Set image tags
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          cd "$OVERLAY"
+          kustomize edit set image \
+            "neo-heroes-web=ghcr.io/$OWNER/neo-heroes-web:${{ inputs.image_tag }}" \
+            "neo-sample-web=ghcr.io/$OWNER/neo-sample-web:${{ inputs.image_tag }}"
+          cd - > /dev/null
+          kubectl kustomize "$OVERLAY" > "$RUNNER_TEMP/manifests.yaml"
+
+      - name: Namespace and secrets
+        env:
+          K8S_HEROES_ENV: ${{ secrets.K8S_HEROES_ENV }}
+          K8S_SAMPLE_ENV: ${{ secrets.K8S_SAMPLE_ENV }}
+          K8S_RABBITMQ_ENV: ${{ secrets.K8S_RABBITMQ_ENV }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+        run: |
+          kubectl apply -f "$OVERLAY/namespace.yaml"
+          apply_secret() { # 이름, 내용
+            [ -n "$2" ] || { echo "::error::$1 내용이 비어 있습니다"; exit 1; }
+            printf '%s\n' "$2" > "$RUNNER_TEMP/$1.env"
+            kubectl -n "$NAMESPACE" create secret generic "$1" --from-env-file="$RUNNER_TEMP/$1.env" --dry-run=client -o yaml | kubectl apply -f -
+            rm -f "$RUNNER_TEMP/$1.env"
+          }
+          apply_secret heroes-secrets "$K8S_HEROES_ENV"
+          apply_secret sample-secrets "$K8S_SAMPLE_ENV"
+          apply_secret rabbitmq-secrets "$K8S_RABBITMQ_ENV"
+          if [ -n "$GHCR_PULL_TOKEN" ]; then
+            kubectl -n "$NAMESPACE" create secret docker-registry ghcr-pull --docker-server=ghcr.io \
+              --docker-username="${{ github.repository_owner }}" --docker-password="$GHCR_PULL_TOKEN" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          fi
+
+      - name: Migrate database (Job)
+        run: |
+          # Job 의 파드 템플릿은 바꿀 수 없으므로 이전 Job 을 지우고 새 이미지로 만든다
+          kubectl -n "$NAMESPACE" delete job -l app.kubernetes.io/component=migration --ignore-not-found --wait=true
+          kubectl apply -f "$RUNNER_TEMP/manifests.yaml" -l 'app.kubernetes.io/component in (config,migration)'
+          for job in heroes-migrate sample-migrate; do
+            if ! kubectl -n "$NAMESPACE" wait --for=condition=complete "job/$job" --timeout=900s; then
+              echo "::error::$job 실패 — 앱은 교체하지 않았습니다"
+              kubectl -n "$NAMESPACE" logs "job/$job" --tail=200 || true
+              exit 1
+            fi
+          done
+
+      - name: Roll out (rollback on failure)
+        run: |
+          kubectl apply -f "$RUNNER_TEMP/manifests.yaml"
+          failed=0
+          for d in heroes-web sample-web; do
+            if ! kubectl -n "$NAMESPACE" rollout status "deployment/$d" --timeout=600s; then
+              echo "::error::$d 롤아웃 실패 → 이전 버전으로 되돌립니다 (DB 마이그레이션은 되돌리지 않음)"
+              kubectl -n "$NAMESPACE" rollout undo "deployment/$d"
+              failed=1
+            fi
+          done
+          kubectl -n "$NAMESPACE" get pods -o wide
+          exit $failed
+
+      - name: Verify public endpoint
+        if: vars.PUBLIC_URL != ''
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "${{ vars.PUBLIC_URL }}/health" | grep -q Healthy; then echo "healthy"; exit 0; fi
+            sleep 5
+          done
+          echo "::error::${{ vars.PUBLIC_URL }}/health 응답 없음"
+          exit 1

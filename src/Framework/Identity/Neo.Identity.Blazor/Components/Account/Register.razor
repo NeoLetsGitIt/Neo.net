@@ -1,0 +1,69 @@
+@page "/account/register"
+@inject IAccountService Accounts
+@inject NavigationManager Navigation
+
+<PageTitle>@T["neo.account.register.title"]</PageTitle>
+
+<div class="row justify-content-center">
+    <div class="col-md-5">
+        <h1 class="h3 mb-3">@T["neo.account.register.title"]</h1>
+
+        @if (registered)
+        {
+            <div class="alert alert-success">@T["neo.account.register.done", Input.Email]</div>
+            <a href="account/login">@T["neo.account.register.to_login"]</a>
+        }
+        else
+        {
+            <ResultAlert Message="@message" />
+
+            <EditForm Model="Input" method="post" OnValidSubmit="RegisterAsync" FormName="register">
+                <NeoServerValidator Error="error" />
+                <div class="mb-3">
+                    <label class="form-label" for="email">@T["neo.account.login.email"]</label>
+                    <InputText id="email" type="email" class="form-control" @bind-Value="Input.Email" autocomplete="username" />
+                    <ValidationMessage For="() => Input.Email" class="text-danger small" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="displayName">@T["neo.account.register.display_name"]</label>
+                    <InputText id="displayName" class="form-control" @bind-Value="Input.DisplayName" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="password">@T["neo.account.login.password"]</label>
+                    <InputText id="password" type="password" class="form-control" @bind-Value="Input.Password" autocomplete="new-password" />
+                    <ValidationMessage For="() => Input.Password" class="text-danger small" />
+                    <div class="form-text">@T["neo.account.register.password_hint"]</div>
+                </div>
+                <button type="submit" class="btn btn-primary w-100">@T["neo.account.register.submit"]</button>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    private RegisterRequest? inputForm;
+    [SupplyParameterFromForm]
+    private RegisterRequest Input { get => inputForm ??= new(); set => inputForm = value; }
+
+    private Neo.Core.Results.Error? error;
+    private string? message;
+    private bool registered;
+
+    private async Task RegisterAsync()
+    {
+        var result = await Accounts.RegisterAsync(Input);
+        if (result.IsFailure)
+        {
+            error = result.Error;
+            message = result.Error.Details is { Count: > 0 } ? null : result.Error.Message;
+            return;
+        }
+
+        // 이메일 인증이 필수면 로그인이 거부되므로 안내 화면을 보여 준다.
+        var signedIn = await Accounts.SignInAsync(new LoginRequest { Email = Input.Email, Password = Input.Password });
+        if (signedIn.IsSuccess)
+            Navigation.NavigateTo("/");
+        else
+            registered = true;
+    }
+}

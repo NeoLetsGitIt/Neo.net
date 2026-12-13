@@ -1,0 +1,9 @@
+{
+  "product.name_required": "Enter a product name.",
+  "product.price_range": "Price must be between 0 and 100,000,000.",
+  "product.not_found": "The product was not found.",
+  "product.duplicate_name": "'{0}' already exists.",
+  "product.price_negative": "Price must be zero or more.",
+  "product.stock_negative": "Stock must be zero or more.",
+  "product.insufficient_stock": "Not enough stock. (in stock {0}, requested {1})"
+}

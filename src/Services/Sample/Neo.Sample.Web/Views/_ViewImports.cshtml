@@ -1,0 +1,9 @@
+@using System.Globalization
+@using Microsoft.Extensions.Localization
+@using Neo.Sample.Web
+@using Neo.Sample.Application.Products
+@using Neo.Core.Paging
+@using Neo.Web.Controllers
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+@* 화면 문구: Resources/sample.{ko,en}.json (+ 프레임워크 neo.*) *@
+@inject IStringLocalizer<Program> T

@@ -1,0 +1,66 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parseStoredSession, sessionFromRedirect, sessionFromToken } from "./session-core";
+import { colors, radius } from "./theme";
+
+describe("session values", () => {
+  it("builds a session from the token response", () => {
+    const s = sessionFromToken({
+      accessToken: "jwt",
+      expiresAtUtc: "2030-01-01T00:00:00Z",
+      user: { id: "u1", email: "a@neo.test", displayName: null },
+    });
+    expect(s).toEqual({
+      accessToken: "jwt",
+      expiresAt: Date.parse("2030-01-01T00:00:00Z"),
+      userId: "u1",
+      email: "a@neo.test",
+      name: "a@neo.test",
+    });
+  });
+
+  it("reads the social login redirect fragment", () => {
+    const ok = sessionFromRedirect(
+      "neotest://auth#access_token=jwt&expires_at=1900000000&user_id=u1&email=a%40neo.test&name=Neo",
+    );
+    expect(ok).toMatchObject({ accessToken: "jwt", expiresAt: 1_900_000_000_000, name: "Neo" });
+    expect(sessionFromRedirect("neotest://auth#error=access_denied")).toEqual({
+      error: "access_denied",
+    });
+    expect(sessionFromRedirect("neotest://auth")).toEqual({ error: "missing access_token" });
+  });
+
+  it("ignores broken or expired stored sessions", () => {
+    const now = 1_000;
+    const valid = JSON.stringify({ accessToken: "jwt", expiresAt: 2_000, email: "a@neo.test" });
+    expect(parseStoredSession(valid, now)).toMatchObject({
+      accessToken: "jwt",
+      name: "a@neo.test",
+    });
+    expect(
+      parseStoredSession(JSON.stringify({ accessToken: "jwt", expiresAt: 500 }), now),
+    ).toBeNull();
+    expect(parseStoredSession("{not json", now)).toBeNull();
+    expect(parseStoredSession(null, now)).toBeNull();
+  });
+});
+
+describe("theme", () => {
+  it("uses the same values as the web design tokens (@neo/ui tokens.css)", () => {
+    const css = readFileSync(resolve(process.cwd(), "../ui/src/tokens.css"), "utf8");
+    const token = (name: string) =>
+      css.match(new RegExp(`--neo-${name}:\\s*([^;]+);`))?.[1]?.trim();
+    expect(colors.primary).toBe(token("color-primary"));
+    expect(colors.primaryHover).toBe(token("color-primary-hover"));
+    expect(colors.danger).toBe(token("color-danger"));
+    expect(colors.success).toBe(token("color-success"));
+    expect(colors.warning).toBe(token("color-warning"));
+    expect(colors.text).toBe(token("color-text"));
+    expect(colors.muted).toBe(token("color-muted"));
+    expect(colors.border).toBe(token("color-border"));
+    expect(colors.surface).toBe(token("color-surface"));
+    expect(colors.background).toBe(token("color-background"));
+    expect(`${radius / 16}rem`).toBe(token("radius"));
+  });
+});

@@ -61,3 +61,13 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+# Neo.net: 리눅스 컨테이너/CI 에서 실행되는 파일은 항상 LF
+*.sh text eol=lf
+Dockerfile text eol=lf
+.env.example text eol=lf
+docker-compose.yml text eol=lf
+
+# Atlas: atlas.sum 은 migrations/ 파일의 바이트 해시라 줄바꿈이 바뀌면 검증이 깨진다 → 항상 LF
+database/*/migrations/*.sql text eol=lf
+database/*/migrations/atlas.sum text eol=lf

@@ -1,0 +1,304 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
+using Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using MimeKit;
+using Neo.Data.Files.Azure;
+using Neo.Data.Files.S3;
+using Neo.Data.Files.Storage;
+using Neo.Infrastructure;
+using Neo.Infrastructure.Caching;
+using Neo.Infrastructure.Locking;
+using Neo.Infrastructure.Messaging;
+using Neo.Infrastructure.Notifications;
+using Neo.Infrastructure.RabbitMQ;
+using Neo.Infrastructure.Redis;
+using Neo.Infrastructure.Smtp;
+using Neo.Testing;
+
+namespace Neo.Framework.Tests;
+
+[IntegrationEventName("tests.order-placed")]
+public sealed record OrderPlaced(string OrderNo) : IntegrationEvent;
+
+public sealed class OrderPlacedRecorder : IIntegrationEventHandler<OrderPlaced>
+{
+    public static readonly List<string> Received = new();
+
+    public Task HandleAsync(OrderPlaced e, CancellationToken cancellationToken)
+    {
+        lock (Received) Received.Add(e.OrderNo);
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class OrderPlacedFailingHandler : IIntegrationEventHandler<OrderPlaced>
+{
+    public Task HandleAsync(OrderPlaced e, CancellationToken cancellationToken) => throw new InvalidOperationException("boom");
+}
+
+public class MessagingAndLockTests
+{
+    [Fact]
+    public async Task InMemory_bus_delivers_to_all_handlers_even_if_one_fails()
+    {
+        await using var sp = TestServices.Build(s => s.AddNeoInfrastructure(handlerAssemblies: typeof(MessagingAndLockTests).Assembly));
+        var orderNo = Guid.NewGuid().ToString("N");
+
+        await sp.GetRequiredService<IEventBus>().PublishAsync(new OrderPlaced(orderNo));
+
+        lock (OrderPlacedRecorder.Received) Assert.Contains(orderNo, OrderPlacedRecorder.Received);
+    }
+
+    [Fact]
+    public async Task Dispatcher_throws_without_error_callback_so_brokers_can_retry()
+    {
+        await using var sp = TestServices.Build(s => s.AddNeoInfrastructure(handlerAssemblies: typeof(MessagingAndLockTests).Assembly));
+        await using var scope = sp.CreateAsyncScope();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            IntegrationEventDispatcher.DispatchAsync(scope.ServiceProvider, new OrderPlaced("x"), onHandlerError: null, CancellationToken.None));
+    }
+
+    [Fact]
+    public void Event_registry_uses_attribute_names()
+    {
+        var services = new ServiceCollection();
+        services.AddNeoIntegrationEventHandlers(typeof(MessagingAndLockTests).Assembly);
+        var registry = (IntegrationEventTypeRegistry)services.Single(d => d.ServiceType == typeof(IntegrationEventTypeRegistry)).ImplementationInstance!;
+
+        Assert.Equal("tests.order-placed", IntegrationEventNames.Of<OrderPlaced>());
+        Assert.Equal(typeof(OrderPlaced), registry.Find("tests.order-placed"));
+    }
+
+    [Fact]
+    public async Task InProcess_lock_is_exclusive_and_expires()
+    {
+        var locks = new InProcessDistributedLock();
+
+        var first = await locks.TryAcquireAsync("job", TimeSpan.FromMilliseconds(200));
+        Assert.NotNull(first);
+        Assert.Null(await locks.TryAcquireAsync("job", TimeSpan.FromSeconds(1)));
+
+        await first!.DisposeAsync();
+        var second = await locks.TryAcquireAsync("job", TimeSpan.FromMilliseconds(50));
+        Assert.NotNull(second);
+
+        await Task.Delay(120);
+        Assert.NotNull(await locks.TryAcquireAsync("job", TimeSpan.FromSeconds(1))); // 만료 후 재획득
+    }
+
+    [Fact]
+    public void Redis_and_RabbitMq_replace_default_implementations_regardless_of_order()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddNeoRedis(o => o.ConnectionString = "localhost:6379");          // 기본 구현보다 먼저 등록해도
+        services.AddNeoRabbitMq(o => o.QueueName = "tests", typeof(MessagingAndLockTests).Assembly);
+        services.AddNeoInfrastructure();                                             // TryAdd 이므로 덮어쓰지 않는다
+
+        Assert.Equal(typeof(DistributedCacheService), services.Last(d => d.ServiceType == typeof(ICacheService)).ImplementationType);
+        Assert.Equal(typeof(RedisDistributedLock), services.Single(d => d.ServiceType == typeof(IDistributedLock)).ImplementationType);
+        Assert.Single(services, d => d.ServiceType == typeof(IEventBus));
+        Assert.Contains(services, d => d.ServiceType == typeof(IDistributedCache));
+        Assert.Contains(services, d => d.ImplementationType == typeof(RabbitMqConsumerService));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Redis_can_share_data_protection_keys_and_overrides_file_storage(bool persist)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.GetTempPath())); // Neo.Web 의 파일 저장 설정
+        services.AddNeoRedis(o =>
+        {
+            o.ConnectionString = "localhost:6379";
+            o.InstanceName = "tests:";
+            o.PersistDataProtectionKeys = persist;
+        });
+
+        using var provider = services.BuildServiceProvider();
+        var repository = provider.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlRepository;
+
+        if (persist) Assert.IsType<RedisXmlRepository>(repository);
+        else Assert.IsType<FileSystemXmlRepository>(repository);
+    }
+}
+
+/// <summary>SMTP 프로토콜을 흉내 내는 최소 서버 — MailKit 발송기를 실제 소켓으로 검증한다.</summary>
+internal sealed class FakeSmtpServer : IAsyncDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly Task _loop;
+
+    public FakeSmtpServer()
+    {
+        _listener.Start();
+        _loop = Task.Run(AcceptAsync);
+    }
+
+    public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+
+    public List<string> Recipients { get; } = new();
+
+    public TaskCompletionSource<string> Message { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private async Task AcceptAsync()
+    {
+        using var client = await _listener.AcceptTcpClientAsync();
+        await using var stream = client.GetStream();
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        await using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\r\n", AutoFlush = true };
+
+        await writer.WriteLineAsync("220 localhost ESMTP fake");
+        while (await reader.ReadLineAsync() is { } line)
+        {
+            var command = line.Length >= 4 ? line[..4].ToUpperInvariant() : line.ToUpperInvariant();
+            switch (command)
+            {
+                case "EHLO" or "HELO":
+                    await writer.WriteLineAsync("250 localhost");
+                    break;
+                case "RCPT":
+                    Recipients.Add(line);
+                    await writer.WriteLineAsync("250 OK");
+                    break;
+                case "DATA":
+                    await writer.WriteLineAsync("354 End data with <CR><LF>.<CR><LF>");
+                    var data = new StringBuilder();
+                    while (await reader.ReadLineAsync() is { } dataLine && dataLine != ".")
+                        data.Append(dataLine.StartsWith("..") ? dataLine[1..] : dataLine).Append("\r\n");
+                    Message.TrySetResult(data.ToString());
+                    await writer.WriteLineAsync("250 OK queued");
+                    break;
+                case "QUIT":
+                    await writer.WriteLineAsync("221 Bye");
+                    return;
+                default:
+                    await writer.WriteLineAsync("250 OK");
+                    break;
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _listener.Stop();
+        try { await _loop; } catch (Exception ex) when (ex is SocketException or ObjectDisposedException or IOException) { }
+    }
+}
+
+public class SmtpTests
+{
+    [Fact]
+    public async Task Sends_mail_with_korean_subject_cc_and_attachment()
+    {
+        await using var server = new FakeSmtpServer();
+        var sender = new SmtpEmailSender(new SmtpOptions
+        {
+            Host = "127.0.0.1",
+            Port = server.Port,
+            Security = SmtpSecurity.None,
+            FromAddress = "no-reply@neo.test",
+            FromName = "네오",
+        }, NullLogger<SmtpEmailSender>.Instance);
+
+        await sender.SendAsync(new EmailMessage(
+            To: new[] { "user@neo.test" },
+            Subject: "가입을 환영합니다",
+            Body: "<b>안녕하세요</b>",
+            Cc: new[] { "cc@neo.test" },
+            Attachments: new[] { new EmailAttachment("hello.txt", Encoding.UTF8.GetBytes("첨부"), "text/plain") }));
+
+        var raw = await server.Message.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var message = MimeMessage.Load(new MemoryStream(Encoding.UTF8.GetBytes(raw)));
+
+        Assert.Equal("가입을 환영합니다", message.Subject);
+        Assert.Equal("no-reply@neo.test", message.From.Mailboxes.Single().Address);
+        Assert.Equal("cc@neo.test", message.Cc.Mailboxes.Single().Address);
+        Assert.Contains("안녕하세요", message.HtmlBody);
+        Assert.Equal("hello.txt", message.Attachments.OfType<MimePart>().Single().FileName);
+        Assert.Equal(2, server.Recipients.Count); // To + Cc
+    }
+}
+
+/// <summary>클라우드 저장소(Azure/S3)와 같은 방식(FileStoreBase + 키 목록)으로 동작하는 메모리 구현.</summary>
+internal sealed class MemoryKeyFileStore : FileStoreBase
+{
+    private readonly Dictionary<string, byte[]> _objects = new();
+
+    public override Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
+        => Task.FromResult(_objects.ContainsKey(NormalizeKey(path)));
+
+    public override Task<Stream?> OpenReadAsync(string path, CancellationToken cancellationToken = default)
+        => Task.FromResult<Stream?>(_objects.TryGetValue(NormalizeKey(path), out var bytes) ? new MemoryStream(bytes) : null);
+
+    public override async Task SaveAsync(string path, Stream content, CancellationToken cancellationToken = default)
+    {
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, cancellationToken);
+        _objects[NormalizeKey(path)] = buffer.ToArray();
+    }
+
+    public override Task<bool> DeleteAsync(string path, CancellationToken cancellationToken = default)
+        => Task.FromResult(_objects.Remove(NormalizeKey(path)));
+
+    public override Task<IReadOnlyList<string>> ListAsync(string? directory = null, string searchPattern = "*", bool recursive = false, CancellationToken cancellationToken = default)
+    {
+        var prefix = ListingPrefix(directory);
+        IReadOnlyList<string> keys = _objects.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal) && MatchesListing(k, prefix, searchPattern, recursive)).OrderBy(k => k).ToList();
+        return Task.FromResult(keys);
+    }
+}
+
+public class FileStoreTests
+{
+    public static TheoryData<string> Stores => new() { "local", "keys" };
+
+    private static IFileStore Create(string kind) => kind == "local"
+        ? new LocalFileStore(new FileStoreOptions { RootPath = Path.Combine(Path.GetTempPath(), "neo-tests", Guid.NewGuid().ToString("N")) })
+        : new MemoryKeyFileStore();
+
+    [Theory]
+    [MemberData(nameof(Stores))]
+    public async Task Stores_behave_the_same(string kind)
+    {
+        var store = Create(kind);
+
+        await store.WriteTextAsync("docs/a.json", "{}");
+        await store.WriteTextAsync("docs/sub/b.json", "{}");
+        await store.WriteTextAsync("docs/c.txt", "텍스트");
+        await store.WriteObjectAsync("docs/setting.xml", new Setting { Id = "x", Value = "값" });
+
+        Assert.Equal(new[] { "docs/a.json" }, (await store.ListAsync("docs", "*.json")).OrderBy(x => x));
+        Assert.Equal(new[] { "docs/a.json", "docs/sub/b.json" }, (await store.ListAsync("docs", "*.json", recursive: true)).OrderBy(x => x));
+        Assert.Equal("텍스트", await store.ReadTextAsync("docs/c.txt"));
+        Assert.Equal("값", (await store.ReadObjectAsync<Setting>("docs/setting.xml"))!.Value);
+
+        Assert.True(await store.DeleteAsync("docs/c.txt"));
+        Assert.False(await store.ExistsAsync("docs/c.txt"));
+        Assert.Null(await store.ReadBytesAsync("docs/c.txt"));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.WriteTextAsync("../escape.txt", "x"));
+    }
+
+    [Fact]
+    public void Cloud_stores_construct_without_network_access()
+    {
+        using var s3 = new S3FileStore(new S3Options { BucketName = "b", ServiceUrl = "http://localhost:9000", ForcePathStyle = true, AccessKey = "k", SecretKey = "s" });
+        var url = s3.GetPreSignedDownloadUrl("a/b.txt", TimeSpan.FromMinutes(5));
+        Assert.Contains("/b/a/b.txt", url);
+
+        Assert.NotNull(new AzureBlobFileStore(new AzureBlobOptions { ConnectionString = "UseDevelopmentStorage=true", ContainerName = "c" }));
+        Assert.Equal("application/json", ContentTypes.FromPath("x.JSON"));
+    }
+}

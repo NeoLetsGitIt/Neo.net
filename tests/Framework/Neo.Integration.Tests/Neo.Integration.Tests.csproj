@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    프레임워크 실제 서버(SQL Server, MariaDB, PostgreSQL, MySQL, Redis, RabbitMQ, MinIO, Azurite, Mailpit) 통합 테스트.
+    샘플 서비스를 참조하지 않는다 (DB 는 테스트 전용 DbContext 를 EnsureCreated 로 만든다).
+    환경 변수가 없으면 건너뛴다. 로컬 실행:
+      docker compose up -d sqlserver mariadb postgres mysql redis rabbitmq minio azurite mailpit
+      ./scripts/integration-env.ps1   (환경 변수 설정)  →  dotnet test tests/Framework/Neo.Integration.Tests
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.MariaDB\Neo.Data.MariaDB.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.PostgreSql\Neo.Data.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.MySql\Neo.Data.MySql.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.Files.Azure\Neo.Data.Files.Azure.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Data\Neo.Data.Files.S3\Neo.Data.Files.S3.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Integration\Neo.Infrastructure.Redis\Neo.Infrastructure.Redis.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Integration\Neo.Infrastructure.RabbitMQ\Neo.Infrastructure.RabbitMQ.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Integration\Neo.Infrastructure.Smtp\Neo.Infrastructure.Smtp.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Testing\Neo.Testing\Neo.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

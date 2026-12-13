@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Heroes 인프라: DbContext(+회원), 공급자 선택, 외부 서비스(Redis/RabbitMQ/SMTP/클라우드 저장소) 연결</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Heroes.Application\Neo.Heroes.Application.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity\Neo.Identity.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.MariaDB\Neo.Data.MariaDB.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.PostgreSql\Neo.Data.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.MySql\Neo.Data.MySql.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.InMemory\Neo.Data.InMemory.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.Files.Azure\Neo.Data.Files.Azure.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.Files.S3\Neo.Data.Files.S3.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure.Redis\Neo.Infrastructure.Redis.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure.RabbitMQ\Neo.Infrastructure.RabbitMQ.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure.Smtp\Neo.Infrastructure.Smtp.csproj" />
+  </ItemGroup>
+
+</Project>

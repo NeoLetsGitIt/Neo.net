@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>WideWorldImporters 샘플 도메인: 재고 품목(Warehouse.StockItems)과 규칙</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Framework\Core\Neo.Core\Neo.Core.csproj" />
+  </ItemGroup>
+
+</Project>

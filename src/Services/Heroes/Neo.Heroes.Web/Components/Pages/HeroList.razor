@@ -1,0 +1,73 @@
+@page "/heroes"
+@rendermode InteractiveServer
+@inherits NeoComponentBase
+
+<PageTitle>@T["heroes.title"]</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">@T["heroes.title"] @(heroes is null ? "" : $"({heroes.TotalCount})")</h1>
+    <a class="btn btn-primary" href="heroes/new">@T["heroes.add"]</a>
+</div>
+
+<div class="input-group mb-3">
+    <input class="form-control" placeholder="@T["heroes.search_placeholder"]" @bind="keyword" @bind:event="oninput" @onkeyup="OnKeyUp" />
+    <button class="btn btn-outline-secondary" @onclick="SearchAsync">@T["heroes.search"]</button>
+</div>
+
+@if (heroes is null)
+{
+    <p class="text-muted">@T["ui.loading"]</p>
+}
+else
+{
+    <table class="table table-hover align-middle">
+        <thead>
+            <tr><th>@T["heroes.col.hero"]</th><th>@T["heroes.col.real_name"]</th><th>@T["heroes.col.publisher"]</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var hero in heroes.Items)
+            {
+                <tr>
+                    <td class="fw-semibold">@hero.HeroName</td>
+                    <td>@hero.FirstName @hero.LastName</td>
+                    <td><span class="badge text-bg-secondary">@hero.ComicName</span></td>
+                    <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="heroes/@hero.Id">@T["heroes.edit"]</a></td>
+                </tr>
+            }
+            @if (heroes.Items.Count == 0)
+            {
+                <tr><td colspan="4" class="text-center text-muted py-4">@T["heroes.empty"]</td></tr>
+            }
+        </tbody>
+    </table>
+
+    <Pager Page="heroes.Page" TotalPages="heroes.TotalPages" OnPageChanged="GoToPageAsync" />
+}
+
+@code {
+    private PagedResult<HeroDto>? heroes;
+    private string? keyword;
+    private int page = 1;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await Use<IHeroService>().GetAsync(s => s.SearchAsync(keyword, new PageRequest(page, 10)));
+        heroes = result.Value;
+    }
+
+    private Task SearchAsync()
+    {
+        page = 1;
+        return LoadAsync();
+    }
+
+    private Task OnKeyUp(KeyboardEventArgs e) => e.Key == "Enter" ? SearchAsync() : Task.CompletedTask;
+
+    private Task GoToPageAsync(int target)
+    {
+        page = target;
+        return LoadAsync();
+    }
+}

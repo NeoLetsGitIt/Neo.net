@@ -1,0 +1,122 @@
+@page "/account/manage/2fa"
+@attribute [Authorize]
+@using System.Security.Claims
+@inject IAccountService Accounts
+@inject NavigationManager Navigation
+
+<PageTitle>@T["neo.account.tfa.title"]</PageTitle>
+
+<h1 class="h3 mb-3">@T["neo.account.tfa.title"]</h1>
+<ResultAlert Message="@message" Type="@messageType" />
+
+@if (recoveryCodes is not null)
+{
+    @* 복구 코드는 발급 직후 이 화면에서만 보여 준다 *@
+    <div class="card border-warning mb-4"><div class="card-body">
+        <h2 class="h6">@T["neo.account.tfa.codes_title"]</h2>
+        <p class="small text-danger">@T["neo.account.tfa.codes_warning"]</p>
+        <div class="row row-cols-2 g-2 font-monospace" id="recovery-codes">
+            @foreach (var recovery in recoveryCodes)
+            {
+                <div class="col"><code>@recovery</code></div>
+            }
+        </div>
+    </div></div>
+}
+
+@if (status is null)
+{
+    <p class="text-muted">@T["neo.ui.loading"]</p>
+}
+else if (status.Enabled)
+{
+    <div class="alert alert-success">@T["neo.account.tfa.enabled"] @T["neo.account.tfa.codes_left", status.RecoveryCodesLeft]</div>
+    <div class="d-flex gap-2">
+        <EditForm Model="Empty" method="post" OnSubmit="RegenerateAsync" FormName="tfa-regenerate">
+            <button type="submit" class="btn btn-outline-primary">@T["neo.account.tfa.regenerate"]</button>
+        </EditForm>
+        <EditForm Model="Empty" method="post" OnSubmit="DisableAsync" FormName="tfa-disable">
+            <button type="submit" class="btn btn-outline-danger">@T["neo.account.tfa.disable"]</button>
+        </EditForm>
+    </div>
+}
+else if (setup is not null)
+{
+    <div class="row g-4">
+        <div class="col-md-5">
+            <p>@T["neo.account.tfa.setup.intro"]</p>
+            <img src="@QrCodes.ToPngDataUri(setup.AuthenticatorUri)" alt="QR" width="200" height="200" class="border rounded" />
+            <p class="mt-2 small">@T["neo.account.tfa.setup.key"]: <code id="shared-key">@setup.SharedKey</code></p>
+        </div>
+        <div class="col-md-5">
+            <p>@T["neo.account.tfa.setup.code_prompt"]</p>
+            <EditForm Model="Input" method="post" OnValidSubmit="EnableAsync" FormName="tfa-enable">
+                <InputText class="form-control mb-2" @bind-Value="Input.Code" autocomplete="one-time-code" inputmode="numeric" placeholder="123456" />
+                <button type="submit" class="btn btn-primary">@T["neo.account.tfa.setup.enable"]</button>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<p class="mt-4"><a href="account/manage">@T["neo.account.tfa.back"]</a></p>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    private TwoFactorCodeRequest? inputForm;
+    [SupplyParameterFromForm(FormName = "tfa-enable")]
+    private TwoFactorCodeRequest Input { get => inputForm ??= new(); set => inputForm = value; }
+
+    private object? emptyForm;
+    [SupplyParameterFromForm(FormName = "tfa-regenerate")]
+    private object Empty { get => emptyForm ??= new(); set => emptyForm = value; }
+
+    private TwoFactorStatusDto? status;
+    private TwoFactorSetupDto? setup;
+    private IReadOnlyList<string>? recoveryCodes;
+    private string? message;
+    private string messageType = "danger";
+
+    private string UserId => HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        status = (await Accounts.GetTwoFactorStatusAsync(UserId)).GetValueOrDefault(null!);
+        setup = status is { Enabled: false } ? (await Accounts.GetAuthenticatorSetupAsync(UserId)).GetValueOrDefault(null!) : null;
+    }
+
+    private async Task EnableAsync()
+    {
+        var result = await Accounts.EnableTwoFactorAsync(UserId, Input.Code, refreshCookie: true);
+        if (result.IsSuccess)
+        {
+            recoveryCodes = result.Value.Codes;
+            messageType = "success";
+            message = T["neo.account.tfa.enabled"];
+        }
+        else
+        {
+            message = result.Error.Message;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task RegenerateAsync()
+    {
+        var result = await Accounts.RegenerateRecoveryCodesAsync(UserId);
+        if (result.IsSuccess) recoveryCodes = result.Value.Codes;
+        else message = result.Error.Message;
+        await LoadAsync();
+    }
+
+    private async Task DisableAsync()
+    {
+        var result = await Accounts.DisableTwoFactorAsync(UserId, refreshCookie: true);
+        messageType = result.IsSuccess ? "success" : "danger";
+        message = result.IsSuccess ? T["neo.account.tfa.disabled"] : result.Error.Message;
+        await LoadAsync();
+    }
+}

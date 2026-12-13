@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net 설정: 저장 프로시저 기반 Repository · Service (엔진 중립, ASP.NET 없이 워커에서도 쓴다). Generated/ 는 neo-codegen 이 만든다 (model/CommonDB/Config)</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Config.Contracts\Neo.Config.Contracts.csproj" />
+    <ProjectReference Include="..\..\Data\Neo.Data\Neo.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- IConfiguration 공급자 (builder.Configuration.AddNeoConfig) — 앱의 DI 전에 설정을 읽으려고 작은 서비스 공급자를 쓴다 -->
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 도메인 오류 문구 (model 의 Error key). AddNeoConfig 가 NeoText 에 넣는다 -->
+    <EmbeddedResource Include="Localization\*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
+
+</Project>

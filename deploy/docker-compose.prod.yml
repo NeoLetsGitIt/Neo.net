@@ -1,0 +1,106 @@
+# 운영 서버용 compose (이미지는 GHCR 에서 받는다 — 서버에서 빌드하지 않음)
+#   서버의 배포 폴더:  docker-compose.prod.yml, Caddyfile, deploy.sh, .env.production + heroes.env + sample.env (← *.example 참고, 커밋 금지)
+#   배포:  REGISTRY=ghcr.io/<owner> IMAGE_TAG=sha-<commit> ./deploy.sh      (GitHub Actions deploy.yml 이 실행)
+#
+# DB 는 관리형(Azure SQL, RDS 등)을 권장한다. 한 대 서버에 함께 띄우려면:  COMPOSE_PROFILES=db
+
+name: neo
+
+x-app: &app
+  restart: unless-stopped
+  env_file: .env.production
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
+    interval: 10s
+    timeout: 3s
+    retries: 18
+    start_period: 30s
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    env_file: .env.production
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      heroes-web: { condition: service_healthy }
+      sample-web: { condition: service_healthy }
+
+  heroes-web:
+    <<: *app
+    image: ${REGISTRY:?REGISTRY 필요}/neo-heroes-web:${IMAGE_TAG:?IMAGE_TAG 필요}
+    env_file: [.env.production, heroes.env]
+    environment:
+      Neo__Observability__ServiceName: heroes-web
+      Neo__Database__InitializeMode: Migrate
+      Neo__Database__Seed: "false"
+    volumes:
+      - heroes-keys:/app/keys
+    depends_on:
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  sample-web:
+    <<: *app
+    image: ${REGISTRY:?REGISTRY 필요}/neo-sample-web:${IMAGE_TAG:?IMAGE_TAG 필요}
+    env_file: [.env.production, sample.env]
+    environment:
+      Neo__Database__InitializeMode: Migrate
+      Neo__Database__Seed: "false"
+    volumes:
+      - sample-keys:/app/keys
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    restart: unless-stopped
+    env_file: .env.production
+    volumes: [rabbitmq-data:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  # ── 선택: 같은 서버에서 DB 실행 (COMPOSE_PROFILES=db) ────────────────
+  sqlserver:
+    profiles: [db]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: unless-stopped
+    env_file: .env.production
+    environment: { ACCEPT_EULA: "Y" }
+    volumes: [sqlserver-data:/var/opt/mssql]
+
+  mariadb:
+    profiles: [db]
+    image: mariadb:11.4
+    restart: unless-stopped
+    env_file: .env.production
+    volumes: [mariadb-data:/var/lib/mysql]
+
+volumes:
+  caddy-data:
+  caddy-config:
+  heroes-keys:
+  sample-keys:
+  redis-data:
+  rabbitmq-data:
+  sqlserver-data:
+  mariadb-data:

@@ -1,0 +1,104 @@
+# 프레임워크 배포: NuGet(Neo.*, Neo.Templates) + npm(@<owner>/client·i18n·ui·react) → GitHub Packages
+#   framework-v1.2.0 태그 푸시 → 1.2.0 배포 (+ GitHub Release)
+#   수동 실행                  → 입력한 버전 배포 (예: 1.3.0-preview.1)
+#
+# v* 태그는 release.yml(Heroes 앱 운영 배포)이 쓴다. 프레임워크는 framework-v* 로 따로 올린다.
+# 받는 쪽 사용법: docs/DISTRIBUTION.md
+name: Publish framework
+
+on:
+  push:
+    tags: ["framework-v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 배포 버전 (SemVer, 예 1.3.0-preview.1)
+        required: true
+
+concurrency:
+  group: publish-framework
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  publish:
+    name: Pack · test · publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # GitHub Release
+      packages: write # GitHub Packages
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/package-lock.json
+
+      - id: vars
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then version="${GITHUB_REF_NAME#framework-v}"; else version="${{ inputs.version }}"; fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then echo "::error::SemVer 버전이 아닙니다: $version"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      # 프레임워크 프로젝트 + 프레임워크 테스트만 (샘플 서비스 빌드·테스트와 무관하게 배포할 수 있다)
+      - name: Build & test framework (warnings as errors)
+        run: |
+          dotnet build Neo.Framework.slnf -c Release -p:TreatWarningsAsErrors=true
+          dotnet test Neo.Framework.slnf -c Release --no-build
+
+      - name: npm ci (clients)
+        run: npm ci
+        working-directory: clients
+
+      - name: Pack
+        shell: pwsh
+        run: ./scripts/pack-framework.ps1 -Version ${{ steps.vars.outputs.version }} -Owner ${{ steps.vars.outputs.owner }}
+
+      - name: Consumer smoke test (neo-solution + services from the packages)
+        shell: pwsh
+        run: ./scripts/test-consumer.ps1 -Version ${{ steps.vars.outputs.version }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neo-framework-${{ steps.vars.outputs.version }}
+          path: |
+            artifacts/nuget/*.nupkg
+            artifacts/npm/*.tgz
+
+      - name: Push NuGet
+        run: |
+          dotnet nuget push "artifacts/nuget/*.nupkg" \
+            --source "https://nuget.pkg.github.com/${{ steps.vars.outputs.owner }}/index.json" \
+            --api-key "${{ secrets.GITHUB_TOKEN }}" \
+            --skip-duplicate
+
+      - name: Publish npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" > "$RUNNER_TEMP/.npmrc"
+          for tgz in artifacts/npm/*.tgz; do
+            npm publish "$tgz" --registry https://npm.pkg.github.com --userconfig "$RUNNER_TEMP/.npmrc" \
+              $([[ "${{ steps.vars.outputs.version }}" == *-* ]] && echo "--tag next")
+          done
+
+      - name: GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Neo.net framework ${{ steps.vars.outputs.version }}
+          generate_release_notes: true
+          prerelease: ${{ contains(steps.vars.outputs.version, '-') }}
+          files: |
+            artifacts/nuget/*.nupkg
+            artifacts/npm/*.tgz

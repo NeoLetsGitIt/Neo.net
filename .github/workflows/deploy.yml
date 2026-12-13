@@ -1,0 +1,77 @@
+# 재사용 워크플로: 지정한 이미지 태그를 GitHub Environment(staging/production)의 서버에 배포한다.
+#
+# 각 Environment 에 설정할 값 (Settings → Environments):
+#   secrets  DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY (개인 키), DEPLOY_KNOWN_HOSTS (ssh-keyscan 결과)
+#   vars     DEPLOY_PATH (예: /opt/neo), PUBLIC_URL (예: https://heroes.example.com)
+#   production 은 "Required reviewers" 를 켜서 승인 후 배포되게 한다.
+# 서버 준비: Docker + compose 플러그인, DEPLOY_PATH/.env.production, heroes.env, sample.env (deploy/*.example 참고)
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      image_tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.PUBLIC_URL }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SSH key
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+
+      - name: Upload deploy files
+        env:
+          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+        run: |
+          ssh -i ~/.ssh/id_deploy "$TARGET" "mkdir -p '$DEPLOY_PATH'"
+          scp -i ~/.ssh/id_deploy deploy/docker-compose.prod.yml deploy/Caddyfile deploy/deploy.sh deploy/*.example "$TARGET:$DEPLOY_PATH/"
+
+      - name: Deploy (pull → up → health check → rollback on failure)
+        env:
+          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          # 작업 동안만 유효한 GITHUB_TOKEN 으로 서버가 GHCR 이미지를 받게 하고, 끝나면 로그아웃한다.
+          ssh -i ~/.ssh/id_deploy "$TARGET" bash -s <<EOF
+          set -euo pipefail
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          chmod +x "$DEPLOY_PATH/deploy.sh"
+          REGISTRY="ghcr.io/$OWNER" IMAGE_TAG="$IMAGE_TAG" "$DEPLOY_PATH/deploy.sh"
+          EOF
+
+      - name: Verify public endpoint
+        if: vars.PUBLIC_URL != ''
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "${{ vars.PUBLIC_URL }}/health" | grep -q Healthy; then echo "healthy"; exit 0; fi
+            sleep 5
+          done
+          echo "::error::${{ vars.PUBLIC_URL }}/health 응답 없음"
+          exit 1

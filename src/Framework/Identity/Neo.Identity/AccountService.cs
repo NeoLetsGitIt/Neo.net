@@ -1,0 +1,694 @@
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Neo.Core.Abstractions;
+using Neo.Core.Localization;
+using Neo.Core.Results;
+using Neo.Identity.Contracts;
+using Neo.Infrastructure.Notifications;
+using Neo.Web.Security;
+
+namespace Neo.Identity;
+
+/// <summary>회원 유스케이스. 화면(Blazor/MVC)과 API 가 함께 사용한다. 메시지는 요청 언어로 만들어진다.</summary>
+public interface IAccountService
+{
+    // ── 가입 / 로그인 ─────────────────────────────
+    Task<Result<UserDto>> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 쿠키 로그인 (응답이 시작되기 전에 호출해야 한다: MVC/정적 SSR/엔드포인트).
+    /// 2단계 인증 계정이면 실패(코드 <see cref="AccountErrors.TwoFactorRequiredCode"/>)를 돌려주고, 화면은 2단계 코드 입력으로 넘어간다.
+    /// </summary>
+    Task<Result> SignInAsync(LoginRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>쿠키 로그인 2단계: 인증 앱 코드.</summary>
+    Task<Result> TwoFactorSignInAsync(TwoFactorCodeRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>쿠키 로그인 2단계: 복구 코드 (인증 앱을 잃어버렸을 때).</summary>
+    Task<Result> RecoveryCodeSignInAsync(string recoveryCode, CancellationToken cancellationToken = default);
+
+    Task SignOutAsync();
+
+    /// <summary>API/앱용 JWT 액세스 토큰 발급. 2단계 인증 계정은 TwoFactorCode 또는 RecoveryCode 가 필요하다.</summary>
+    Task<Result<TokenResponse>> IssueTokenAsync(LoginRequest request, CancellationToken cancellationToken = default);
+
+    Task<Result<UserDto>> GetUserAsync(string userId, CancellationToken cancellationToken = default);
+
+    // ── 이메일 인증 / 비밀번호 ─────────────────────
+    Task<Result> ConfirmEmailAsync(ConfirmEmailRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>인증 메일 재발송. 계정 존재 여부를 알리지 않기 위해 항상 성공을 반환한다.</summary>
+    Task<Result> ResendConfirmationAsync(EmailRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>비밀번호 재설정 메일 발송. 계정 존재 여부를 알리지 않기 위해 항상 성공을 반환한다.</summary>
+    Task<Result> ForgotPasswordAsync(EmailRequest request, CancellationToken cancellationToken = default);
+
+    Task<Result> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default);
+
+    /// <param name="refreshCookie">쿠키 로그인 중이면 true — 보안 스탬프가 바뀌므로 쿠키를 다시 발급한다.</param>
+    Task<Result> ChangePasswordAsync(string userId, ChangePasswordRequest request, bool refreshCookie, CancellationToken cancellationToken = default);
+
+    // ── 2단계 인증 (TOTP 인증 앱) ─────────────────
+    Task<Result<TwoFactorStatusDto>> GetTwoFactorStatusAsync(string userId, CancellationToken cancellationToken = default);
+
+    /// <summary>인증 앱 등록 정보(키, otpauth 주소). 아직 켜지 않은 상태에서 호출한다.</summary>
+    Task<Result<TwoFactorSetupDto>> GetAuthenticatorSetupAsync(string userId, CancellationToken cancellationToken = default);
+
+    /// <summary>인증 앱 코드를 확인하고 2단계 인증을 켠다. 복구 코드 10개를 돌려준다 (이때만 볼 수 있음).</summary>
+    Task<Result<RecoveryCodesDto>> EnableTwoFactorAsync(string userId, string code, bool refreshCookie, CancellationToken cancellationToken = default);
+
+    /// <summary>2단계 인증을 끄고 인증 앱 키를 폐기한다.</summary>
+    Task<Result> DisableTwoFactorAsync(string userId, bool refreshCookie, CancellationToken cancellationToken = default);
+
+    Task<Result<RecoveryCodesDto>> RegenerateRecoveryCodesAsync(string userId, CancellationToken cancellationToken = default);
+
+    // ── 소셜 로그인 ───────────────────────────────
+    Task<IReadOnlyList<ExternalProviderDto>> GetExternalProvidersAsync();
+
+    /// <summary>외부 로그인 요청(Challenge) 속성. userId 를 주면 "계정 연결" 용도.</summary>
+    AuthenticationProperties CreateExternalLoginProperties(string provider, string redirectUrl, string? userId = null);
+
+    /// <summary>외부 로그인 콜백(화면): 연결된 계정이면 쿠키 로그인, 처음이면 가입 후 로그인.</summary>
+    Task<Result> SignInWithExternalLoginAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>외부 로그인 콜백(앱): 쿠키 대신 JWT 를 발급한다.</summary>
+    Task<Result<TokenResponse>> IssueTokenForExternalLoginAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>로그인한 계정에 외부 로그인을 연결한다 (연결 콜백에서 호출).</summary>
+    Task<Result> LinkExternalLoginAsync(string userId, CancellationToken cancellationToken = default);
+
+    Task<Result> UnlinkExternalLoginAsync(string userId, string provider, CancellationToken cancellationToken = default);
+
+    Task<Result<AccountLoginsDto>> GetLoginsAsync(string userId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>회원 오류. 요청마다 현재 언어로 만든다 (정적 필드에 캐시하면 첫 요청의 언어로 고정되므로).</summary>
+public static class AccountErrors
+{
+    public const string TwoFactorRequiredCode = "account.two_factor_required";
+    public const string EmailNotConfirmedCode = "account.email_not_confirmed";
+
+    public static Error InvalidCredentials() => Error.Unauthorized(NeoText.Get("account.invalid_credentials"));
+    public static Error EmailNotConfirmed() => new(EmailNotConfirmedCode, NeoText.Get("account.email_not_confirmed"), ErrorType.Forbidden);
+    public static Error LockedOut() => new("account.locked_out", NeoText.Get("account.locked_out"), ErrorType.Forbidden);
+    public static Error InvalidLink() => Error.Validation(NeoText.Get("account.invalid_link"));
+    public static Error NotFound() => Error.NotFound("account.not_found", NeoText.Get("account.not_found"));
+    public static Error TwoFactorRequired() => new(TwoFactorRequiredCode, NeoText.Get("account.two_factor_required"), ErrorType.Unauthorized);
+    public static Error TwoFactorInvalid() => Error.Validation(NeoText.Get("account.two_factor_invalid"), new Dictionary<string, string[]> { ["Code"] = new[] { NeoText.Get("account.two_factor_invalid") } });
+    public static Error ExternalInfoMissing() => Error.Unauthorized(NeoText.Get("account.external_info_missing"));
+}
+
+public sealed class AccountService<TUser> : IAccountService where TUser : NeoUser, new()
+{
+    private const int RecoveryCodeCount = 10;
+
+    private readonly UserManager<TUser> _users;
+    private readonly SignInManager<TUser> _signIn;
+    private readonly IClock _clock;
+    private readonly IServiceProvider _services;
+    private readonly NeoIdentityOptions _options;
+    private readonly ILogger<AccountService<TUser>> _logger;
+
+    public AccountService(
+        UserManager<TUser> users,
+        SignInManager<TUser> signIn,
+        IClock clock,
+        IServiceProvider services,
+        NeoIdentityOptions options,
+        ILogger<AccountService<TUser>> logger)
+    {
+        _users = users;
+        _signIn = signIn;
+        _clock = clock;
+        _services = services;
+        _options = options;
+        _logger = logger;
+    }
+
+    // ─────────────────────────────────────────────── 가입 / 로그인
+
+    public async Task<Result<UserDto>> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
+        {
+            return Result.Failure<UserDto>(Error.Validation(NeoText.Get("neo.error.validation"), new Dictionary<string, string[]>
+            {
+                [string.IsNullOrWhiteSpace(request.Email) ? nameof(request.Email) : nameof(request.Password)] = new[] { NeoText.Get("account.required") },
+            }));
+        }
+
+        var email = request.Email.Trim();
+        var user = new TUser
+        {
+            UserName = email,
+            Email = email,
+            DisplayName = string.IsNullOrWhiteSpace(request.DisplayName) ? null : request.DisplayName.Trim(),
+            CreatedAtUtc = _clock.UtcNow,
+        };
+
+        var created = await _users.CreateAsync(user, request.Password).ConfigureAwait(false);
+        if (!created.Succeeded) return Result.Failure<UserDto>(ToError(created));
+
+        _logger.LogInformation("회원 가입: {UserId}", user.Id);
+        await NotifyCreatedAsync(user, cancellationToken).ConfigureAwait(false);
+        if (_options.SendConfirmationEmail)
+            await SendConfirmationAsync(user, cancellationToken).ConfigureAwait(false);
+
+        return Result.Success(await ToDtoAsync(user).ConfigureAwait(false));
+    }
+
+    public async Task<Result> SignInAsync(LoginRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await FindByEmailAsync(request.Email).ConfigureAwait(false);
+        if (user is null) return Result.Failure(AccountErrors.InvalidCredentials());
+
+        var result = await _signIn.PasswordSignInAsync(user, request.Password, request.RememberMe, lockoutOnFailure: true).ConfigureAwait(false);
+        var error = ToError(result);
+        if (error is not null) return Result.Failure(error);
+
+        await TouchLastLoginAsync(user).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    public async Task<Result> TwoFactorSignInAsync(TwoFactorCodeRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await _signIn.GetTwoFactorAuthenticationUserAsync().ConfigureAwait(false);
+        if (user is null) return Result.Failure(AccountErrors.InvalidCredentials()); // 1단계(비밀번호)를 거치지 않음/만료
+
+        var result = await _signIn.TwoFactorAuthenticatorSignInAsync(NormalizeCode(request.Code), request.RememberMe, request.RememberMachine).ConfigureAwait(false);
+        if (result.IsLockedOut) return Result.Failure(AccountErrors.LockedOut());
+        if (!result.Succeeded) return Result.Failure(AccountErrors.TwoFactorInvalid());
+
+        await TouchLastLoginAsync(user).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    public async Task<Result> RecoveryCodeSignInAsync(string recoveryCode, CancellationToken cancellationToken = default)
+    {
+        var user = await _signIn.GetTwoFactorAuthenticationUserAsync().ConfigureAwait(false);
+        if (user is null) return Result.Failure(AccountErrors.InvalidCredentials());
+
+        var result = await _signIn.TwoFactorRecoveryCodeSignInAsync(NormalizeRecoveryCode(recoveryCode)).ConfigureAwait(false);
+        if (result.IsLockedOut) return Result.Failure(AccountErrors.LockedOut());
+        if (!result.Succeeded) return Result.Failure(AccountErrors.TwoFactorInvalid());
+
+        _logger.LogWarning("복구 코드로 로그인: {UserId}", user.Id);
+        await TouchLastLoginAsync(user).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    public Task SignOutAsync() => _signIn.SignOutAsync();
+
+    public async Task<Result<TokenResponse>> IssueTokenAsync(LoginRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await FindByEmailAsync(request.Email).ConfigureAwait(false);
+        if (user is null) return Result.Failure<TokenResponse>(AccountErrors.InvalidCredentials());
+
+        // CheckPasswordSignInAsync 는 2단계 인증을 검사하지 않으므로 아래에서 직접 확인한다.
+        var check = await _signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true).ConfigureAwait(false);
+        var error = ToError(check);
+        if (error is not null) return Result.Failure<TokenResponse>(error);
+
+        if (await _users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
+        {
+            var verified = await VerifySecondFactorAsync(user, request.TwoFactorCode, request.RecoveryCode).ConfigureAwait(false);
+            if (verified.IsFailure) return Result.Failure<TokenResponse>(verified.Error);
+        }
+
+        return await IssueAsync(user).ConfigureAwait(false);
+    }
+
+    public async Task<Result<UserDto>> GetUserAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        return user is null
+            ? Result.Failure<UserDto>(AccountErrors.NotFound())
+            : Result.Success(await ToDtoAsync(user).ConfigureAwait(false));
+    }
+
+    // ─────────────────────────────────────────────── 이메일 인증 / 비밀번호
+
+    public async Task<Result> ConfirmEmailAsync(ConfirmEmailRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = string.IsNullOrWhiteSpace(request.UserId) ? null : await _users.FindByIdAsync(request.UserId).ConfigureAwait(false);
+        var code = DecodeCode(request.Code);
+        if (user is null || code is null) return Result.Failure(AccountErrors.InvalidLink());
+        if (user.EmailConfirmed) return Result.Success();
+
+        var result = await _users.ConfirmEmailAsync(user, code).ConfigureAwait(false);
+        if (!result.Succeeded) return Result.Failure(AccountErrors.InvalidLink());
+
+        _logger.LogInformation("이메일 인증 완료: {UserId}", user.Id);
+        return Result.Success();
+    }
+
+    public async Task<Result> ResendConfirmationAsync(EmailRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await FindByEmailAsync(request.Email).ConfigureAwait(false);
+        if (user is { EmailConfirmed: false })
+            await SendConfirmationAsync(user, cancellationToken).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    public async Task<Result> ForgotPasswordAsync(EmailRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await FindByEmailAsync(request.Email).ConfigureAwait(false);
+        if (user is null || (_options.RequireConfirmedEmail && !user.EmailConfirmed))
+            return Result.Success(); // 존재 여부를 노출하지 않는다
+
+        var code = EncodeCode(await _users.GeneratePasswordResetTokenAsync(user).ConfigureAwait(false));
+        var link = _services.GetRequiredService<AccountLinkBuilder>().ResetPassword(user.Email!, code);
+        await SendAsync(_services.GetRequiredService<IAccountEmailTemplates>().ResetPassword(user.Email!, user.DisplayName, link), cancellationToken).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    public async Task<Result> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await FindByEmailAsync(request.Email).ConfigureAwait(false);
+        var code = DecodeCode(request.Code);
+        if (user is null || code is null) return Result.Failure(AccountErrors.InvalidLink());
+
+        var result = await _users.ResetPasswordAsync(user, code, request.NewPassword).ConfigureAwait(false);
+        if (result.Succeeded)
+        {
+            // 메일을 받았다는 것은 주소의 주인이라는 뜻이므로 잠금도 함께 푼다.
+            await _users.SetLockoutEndDateAsync(user, null).ConfigureAwait(false);
+            return Result.Success();
+        }
+
+        return result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.InvalidToken))
+            ? Result.Failure(AccountErrors.InvalidLink())
+            : Result.Failure(ToError(result, passwordField: nameof(ResetPasswordRequest.NewPassword)));
+    }
+
+    public async Task<Result> ChangePasswordAsync(string userId, ChangePasswordRequest request, bool refreshCookie, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        if (user is null) return Result.Failure(AccountErrors.NotFound());
+
+        var hasPassword = await _users.HasPasswordAsync(user).ConfigureAwait(false);
+        var result = hasPassword
+            ? await _users.ChangePasswordAsync(user, request.CurrentPassword ?? string.Empty, request.NewPassword).ConfigureAwait(false)
+            : await _users.AddPasswordAsync(user, request.NewPassword).ConfigureAwait(false);
+
+        if (!result.Succeeded)
+        {
+            var wrong = NeoText.Get("account.current_password_wrong");
+            return result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.PasswordMismatch))
+                ? Result.Failure(Error.Validation(wrong, new Dictionary<string, string[]> { [nameof(ChangePasswordRequest.CurrentPassword)] = new[] { wrong } }))
+                : Result.Failure(ToError(result, passwordField: nameof(ChangePasswordRequest.NewPassword)));
+        }
+
+        if (refreshCookie) await _signIn.RefreshSignInAsync(user).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    // ─────────────────────────────────────────────── 2단계 인증
+
+    public async Task<Result<TwoFactorStatusDto>> GetTwoFactorStatusAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        if (user is null) return Result.Failure<TwoFactorStatusDto>(AccountErrors.NotFound());
+
+        return Result.Success(new TwoFactorStatusDto(
+            await _users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false),
+            await _users.GetAuthenticatorKeyAsync(user).ConfigureAwait(false) is not null,
+            await _users.CountRecoveryCodesAsync(user).ConfigureAwait(false)));
+    }
+
+    public async Task<Result<TwoFactorSetupDto>> GetAuthenticatorSetupAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        if (user is null) return Result.Failure<TwoFactorSetupDto>(AccountErrors.NotFound());
+
+        var key = await _users.GetAuthenticatorKeyAsync(user).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(key))
+        {
+            await _users.ResetAuthenticatorKeyAsync(user).ConfigureAwait(false);
+            key = await _users.GetAuthenticatorKeyAsync(user).ConfigureAwait(false);
+        }
+
+        var issuer = Uri.EscapeDataString(_options.ServiceName);
+        var account = Uri.EscapeDataString(user.Email ?? user.UserName ?? user.Id);
+        var uri = $"otpauth://totp/{issuer}:{account}?secret={key}&issuer={issuer}&digits=6";
+        return Result.Success(new TwoFactorSetupDto(FormatKey(key!), uri));
+    }
+
+    public async Task<Result<RecoveryCodesDto>> EnableTwoFactorAsync(string userId, string code, bool refreshCookie, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        if (user is null) return Result.Failure<RecoveryCodesDto>(AccountErrors.NotFound());
+
+        var valid = await _users.VerifyTwoFactorTokenAsync(user, _users.Options.Tokens.AuthenticatorTokenProvider, NormalizeCode(code)).ConfigureAwait(false);
+        if (!valid) return Result.Failure<RecoveryCodesDto>(AccountErrors.TwoFactorInvalid());
+
+        await _users.SetTwoFactorEnabledAsync(user, true).ConfigureAwait(false);
+        var codes = await _users.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount).ConfigureAwait(false);
+        if (refreshCookie) await _signIn.RefreshSignInAsync(user).ConfigureAwait(false);
+
+        _logger.LogInformation("2단계 인증 활성화: {UserId}", user.Id);
+        return Result.Success(new RecoveryCodesDto(codes?.ToList() ?? new List<string>()));
+    }
+
+    public async Task<Result> DisableTwoFactorAsync(string userId, bool refreshCookie, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        if (user is null) return Result.Failure(AccountErrors.NotFound());
+
+        await _users.SetTwoFactorEnabledAsync(user, false).ConfigureAwait(false);
+        await _users.ResetAuthenticatorKeyAsync(user).ConfigureAwait(false);
+        if (refreshCookie) await _signIn.RefreshSignInAsync(user).ConfigureAwait(false);
+
+        _logger.LogWarning("2단계 인증 해제: {UserId}", user.Id);
+        return Result.Success();
+    }
+
+    public async Task<Result<RecoveryCodesDto>> RegenerateRecoveryCodesAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        if (user is null) return Result.Failure<RecoveryCodesDto>(AccountErrors.NotFound());
+        if (!await _users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
+            return Result.Failure<RecoveryCodesDto>(Error.Validation(NeoText.Get("account.two_factor_not_enabled")));
+
+        var codes = await _users.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount).ConfigureAwait(false);
+        return Result.Success(new RecoveryCodesDto(codes?.ToList() ?? new List<string>()));
+    }
+
+    // ─────────────────────────────────────────────── 소셜 로그인
+
+    public async Task<IReadOnlyList<ExternalProviderDto>> GetExternalProvidersAsync()
+        => (await _signIn.GetExternalAuthenticationSchemesAsync().ConfigureAwait(false))
+            .Select(s => new ExternalProviderDto(s.Name, s.DisplayName ?? s.Name))
+            .ToList();
+
+    public AuthenticationProperties CreateExternalLoginProperties(string provider, string redirectUrl, string? userId = null)
+        => _signIn.ConfigureExternalAuthenticationProperties(provider, redirectUrl, userId);
+
+    public async Task<Result> SignInWithExternalLoginAsync(CancellationToken cancellationToken = default)
+    {
+        var info = await _signIn.GetExternalLoginInfoAsync().ConfigureAwait(false);
+        if (info is null) return Result.Failure(AccountErrors.ExternalInfoMissing());
+
+        try
+        {
+            // bypassTwoFactor: false — 2단계 인증 계정은 외부 로그인 후에도 코드를 입력해야 한다.
+            var signedIn = await _signIn.ExternalLoginSignInAsync(info.LoginProvider, info.ProviderKey, isPersistent: false, bypassTwoFactor: false).ConfigureAwait(false);
+            if (signedIn.Succeeded)
+            {
+                var existing = await _users.FindByLoginAsync(info.LoginProvider, info.ProviderKey).ConfigureAwait(false);
+                if (existing is not null) await TouchLastLoginAsync(existing).ConfigureAwait(false);
+                return Result.Success();
+            }
+
+            var error = ToError(signedIn, ignoreFailure: true);
+            if (error is not null) return Result.Failure(error);
+
+            var created = await CreateExternalUserAsync(info, cancellationToken).ConfigureAwait(false);
+            if (created.IsFailure) return Result.Failure(created.Error);
+
+            if (_options.RequireConfirmedEmail && !created.Value.EmailConfirmed)
+                return Result.Failure(AccountErrors.EmailNotConfirmed());
+
+            await _signIn.SignInAsync(created.Value, isPersistent: false, info.LoginProvider).ConfigureAwait(false);
+            return Result.Success();
+        }
+        finally
+        {
+            await _signIn.Context.SignOutAsync(IdentityConstants.ExternalScheme).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<Result<TokenResponse>> IssueTokenForExternalLoginAsync(CancellationToken cancellationToken = default)
+    {
+        var info = await _signIn.GetExternalLoginInfoAsync().ConfigureAwait(false);
+        if (info is null) return Result.Failure<TokenResponse>(AccountErrors.ExternalInfoMissing());
+
+        try
+        {
+            var user = await _users.FindByLoginAsync(info.LoginProvider, info.ProviderKey).ConfigureAwait(false);
+            if (user is null)
+            {
+                var created = await CreateExternalUserAsync(info, cancellationToken).ConfigureAwait(false);
+                if (created.IsFailure) return Result.Failure<TokenResponse>(created.Error);
+                user = created.Value;
+            }
+
+            if (await _users.IsLockedOutAsync(user).ConfigureAwait(false)) return Result.Failure<TokenResponse>(AccountErrors.LockedOut());
+            if (_options.RequireConfirmedEmail && !user.EmailConfirmed) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
+
+            // 브라우저 왕복 중에는 2단계 코드를 받을 수 없으므로 앱의 이메일 + 코드 로그인으로 안내한다.
+            if (await _users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
+                return Result.Failure<TokenResponse>(new Error("account.two_factor_external_unsupported", NeoText.Get("account.two_factor_external_unsupported"), ErrorType.Forbidden));
+
+            return await IssueAsync(user).ConfigureAwait(false);
+        }
+        finally
+        {
+            await _signIn.Context.SignOutAsync(IdentityConstants.ExternalScheme).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<Result> LinkExternalLoginAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        if (user is null) return Result.Failure(AccountErrors.NotFound());
+
+        try
+        {
+            var info = await _signIn.GetExternalLoginInfoAsync(user.Id).ConfigureAwait(false);
+            if (info is null) return Result.Failure(AccountErrors.ExternalInfoMissing());
+
+            var result = await _users.AddLoginAsync(user, info).ConfigureAwait(false);
+            if (!result.Succeeded)
+                return Result.Failure(Error.Conflict("account.login_already_linked", NeoText.Get("account.login_already_linked", info.ProviderDisplayName ?? info.LoginProvider)));
+
+            return Result.Success();
+        }
+        finally
+        {
+            await _signIn.Context.SignOutAsync(IdentityConstants.ExternalScheme).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<Result> UnlinkExternalLoginAsync(string userId, string provider, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        if (user is null) return Result.Failure(AccountErrors.NotFound());
+
+        var logins = await _users.GetLoginsAsync(user).ConfigureAwait(false);
+        var login = logins.FirstOrDefault(l => l.LoginProvider == provider);
+        if (login is null) return Result.Success();
+
+        // 마지막 로그인 수단은 끊지 않는다 (비밀번호도 없으면 다시 들어올 방법이 없음).
+        if (logins.Count == 1 && !await _users.HasPasswordAsync(user).ConfigureAwait(false))
+            return Result.Failure(Error.Validation(NeoText.Get("account.last_login_method")));
+
+        var result = await _users.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey).ConfigureAwait(false);
+        if (!result.Succeeded) return Result.Failure(ToError(result));
+
+        await _signIn.RefreshSignInAsync(user).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    public async Task<Result<AccountLoginsDto>> GetLoginsAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        if (user is null) return Result.Failure<AccountLoginsDto>(AccountErrors.NotFound());
+
+        var providers = await GetExternalProvidersAsync().ConfigureAwait(false);
+        var linked = (await _users.GetLoginsAsync(user).ConfigureAwait(false)).Select(l => l.LoginProvider).ToHashSet();
+
+        return Result.Success(new AccountLoginsDto(
+            await _users.HasPasswordAsync(user).ConfigureAwait(false),
+            providers.Where(p => linked.Contains(p.Name)).ToList(),
+            providers.Where(p => !linked.Contains(p.Name)).ToList()));
+    }
+
+    // ─────────────────────────────────────────────── 내부
+
+    /// <summary>
+    /// 처음 들어온 외부 계정으로 가입한다. 같은 이메일의 기존 계정에는 자동으로 연결하지 않는다
+    /// (외부 계정의 이메일이 검증되지 않았을 수 있어 계정 탈취 위험).
+    /// </summary>
+    private async Task<Result<TUser>> CreateExternalUserAsync(ExternalLoginInfo info, CancellationToken cancellationToken)
+    {
+        var providerName = info.ProviderDisplayName ?? info.LoginProvider;
+        var email = info.Principal.FindFirstValue(ClaimTypes.Email);
+        if (string.IsNullOrWhiteSpace(email))
+            return Result.Failure<TUser>(Error.Validation(NeoText.Get("account.external_email_required", providerName)));
+
+        if (await _users.FindByEmailAsync(email).ConfigureAwait(false) is not null)
+            return Result.Failure<TUser>(Error.Conflict("account.external_email_exists", NeoText.Get("account.external_email_exists", email, providerName)));
+
+        var user = new TUser
+        {
+            UserName = email,
+            Email = email,
+            EmailConfirmed = _options.TrustedExternalEmailProviders.Contains(info.LoginProvider, StringComparer.OrdinalIgnoreCase),
+            DisplayName = info.Principal.FindFirstValue(ClaimTypes.Name),
+            CreatedAtUtc = _clock.UtcNow,
+            LastLoginAtUtc = _clock.UtcNow,
+        };
+
+        var created = await _users.CreateAsync(user).ConfigureAwait(false);
+        if (created.Succeeded) created = await _users.AddLoginAsync(user, info).ConfigureAwait(false);
+        if (!created.Succeeded) return Result.Failure<TUser>(ToError(created));
+
+        _logger.LogInformation("외부 로그인 가입: {UserId} ({Provider})", user.Id, info.LoginProvider);
+        await NotifyCreatedAsync(user, cancellationToken).ConfigureAwait(false);
+        if (!user.EmailConfirmed && _options.SendConfirmationEmail)
+            await SendConfirmationAsync(user, cancellationToken).ConfigureAwait(false);
+
+        return Result.Success(user);
+    }
+
+    private async Task<Result> VerifySecondFactorAsync(TUser user, string? code, string? recoveryCode)
+    {
+        if (string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(recoveryCode))
+            return Result.Failure(AccountErrors.TwoFactorRequired());
+
+        var ok = !string.IsNullOrWhiteSpace(code)
+            ? await _users.VerifyTwoFactorTokenAsync(user, _users.Options.Tokens.AuthenticatorTokenProvider, NormalizeCode(code)).ConfigureAwait(false)
+            : (await _users.RedeemTwoFactorRecoveryCodeAsync(user, NormalizeRecoveryCode(recoveryCode!)).ConfigureAwait(false)).Succeeded;
+
+        if (ok)
+        {
+            await _users.ResetAccessFailedCountAsync(user).ConfigureAwait(false);
+            return Result.Success();
+        }
+
+        // 틀린 코드도 실패 횟수에 넣어 무차별 대입을 잠금으로 막는다.
+        await _users.AccessFailedAsync(user).ConfigureAwait(false);
+        return Result.Failure(await _users.IsLockedOutAsync(user).ConfigureAwait(false) ? AccountErrors.LockedOut() : AccountErrors.TwoFactorInvalid());
+    }
+
+    private async Task<Result<TokenResponse>> IssueAsync(TUser user)
+    {
+        var tokens = _services.GetService<IJwtTokenService>();
+        if (tokens is null)
+            return Result.Failure<TokenResponse>(Error.Failure("account.jwt_disabled", NeoText.Get("account.jwt_disabled")));
+
+        await TouchLastLoginAsync(user).ConfigureAwait(false);
+        var dto = await ToDtoAsync(user).ConfigureAwait(false);
+        var claims = dto.DisplayName is null ? null : new[] { new Claim("display_name", dto.DisplayName) };
+        var token = tokens.CreateToken(user.Id, user.Email, dto.Roles, claims);
+        return Result.Success(new TokenResponse(token.Token, token.ExpiresAtUtc, dto));
+    }
+
+    private async Task SendConfirmationAsync(TUser user, CancellationToken cancellationToken)
+    {
+        var code = EncodeCode(await _users.GenerateEmailConfirmationTokenAsync(user).ConfigureAwait(false));
+        var link = _services.GetRequiredService<AccountLinkBuilder>().ConfirmEmail(user.Id, code);
+        await SendAsync(_services.GetRequiredService<IAccountEmailTemplates>().ConfirmEmail(user.Email!, user.DisplayName, link), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>메일 발송 실패가 가입/요청 자체를 실패시키지 않게 한다 (재발송 가능).</summary>
+    private async Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _services.GetRequiredService<IEmailSender>().SendAsync(message, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "회원 메일 발송 실패: {Subject}", message.Subject);
+        }
+    }
+
+    private Task<TUser?> FindByEmailAsync(string? email)
+        => string.IsNullOrWhiteSpace(email) ? Task.FromResult<TUser?>(null) : _users.FindByEmailAsync(email.Trim());
+
+    private async Task TouchLastLoginAsync(TUser user)
+    {
+        user.LastLoginAtUtc = _clock.UtcNow;
+        await _users.UpdateAsync(user).ConfigureAwait(false);
+    }
+
+    private async Task<UserDto> ToDtoAsync(TUser user)
+    {
+        var roles = await _users.GetRolesAsync(user).ConfigureAwait(false);
+        return new UserDto(user.Id, user.Email ?? string.Empty, user.DisplayName, roles.ToList(), user.EmailConfirmed);
+    }
+
+    private static Error? ToError(SignInResult result, bool ignoreFailure = false)
+    {
+        if (result.Succeeded) return null;
+        if (result.RequiresTwoFactor) return AccountErrors.TwoFactorRequired();
+        if (result.IsLockedOut) return AccountErrors.LockedOut();
+        if (result.IsNotAllowed) return AccountErrors.EmailNotConfirmed();
+        return ignoreFailure ? null : AccountErrors.InvalidCredentials();
+    }
+
+    /// <summary>"123 456" / "abcd-efgh" 처럼 사람이 입력한 코드에서 공백·하이픈을 없앤다.</summary>
+    private static string NormalizeCode(string code) => code.Replace(" ", string.Empty).Replace("-", string.Empty);
+
+    /// <summary>복구 코드는 Identity 가 "XXXXX-XXXXX" 형태 그대로 저장하므로 하이픈은 남기고 공백만 없앤다.</summary>
+    private static string NormalizeRecoveryCode(string code) => code.Trim().Replace(" ", string.Empty);
+
+    /// <summary>인증 앱에 손으로 입력하기 쉽게 4자씩 끊는다.</summary>
+    private static string FormatKey(string key)
+        => string.Join(' ', Enumerable.Range(0, (key.Length + 3) / 4).Select(i => key.Substring(i * 4, Math.Min(4, key.Length - i * 4)))).ToLowerInvariant();
+
+    /// <summary>메일 링크에 넣기 위해 토큰을 Base64Url 로 감싼다.</summary>
+    private static string EncodeCode(string token) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+
+    private static string? DecodeCode(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return null;
+        try
+        {
+            return Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(code));
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>IdentityResult 오류를 필드별 검증 오류로 변환한다 (폼에 그대로 표시).</summary>
+    /// <summary>
+    /// 가입 훅 (<see cref="INeoUserCreatedHandler"/>) 을 부른다 — 새 회원의 소유자 범위(<see cref="IOwnerScope.As"/>) 안에서.
+    /// 훅이 실패해도 가입은 그대로 성공하고 오류는 로그에 남긴다 (회원 행은 이미 만들어졌다).
+    /// </summary>
+    private async Task NotifyCreatedAsync(TUser user, CancellationToken cancellationToken)
+    {
+        var handlers = _services.GetServices<INeoUserCreatedHandler>().ToList();
+        if (handlers.Count == 0) return;
+
+        using var scope = _services.GetService<IOwnerScope>()?.As(user.Id);
+        var created = new NeoUserCreated(user.Id, user.Email, user.DisplayName);
+        foreach (var handler in handlers)
+        {
+            try
+            {
+                await handler.OnUserCreatedAsync(created, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "가입 훅 {Handler} 실패: {UserId}", handler.GetType().Name, user.Id);
+            }
+        }
+    }
+
+    private static Error ToError(IdentityResult result, string passwordField = nameof(RegisterRequest.Password))
+    {
+        var details = result.Errors
+            .GroupBy(e => e.Code switch
+            {
+                var c when c.StartsWith("Password", StringComparison.Ordinal) => passwordField,
+                var c when c.Contains("Email", StringComparison.Ordinal) || c.Contains("UserName", StringComparison.Ordinal) => nameof(RegisterRequest.Email),
+                _ => string.Empty,
+            })
+            .ToDictionary(g => g.Key, g => g.Select(e => e.Description).ToArray());
+
+        var duplicate = result.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName");
+        return duplicate
+            ? new Error("account.duplicate", details.Values.First()[0], ErrorType.Conflict) { Details = details }
+            : Error.Validation(NeoText.Get("neo.error.validation"), details);
+    }
+}

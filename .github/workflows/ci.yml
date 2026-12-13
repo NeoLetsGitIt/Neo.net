@@ -1,0 +1,288 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  # ── 1) 빌드 + 단위/통합(인메모리) 테스트 ─────────────────────────────
+  build-test:
+    name: Build & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore Neo.net.Server.slnf
+
+      - name: Build (warnings as errors)
+        run: dotnet build Neo.net.Server.slnf -c Release --no-restore -p:TreatWarningsAsErrors=true
+
+      - name: Vulnerable packages
+        run: |
+          dotnet list Neo.net.Server.slnf package --vulnerable --include-transitive | tee vulnerable.txt
+          if grep -q "has the following vulnerable packages" vulnerable.txt; then
+            echo "::error::취약한 NuGet 패키지가 있습니다."
+            exit 1
+          fi
+
+      - name: Test
+        # 마이그레이션 누락(MigrationTests), 화면·회원·API 통합 테스트 포함. 실제 서버 테스트는 integration 작업에서 실행.
+        run: dotnet test Neo.net.Server.slnf -c Release --no-build --logger trx --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/*.trx
+
+  # ── 1-1) TS 클라이언트 (clients/: React 웹, Expo 앱, 생성된 API SDK) ──────────
+  #     API 계약(clients/openapi/*.json)이 서버와 같은지는 build-test 의 Openapi_contract 테스트가 확인한다.
+  clients:
+    name: TS clients
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/package-lock.json
+
+      - run: npm ci
+
+      - name: Generated SDK is up to date
+        # 계약(openapi/*.json)에서 다시 만든 코드가 커밋된 코드와 같아야 한다
+        run: |
+          npm run generate
+          git diff --exit-code -- packages/*/src/generated || { echo "::error::npm run generate 결과를 커밋하세요."; exit 1; }
+
+      - name: Lint (Biome)
+        run: npm run lint
+
+      - name: Typecheck · test · build
+        run: npx turbo run typecheck test build
+
+      - name: Expo bundle (web)
+        run: npx expo export --platform web --output-dir dist
+        working-directory: clients/apps/heroes-mobile
+
+  # ── 1-2) 서비스 템플릿 (dotnet new neo-service) 이 그대로 빌드·테스트되는지 ──────
+  template:
+    name: Service template
+    runs-on: ubuntu-latest
+    needs: build-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/package-lock.json
+
+      - name: Generate services (react+expo, blazor, api only, react without sample)
+        shell: pwsh
+        run: |
+          ./scripts/new-service.ps1 -Name Smoke -Web react -Mobile expo -HttpPort 5291 -HttpsPort 7291
+          ./scripts/new-service.ps1 -Name Smokeblazor -Web blazor -HttpPort 5292 -HttpsPort 7292 -SkipMigrations
+          ./scripts/new-service.ps1 -Name Smokeapi -Web none -HttpPort 5293 -HttpsPort 7293 -SkipMigrations
+          ./scripts/new-service.ps1 -Name Smokeempty -Web react -HttpPort 5294 -HttpsPort 7294 -SkipMigrations -NoSample
+
+      - name: Build & test generated services
+        run: |
+          dotnet build Neo.net.Server.slnf -c Release -p:TreatWarningsAsErrors=true
+          for t in Smoke Smokeblazor Smokeapi Smokeempty; do dotnet test "tests/Services/Neo.$t.Tests" -c Release --no-build; done
+
+      - name: Generated TS clients
+        working-directory: clients
+        run: |
+          npm run lint
+          npx turbo run typecheck build --filter=@neo/smoke-web --filter=@neo/smoke-mobile --filter=@neo/smoke-api --filter=@neo/smokeempty-web --filter=@neo/smokeempty-api
+
+  # ── 1-3) 배포본 (NuGet·npm·템플릿) 으로 다른 저장소를 만들어 빌드·테스트 — 올리지는 않는다 ──────
+  #       실제 배포는 publish-framework.yml (framework-v* 태그)
+  packages:
+    name: Framework packages
+    runs-on: ubuntu-latest
+    needs: build-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/package-lock.json
+
+      - run: npm ci
+        working-directory: clients
+
+      - name: Pack
+        shell: pwsh
+        run: ./scripts/pack-framework.ps1 -Version 0.0.0-ci.${{ github.run_number }}
+
+      - name: Consumer smoke test (neo-solution + services from the packages)
+        shell: pwsh
+        run: ./scripts/test-consumer.ps1 -Version 0.0.0-ci.${{ github.run_number }}
+
+  # ── 2) 실제 서버 통합 테스트 (SQL Server, MariaDB, Redis, RabbitMQ, MinIO, Azurite, Mailpit) ──
+  integration:
+    name: Integration (real servers)
+    runs-on: ubuntu-latest
+    needs: build-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Start infrastructure
+        run: |
+          cp .env.example .env
+          docker compose up -d --wait sqlserver mariadb postgres mysql redis rabbitmq minio azurite mailpit
+
+      - name: Integration tests
+        run: |
+          source scripts/integration-env.sh
+          # 프레임워크 (테스트 전용 DbContext) + 서비스별 실제 DB 마이그레이션 (Category=Integration)
+          dotnet test tests/Framework/Neo.Integration.Tests -c Release --logger "console;verbosity=normal" --logger "trx;LogFileName=framework.trx" --results-directory TestResults
+          dotnet test tests/Services/Neo.Heroes.Tests -c Release --filter Category=Integration --logger "console;verbosity=normal" --logger "trx;LogFileName=heroes.trx" --results-directory TestResults
+          # 하나라도 건너뛰면(환경 변수 누락) 실패로 본다
+          if grep -q 'outcome="NotExecuted"' TestResults/*.trx; then echo "::error::건너뛴 통합 테스트가 있습니다."; exit 1; fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-results
+          path: TestResults/*.trx
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop
+        if: always()
+        run: docker compose down -v
+
+  # ── 3) 컨테이너 이미지 + 전체 스택 e2e ────────────────────────────────
+  e2e:
+    name: Docker images & e2e
+    runs-on: ubuntu-latest
+    needs: build-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images and start stack
+        run: |
+          cp .env.example .env
+          docker compose up -d --build --wait
+
+      - name: Smoke test
+        run: bash scripts/e2e-smoke.sh
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop
+        if: always()
+        run: docker compose down -v
+
+  # ── 4) MAUI 앱 빌드 (Windows / Android) ──────────────────────────────
+  maui:
+    name: MAUI app
+    runs-on: windows-latest
+    needs: build-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install MAUI workload
+        run: dotnet workload install maui
+
+      - name: Build Windows
+        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Release -f net10.0-windows10.0.19041.0 -p:TreatWarningsAsErrors=true
+
+      - name: Build Android
+        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Release -f net10.0-android -p:TreatWarningsAsErrors=true
+
+  # ── 5) MAUI 앱 빌드 (iOS 시뮬레이터 / Mac Catalyst, 서명 없음) ─────────
+  #    서명·스토어 업로드는 mobile-release.yml
+  maui-apple:
+    name: MAUI app (Apple)
+    runs-on: macos-latest
+    needs: build-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install MAUI workload
+        run: dotnet workload install maui-ios maui-maccatalyst
+
+      - name: Build iOS (simulator)
+        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-ios -p:TreatWarningsAsErrors=true
+
+      - name: Build Mac Catalyst
+        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true
+
+  # ── 6) 쿠버네티스 매니페스트 검증 (kustomize 빌드 + 스키마 검사) ────────
+  k8s-manifests:
+    name: Kubernetes manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+      - name: Install kubeconform
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build and validate overlays
+        run: |
+          # Gateway API 등 CRD 는 datreeio/CRDs-catalog 스키마로 검사한다
+          for overlay in deploy/k8s/overlays/*/; do
+            echo "== $overlay"
+            kubectl kustomize "$overlay" | kubeconform -strict -summary \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          done

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Starter API 계약 (DTO/요청/경로). 서버와 C# 클라이언트가 공유한다 — 의존성 없음</Description>
+  </PropertyGroup>
+
+</Project>

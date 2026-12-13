@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>샘플 서비스 도메인 계층: 엔터티, 값 객체, 도메인 이벤트, 비즈니스 규칙 (외부 기술 의존 없음)</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Framework\Core\Neo.Core\Neo.Core.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Core\Neo.Utilities\Neo.Utilities.csproj" />
+  </ItemGroup>
+
+</Project>

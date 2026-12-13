@@ -1,0 +1,54 @@
+# production: 파드 2~6개 (HPA), 승인 후 배포 (v* 태그 → release.yml → deploy-k8s.yml)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: neo-production
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+# Heroes(Blazor Server)를 여러 파드로 띄우므로 고정 세션이 필요하다 (구현체 지원 확인 — 컴포넌트 주석 참고)
+components:
+  - ../../components/sticky-sessions
+
+configMapGenerator:
+  - name: heroes-config
+    behavior: merge
+    literals:
+      - Neo__Identity__PublicBaseUrl=https://heroes.example.com
+
+patches:
+  # ── 호스트 이름 (실제 도메인으로 바꾼다) ──
+  - target: { kind: Gateway, name: neo }
+    patch: |-
+      - op: replace
+        path: /spec/listeners/1/hostname
+        value: heroes.example.com
+      - op: replace
+        path: /spec/listeners/2/hostname
+        value: sample.example.com
+  - target: { kind: HTTPRoute, name: heroes-web }
+    patch: |-
+      - op: replace
+        path: /spec/hostnames/0
+        value: heroes.example.com
+  - target: { kind: HTTPRoute, name: sample-web }
+    patch: |-
+      - op: replace
+        path: /spec/hostnames/0
+        value: sample.example.com
+  # ── 규모: 최소 2개 (노드 1대 장애·롤링 업데이트 중에도 서비스) ──
+  - target: { kind: HorizontalPodAutoscaler }
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 6
+  # ── 데이터 볼륨 ──
+  - target: { kind: StatefulSet, name: rabbitmq }
+    patch: |-
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 10Gi

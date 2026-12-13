@@ -1,0 +1,30 @@
+@page "/"
+
+<PageTitle>Neo Heroes</PageTitle>
+
+<h1 class="h3">Neo Heroes</h1>
+<p class="text-muted">@T["home.subtitle"]</p>
+
+<div class="row g-3">
+    <div class="col-md-4">
+        <div class="card h-100"><div class="card-body">
+            <h2 class="h6">@T["home.blazor.title"]</h2>
+            <p class="small text-muted">@T["home.blazor.text"]</p>
+            <a href="heroes">@T["home.blazor.link"]</a>
+        </div></div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100"><div class="card-body">
+            <h2 class="h6">@T["home.identity.title"]</h2>
+            <p class="small text-muted">@T["home.identity.text"]</p>
+            <a href="account/register">@T["home.identity.link"]</a>
+        </div></div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100"><div class="card-body">
+            <h2 class="h6">@T["home.api.title"]</h2>
+            <p class="small text-muted">@T["home.api.text"]</p>
+            <a href="swagger">Swagger</a>
+        </div></div>
+    </div>
+</div>

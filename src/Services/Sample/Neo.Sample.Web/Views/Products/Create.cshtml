@@ -1,0 +1,33 @@
+@model CreateProductRequest
+@{
+    ViewData["Title"] = T["products.create"];
+}
+<h1 class="h3 mb-3">@T["products.create"]</h1>
+
+<form asp-action="Create" method="post" class="col-lg-6">
+    <div asp-validation-summary="ModelOnly" class="text-danger mb-2"></div>
+    <div class="mb-3">
+        <label asp-for="Name" class="form-label">@T["product.name"]</label>
+        <input asp-for="Name" class="form-control" />
+        <span asp-validation-for="Name" class="text-danger small"></span>
+    </div>
+    <div class="mb-3">
+        <label asp-for="Description" class="form-label">@T["product.description"]</label>
+        <textarea asp-for="Description" class="form-control" rows="3"></textarea>
+        <span asp-validation-for="Description" class="text-danger small"></span>
+    </div>
+    <div class="row">
+        <div class="col mb-3">
+            <label asp-for="Price" class="form-label">@T["product.price_input"]</label>
+            <input asp-for="Price" class="form-control" />
+            <span asp-validation-for="Price" class="text-danger small"></span>
+        </div>
+        <div class="col mb-3">
+            <label asp-for="Stock" class="form-label">@T["product.stock"]</label>
+            <input asp-for="Stock" class="form-control" />
+            <span asp-validation-for="Stock" class="text-danger small"></span>
+        </div>
+    </div>
+    <button type="submit" class="btn btn-primary">@T["form.submit_create"]</button>
+    <a asp-action="Index" class="btn btn-link">@T["form.cancel"]</a>
+</form>

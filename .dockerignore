@@ -1,0 +1,21 @@
+**/bin/
+**/obj/
+**/App_Data/
+**/logs/
+**/TestResults/
+**/*.user
+**/.vs/
+**/.vscode/
+**/node_modules/
+.git/
+.github/
+.env
+docs/
+tests/
+database/
+Neo.DB.SQLSERVER/
+**/dist/
+**/.turbo/
+**/.expo/
+# 로컬에서 만든 SPA 빌드 결과 — 이미지 안에서 다시 만든다
+src/Services/*/Neo.*.Web/wwwroot/app/

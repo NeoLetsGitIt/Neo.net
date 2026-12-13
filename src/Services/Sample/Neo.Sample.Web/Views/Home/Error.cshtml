@@ -1,0 +1,7 @@
+@model string
+@{
+    ViewData["Title"] = T["error.title"];
+}
+<h1 class="h3 text-danger">@T["error.heading"]</h1>
+<p>@T["error.body"]</p>
+<p><code>@Model</code></p>

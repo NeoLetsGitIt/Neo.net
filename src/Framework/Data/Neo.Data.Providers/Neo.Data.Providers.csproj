@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net DB 공급자 묶음: 설정(Neo:Database:Provider)으로 SQL Server · PostgreSQL · MySQL · MariaDB · SQLite 메모리 DB 를 고르는 AddNeoDatabase</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\Neo.Data.MariaDB\Neo.Data.MariaDB.csproj" />
+    <ProjectReference Include="..\Neo.Data.PostgreSql\Neo.Data.PostgreSql.csproj" />
+    <ProjectReference Include="..\Neo.Data.MySql\Neo.Data.MySql.csproj" />
+    <ProjectReference Include="..\Neo.Data.InMemory\Neo.Data.InMemory.csproj" />
+  </ItemGroup>
+
+</Project>

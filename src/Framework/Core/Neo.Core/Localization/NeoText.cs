@@ -1,0 +1,135 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Reflection;
+using System.Text.Json;
+
+namespace Neo.Core.Localization;
+
+/// <summary>
+/// 다국어 문자열 카탈로그. 사용자에게 보이는 메시지(검증·오류·메일·화면)를 현재 UI 문화권으로 돌려준다.
+/// <list type="bullet">
+/// <item>카탈로그: "키": "문자열" 형식의 JSON (문화권별 파일). 프레임워크 기본 메시지는 Neo.Core 에 내장(ko, en)</item>
+/// <item>조회 순서: 현재 UI 문화권(en-US) → 상위 문화권(en) → 기본 문화권(ko) → 키 자체</item>
+/// <item>인자: string.Format 자리표시자 {0}, {1} …</item>
+/// </list>
+/// DI 없이 어디서나(검증기, 도메인 규칙, ViewModel) 쓸 수 있도록 정적 클래스로 둔다.
+/// 웹에서는 IStringLocalizer 로도 같은 카탈로그를 쓸 수 있다 (Neo.Web).
+/// </summary>
+public static class NeoText
+{
+    private const string EmbeddedPrefix = "Neo.Localization.";
+    private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> Catalogs = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<Assembly, bool> LoadedAssemblies = new();
+
+    static NeoText()
+    {
+        AddEmbedded(typeof(NeoText).Assembly);
+    }
+
+    /// <summary>찾는 문화권에 문자열이 없을 때 쓰는 문화권.</summary>
+    public static string DefaultCulture { get; set; } = "ko";
+
+    /// <summary>카탈로그가 있는 문화권 목록.</summary>
+    public static IReadOnlyCollection<string> Cultures => Catalogs.Keys.ToList();
+
+    /// <summary>현재 UI 문화권의 문자열. 없으면 기본 문화권, 그래도 없으면 키를 그대로 돌려준다.</summary>
+    public static string Get(string key, params object?[] args) => Get(CultureInfo.CurrentUICulture, key, args);
+
+    public static string Get(CultureInfo culture, string key, params object?[] args)
+    {
+        var value = Find(culture, key) ?? key;
+        return args.Length == 0 ? value : string.Format(culture, value, args);
+    }
+
+    /// <summary>문자열을 찾는다 (없으면 null). 기본 문화권까지 거슬러 올라간다.</summary>
+    public static string? Find(CultureInfo culture, string key)
+    {
+        foreach (var name in CultureChain(culture))
+        {
+            if (Catalogs.TryGetValue(name, out var catalog) && catalog.TryGetValue(key, out var value))
+                return value;
+        }
+
+        return null;
+    }
+
+    /// <summary>해당 문화권에서 볼 수 있는 모든 문자열 (기본 문화권 값으로 빈 곳을 채움).</summary>
+    public static IReadOnlyDictionary<string, string> All(CultureInfo culture)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in CultureChain(culture).Reverse())
+        {
+            if (!Catalogs.TryGetValue(name, out var catalog)) continue;
+            foreach (var (key, value) in catalog) result[key] = value;
+        }
+
+        return result;
+    }
+
+    /// <param name="overwrite">false 면 이미 있는 키는 그대로 둔다 (프레임워크 기본 문구: 등록 순서와 상관없이 서비스 문구가 이긴다).</param>
+    public static void Add(string culture, IEnumerable<KeyValuePair<string, string>> entries, bool overwrite = true)
+    {
+        var catalog = Catalogs.GetOrAdd(culture, _ => new ConcurrentDictionary<string, string>(StringComparer.Ordinal));
+        foreach (var (key, value) in entries)
+        {
+            if (overwrite) catalog[key] = value;
+            else catalog.TryAdd(key, value);
+        }
+    }
+
+    /// <summary>{"키": "문자열"} JSON 을 추가한다 (기본: 같은 키는 덮어쓴다 → 서비스가 프레임워크 문구를 바꿀 수 있다).</summary>
+    public static void AddJson(string culture, string json, bool overwrite = true)
+        => Add(culture, JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>(), overwrite);
+
+    /// <summary>폴더의 "*.{문화권}.json" 파일을 모두 읽는다 (예: Resources/heroes.en.json).</summary>
+    public static void AddJsonDirectory(string directory)
+    {
+        if (!Directory.Exists(directory)) return;
+        foreach (var file in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            if (CultureOf(Path.GetFileName(file)) is { } culture)
+                AddJson(culture, File.ReadAllText(file));
+        }
+    }
+
+    /// <summary>
+    /// 어셈블리에 포함된 카탈로그를 읽는다. 리소스 이름 규칙: "Neo.Localization.{이름}.{문화권}.json"
+    /// (csproj: &lt;EmbeddedResource Include="Localization\*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" /&gt;
+    ///  — WithCulture="false" 가 없으면 MSBuild 가 "*.ko.json" 을 위성 어셈블리(ko/*.resources.dll)로 옮겨 찾지 못한다)
+    /// </summary>
+    /// <param name="assembly">카탈로그가 들어 있는 어셈블리</param>
+    /// <param name="overwrite">
+    /// 프레임워크 패키지(예: Neo.Identity.Blazor 의 화면 문구)는 false — 서비스가 같은 키를 이미 넣었거나 나중에 넣어도 서비스 문구가 남는다.
+    /// </param>
+    public static void AddEmbedded(Assembly assembly, bool overwrite = true)
+    {
+        if (!LoadedAssemblies.TryAdd(assembly, true)) return;
+
+        foreach (var name in assembly.GetManifestResourceNames().Where(n => n.StartsWith(EmbeddedPrefix, StringComparison.Ordinal)))
+        {
+            if (CultureOf(name) is not { } culture) continue;
+            using var stream = assembly.GetManifestResourceStream(name)!;
+            using var reader = new StreamReader(stream);
+            AddJson(culture, reader.ReadToEnd(), overwrite);
+        }
+    }
+
+    private static IEnumerable<string> CultureChain(CultureInfo culture)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var c = culture; !string.IsNullOrEmpty(c.Name); c = c.Parent)
+        {
+            if (seen.Add(c.Name)) yield return c.Name;
+        }
+
+        if (seen.Add(DefaultCulture)) yield return DefaultCulture;
+    }
+
+    /// <summary>"heroes.en.json" → "en", "neo.ko-KR.json" → "ko-KR"</summary>
+    private static string? CultureOf(string fileName)
+    {
+        var withoutExtension = fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? fileName[..^5] : null;
+        var dot = withoutExtension?.LastIndexOf('.') ?? -1;
+        return dot < 0 ? null : withoutExtension![(dot + 1)..];
+    }
+}

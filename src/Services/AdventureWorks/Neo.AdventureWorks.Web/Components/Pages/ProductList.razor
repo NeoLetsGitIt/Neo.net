@@ -1,0 +1,119 @@
+@page "/products"
+@rendermode InteractiveServer
+@inherits NeoComponentBase
+
+<PageTitle>@T["products.title"]</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">@T["products.title"] @(products is null ? "" : $"({products.TotalCount})")</h1>
+    <a class="btn btn-primary" href="products/new">@T["products.add"]</a>
+</div>
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <select class="form-select" value="@categoryId" @onchange="OnCategoryChanged" aria-label="@T["products.all_categories"]">
+            <option value="">@T["products.all_categories"]</option>
+            @foreach (var c in categories)
+            {
+                <option value="@c.Id">@c.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-8">
+        <div class="input-group">
+            <input class="form-control" placeholder="@T["products.search_placeholder"]" @bind="keyword" @bind:event="oninput" @onkeyup="OnKeyUp" />
+            <button class="btn btn-outline-secondary" @onclick="SearchAsync">@T["products.search"]</button>
+        </div>
+    </div>
+</div>
+
+@if (products is null)
+{
+    <p class="text-muted">@T["ui.loading"]</p>
+}
+else
+{
+    <table class="table table-hover align-middle">
+        <thead>
+            <tr>
+                <th>@T["products.col.name"]</th>
+                <th>@T["products.col.number"]</th>
+                <th>@T["products.col.category"]</th>
+                <th class="text-end">@T["products.col.price"]</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var p in products.Items)
+            {
+                <tr class="@(p.SellEndDate is null ? "" : "text-muted")">
+                    <td class="fw-semibold">
+                        @p.Name
+                        @if (p.SellEndDate is not null)
+                        {
+                            <span class="badge text-bg-warning ms-1">@T["products.discontinued"]</span>
+                        }
+                    </td>
+                    <td><code>@p.ProductNumber</code></td>
+                    <td>
+                        @if (p.CategoryName is not null)
+                        {
+                            <span class="badge text-bg-secondary">@p.CategoryName</span> <span class="small">@p.SubcategoryName</span>
+                        }
+                    </td>
+                    <td class="text-end">@p.ListPrice.ToString("C2", Usd)</td>
+                    <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="products/@p.Id">@T["products.edit"]</a></td>
+                </tr>
+            }
+            @if (products.Items.Count == 0)
+            {
+                <tr><td colspan="5" class="text-center text-muted py-4">@T["products.empty"]</td></tr>
+            }
+        </tbody>
+    </table>
+
+    <Pager Page="products.Page" TotalPages="products.TotalPages" OnPageChanged="GoToPageAsync" />
+}
+
+@code {
+    /// <summary>AdventureWorks 가격은 미국 달러다 (화면 언어와 상관없이 $ 로 보인다).</summary>
+    private static readonly System.Globalization.CultureInfo Usd = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+
+    private PagedResult<ProductDto>? products;
+    private IReadOnlyList<ProductCategoryDto> categories = Array.Empty<ProductCategoryDto>();
+    private string? keyword;
+    private int? categoryId;
+    private int page = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        categories = await Use<IProductService>().GetAsync(s => s.ListCategoriesAsync());
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Use<IProductService>().GetAsync(s => s.SearchAsync(keyword, categoryId, new PageRequest(page, 15)));
+        products = result.Value;
+    }
+
+    private Task SearchAsync()
+    {
+        page = 1;
+        return LoadAsync();
+    }
+
+    private Task OnCategoryChanged(ChangeEventArgs e)
+    {
+        categoryId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        return SearchAsync();
+    }
+
+    private Task OnKeyUp(KeyboardEventArgs e) => e.Key == "Enter" ? SearchAsync() : Task.CompletedTask;
+
+    private Task GoToPageAsync(int target)
+    {
+        page = target;
+        return LoadAsync();
+    }
+}

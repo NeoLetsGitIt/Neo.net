@@ -1,0 +1,9 @@
+{
+  "product.name_required": "상품명을 입력하세요.",
+  "product.price_range": "가격은 0 ~ 1억 원 사이여야 합니다.",
+  "product.not_found": "상품을 찾을 수 없습니다.",
+  "product.duplicate_name": "'{0}' 상품이 이미 있습니다.",
+  "product.price_negative": "가격은 0 이상이어야 합니다.",
+  "product.stock_negative": "재고는 0 이상이어야 합니다.",
+  "product.insufficient_stock": "재고가 부족합니다. (현재 {0}개, 요청 {1}개)"
+}

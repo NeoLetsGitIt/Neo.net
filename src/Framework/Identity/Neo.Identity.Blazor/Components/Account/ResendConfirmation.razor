@@ -1,0 +1,36 @@
+@page "/account/resend-confirmation"
+@inject IAccountService Accounts
+
+<PageTitle>@T["neo.account.resend.title"]</PageTitle>
+
+<div class="row justify-content-center">
+    <div class="col-md-5">
+        <h1 class="h3 mb-3">@T["neo.account.resend.title"]</h1>
+        @if (sent)
+        {
+            <div class="alert alert-success">@T["neo.account.resend.sent"]</div>
+        }
+        else
+        {
+            <EditForm Model="Input" method="post" OnValidSubmit="SendAsync" FormName="resend-confirmation">
+                <div class="mb-3">
+                    <InputText type="email" class="form-control" placeholder="@T["neo.account.login.email"]" @bind-Value="Input.Email" />
+                </div>
+                <button type="submit" class="btn btn-primary w-100">@T["neo.account.resend.submit"]</button>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    private EmailRequest? inputForm;
+    [SupplyParameterFromForm] private EmailRequest Input { get => inputForm ??= new(); set => inputForm = value; }
+
+    private bool sent;
+
+    private async Task SendAsync()
+    {
+        await Accounts.ResendConfirmationAsync(Input);
+        sent = true;
+    }
+}

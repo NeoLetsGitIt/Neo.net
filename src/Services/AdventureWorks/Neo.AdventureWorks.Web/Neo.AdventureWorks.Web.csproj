@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <Description>AdventureWorks 샘플 웹: Blazor Web App (Interactive Server) + 회원 + REST API. 기존 AdventureWorks2017 DB 를 쓴다</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.AdventureWorks.Infrastructure\Neo.AdventureWorks.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity.Blazor\Neo.Identity.Blazor.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Observability\Neo.Observability.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,28 @@
+<Project>
+  <!--
+    프레임워크 프로젝트 = NuGet 패키지. 다른 저장소는 이 패키지를 받아서 쓴다 (docs/DISTRIBUTION.md).
+      dotnet pack src/Framework -c Release -o artifacts/nuget -p:Version=1.2.0
+    버전은 릴리스 워크플로(publish-framework.yml)가 framework-v1.2.0 태그에서 정한다.
+  -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>$(MSBuildProjectName)</PackageId>
+    <PackageTags>neo;neo.net;framework</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/NeoLetsGitIt/Neo.net</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/NeoLetsGitIt/Neo.net</PackageProjectUrl>
+
+    <!-- 디버깅: PDB 를 DLL 안에 넣고(SourceLink 로 GitHub 소스를 따라간다). GitHub Packages 는 .snupkg 를 받지 않는다 -->
+    <DebugType>embedded</DebugType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)PACKAGE.md" Pack="true" PackagePath="README.md" Visible="false" />
+  </ItemGroup>
+</Project>

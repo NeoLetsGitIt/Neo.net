@@ -1,0 +1,195 @@
+@page "/products/new"
+@page "/products/{Id:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits NeoComponentBase
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsNew ? T["product.new_title"] : T["product.edit_page_title"])</PageTitle>
+
+<h1 class="h3 mb-3">
+    @(IsNew ? T["product.new_title"] : T["product.edit_title", current?.Name ?? ""])
+    @if (current?.SellEndDate is not null)
+    {
+        <span class="badge text-bg-warning fs-6 align-middle">@T["products.discontinued"]</span>
+    }
+</h1>
+
+@if (loading)
+{
+    <p class="text-muted">@T["ui.loading"]</p>
+}
+else
+{
+    <ResultAlert Message="@ErrorMessage" OnDismiss="ClearError" />
+
+    <EditForm Model="model" OnValidSubmit="SaveAsync" class="col-lg-8">
+        <NeoServerValidator Error="LastError" />
+
+        <div class="row">
+            <div class="col-md-8 mb-3">
+                <label class="form-label" for="name">@T["product.field.name"]</label>
+                <InputText id="name" class="form-control" @bind-Value="model.Name" />
+                <ValidationMessage For="() => model.Name" class="text-danger small" />
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label" for="number">@T["product.field.number"]</label>
+                <InputText id="number" class="form-control" @bind-Value="model.ProductNumber" />
+                <ValidationMessage For="() => model.ProductNumber" class="text-danger small" />
+            </div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="subcategory">@T["product.field.subcategory"]</label>
+            <InputSelect id="subcategory" class="form-select" @bind-Value="model.ProductSubcategoryId">
+                <option value="">@T["product.no_subcategory"]</option>
+                @foreach (var c in categories)
+                {
+                    <optgroup label="@c.Name">
+                        @foreach (var s in c.Subcategories)
+                        {
+                            <option value="@s.Id">@s.Name</option>
+                        }
+                    </optgroup>
+                }
+            </InputSelect>
+            <ValidationMessage For="() => model.ProductSubcategoryId" class="text-danger small" />
+        </div>
+        <div class="row">
+            <div class="col mb-3">
+                <label class="form-label" for="color">@T["product.field.color"]</label>
+                <InputText id="color" class="form-control" @bind-Value="model.Color" />
+                <ValidationMessage For="() => model.Color" class="text-danger small" />
+            </div>
+            <div class="col mb-3">
+                <label class="form-label" for="size">@T["product.field.size"]</label>
+                <InputText id="size" class="form-control" @bind-Value="model.Size" />
+                <ValidationMessage For="() => model.Size" class="text-danger small" />
+            </div>
+        </div>
+        <div class="row">
+            <div class="col mb-3">
+                <label class="form-label" for="cost">@T["product.field.standard_cost"]</label>
+                <InputNumber id="cost" class="form-control" @bind-Value="model.StandardCost" step="0.01" />
+                <ValidationMessage For="() => model.StandardCost" class="text-danger small" />
+            </div>
+            <div class="col mb-3">
+                <label class="form-label" for="price">@T["product.field.list_price"]</label>
+                <InputNumber id="price" class="form-control" @bind-Value="model.ListPrice" step="0.01" />
+                <ValidationMessage For="() => model.ListPrice" class="text-danger small" />
+            </div>
+        </div>
+        <div class="row">
+            <div class="col mb-3">
+                <label class="form-label" for="safety">@T["product.field.safety_stock"]</label>
+                <InputNumber id="safety" class="form-control" @bind-Value="model.SafetyStockLevel" />
+                <ValidationMessage For="() => model.SafetyStockLevel" class="text-danger small" />
+            </div>
+            <div class="col mb-3">
+                <label class="form-label" for="reorder">@T["product.field.reorder_point"]</label>
+                <InputNumber id="reorder" class="form-control" @bind-Value="model.ReorderPoint" />
+                <ValidationMessage For="() => model.ReorderPoint" class="text-danger small" />
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@IsBusy">@(IsNew ? T["product.create"] : T["product.save"])</button>
+        <a class="btn btn-link" href="products">@T["product.back"]</a>
+
+        @if (current is not null)
+        {
+            <span class="float-end">
+                @if (current.SellEndDate is null)
+                {
+                    <button type="button" class="btn btn-outline-warning" @onclick="DiscontinueAsync" disabled="@IsBusy">@T["product.discontinue"]</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-success" @onclick="ResumeAsync" disabled="@IsBusy">@T["product.resume"]</button>
+                }
+
+                @if (confirmDelete)
+                {
+                    <span class="ms-3 small">@T["product.delete_confirm"]</span>
+                    <button type="button" class="btn btn-danger btn-sm ms-2" @onclick="DeleteAsync" disabled="@IsBusy">@T["product.delete"]</button>
+                    <button type="button" class="btn btn-secondary btn-sm ms-1" @onclick="() => confirmDelete = false">@T["ui.cancel"]</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-danger ms-2" @onclick="() => confirmDelete = true">@T["product.delete"]</button>
+                }
+            </span>
+        }
+    </EditForm>
+
+    @if (current is not null)
+    {
+        <p class="small text-muted mt-4">
+            @T["product.selling_since", current.SellStartDate.ToString("d")]
+            @if (current.SellEndDate is { } ended)
+            {
+                <span> · @T["product.selling_ended", ended.ToString("d")]</span>
+            }
+            <span> · @T["product.modified", current.ModifiedDate.ToString("g")]</span>
+        </p>
+    }
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private SaveProductRequest model = new();
+    private ProductDto? current;
+    private IReadOnlyList<ProductCategoryDto> categories = Array.Empty<ProductCategoryDto>();
+    private bool loading = true;
+    private bool confirmDelete;
+
+    private bool IsNew => Id is null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loading = true;
+        categories = await Use<IProductService>().GetAsync(s => s.ListCategoriesAsync());
+
+        if (Id is { } id)
+        {
+            var product = await Use<IProductService>().GetAsync(s => s.GetAsync(id));
+            if (product.IsFailure)
+            {
+                Navigation.NavigateTo("products");
+                return;
+            }
+
+            current = product.Value;
+            model = SaveProductRequest.From(product.Value);
+        }
+
+        loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        var result = Id is { } id
+            ? await Use<IProductService>().RunAsync(s => s.UpdateAsync(id, model))
+            : await Use<IProductService>().RunAsync(s => s.CreateAsync(model));
+
+        if (result.IsSuccess) Navigation.NavigateTo("products");
+    }
+
+    private async Task DiscontinueAsync()
+    {
+        var result = await Use<IProductService>().RunAsync(s => s.DiscontinueAsync(Id!.Value));
+        if (result.IsSuccess) current = result.Value;
+    }
+
+    private async Task ResumeAsync()
+    {
+        var result = await Use<IProductService>().RunAsync(s => s.ResumeAsync(Id!.Value));
+        if (result.IsSuccess) current = result.Value;
+    }
+
+    private async Task DeleteAsync()
+    {
+        confirmDelete = false;
+        var result = await Use<IProductService>().RunAsync(s => s.DeleteAsync(Id!.Value));
+        if (result.IsSuccess) Navigation.NavigateTo("products");
+    }
+}

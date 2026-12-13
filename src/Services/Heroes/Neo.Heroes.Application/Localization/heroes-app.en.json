@@ -1,0 +1,6 @@
+{
+  "hero.name_required": "Enter a hero name.",
+  "hero.comic_required": "Select a publisher.",
+  "hero.comic_not_found": "The publisher does not exist.",
+  "hero.duplicate_name": "'{0}' is already registered."
+}

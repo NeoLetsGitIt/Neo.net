@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  CommonDB · Config 도메인 엔티티 정의 (docs/ENTITY_CODEGEN.md)
+  검사 · 잠금 파일 갱신 방법: tools/Neo.CodeGen/README.md
+
+  생성 결과: database/CommonDB.SQLServer/Config/Generated (테이블 · CRUD SP), database/CommonDB.{PostgreSQL,MySql,MariaDB}/{schema,programmable} (테이블 · CRUD),
+            src/Framework/Config/*/Generated (C# — CRUD 와 손으로 쓴 SP 연결).
+  테이블은 손으로 쓰던 스크립트와 dacpac 이 같음을 확인하고 생성 결과로 바꿨다 (단계 2).
+-->
+<Model xmlns="urn:neo:entity:1"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="urn:neo:entity:1 ../../../tools/Neo.CodeGen/Schema/Entity.xsd">
+
+  <Domain name="Config" schema="dbo" errorPrefix="CF" description="서버 설정 (JSON 을 경로 단위로 펼쳐 저장 · 전역 / 서버별 지역 값)">
+
+    <!-- 0 성공 · 1 예외 · 2 잘못된 인자 · 3 데이터 없음(경로 · 호스트) 은 공통 코드 -->
+    <Error code="4" kind="Conflict"   key="config.type_mismatch"     description="기존 노드와 값 타입이 다르다 (SetValue · ImportJson)" />
+    <Error code="5" kind="Validation" key="config.ambiguous_channel" description="경로가 여러 채널에 있어 channel 을 지정해야 한다" />
+
+    <Enum name="ConfigValueType" type="uint8" description="설정 노드 값 타입">
+      <Value name="Null"   value="0" />
+      <Value name="String" value="1" />
+      <Value name="Number" value="2" />
+      <Value name="Bool"   value="3" />
+      <Value name="List"   value="4" description="JSON 배열 원문 그대로" />
+      <Value name="Json"   value="5" description="객체 — value 는 NULL, 자식 노드로 구성" />
+      <Value name="Secret" value="6" description="비밀 값 (문자열) — API 응답에서는 가린다 (value NULL), 워커는 RevealSecrets 로 읽는다" />
+    </Enum>
+
+    <!-- server_type 은 응용 프로그램이 정하는 서버 종류 번호라 프레임워크에서 enum 으로 고정하지 않는다 -->
+    <Entity id="1" name="ConfigServer" plural="ConfigServers" description="설정을 받는 서버. config_server_id 0(전역)은 예약 값이라 행이 없다.">
+      <Field id="1" name="config_server_id" type="int32" key="true" identity="true" />
+      <Field id="2" name="server_type"      type="uint8"       description="응용 프로그램이 정하는 서버 종류 번호" />
+      <Field id="3" name="host_name"        type="string(100)" />
+      <Field id="4" name="server_no"        type="int32" nullable="true" />
+      <Field id="5" name="registered_time"  type="datetime(0)" default="now" api="read" />
+      <Field id="6" name="row_version"      type="rowversion"  description="동시성 토큰 — 수정할 때마다 바뀐다. API 는 ETag / If-Match 로 주고받는다." />
+
+      <Unique name="UX_ConfigServer_host_name_server_type" fields="host_name,server_type" lookup="true" />
+
+      <Procedures>
+        <Crud ops="Get,List,Insert,Update,Delete" />
+        <List search="host_name" sort="registered_time desc" />
+      </Procedures>
+
+      <Api mode="crud" route="servers" read="policy:NeoConfig.Read" write="policy:NeoConfig.Write" />
+    </Entity>
+
+    <Entity id="2" name="ConfigKeyValue" description="설정 노드. JSON 을 경로(full_key) 단위로 펼쳐 저장. config_server_id 0 = 전역, 그 외 = 서버별 지역 값(전역을 덮음).">
+      <Field id="1"  name="node_id"          type="int32" key="true" identity="true" />
+      <Field id="2"  name="config_server_id" type="int32" />
+      <Field id="3"  name="server_type"      type="uint8" />
+      <Field id="4"  name="channel"          type="string(100)" defaultValue="" description="설정 파일 구분 (예: config, config_system)" />
+      <Field id="5"  name="full_key"         type="string(700)" collation="binary">
+        <!-- MySQL · MariaDB: InnoDB 인덱스 키 3072 바이트 제한 (utf8mb4 = 글자당 4바이트) -->
+        <DbType engine="mysql">VARCHAR(500)</DbType>
+        <DbType engine="mariadb">VARCHAR(500)</DbType>
+      </Field>
+      <Field id="6"  name="parent_key"       type="string(700)" collation="binary" nullable="true">
+        <DbType engine="mysql">VARCHAR(500)</DbType>
+        <DbType engine="mariadb">VARCHAR(500)</DbType>
+      </Field>
+      <Field id="7"  name="depth"            type="uint8" />
+      <Field id="8"  name="key"              type="string(200)" collation="binary" />
+      <Field id="9"  name="type"             type="enum:ConfigValueType" />
+      <Field id="10" name="type_desc"        type="string(6)">
+        <Computed>CASE {type} WHEN 0 THEN 'null' WHEN 1 THEN 'string' WHEN 2 THEN 'number'
+                              WHEN 3 THEN 'bool' WHEN 4 THEN 'list' WHEN 5 THEN 'json' WHEN 6 THEN 'secret' END</Computed>
+      </Field>
+      <Field id="11" name="value"            type="string(max)" nullable="true" />
+      <Field id="12" name="ordinal"          type="int32" />
+      <Field id="13" name="updated"          type="datetime(3)" default="now" />
+      <Field id="14" name="updated_by"       type="sysname" default="current_user" />
+
+      <Unique name="UX_ConfigKeyValue_full_key" fields="config_server_id,server_type,channel,full_key" />
+      <Index name="IX_ConfigKeyValue_parent_key" fields="server_type,channel,parent_key,config_server_id" />
+      <Check name="CK_ConfigKeyValue_type">
+        <Expression>{type} BETWEEN 0 AND 6</Expression>
+      </Check>
+      <!-- 노드는 uspConfigImportJson / SetValue / DeleteLocal 이 관리한다 → CRUD · API 를 만들지 않는다 -->
+    </Entity>
+
+    <Entity id="3" name="LogConfigRequest" description="설정 조회/변경 요청 로그 (uspConfig* 호출마다 1행)">
+      <Field id="1"  name="log_id"           type="int64" key="true" identity="true" />
+      <Field id="2"  name="config_server_id" type="int32" nullable="true" />
+      <Field id="3"  name="server_type"      type="uint8" nullable="true" />
+      <Field id="4"  name="channel"          type="string(100)" nullable="true" />
+      <Field id="5"  name="config_path"      type="string(700)" nullable="true">
+        <DbType engine="mysql">VARCHAR(500)</DbType>
+        <DbType engine="mariadb">VARCHAR(500)</DbType>
+      </Field>
+      <Field id="6"  name="procedure_name"   type="sysname">
+        <!-- MySQL · MariaDB 루틴 이름은 64자 -->
+        <DbType engine="mysql">VARCHAR(64)</DbType>
+        <DbType engine="mariadb">VARCHAR(64)</DbType>
+      </Field>
+      <Field id="7"  name="login_name"       type="sysname" default="current_user" />
+      <Field id="8"  name="client_host"      type="string(128)" nullable="true" default="client_host">
+        <!-- MySQL · MariaDB 호스트 이름은 255자 (USER() 의 @ 뒤) -->
+        <DbType engine="mysql">VARCHAR(255)</DbType>
+        <DbType engine="mariadb">VARCHAR(255)</DbType>
+      </Field>
+      <Field id="9"  name="value"            type="string(max)" nullable="true" description="변경 계열(ImportJson / SetValue / DeleteLocal)에서만 남긴다" />
+      <Field id="10" name="requested_at"     type="datetime(3)" default="now" />
+
+      <Index name="IX_LogConfigRequest_requested_at" fields="requested_at" />
+    </Entity>
+
+    <!--
+      손으로 쓴 SP 연결 (단계 4) — 파라미터 · 타입 · OUTPUT · 기본값은 .sql 에서 읽는다 (ScriptDom).
+      SP 를 고쳐 Bind · Result 와 어긋나면 생성기가 NEO2018 로 멈춘다. 결과 행(Result Column)은 SP 의 SELECT 열 이름과 대조한다.
+      Bind 하지 않은 파라미터(기본값이 있는 것)는 엔드포인트에서 받지 않는다 — C# 메서드(IConfigStoredProcedures)로는 모두 넘길 수 있다.
+    -->
+    <Proc ref="uspConfigGetValue" name="GetConfigValue" api="GET values" access="policy:NeoConfig.Read"
+          description="경로 하나의 값 (지역 우선, json 노드는 하위 전체를 JSON 문자열로)">
+      <Bind param="ServerType" from="query" />
+      <Bind param="ConfigPath" from="query" />
+      <Bind param="HostName"   from="query" />
+      <Bind param="Channel"    from="query" />
+      <Returns codes="3,5" />
+      <Engine engine="postgresql" result="row" map="value=Value,value_type=ValueType" />
+      <Engine engine="mysql"      result="row" map="value=Value,value_type=ValueType" />
+      <Engine engine="mariadb"    result="row" map="value=Value,value_type=ValueType" />
+    </Proc>
+
+    <Proc ref="uspConfigGetList" name="GetConfigList" api="GET values/list" access="policy:NeoConfig.Read"
+          description="경로 아래 설정 목록 (지역 우선)">
+      <Bind param="ServerType"     from="query" />
+      <Bind param="ConfigPath"     from="query" />
+      <Bind param="HostName"       from="query" />
+      <Bind param="Channel"        from="query" />
+      <Bind param="Recursive"      from="query" />
+      <Bind param="IncludeObjects" from="query" />
+      <Result name="ConfigEntry" many="true">
+        <Column name="channel"    type="string(100)" />
+        <Column name="full_key"   type="string(700)" />
+        <Column name="key"        type="string(200)" />
+        <Column name="type_desc"  type="string(6)" />
+        <Column name="value"      type="string(max)" nullable="true" />
+        <Column name="source"     type="string(6)" description="global / local" />
+        <Column name="updated"    type="datetime(3)" />
+        <Column name="updated_by" type="sysname" />
+      </Result>
+      <Returns codes="3" />
+    </Proc>
+
+    <Proc ref="uspConfigSetValue" name="SetConfigValue" api="PUT values" access="policy:NeoConfig.Write"
+          description="경로 하나의 값 변경 (hostName 이 없으면 전역)">
+      <Bind param="ServerType" from="body" />
+      <Bind param="ConfigPath" from="body" />
+      <Bind param="Value"      from="body" />
+      <Bind param="HostName"   from="body" />
+      <Bind param="Channel"    from="body" />
+      <Bind param="ResetLocal" from="body" />
+      <Bind param="Secret"     from="body" />
+      <Result name="ConfigValueChange">
+        <Column name="config_server_id" type="int32" />
+        <Column name="server_type"      type="uint8" />
+        <Column name="channel"          type="string(100)" />
+        <Column name="full_key"         type="string(700)" />
+        <Column name="old_source"       type="string(6)" nullable="true" />
+        <Column name="old_value"        type="string(max)" nullable="true" />
+        <Column name="new_value"        type="string(max)" nullable="true" />
+        <Column name="type_desc"        type="string(6)" />
+        <Column name="local_reset"      type="int32" description="전역 변경으로 지운 지역 값 수" />
+      </Result>
+      <Returns codes="3,4,5" />
+    </Proc>
+
+    <Proc ref="uspConfigImportJson" name="ImportConfigJson" api="POST values/import" access="policy:NeoConfig.Write" exclude="Debug"
+          description="JSON 설정 문서 등록 (같은 서버 · 종류 · 채널의 노드를 통째로 교체)">
+      <Bind param="ServerType"      from="body" />
+      <Bind param="Json"            from="body" />
+      <Bind param="Channel"         from="body" />
+      <Bind param="HostName"        from="body" />
+      <Bind param="ServerNo"        from="body" />
+      <Bind param="KeepOrphanLocal" from="body" />
+      <Result name="ConfigImportResult">
+        <Column name="config_server_id"     type="int32" />
+        <Column name="server_type"          type="uint8" />
+        <Column name="channel"              type="string(100)" />
+        <Column name="deleted_nodes"        type="int32" />
+        <Column name="inserted_nodes"       type="int32" />
+        <Column name="orphan_local_deleted" type="int32" />
+      </Result>
+      <Returns codes="4" />
+    </Proc>
+
+    <Proc ref="uspConfigDeleteLocal" name="DeleteConfigLocal" api="DELETE values/local" access="policy:NeoConfig.Write"
+          description="서버별 지역 값 삭제 (전역 값으로 되돌림)">
+      <Bind param="HostName"   from="query" />
+      <Bind param="ServerType" from="query" />
+      <Bind param="ConfigPath" from="query" />
+      <Bind param="Channel"    from="query" />
+      <Result name="ConfigLocalDeleteResult">
+        <Column name="config_server_id" type="int32" />
+        <Column name="server_type"      type="uint8" />
+        <Column name="deleted_nodes"    type="int32" />
+      </Result>
+      <Returns codes="3" />
+    </Proc>
+
+  </Domain>
+</Model>

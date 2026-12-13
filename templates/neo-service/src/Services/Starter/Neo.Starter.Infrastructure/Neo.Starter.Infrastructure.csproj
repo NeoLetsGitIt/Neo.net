@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Starter 인프라: DbContext(+회원), DB 공급자 선택, 외부 서비스(Redis/RabbitMQ/SMTP) 연결</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Starter.Application\Neo.Starter.Application.csproj" />
+<!--#if (frameworkSource) -->
+    <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity\Neo.Identity.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.Providers\Neo.Data.Providers.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure.Redis\Neo.Infrastructure.Redis.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure.RabbitMQ\Neo.Infrastructure.RabbitMQ.csproj" />
+    <ProjectReference Include="..\..\..\Framework\Integration\Neo.Infrastructure.Smtp\Neo.Infrastructure.Smtp.csproj" />
+<!--#else -->
+    <PackageReference Include="Neo.Identity" />
+    <PackageReference Include="Neo.Data.Providers" />
+    <PackageReference Include="Neo.Infrastructure.Redis" />
+    <PackageReference Include="Neo.Infrastructure.RabbitMQ" />
+    <PackageReference Include="Neo.Infrastructure.Smtp" />
+<!--#endif -->
+  </ItemGroup>
+
+</Project>
