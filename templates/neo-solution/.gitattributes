@@ -1,4 +1,13 @@
-* text=auto
+# 텍스트 파일은 모든 OS 에서 LF 로 체크아웃한다 — Windows(core.autocrlf=true)에서 CRLF 가 되면 biome 서식 검사 등이 CI(Linux)와 다르게 실패한다
+* text=auto eol=lf
+# Windows 도구가 CRLF 를 기대하는 파일
+*.sln text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+# 바이너리
+*.png binary
+*.jpg binary
+*.ico binary
 
 # 리눅스 컨테이너/CI 에서 실행되는 파일은 항상 LF
 *.sh text eol=lf

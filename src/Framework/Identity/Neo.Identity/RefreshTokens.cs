@@ -34,7 +34,7 @@ public class NeoRefreshToken
 
     public DateTime? RevokedAtUtc { get; set; }
 
-    /// <summary>폐기 이유: rotated(회전) · logout · reuse(재사용 감지) · stamp(보안 스탬프 변경) · user(사용자 없음/잠금).</summary>
+    /// <summary>폐기 이유: rotated(회전) · retried(유예 재요청이 대신 회전) · logout · reuse(재사용 감지) · stamp(보안 스탬프 변경) · user(사용자 없음/잠금).</summary>
     public string? RevokedReason { get; set; }
 
     /// <summary>회전으로 이 토큰을 대체한 토큰. 값이 있는데 이 토큰이 다시 오면 재사용이다.</summary>
@@ -114,6 +114,8 @@ public static class RefreshTokenValues
 {
     /// <summary>폐기 이유 값.</summary>
     public const string Rotated = "rotated";
+    /// <summary>유예 시간 안의 재요청이 후속 토큰을 대신 회전했다 (토큰 주인이 쓴 것이 아니다 — 재사용 판단에서 rotated 와 구분).</summary>
+    public const string Retried = "retried";
     public const string Logout = "logout";
     public const string Reuse = "reuse";
     public const string StampChanged = "stamp";

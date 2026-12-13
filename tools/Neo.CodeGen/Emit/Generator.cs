@@ -173,6 +173,20 @@ public sealed class Generator(PipelineResult analysis, DateTime? now = null)
         }
     }
 
+    private static bool SameIgnoringLineEndings(byte[] a, byte[] b)
+    {
+        int i = 0, j = 0;
+        while (true)
+        {
+            if (i < a.Length && a[i] == (byte)'\r' && i + 1 < a.Length && a[i + 1] == (byte)'\n') i++;
+            if (j < b.Length && b[j] == (byte)'\r' && j + 1 < b.Length && b[j + 1] == (byte)'\n') j++;
+            if (i == a.Length || j == b.Length) return i == a.Length && j == b.Length;
+            if (a[i] != b[j]) return false;
+            i++;
+            j++;
+        }
+    }
+
     private static IEnumerable<FileChange> Sync(string directory, IReadOnlyList<GeneratedFile> files, string ownedPattern, bool check, Encoding? encoding = null)
     {
         var changes = new List<FileChange>();
@@ -180,10 +194,11 @@ public sealed class Generator(PipelineResult analysis, DateTime? now = null)
 
         foreach (var (path, file) in wanted)
         {
-            // 바이트로 비교한다 (BOM 유무가 바뀌어도 다시 쓴다)
+            // 바이트로 비교한다 (BOM 유무가 바뀌어도 다시 쓴다). 단 줄 끝(CRLF/LF)은 보지 않는다 — 저장소는 LF 로 체크아웃되고
+            // (.gitattributes eol=lf) git 이 커밋할 때 어차피 맞추므로, 줄 끝만 다른 파일을 "다르다"고 하면 --check 가 늘 실패한다.
             var bytes = (encoding ?? GeneratedText.Utf8Bom).GetPreamble().Concat((encoding ?? GeneratedText.Utf8Bom).GetBytes(file.Content)).ToArray();
             var current = File.Exists(path) ? File.ReadAllBytes(path) : null;
-            if (current is not null && current.AsSpan().SequenceEqual(bytes)) continue;
+            if (current is not null && SameIgnoringLineEndings(current, bytes)) continue;
 
             changes.Add(new FileChange(current is null ? FileChangeKind.Added : FileChangeKind.Changed, path));
             if (!check)

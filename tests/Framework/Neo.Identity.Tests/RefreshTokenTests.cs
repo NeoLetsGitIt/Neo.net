@@ -226,6 +226,56 @@ public class RefreshTokenTests : IClassFixture<RefreshTokenFactory>
     }
 
     [Fact]
+    public async Task Old_token_arriving_while_its_rotation_is_still_in_flight_is_not_reuse()
+    {
+        // 회전은 두 단계다: 옛 토큰을 폐기하며 후속 Id 를 적고(TryRevoke) → 후속 토큰을 저장한다(Issue).
+        // 그 사이에 같은 옛 토큰이 오면 후속 토큰을 찾지 못한다. 이것을 재사용으로 보고 family 를 폐기하면, 그 직전에 저장된
+        // 후속 토큰까지 지워 살아 있는 토큰이 하나도 남지 않는다 (동시 갱신 테스트가 CI 에서 가끔 실패한 원인).
+        // 여기서는 그 순서를 그대로 만든다: 두 번째 요청이 후속 토큰을 못 찾은 바로 뒤에 첫 회전이 후속 토큰을 저장한다.
+        var hook = new InFlightRotationHook();
+        using var host = _factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+        {
+            services.AddSingleton(hook);
+            services.Replace(ServiceDescriptor.Scoped<IRefreshTokenStore, InFlightRotationStore>());
+        }));
+        var client = host.CreateClient();
+        var email = $"refresh-{Guid.NewGuid():N}@neo.test";
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/" + AccountRoutes.Register, new RegisterRequest { Email = email, Password = Password })).StatusCode);
+        var login = await client.PostAsJsonAsync("/" + AccountRoutes.Token, new LoginRequest { Email = email, Password = Password });
+        var token = (await login.Content.ReadFromJsonAsync<TokenResponse>())!;
+
+        async Task<T> InHost<T>(Func<IServiceProvider, Task<T>> action)
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            return await action(scope.ServiceProvider);
+        }
+
+        // 첫 요청의 1단계(폐기 + 후속 Id 기록)까지만 진행된 상태
+        var current = (await InHost(sp => sp.GetRequiredService<IRefreshTokenStore>().FindByHashAsync(RefreshTokenValues.Hash(token.RefreshToken!))))!;
+        var successorId = Guid.NewGuid();
+        Assert.True(await InHost(sp => sp.GetRequiredService<IRefreshTokenStore>().TryRevokeAsync(current.Id, _factory.Clock.UtcNow, RefreshTokenValues.Rotated, successorId)));
+        hook.OnMiss = (id, sp) => id == successorId
+            ? sp.GetRequiredService<IRefreshTokenStore>().AddAsync(new NeoRefreshToken
+            {
+                Id = successorId,
+                UserId = current.UserId,
+                TokenHash = RefreshTokenValues.Hash(RefreshTokenValues.Create()),
+                FamilyId = current.FamilyId,
+                SecurityStamp = current.SecurityStamp,
+                CreatedAtUtc = _factory.Clock.UtcNow,
+                ExpiresAtUtc = _factory.Clock.UtcNow.AddDays(1),
+            })
+            : Task.CompletedTask;
+
+        // 두 번째 요청: 실패는 하지만(새 쌍을 줄 후속 토큰을 아직 못 봤다) family 를 폐기하지 않는다
+        await AssertProblemAsync(await RefreshAsync(client, token.RefreshToken!), HttpStatusCode.Unauthorized, AccountErrors.RefreshInvalidCode);
+
+        var stored = await InHost(sp => sp.GetRequiredService<TestHostDbContext>().RefreshTokens.Where(t => t.UserId == token.User.Id).ToListAsync());
+        Assert.Equal(successorId, Assert.Single(stored, t => t.RevokedAtUtc is null).Id);
+        Assert.DoesNotContain(stored, t => t.RevokedReason == RefreshTokenValues.Reuse);
+    }
+
+    [Fact]
     public async Task Retry_within_grace_after_a_lost_response_gets_a_new_pair()
     {
         var (client, _, first) = await LoginAsync();
@@ -253,6 +303,22 @@ public class RefreshTokenTests : IClassFixture<RefreshTokenFactory>
         {
             _factory.Clock.Offset = TimeSpan.Zero;
         }
+    }
+
+    [Fact]
+    public async Task Repeated_retries_of_the_same_old_token_within_grace_are_not_reuse()
+    {
+        // 같은 옛 토큰으로 유예 안에 세 번: 두 번째가 후속 토큰을 대신 회전(retried)한 뒤 세 번째가 오면 그 다음 후속 토큰을 따라간다.
+        // 전에는 세 번째가 "후속 토큰이 이미 쓰였다"(재사용)로 보여 family 를 폐기했다 — 동시 갱신에서 살아 있는 토큰이 0 개가 된 두 번째 원인.
+        var (client, _, first) = await LoginAsync();
+        await RefreshOkAsync(client, first.RefreshToken!);
+        await RefreshOkAsync(client, first.RefreshToken!);
+        var third = await RefreshOkAsync(client, first.RefreshToken!);
+
+        var stored = await Scoped(sp => sp.GetRequiredService<TestHostDbContext>().RefreshTokens.Where(t => t.UserId == first.User.Id).ToListAsync());
+        Assert.Equal(RefreshTokenValues.Hash(third.RefreshToken!), Assert.Single(stored, t => t.RevokedAtUtc is null).TokenHash);
+        Assert.DoesNotContain(stored, t => t.RevokedReason == RefreshTokenValues.Reuse);
+        await RefreshOkAsync(client, third.RefreshToken!);
     }
 
     [Fact]
@@ -290,4 +356,42 @@ public class RefreshTokenTests : IClassFixture<RefreshTokenFactory>
         Assert.Matches("^[0-9a-f]{64}$", RefreshTokenValues.Hash(a));
         Assert.Equal(RefreshTokenValues.Hash(a), RefreshTokenValues.Hash(a));
     }
+}
+
+/// <summary>후속 토큰을 찾지 못한 바로 뒤에 끼어들 작업 (다른 요청의 회전이 그 사이에 끝나는 상황).</summary>
+public sealed class InFlightRotationHook
+{
+    public Func<Guid, IServiceProvider, Task>? OnMiss { get; set; }
+}
+
+/// <summary>FindByIdAsync 가 못 찾으면 <see cref="InFlightRotationHook"/> 을 실행하고 그래도 null 을 돌려주는 저장소.</summary>
+public sealed class InFlightRotationStore(TestHostDbContext db, InFlightRotationHook hook, IServiceProvider services) : IRefreshTokenStore
+{
+    private readonly EfRefreshTokenStore<TestHostDbContext> _inner = new(db);
+
+    public Task AddAsync(NeoRefreshToken token, CancellationToken cancellationToken = default) => _inner.AddAsync(token, cancellationToken);
+
+    public Task<NeoRefreshToken?> FindByHashAsync(string tokenHash, CancellationToken cancellationToken = default) => _inner.FindByHashAsync(tokenHash, cancellationToken);
+
+    public async Task<NeoRefreshToken?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var found = await _inner.FindByIdAsync(id, cancellationToken);
+        if (found is null && hook.OnMiss is { } onMiss)
+        {
+            hook.OnMiss = null;
+            await using var scope = services.CreateAsyncScope();
+            await onMiss(id, scope.ServiceProvider);
+        }
+
+        return found;
+    }
+
+    public Task<bool> TryRevokeAsync(Guid id, DateTime nowUtc, string reason, Guid? replacedBy = null, CancellationToken cancellationToken = default)
+        => _inner.TryRevokeAsync(id, nowUtc, reason, replacedBy, cancellationToken);
+
+    public Task<int> RevokeFamilyAsync(Guid familyId, DateTime nowUtc, string reason, CancellationToken cancellationToken = default)
+        => _inner.RevokeFamilyAsync(familyId, nowUtc, reason, cancellationToken);
+
+    public Task<int> RevokeAllForUserAsync(string userId, DateTime nowUtc, string reason, CancellationToken cancellationToken = default)
+        => _inner.RevokeAllForUserAsync(userId, nowUtc, reason, cancellationToken);
 }

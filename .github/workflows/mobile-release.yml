@@ -119,6 +119,11 @@ jobs:
     needs: version
     runs-on: macos-latest
     environment: app-store
+    # 러너의 기본 SDK(11.x)가 net10.0-ios 에 쓰는 iOS 팩(26.0)은 Xcode 26.0 만 허용하는데, Xcode 26.0 에는 러너에 있는
+    # iOS 시뮬레이터 런타임(26.2+)과 맞는 것이 없어 actool 이 실패한다. 최신 Xcode 를 쓰고 버전 검사만 끈다
+    # (ValidateXcodeVersion — .NET for iOS 가 문서화한 속성, MSBuild 는 환경 변수를 속성으로 읽는다).
+    env:
+      ValidateXcodeVersion: "false"
     strategy:
       fail-fast: false
       matrix:
@@ -152,7 +157,8 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - if: steps.gate.outputs.run == 'true'
-        run: dotnet workload install maui-${{ matrix.platform }}
+        # restore 는 프로젝트의 모든 TargetFrameworks(android · ios · maccatalyst)를 보므로 한 플랫폼만 깔면 NETSDK1147
+        run: dotnet workload install maui
 
       - name: Import signing certificates
         if: steps.gate.outputs.run == 'true'

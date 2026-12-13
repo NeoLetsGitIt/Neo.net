@@ -114,7 +114,7 @@ jobs:
         if: vars.PUBLIC_URL != ''
         run: |
           for i in $(seq 1 30); do
-            if curl -fsS "${{ vars.PUBLIC_URL }}/health" | grep -q Healthy; then echo "healthy"; exit 0; fi
+            if curl -fsS "${{ vars.PUBLIC_URL }}/health" | grep Healthy > /dev/null; then echo "healthy"; exit 0; fi
             sleep 5
           done
           echo "::error::${{ vars.PUBLIC_URL }}/health 응답 없음"
