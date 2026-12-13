@@ -146,7 +146,9 @@ jobs:
       - if: steps.gate.outputs.run == 'true'
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          # .NET for iOS 팩은 특정 Xcode 를 요구한다 (지금 팩 26.0 → Xcode 26.0). latest-stable(26.6)이면 빌드가 거부된다.
+          # 워크로드를 올려 요구 버전이 바뀌면 빌드 오류 메시지의 버전으로 같이 올린다.
+          xcode-version: '26.0'
       - if: steps.gate.outputs.run == 'true'
         uses: actions/setup-dotnet@v4
         with:
