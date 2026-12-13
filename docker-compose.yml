@@ -170,7 +170,9 @@ services:
     ports: ["1025:1025", "8025:8025"]
 
   minio:
-    image: minio/minio:latest
+    # minio/minio 는 Docker Hub 에서 내려갔다(2026-09). Chainguard 가 빌드하는 무료 이미지를 쓴다.
+    # -dev 태그: 헬스체크의 mc 와 셸이 들어 있다 (latest 는 minio 바이너리만 있음).
+    image: cgr.dev/chainguard/minio:latest-dev
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
