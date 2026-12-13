@@ -95,7 +95,7 @@ nonce · 클라이언트 ID · 응답 코드는 Unity 문서(`clients/unity/com.
 
 | 대상                    | 상태                                                                                                                                                                                                                                           |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Windows · macOS · Linux | Windows 에서 확인 (Godot 4.7.2 .NET, 헤드리스). macOS · Linux 는 같은 .NET 8 런타임이라 동작해야 한다 — 미검증                                                                                                                                                                                                         |
+| Windows · macOS · Linux | Windows 에서 확인 (Godot 4.7.2 .NET, 헤드리스). macOS · Linux 는 같은 .NET 8 런타임이라 동작해야 한다 — 미검증                                                                                                                                 |
 | Android · iOS           | Godot 4 의 C# 모바일 내보내기는 Godot 버전에 따라 실험 단계다. iOS 는 NativeAOT 이므로 게임 DTO 는 System.Text.Json 소스 생성 컨텍스트를 `NeoClientOptions.JsonTypeInfoResolvers` 에 등록하고 `AllowReflectionSerialization = false` 를 권한다 |
 | Web                     | Godot 4 의 C# 프로젝트는 (이 문서 작성 시점에) 웹 내보내기를 지원하지 않는다. 웹은 다음 단계의 TypeScript SDK 를 쓴다                                                                                                                          |
 
