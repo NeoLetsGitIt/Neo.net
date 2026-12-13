@@ -16,7 +16,7 @@ public sealed class ClientOutputTests
             "infrastructure": "Infrastructure/Generated", "web": "Web/Generated", "client": "Client/Generated" } }
         """;
 
-    private const string Body = """
+    internal const string Body = """
         <Enum name="Priority" type="uint8">
           <Value name="Low" value="0" />
           <Value name="High" value="1" />

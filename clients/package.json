@@ -11,6 +11,7 @@
     "dev:mobile": "npm run dev -w @neo/heroes-mobile",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
+    "typecheck:cocos": "tsc -p cocos",
     "test": "turbo run test",
     "lint": "biome check .",
     "format": "biome check --write .",

@@ -6,11 +6,11 @@
 Godot 4 의 C# 프로젝트(.NET 8, `Godot.NET.Sdk`)는 보통의 csproj 라서 NuGet 패키지를 그대로 받는다. Unity 처럼 DLL 을 모을 필요가 없다.
 net8.0 프로젝트는 SDK 의 netstandard2.1 판을 받는다 (net10.0 판은 .NET 10 앱용).
 
-| 구성 | 내용 |
-|---|---|
-| NuGet `Neo.Client` · `Neo.Client.Realtime` | HTTP API · 회원 세션 · 실시간 연결 |
-| `addons/neo_client/GodotMainThreadDispatcher.cs` | 백그라운드 콜백을 메인 스레드 `_Process` 에서 실행 (Autoload) |
-| `addons/neo_client/FileTokenStore.cs` | 토큰을 `user://neo_tokens.json` 에 저장 — 아래 보안 한계 참고 |
+| 구성                                             | 내용                                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| NuGet `Neo.Client` · `Neo.Client.Realtime`       | HTTP API · 회원 세션 · 실시간 연결                                                        |
+| `addons/neo_client/GodotMainThreadDispatcher.cs` | 백그라운드 콜백을 메인 스레드 `_Process` 에서 실행 (Autoload)                             |
+| `addons/neo_client/FileTokenStore.cs`            | 토큰을 `user://neo_tokens.json` 에 저장 — 아래 보안 한계 참고                             |
 | `addons/neo_client/FileDeviceCredentialStore.cs` | 게스트 로그인의 기기 ID · 비밀값을 `user://neo_device.json` 에 저장 (로그아웃해도 남는다) |
 
 ## 설치
@@ -92,11 +92,11 @@ nonce · 클라이언트 ID · 응답 코드는 Unity 문서(`clients/unity/com.
 
 ## 플랫폼 제약
 
-| 대상 | 상태 |
-|---|---|
-| Windows · macOS · Linux | 동작해야 한다 (.NET 8 런타임) — 미검증 |
-| Android · iOS | Godot 4 의 C# 모바일 내보내기는 Godot 버전에 따라 실험 단계다. iOS 는 NativeAOT 이므로 게임 DTO 는 System.Text.Json 소스 생성 컨텍스트를 `NeoClientOptions.JsonTypeInfoResolvers` 에 등록하고 `AllowReflectionSerialization = false` 를 권한다 |
-| Web | Godot 4 의 C# 프로젝트는 (이 문서 작성 시점에) 웹 내보내기를 지원하지 않는다. 웹은 다음 단계의 TypeScript SDK 를 쓴다 |
+| 대상                    | 상태                                                                                                                                                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows · macOS · Linux | 동작해야 한다 (.NET 8 런타임) — 미검증                                                                                                                                                                                                         |
+| Android · iOS           | Godot 4 의 C# 모바일 내보내기는 Godot 버전에 따라 실험 단계다. iOS 는 NativeAOT 이므로 게임 DTO 는 System.Text.Json 소스 생성 컨텍스트를 `NeoClientOptions.JsonTypeInfoResolvers` 에 등록하고 `AllowReflectionSerialization = false` 를 권한다 |
+| Web                     | Godot 4 의 C# 프로젝트는 (이 문서 작성 시점에) 웹 내보내기를 지원하지 않는다. 웹은 다음 단계의 TypeScript SDK 를 쓴다                                                                                                                          |
 
 ## 보안 한계 — FileTokenStore
 

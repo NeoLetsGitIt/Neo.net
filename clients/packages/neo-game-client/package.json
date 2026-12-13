@@ -1,0 +1,31 @@
+{
+  "name": "@neo/game-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./realtime": "./src/realtime.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@microsoft/signalr": ">=8",
+    "@microsoft/signalr-protocol-msgpack": ">=8"
+  },
+  "peerDependenciesMeta": {
+    "@microsoft/signalr": {
+      "optional": true
+    },
+    "@microsoft/signalr-protocol-msgpack": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@microsoft/signalr": "^11.0.0",
+    "@microsoft/signalr-protocol-msgpack": "^11.0.0",
+    "vitest": "^5.1.2"
+  }
+}

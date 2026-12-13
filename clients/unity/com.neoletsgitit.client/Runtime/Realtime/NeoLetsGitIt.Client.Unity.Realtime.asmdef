@@ -1,0 +1,20 @@
+{
+  "name": "NeoLetsGitIt.Client.Unity.Realtime",
+  "rootNamespace": "Neo.Client.Unity",
+  "references": [],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "Neo.Client.dll",
+    "Neo.Client.Realtime.dll",
+    "Neo.Identity.Contracts.dll",
+    "System.Text.Json.dll",
+    "Microsoft.AspNetCore.Http.Connections.Common.dll"
+  ],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

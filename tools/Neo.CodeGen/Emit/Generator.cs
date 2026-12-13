@@ -127,12 +127,20 @@ public sealed class Generator(PipelineResult analysis, DateTime? now = null)
             changes.AddRange(Sync(clientDirectory, [.. emitter.EmitClient()], "*.g.cs", check));
         }
 
+        // ── TS API 클라이언트 (선택, §11.7): @neo/game-client 기반 <엔티티>Api + 형식 (도메인마다 <도메인>Api.g.ts, BOM 없는 UTF-8 · LF) ──
+        if (config.ResolveOutput(modelDirectory, CSharpEmitter.TsClientOutput) is { } tsClientDirectory)
+        {
+            var emitter = new CSharpEmitter(analysis.Model, config.Namespace, SourceOf, analysis.Signatures, schemaVersions, config.Layout, config.IsEf);
+            changes.AddRange(Sync(tsClientDirectory, [.. emitter.EmitTsClient()], "*.g.ts", check, GeneratedText.Utf8));
+        }
+
         // 잠금 파일도 생성 결과의 일부다 (생성한 모델 = 잠긴 모델)
         if (!d.HasErrors)
         {
             var lockText = ModelLock.From(analysis.Model, analysis.Lock).Serialize();
             var current = File.Exists(lockPath) ? File.ReadAllText(lockPath) : null;
-            if (current != lockText)
+            // 줄 끝만 다른 것은 같다고 본다 (Windows 체크아웃 core.autocrlf 가 LF 를 CRLF 로 바꾼다)
+            if (current?.Replace("\r\n", "\n", StringComparison.Ordinal) != lockText.Replace("\r\n", "\n", StringComparison.Ordinal))
             {
                 changes.Add(new FileChange(current is null ? FileChangeKind.Added : FileChangeKind.Changed, lockPath));
                 if (!check) File.WriteAllText(lockPath, lockText);

@@ -1,0 +1,19 @@
+{
+  "name": "@neo/starter-game",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+//#if (frameworkSource)
+    "@neo/game-client": "*"
+//#else
+    "@neo/game-client": "npm:@neoletsgitit/game-client@^0.0.0-neo"
+//#endif
+  }
+}

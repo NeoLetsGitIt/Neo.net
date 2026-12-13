@@ -9,6 +9,8 @@
     "web": "src/Framework/Config/Neo.Config.Web/Generated",
     // C# API 클라이언트 (§11.6, 선택) — Neo.Client 기반, Unity · Godot · .NET 앱
     "client": "src/Framework/Client/Neo.Config.Client/Generated",
+    // TS API 클라이언트 (§11.7, 선택) — @neo/game-client 기반, Cocos Creator · 웹 게임
+    "tsClient": "clients/packages/neo-config-api/src/game/generated",
     "sqlserver": "database/CommonDB.SQLServer/Config/Generated",
     "sqlserverProject": "database/CommonDB.SQLServer/CommonDB.SQLServer.sqlproj",
     "postgresql": "database/CommonDB.PostgreSQL",

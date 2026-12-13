@@ -65,7 +65,7 @@ public sealed class NeoRealtimeOptions
 /// hub.Kicked += reason =&gt; ShowLoggedInElsewhere();
 /// var started = await hub.StartAsync();
 /// </example>
-public sealed class NeoRealtimeConnection : IAsyncDisposable
+public sealed class NeoRealtimeConnection : INeoRealtimeConnection
 {
     private readonly NeoClient _client;
     private readonly HubConnection _connection;

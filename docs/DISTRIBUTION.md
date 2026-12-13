@@ -5,10 +5,11 @@ Neo.net 프레임워크는 이 저장소에서 개발합니다. 다른 저장소
 | 배포본 | 내용 | 받는 곳 |
 |---|---|---|
 | NuGet `Neo.*` (35개) | `src/Framework/<그룹>/*` 각 프로젝트 — 그룹(Core · Data · Business · Config · Integration · Presentation · Identity · Client · Testing)은 폴더 정리일 뿐 패키지 ID 는 `Neo.<이름>` 그대로 | `https://nuget.pkg.github.com/neoletsgitit/index.json` |
-| npm `@neoletsgitit/client`, `i18n`, `ui`, `react`, `react-native` | `clients/packages/neo-client`, `neo-i18n`, `ui`, `neo-react`, `neo-react-native` (JS + 타입 선언) | `https://npm.pkg.github.com` |
+| npm `@neoletsgitit/client`, `game-client`, `i18n`, `ui`, `react`, `react-native` | `clients/packages/neo-client`, `neo-game-client`, `neo-i18n`, `ui`, `neo-react`, `neo-react-native` (JS + 타입 선언) | `https://npm.pkg.github.com` |
 | NuGet `Neo.Templates` | `dotnet new neo-solution` (새 저장소), `dotnet new neo-service` (서비스) | NuGet 과 같은 피드 |
 | NuGet `Neo.CodeGen` (dotnet 도구 `neo-codegen`) | `tools/Neo.CodeGen` — 엔티티 정의 XML → DB 객체 · C# 코드 ([ENTITY_CODEGEN.md](ENTITY_CODEGEN.md)). neo-solution 의 `dotnet-tools.json` 에 같은 버전으로 들어 있다 | NuGet 과 같은 피드 |
 | 게임 클라이언트 SDK — NuGet `Neo.Client` · `Neo.Client.Realtime` · `Neo.Config.Client` (위 35개에 포함, `netstandard2.1` + `net10.0`. `Neo.Config.Contracts` 도 두 대상, netstandard2.1 판은 `System.Text.Json` · `System.ComponentModel.Annotations` 패키지에 의존) | .NET 앱 · Godot 4(.NET) 는 NuGet 으로 그대로 받는다. **Unity** 는 NuGet 을 직접 못 받으므로 `./scripts/pack-unity.ps1` 이 `clients/unity/com.neoletsgitit.client/Plugins` 에 DLL 을 모으고, 그 폴더를 UPM 패키지(디스크·git URL)로 넣는다 — 아직 패키지 피드로 올리지 않음 | NuGet 과 같은 피드 / Unity 는 저장소에서 직접 |
+| TS 게임 · 앱 SDK — npm `@neoletsgitit/game-client` (React 없음, `@microsoft/signalr` 는 선택 peer — 실시간을 쓸 때만) | 웹 게임 · Node 봇은 npm 으로, **Cocos Creator** 는 게임 프로젝트 루트에 npm 으로 받고 `clients/cocos/assets/neo` 를 복사한다. Unity WebGL 실시간 브리지(`NeoRealtimeBridge.jspre`)는 npm 으로 내지 않고 `pack-unity.ps1` 이 Unity 패키지에 넣는다 | npm 과 같은 피드 / Cocos 어댑터 · Unity 는 저장소에서 직접 |
 
 모든 배포본은 **같은 버전**으로 함께 나갑니다. 받는 저장소는 `Directory.Packages.props` 의 `NeoVersion` 하나만 보면 됩니다.
 
@@ -76,6 +77,8 @@ dotnet build; dotnet test
 `@neo/react` 는 `@neo/client`·`@neo/i18n`·`@neo/ui` 를 **peer** 로 씁니다. 설정을 담는 `@neo/client` 가 한 벌만 있어야 하기 때문입니다. 받는 저장소의 별칭이 그 peer 를 채우므로, `@neo/react` 를 쓰는 앱은 `@neo/client`·`@neo/i18n` 별칭도 함께 둡니다 (템플릿이 넣어 줍니다).
 
 `@neo/react-native` 는 거기에 `@neo/react` 와 Expo 모듈(`expo-secure-store`, `expo-web-browser`, `expo-linking`, `expo-constants`)도 peer 로 씁니다. Expo 모듈은 앱의 Expo SDK 버전과 맞아야 하므로 앱이 설치한 것을 그대로 씁니다.
+
+`@neo/game-client` 는 다른 `@neo/*` 에 의존하지 않습니다 (React · `@neo/client` 없음). 실시간(`@neo/game-client/realtime`)을 쓰는 쪽만 `@microsoft/signalr`(MessagePack 은 `@microsoft/signalr-protocol-msgpack`)을 설치합니다 — 둘 다 선택 peer 입니다. `new-service.ps1 -TsClient` 로 만든 `@neo/<name>-game` 패키지는 템플릿이 별칭을 넣어 줍니다.
 
 ### 1.3 CI 와 Docker
 

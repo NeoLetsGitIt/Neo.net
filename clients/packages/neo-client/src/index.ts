@@ -86,6 +86,11 @@ export interface NeoClientConfig {
   getLanguage?: () => string | undefined;
   /** 401 을 받으면 호출된다 (로그인 화면으로 보내기 등). */
   onUnauthorized?: (error: ApiError) => void;
+  /**
+   * 요청을 보낼 fetch (기본 전역 fetch). @neo/game-client 의 세션(리프레시 토큰 · 자동 갱신 · 401 재시도)으로 보내려면
+   * `configureNeoClient({ baseUrl: "", credentials: "omit", fetch: neo.fetch })` — 생성 훅(orval)도 그 세션을 쓴다.
+   */
+  fetch?: typeof fetch;
 }
 
 const config: NeoClientConfig = { baseUrl: "", credentials: "include" };
@@ -113,7 +118,7 @@ export async function neoFetch<T>(url: string, init: RequestInit = {}): Promise<
   const token = await config.getToken?.();
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const response = await fetch(joinUrl(config.baseUrl, url), {
+  const response = await (config.fetch ?? fetch)(joinUrl(config.baseUrl, url), {
     ...init,
     headers,
     credentials: config.credentials,

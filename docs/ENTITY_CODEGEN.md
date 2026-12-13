@@ -634,12 +634,13 @@ cd clients; npm run generate -w @neo/config-api                                 
     "postgresql": "database/CommonDB.PostgreSQL",
     "mysql":      "database/CommonDB.MySql",
     "mariadb":    "database/CommonDB.MariaDB",
-    "client":     "src/Framework/Client/Neo.Config.Client/Generated"   // 선택 — C# API 클라이언트 (§11.6)
+    "client":     "src/Framework/Client/Neo.Config.Client/Generated",  // 선택 — C# API 클라이언트 (§11.6)
+    "tsClient":   "clients/packages/neo-config-api/src/game/generated"  // 선택 — TS API 클라이언트 (§11.7)
   }
 }
 ```
 
-`client` 는 두 레이아웃 모두 쓸 수 있는 선택 출력이다 — 없으면 클라이언트를 만들지 않는다 (기존 모델은 그대로).
+`client` · `tsClient` 는 두 레이아웃 모두 쓸 수 있는 선택 출력이다 — 없으면 클라이언트를 만들지 않는다 (기존 모델은 그대로).
 
 ### 11.3 생성 파일 관리
 
@@ -755,6 +756,35 @@ var quests = await neo.Quests().ListAsync(isDone: false, difficulty: [Difficulty
 - 손코드 확장: `partial class <엔티티>ApiClient` 에 메서드를 더하고 `Neo.SendAsync(method, path, body, 요청 JsonTypeInfo, 응답 JsonTypeInfo, options)` 로 부른다. 손으로 쓴 SP API (`Map<도메인>ProcedureApi`) 는 생성하지 않는다
 - **새 서비스**: `./scripts/new-service.ps1 -Name Orders -Model -Data ef -Client` (템플릿 `--client true`) — `src/Services/Orders/Neo.Orders.Client` 와 Contracts 다중 대상(`IsExternalInit` 폴리필 · netstandard 용 `System.Text.Json` · `System.ComponentModel.Annotations`)을 만들고 `neo-codegen.json` 에 `client` 를 넣는다. EF + 예시면 `NotesClientTests` (생성 클라이언트로 CRUD · 검색 · 412 · 400) 가 함께 생긴다. `-Client` 없이 만든 서비스는 Contracts 가 `net10.0` 그대로다 (기존 `date` 필드가 깨지지 않게)
 
+
+### 11.7 TS API 클라이언트 출력 (`tsClient`)
+
+`outputs.tsClient` 를 두면 도메인마다 [`@neo/game-client`](ARCHITECTURE.md#66-ts-게임앱-sdk-neogame-client) 기반 TS 파일 `<도메인>Api.g.ts` 하나를 만든다 (Cocos Creator · 웹 게임 · Node 봇).
+§11.6 C# 클라이언트와 **같은 계약**이다 — 경로, 쿼리 이름, JSON 이름(camelCase), enum 숫자, `If-Match`. React 웹 · Expo 앱은 계속 OpenAPI → orval 을 쓴다 (§6.4 — 이 출력은 React 없이 부를 때).
+
+| 내용 | 모양 |
+|---|---|
+| enum | `export const Difficulty = { Easy: 0, Hard: 2 } as const` + 같은 이름의 형식 (flags 는 `number`) |
+| Dto · 요청 · options | `interface QuestDto`, `interface SaveQuestRequest` (nullable · 기본값 있는 필드는 `?`), `toSaveQuestRequest(dto)`, `interface QuestOption` |
+| 거르기 | `interface QuestFilter` (`<List filter>` 가 있을 때만): 값 `T \| null`, `in` → `readonly T[]`, `range` → `<이름>From` · `<이름>To` (`Date \| string`), `null` → `<이름>IsNull` |
+| `<엔티티>Api` | `list({ q, ...거르기, page, size })` → `ApiResult<ApiPage<Dto>>`, `listOptions(거르기)`, `get(키…)`, `get<유니크>(…)`, `create(req)`, `update(키…, req, rowVersion?)`, `delete(키…, rowVersion?)` — API 모드가 허용하는 작업만. 문자열 키는 `encodeURIComponent` |
+| `create<도메인>Api(neo)` | 모든 `<엔티티>Api` 를 복수형 camelCase 이름으로 (`api.quests`) · `<복수형>Route` 상수 |
+
+```ts
+import { NeoClient } from "@neo/game-client";
+import { createGameyApi, Difficulty, toSaveQuestRequest } from "@neo/gamey-game";
+
+const { quests } = createGameyApi(neo);
+const page = await quests.list({ q: "dragon", isDone: false, difficulty: [Difficulty.Hard], dueTimeFrom: new Date() });
+const saved = await quests.update(q.questId, { ...toSaveQuestRequest(q), isDone: true }, q.rowVersion);
+if (saved.error?.isVersionMismatch) { /* 412 — 다시 읽기 */ }
+```
+
+- 줄 끝은 C# 출력처럼 CRLF (Windows 체크아웃과 같아야 `--check` 가 맞다), BOM 없음. `generated/` 는 biome 검사에서 빠진다
+- 생성 파일이 `import ... from "@neo/game-client"` 를 하므로 그 패키지에서 `@neo/game-client` 를 의존성(또는 peer)으로 둔다
+- 예: `model/CommonDB/Config` → `@neo/config-api/game` (`createConfigApi(neo).configServers`, vitest 3개). React 용 orval SDK(루트 `@neo/config-api`)와 한 패키지에 같이 있고, `@tanstack/react-query` peer 는 선택이 됐다
+- **새 서비스**: `./scripts/new-service.ps1 -Name Orders -Model -Data ef -TsClient` (템플릿 `--tsClient true`, `--model` 필요) — `clients/packages/orders-game` (`@neo/orders-game`, `export * from "./generated/OrdersApi.g"`) 와 `neo-codegen.json` 의 `tsClient` 를 만든다. `-Web` · `-Mobile` 없이도 `clients/` 에 npm install 을 한다
+
 ---
 
 ## 12. 구현 로드맵
@@ -780,6 +810,7 @@ var quests = await neo.Quests().ListAsync(isDone: false, difficulty: [Difficulty
 | 후속 | 목록 · 소유자 · 동시성 보강 — **완료** (거르기 연산 `in` · `range` · `null` · `exists` (부모 없으면 404), 정렬 `nulls first` · `last`, 드롭다운 `options`, `ifMatch="required"` → 428, 복합 PK CRUD, 소유자 필드를 SP 모드에서도 (공통 코드 409), `IOwnerScope` (`All` · `As`) · 가입 훅 `INeoUserCreatedHandler`, CHECK 위반 400, `add-migration.ps1 -OwnerDefault`, 템플릿 `AddNeoDatabase` (Neo.Data.Providers) · 예시 없으면 Domain 프로젝트 없음, `update-neo.ps1` 이 로컬 tgz 경로도 갱신, `useServerErrors` `onVersionMismatch`, 테스트: 생성기 212개) | 생성기 테스트 (EF · 3개 엔진 SQL 문자열), `test-consumer.ps1` 의 EF 서비스, 예제 앱 NeoTodo 에 적용 (가입 훅으로 기본 목록, `options` 드롭다운, `exists` · `nulls last`) |
 | 후속 | EF 모드 손코드 확장 지점 (§11.5) — **완료** (생성 구성 `partial` + `ConfigureCustom` 훅, `NeoModelConventions.CurrentProvider` (MySQL · MariaDB 구분), `NEO2022` 메시지가 훅을 안내, 템플릿 `--modelData ef` 에 빈 구현 · 주석 예시, 테스트: 생성기 171개) | 시험 EF 서비스에서 훅으로 엔진별 CHECK 제약 → `add-migration.ps1` 의 4개 엔진 마이그레이션에 각자의 식 (MySQL · MariaDB 도 다름), SqliteMemory + 실제 4개 엔진에서 공백 제목이 CHECK 위반으로 거부됨 |
 | 후속 | C# API 클라이언트 출력 `client` (§11.6) — **완료** (`<엔티티>ApiClient` · 소스 생성 컨텍스트 · 확장 메서드, `NEO2025`, Neo.Client `ApiPage<T>` · `NeoQuery` · 요청 `JsonTypeInfo` `SendAsync`, `Neo.Config.Contracts` netstandard2.1 + 예시 `Neo.Config.Client`, 템플릿 `--client` · `new-service.ps1 -Client`, 테스트: 생성기 221개, `Neo.Config.Tests` 생성 클라이언트 3개) | 실제 엔드포인트로 생성 클라이언트 CRUD · 검색 · 412 · 400 · 401 (Config), 시험 EF 서비스에서 거르기 왕복 (bool · `in` · `range` · `null` · options · 428), `-Client` 서비스 (EF · SP · 예시 없음) 생성 · 빌드(`-warnaserror`) · 테스트, `test-consumer.ps1` 의 EF 서비스가 `-Client` 로 두 대상 빌드 |
+| 후속 | TS API 클라이언트 출력 `tsClient` (§11.7) — **완료** (`<도메인>Api.g.ts`: enum · Dto · 요청 · 거르기 형식 + `@neo/game-client` 기반 `<엔티티>Api`, 예시 `@neo/config-api/game`, 템플릿 `--tsClient` · `new-service.ps1 -TsClient`, `model.lock.json` 비교가 줄 끝 무시 (Windows 체크아웃의 `--check`), 테스트: 생성기 228개 · config-api vitest 3개) | 시험 EF 서비스(`-TsClient`)를 실제 서버로 띄워 생성 TS 클라이언트 왕복 — 거르기(bool · `in` · `range` · `null`) · options · 428 · 412 · 404 · 400 필드 오류, 거르기 많은 모델의 생성 파일 `tsc` 통과, 새 체크아웃에서 `generate --check` 같음 |
 
 ---
 
