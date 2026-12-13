@@ -95,6 +95,25 @@ public sealed class GeneratorTests
     }
 
     [Fact]
+    public void Check_ignores_line_endings_but_not_content()
+    {
+        // 저장소는 LF 로 체크아웃된다 (.gitattributes eol=lf). 생성기는 CRLF 로 쓰므로, 줄 끝만 다른 파일은 같은 것으로 본다.
+        using var m = Model();
+        Generate(m, check: false);
+        var file = Path.Combine(m.Directory, "db", "Test", "Generated", "TestItem.g.sql");
+        var crlf = File.ReadAllBytes(file);
+        Assert.Contains("\r\n", System.Text.Encoding.UTF8.GetString(crlf));
+        File.WriteAllBytes(file, System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(crlf).Replace("\r\n", "\n")));
+
+        var (again, _) = Generate(m, check: true);
+        Assert.Empty(again);
+
+        File.AppendAllText(file, "-- 손으로 고침\n");
+        var (changed, _) = Generate(m, check: true);
+        Assert.Contains(changed, c => c.FullPath == Path.GetFullPath(file));
+    }
+
+    [Fact]
     public void Generate_removes_files_it_no_longer_makes()
     {
         using var m = Model();
