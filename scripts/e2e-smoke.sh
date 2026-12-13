@@ -42,7 +42,13 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json
 [ "$CODE" = "401" ] || { echo "기대 401, 실제 $CODE"; exit 1; }
 
 step "Heroes: RabbitMQ 소비 큐가 바인딩되어 있다"
-curl -fsS -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "$RABBIT/api/queues/%2F/heroes" | jq -e '.consumers >= 1' > /dev/null
+# 관리 API 의 consumers 수는 통계 주기(기본 5초)마다 갱신된다 — 소비자가 막 붙었으면 잠시 0 으로 보인다
+CONSUMERS=0
+for i in $(seq 1 30); do
+  CONSUMERS=$(curl -fsS -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "$RABBIT/api/queues/%2F/heroes" | jq '.consumers // 0')
+  [ "$CONSUMERS" -ge 1 ] && break; sleep 1
+done
+[ "$CONSUMERS" -ge 1 ] || { echo "heroes 큐에 소비자가 없습니다"; exit 1; }
 
 step "Sample(MariaDB): 헬스 체크 / 시드 / 등록"
 contains "$SAMPLE/health" Healthy
