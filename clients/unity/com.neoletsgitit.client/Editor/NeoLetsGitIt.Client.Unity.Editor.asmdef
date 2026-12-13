@@ -1,0 +1,16 @@
+{
+  "name": "NeoLetsGitIt.Client.Unity.Editor",
+  "rootNamespace": "Neo.Client.Unity.Editor",
+  "references": [],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
