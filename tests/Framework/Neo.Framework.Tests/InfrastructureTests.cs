@@ -297,6 +297,9 @@ public class FileStoreTests
         using var s3 = new S3FileStore(new S3Options { BucketName = "b", ServiceUrl = "http://localhost:9000", ForcePathStyle = true, AccessKey = "k", SecretKey = "s" });
         var url = s3.GetPreSignedDownloadUrl("a/b.txt", TimeSpan.FromMinutes(5));
         Assert.Contains("/b/a/b.txt", url);
+        Assert.StartsWith("http://localhost:9000/", url); // 서비스 주소가 http 면 서명 URL 도 http (AWS SDK 기본값은 https)
+        using var https = new S3FileStore(new S3Options { BucketName = "b", ServiceUrl = "https://kr.object.ncloudstorage.com", ForcePathStyle = true, AccessKey = "k", SecretKey = "s" });
+        Assert.StartsWith("https://", https.GetPreSignedDownloadUrl("a/b.txt", TimeSpan.FromMinutes(5)));
 
         Assert.NotNull(new AzureBlobFileStore(new AzureBlobOptions { ConnectionString = "UseDevelopmentStorage=true", ContainerName = "c" }));
         Assert.Equal("application/json", ContentTypes.FromPath("x.JSON"));

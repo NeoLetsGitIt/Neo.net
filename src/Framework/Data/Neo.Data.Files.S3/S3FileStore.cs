@@ -133,6 +133,7 @@ public sealed class S3FileStore : FileStoreBase, IDisposable
 
     /// <summary>
     /// 브라우저/앱이 서버를 거치지 않고 직접 내려받을 수 있는 임시 URL (대용량 다운로드에 유용).
+    /// 서비스 주소가 http 면(로컬 MinIO 등) URL 도 http 다 — AWS SDK 는 따로 정하지 않으면 https 로 서명한다.
     /// </summary>
     public string GetPreSignedDownloadUrl(string path, TimeSpan validFor)
         => _s3.GetPreSignedURL(new GetPreSignedUrlRequest
@@ -141,6 +142,7 @@ public sealed class S3FileStore : FileStoreBase, IDisposable
             Key = Key(path),
             Verb = HttpVerb.GET,
             Expires = DateTime.UtcNow.Add(validFor),
+            Protocol = _s3.Config.ServiceURL?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true ? Protocol.HTTP : Protocol.HTTPS,
         });
 
     public void Dispose()
