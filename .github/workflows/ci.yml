@@ -249,14 +249,17 @@ jobs:
     name: MAUI app (Apple)
     runs-on: macos-latest
     needs: build-test
+    # 러너의 기본 SDK(11.x)가 net10.0-ios 에 쓰는 iOS 팩(26.0)은 Xcode 26.0 만 허용하는데, Xcode 26.0 에는 러너에 있는
+    # iOS 시뮬레이터 런타임(26.2+)과 맞는 것이 없어 actool 이 실패한다. 최신 Xcode 를 쓰고 버전 검사만 끈다
+    # (ValidateXcodeVersion — .NET for iOS 가 문서화한 속성, MSBuild 는 환경 변수를 속성으로 읽는다).
+    env:
+      ValidateXcodeVersion: "false"
     steps:
       - uses: actions/checkout@v4
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
-          # .NET for iOS 팩은 특정 Xcode 를 요구한다 (지금 팩 26.0 → Xcode 26.0). latest-stable(26.6)이면 빌드가 거부된다.
-          # 워크로드를 올려 요구 버전이 바뀌면 빌드 오류 메시지의 버전으로 같이 올린다.
-          xcode-version: '26.0'
+          xcode-version: latest-stable
 
       - uses: actions/setup-dotnet@v4
         with:
