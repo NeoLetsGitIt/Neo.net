@@ -707,7 +707,7 @@ var started = await hub.StartAsync();                                           
 | JSON | 프레임워크 DTO 는 소스 생성(`NeoClientJsonContext`) — IL2CPP·NativeAOT 안전. 게임 DTO 컨텍스트는 `JsonTypeInfoResolvers` 에 추가, `AllowReflectionSerialization = false` 로 리플렉션 금지 |
 | `NeoRealtimeConnection` | 세션 토큰 자동 사용(만료 시 갱신), 자동 재연결(`ReconnectDelays`), `On<T>`, `InvokeAsync<T>`, `StateChanged`, `Kicked`(`neo.kicked` — 재연결하지 않음) |
 
-엔진 어댑터 (**엔진에서 미검증** — 가짜 엔진 API 로 컴파일만 확인):
+엔진 어댑터 (**엔진 검증** — Unity 6 (6000.0.64f1) Standalone(Mono) · WebGL(IL2CPP), Godot 4.7.2 .NET 에서 실제 Heroes 서버로 로그인 · 갱신 · 게스트 · 실시간 · kick 을 확인. 모바일 빌드는 미검증):
 
 - **Unity** `clients/unity/com.neoletsgitit.client` — UPM 패키지. `./scripts/pack-unity.ps1` 이 Plugins 에 DLL 을 모은다. WebGL 은 HTTP 를 `UnityWebRequestHandler` 로, 실시간을 `NeoRealtime.Create` → `NeoWebGLRealtimeConnection`(브라우저 SignalR JS 브리지, §6.6) 으로 한다. 두 실시간 구현은 같은 `INeoRealtimeConnection` 이다 (README).
 - **Godot 4 (.NET 8)** `clients/godot` — NuGet 으로 받고 `addons/neo_client` 의 디스패처(Autoload)·토큰 저장소를 복사한다.
@@ -758,10 +758,10 @@ const started = await hub.start();                                              
 | 생성 API 클라이언트 | neo-codegen 의 `tsClient` 출력 (ENTITY_CODEGEN §11.7) — 도메인마다 `<도메인>Api.g.ts`: `createConfigApi(neo).configServers.list({ q: "web" })`. 예: `@neo/config-api/game`, 서비스 `new-service.ps1 -TsClient` |
 | `NeoRealtimeConnection` (`/realtime`) | `@microsoft/signalr` 를 감싼다 — 토큰은 `accessTokenFactory` 로 세션에서(갱신 포함), 자동 재연결, `on<T>`(해제 함수), `onStateChanged` · `onClosed` · `onKicked`(`neo.kicked` — 재연결 안 함), `invoke` · `send`. `webSocketsOnly`(협상 없이 WebSocket — Cocos 네이티브), MessagePack 은 `protocol: new MessagePackHubProtocol()` |
 
-엔진 · 플랫폼 연결 (**엔진에서 미검증** — SDK 는 Node 단위 테스트와 실제 Heroes 서버 통합 테스트로 검증):
+엔진 · 플랫폼 연결 (SDK 는 Node 단위 테스트와 실제 Heroes 서버 통합 테스트로 검증. **엔진 검증** — Cocos Creator 3.8.8 웹 빌드 · Unity 6 WebGL 빌드에서 실제 서버로 확인, 네이티브 · 모바일은 미검증):
 
 - **Cocos Creator 3.8+** `clients/cocos` — `createCocosNeoClient`(저장소 `sys.localStorage` · 기기 이름 · 언어)와 로그인 → 실시간 예시 컴포넌트. `cc` 형식 스텁으로 `npm run typecheck:cocos` 만 CI 에서 돈다. 네이티브에 `crypto.getRandomValues` 가 없으면 `randomBytes` 를 넣는다 (README).
-- **Unity WebGL 실시간** — `clients/packages/neo-unity-webgl` 이 브라우저 SignalR 을 감싼 `NeoRealtimeBridge` 를 `NeoRealtimeBridge.jspre` 로 묶고(`pack-unity.ps1`), Unity 의 `NeoRealtime.jslib` + `NeoWebGLRealtimeConnection` 이 부른다. 토큰은 C# 세션에 묻는다(재연결마다). 브리지 JS 는 실제 서버로, C# 은 컴파일만 확인했다.
+- **Unity WebGL 실시간** — `clients/packages/neo-unity-webgl` 이 브라우저 SignalR 을 감싼 `NeoRealtimeBridge` 를 `NeoRealtimeBridge.jspre` 로 묶고(`pack-unity.ps1`), Unity 의 `NeoRealtime.jslib` + `NeoWebGLRealtimeConnection` 이 부른다. 토큰은 C# 세션에 묻는다(재연결마다). Unity 6 WebGL 빌드(Chrome)에서 실제 서버로 연결 · 푸시 · kick 을 확인했다.
 
 통합 테스트 (서버를 띄운 뒤):
 ```powershell
@@ -1027,7 +1027,8 @@ Neo.net 은 NuGet `Neo.*`(35개)·npm `@neoletsgitit/client·i18n·ui·react·re
 아직 확인하지 않음: 실제 GitHub Packages 업로드·다운로드(토큰 인증, 첫 `framework-v*` 태그에서 처음 실행), Docker `--secret` 빌드.
 
 **리프레시 토큰 · 실시간 · 게임 클라이언트 SDK**: 서버 리프레시 토큰(회전·저장 형식·family 폐기·유예 안 재시도·후속 토큰 사용 뒤 재사용·유예 0·기기별 폐기·비밀번호 변경·만료·잠금/삭제·동시 갱신 후 살아 있는 토큰 1개)과 허브 인증(미인증 401, 헤더/쿼리 JWT, 일반 API 는 쿼리 토큰 무시)은 `Neo.Identity.Tests`, SDK 는 `Neo.Client.Tests` 가 TestHost 에 실제로 붙여 검증 — 가입·로그인·Me·세션 복원, ProblemDetails→ApiError(401·400 필드·409·412·언어), If-Match/ETag·Idempotency-Key, 네트워크 오류·시간 초과, 만료 전 자동 갱신, 동시 401 8개에 갱신 1회, 재사용 감지 후 세션 종료, 로그아웃 폐기, 허브 연결·서버 push·Invoke·프레즌스·KickPrevious·미인증/잘못된 토큰 거부. 테스트는 SDK 의 net10.0 판으로 돈다 (netstandard2.1 판은 빌드만).
-아직 확인하지 않음: Unity·Godot 엔진 안 실행(어댑터는 가짜 엔진 API 로 컴파일만), IL2CPP·WebGL 빌드, Redis 프레즌스·백플레인(통합 테스트 없음), 여러 인스턴스에서 KickPrevious.
+엔진 안 실행: Godot 4.7.2 .NET(헤드리스), Unity 6 Standalone(Mono) · WebGL(IL2CPP, Chrome), Cocos Creator 3.8.8 웹 빌드에서 실제 Heroes 서버로 가입 · 로그인 · 갱신 · 복원 · 게스트 · 실시간 푸시 · kick 을 확인 (저장소 밖 시험 프로젝트).
+아직 확인하지 않음: Android · iOS · Cocos 네이티브 · Unity Standalone IL2CPP, Redis 프레즌스·백플레인(통합 테스트 없음), 여러 인스턴스에서 KickPrevious.
 
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 

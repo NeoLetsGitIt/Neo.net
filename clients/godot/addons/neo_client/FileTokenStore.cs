@@ -1,4 +1,4 @@
-// 엔진에서 미검증: Godot 에디터·빌드에서 아직 돌려 보지 않은 코드다.
+// 엔진 검증: Godot 4.7.2 .NET (Windows, 헤드리스) 에서 실제 서버로 확인했다.
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
