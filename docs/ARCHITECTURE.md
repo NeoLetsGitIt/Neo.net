@@ -812,7 +812,7 @@ RabbitMQ 소비자 동작: 성공 → ack, 첫 실패 → 재전달, 재전달�
 
 | 파일 | 내용 |
 |---|---|
-| `src/Services/*/Neo.*.Web/Dockerfile` | 멀티 스테이지(sdk:10.0 → aspnet:10.0), 비루트 `app` 사용자, 8080 포트. 빌드 컨텍스트는 저장소 루트 |
+| `src/Services/*/Neo.*.Web/Dockerfile` | 멀티 스테이지(sdk:10.0 → aspnet:10.0), 비루트 `app` 사용자, 8080 포트. 빌드 컨텍스트는 저장소 루트. 최종 단계에서 `apt-get upgrade` 로 OS 보안 업데이트를 반영한다 — Microsoft 베이스 이미지가 다시 나오기 전에 Ubuntu 가 고친 취약점(예: glibc CVE-2026-136270)을 Release 의 Trivy 스캔이 막기 때문. Release 는 이 단계를 `no-cache-filters: final` 로 매번 새로 빌드한다 |
 | `docker-compose.yml` | Heroes(SQL Server·Redis·RabbitMQ·Mailpit·MinIO) + Sample(MariaDB) + PostgreSQL·MySQL(통합 테스트용) + Azurite + Aspire 대시보드. MinIO 는 `cgr.dev/chainguard/minio:latest-dev` — `minio/minio` 는 2026-09 Docker Hub 에서 내려갔고 quay.io 판도 익명 pull 이 막혔다 (`-dev` 태그에 헬스체크용 `mc` 가 있다) |
 | `.env.example` | 비밀값 템플릿 → `.env` 로 복사 (`.env` 는 커밋 금지) |
 
