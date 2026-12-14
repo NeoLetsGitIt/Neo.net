@@ -96,6 +96,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+          # 최종 단계(apt-get upgrade 포함)는 캐시를 쓰지 않는다 — 캐시된 업데이트 층이 오래된 패키지를 남기지 않도록. 빌드 단계는 그대로 캐시
+          no-cache-filters: final
           provenance: true
           sbom: true
 

@@ -15,6 +15,13 @@ RUN dotnet publish src/Services/Sample/Neo.Sample.Web/Neo.Sample.Web.csproj \
     -c Release -o /app --no-restore -p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+
+# OS 보안 업데이트: 베이스 이미지가 다시 나오기 전에 고쳐진 Ubuntu 패키지를 반영한다 (Release 의 Trivy 스캔이 막는 것 방지).
+# Release 는 이 단계(final)를 캐시 없이 빌드하므로 매번 최신 패키지를 받는다.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 RUN mkdir -p /app/keys /app/App_Data && chown -R app:app /app/keys /app/App_Data
