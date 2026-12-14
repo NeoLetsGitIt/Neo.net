@@ -154,6 +154,8 @@ jobs:
     with:
       environment: staging
       image_tag: ${{ needs.images.outputs.tag }}
+      # 서버 준비 전에는 실패 대신 건너뛴다 (production 은 설정이 없으면 실패한다)
+      skip_if_unconfigured: true
     secrets: inherit
     permissions:
       contents: read

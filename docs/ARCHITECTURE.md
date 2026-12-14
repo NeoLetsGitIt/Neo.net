@@ -864,6 +864,7 @@ v1.2.3 태그 ─────┼→ 빌드·테스트 → 이미지(GHCR) ──
 - 서버: Docker + compose 플러그인, `DEPLOY_PATH` 에 `.env.production`(공통) · `heroes.env` · `sample.env`(서비스별) — `deploy/*.example` 참고.
   서비스별 파일로 나눈 이유: 한 파일이면 Sample 이 Heroes 의 DB 연결 문자열을 받아 Heroes DB 에 마이그레이션한다.
 - 서버가 이미지를 받을 때는 배포 작업 동안만 유효한 `GITHUB_TOKEN` 을 쓰고 끝나면 로그아웃합니다 (별도 PAT 불필요)
+- staging 은 Environment 에 `DEPLOY_HOST` 가 없으면 실패하지 않고 건너뜁니다 (작업 요약 · notice 에 이유를 남김, 값을 넣으면 다음 실행부터 배포). production 은 설정이 없으면 실패합니다
 
 > 롤백은 앱만 되돌립니다. DB 마이그레이션은 되돌리지 않으므로 **이전 버전과 호환되게(컬럼 추가 → 배포 → 정리) 작성**하세요.
 
