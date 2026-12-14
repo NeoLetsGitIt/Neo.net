@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Neo.Infrastructure.Caching;
+using Neo.Infrastructure.Idempotency;
 using Neo.Infrastructure.Locking;
 using Neo.Infrastructure.Realtime;
 using StackExchange.Redis;
@@ -72,7 +73,7 @@ public sealed class RedisDistributedLock : IDistributedLock
 public static class RedisExtensions
 {
     /// <summary>
-    /// Redis 를 분산 캐시(ICacheService), 분산 잠금(IDistributedLock), 실시간 프레즌스(IPresenceTracker)로 등록한다.
+    /// Redis 를 분산 캐시(ICacheService), 분산 잠금(IDistributedLock), 실시간 프레즌스(IPresenceTracker), 멱등 키 저장소(IIdempotencyStore)로 등록한다.
     /// 연결은 처음 사용할 때 맺으며, Redis 가 내려가 있어도 앱 시작은 막지 않는다 (abortConnect=false).
     /// </summary>
     public static IServiceCollection AddNeoRedis(this IServiceCollection services, Action<RedisOptions> configure)
@@ -95,6 +96,7 @@ public static class RedisExtensions
         services.AddNeoDistributedCache();
         services.Replace(ServiceDescriptor.Singleton<IDistributedLock, RedisDistributedLock>());
         services.Replace(ServiceDescriptor.Singleton<IPresenceTracker, RedisPresenceTracker>());   // 실시간 접속자 (Neo.Realtime)
+        services.Replace(ServiceDescriptor.Singleton<IIdempotencyStore, RedisIdempotencyStore>()); // Idempotency-Key (Neo.Web)
 
         if (options.PersistDataProtectionKeys)
         {

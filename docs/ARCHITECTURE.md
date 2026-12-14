@@ -477,7 +477,8 @@ app.MapNeoHub<HeroesHub>(HeroesRealtime.HubPath);                    // 로그�
 | 프로토콜 | JSON + MessagePack(`EnableMessagePack`, 기본 켬) — 클라이언트가 고른다. Unity IL2CPP 클라이언트는 JSON |
 | 확장 | `UseRedisBackplane`(기본 켬) — `Neo:Redis:ConnectionString` 이 있으면 Redis 백플레인으로 여러 인스턴스 사이 메시지 전달 (채널 접두사 `InstanceName`) |
 
-설정 섹션 `Neo:Realtime`: `DuplicateConnections`, `EnableMessagePack`, `UseRedisBackplane`, `EnableDetailedErrors`, `MaximumReceiveMessageSize`.
+설정 섹션 `Neo:Realtime`: `DuplicateConnections`, `EnableMessagePack`, `UseRedisBackplane`, `EnableDetailedErrors`, `MaximumReceiveMessageSize`, `CheckAccessOnInvoke`(허브 호출마다 접근 가드 — §5.5).
+`neo.kicked` 의 사유: `duplicate`(중복 접속) · `sanctioned`(제재 — §5.5). `IRealtimeConnectionManager`(기본 Null, `AddNeoRealtime<THub>` 가 SignalR 구현) 로 서버 코드가 사용자의 연결을 끊는다.
 Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroRegisteredMessage`) 를 전체에 push.
 
 ## 5.4 앱 · 게임 로그인 (게스트 · 네이티브 ID 토큰)
@@ -492,7 +493,7 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
 | `POST api/account/external-token/link` (로그인) | 로그인한 계정에 Apple · Google 을 연결. **게스트면 승격** (토큰의 이메일이 비어 있지 않고 다른 계정이 쓰지 않으면 그 이메일도 넣는다, 이전 리프레시 토큰 폐기). 다른 계정에 연결된 제공자 계정이면 409 `account.login_already_linked` |
 
 - **저장 (스키마 변경 없음 — 마이그레이션 불필요)**: 게스트는 Identity 의 기존 테이블을 쓴다 — `AspNetUserLogins`(LoginProvider `Neo.Guest`, ProviderKey = 기기 ID), `AspNetUserTokens`(`Neo.Guest` / `DeviceSecret` = 비밀값의 **PasswordHasher 해시**). UserName `guest-<guid>`, Email 없음 (`NeoUserValidator` 가 게스트만 이메일 없이 저장하게 허용). `UserDto.IsGuest` 로 구분 (init 속성 — 기존 생성자 그대로)
-- **남용 방지**: 승격한 기기의 로그인 행은 남겨 두어 **같은 기기 ID 로 게스트를 다시 만들 수 없다** (409 `account.guest_upgraded`). 같은 기기 ID 로 동시에 두 번 오면 키(LoginProvider, ProviderKey) 가 하나만 받는다 (나중 요청 409). 계정을 만들 수 있는 `guest` · `external-token` 에는 `Neo:Identity:AppLoginRateLimitPolicy` 로 ASP.NET Core 레이트 리밋 정책을 붙인다 (정책은 서비스가 `AddRateLimiter` 로 등록하고 `UseRateLimiter`)
+- **남용 방지**: 승격한 기기의 로그인 행은 남겨 두어 **같은 기기 ID 로 게스트를 다시 만들 수 없다** (409 `account.guest_upgraded`). 같은 기기 ID 로 동시에 두 번 오면 키(LoginProvider, ProviderKey) 가 하나만 받는다 (나중 요청 409). 계정을 만들 수 있는 `guest` · `external-token` 에는 `Neo:Identity:AppLoginRateLimitPolicy` 로 ASP.NET Core 레이트 리밋 정책을 붙인다 (정책은 서비스가 `AddRateLimiter` 로 등록하고 `UseRateLimiter`, 또는 `Neo:Web:RateLimit` 의 정책 이름 — §5.5)
 - **ID 토큰 규칙은 웹 소셜 로그인과 같다**: 로그인 제공자 이름이 `Apple` · `Google` 이라 웹에서 연결한 Google 과 앱의 Google 이 같은 연결이다. 같은 이메일의 기존 계정에 **자동 연결하지 않는다** (409 `account.external_email_exists` → 그 계정으로 로그인 후 link). 처음인데 토큰에 이메일이 없으면 400. 2단계 계정은 `twoFactorCode` 가 함께 와야 한다 (`account.two_factor_required`). `email_verified` 가 true 이고 `TrustedExternalEmailProviders`(기본 Google · Apple) 에 있으면 인증된 이메일
 - **Apple**: 이메일은 첫 로그인 토큰에만 있을 수 있고(그 뒤에는 `sub` 로 찾는다), "이메일 가리기"면 `…@privaterelay.appleid.com` 중계 주소다 — 실제로 메일이 전달되므로 그대로 쓴다. 이름은 토큰에 없어 클라이언트가 `displayName` 으로 넘긴다. nonce 는 원문 또는 원문의 SHA-256(hex) 둘 다 받는다 (Apple 은 요청에 해시를 넣는다)
 - **키 캐시**: 제공자마다 `ConfigurationManager` 가 메타데이터 · JWKS 를 캐시하고, 모르는 `kid` 가 오면 한 번 다시 받는다 (키 교체). HTTP 는 이름 있는 클라이언트 `Neo.IdToken` (테스트는 처리기를 바꿔 가짜 JWKS)
@@ -509,6 +510,69 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
   ```
   `ClientIds` 는 웹 OAuth 의 `ClientId/ClientSecret` 과 따로다 (ID 토큰의 aud 목록). 비우면 그 제공자의 ID 토큰 로그인은 꺼진다. 웹의 Apple 로그인 버튼(OAuth 리디렉션)은 넣지 않았다 — 필요하면 `AddExternalProviders` 에 Apple OAuth 처리기를 더한다
 - 클라이언트: `neo.Auth.LoginAsGuestAsync()` · `UpgradeGuestAsync` · `LoginWithIdTokenAsync` · `LinkIdTokenAsync` (§6.5)
+
+## 5.5 게임 · 앱 보호 (멱등 키 · 요청 제한 · 최소 버전 · 제재)
+
+게임 · 앱 서버가 흔히 따로 만드는 네 가지를 설정으로 켠다. **모두 기본 꺼짐** — 켜지 않으면 기존 동작 그대로다. 오류는 모두 ProblemDetails(`code` + 확장 멤버)이고 문구는 ko · en.
+
+| 기능 | 켜는 법 | 막히면 |
+|---|---|---|
+| 멱등 키 | 엔드포인트에 `.RequireIdempotency()` · `[Idempotent]` | 409 `idempotency.in_progress` (Retry-After: 1) · 422 `idempotency.key_reused` · 400 `idempotency.key_required`/`key_invalid` |
+| 요청 제한 | `Neo:Web:RateLimit:Enabled` + 정책 · 엔드포인트에 `.RequireRateLimiting("이름")` | 429 `rate_limited` + `Retry-After` · `retryAfterSeconds` |
+| 최소 클라이언트 버전 | `Neo:Web:ClientVersion:Minimum` | 426 `client.update_required` (`minimumVersion` · `updateUrl` · `platform`) · 426 `client.version_required` |
+| 제재 | `Neo:Identity:Sanctions:Enabled` + `app.MapNeoSanctionEndpoints()` | 403 `account.sanctioned` (`sanctionReason` · `sanctionEndsAtUtc`) + 실시간 `neo.kicked("sanctioned")` |
+
+`UseNeoWeb` 의 순서: … Routing → CORS → **최소 버전** → Authentication → **접근 가드(제재)** → Authorization → **RateLimiter** → **멱등 키** → Antiforgery. 허브 협상 · 연결도 이 파이프라인을 지나므로 최소 버전 · 제재가 함께 적용된다.
+
+**멱등 키 (`Idempotency-Key`)** — 결제 · 구매 · 보상 수령처럼 두 번 처리되면 안 되는 POST · PUT · PATCH · DELETE 에 붙인다.
+- 키 범위는 **사용자**(로그인 안 한 요청은 IP). 저장소 키는 `SHA-256(범위 + 키)` — 원래 키는 저장하지 않는다
+- 같은 키의 요청은 **지문**(메서드 · 경로 · 쿼리 · 본문의 SHA-256)으로 비교한다: 같으면 저장한 응답(상태 · 본문 · `Content-Type` · `ETag` · `Location` · `Content-Language`)을 그대로 돌려주고 `Idempotent-Replayed: true` 를 붙인다. 다르면 422
+- **2xx 만 저장한다**. 실패(4xx · 5xx · 예외)는 처리 중 표시를 지워 같은 키로 다시 처리할 수 있다 — 실패한 요청은 상태를 바꾸지 않았다고 본다 (원장 · 저장은 트랜잭션으로)
+- 처리 중 표시는 `LockTimeout`(1분)이 지나면 사라진다 (서버가 죽어도 키가 막히지 않게). 처리가 그보다 길면 응답을 저장하지 못하고 경고 로그 — 같은 키의 재요청은 다시 처리된다
+- 저장소 `IIdempotencyStore`: 기본 메모리(서버 1대), `AddNeoRedis` 가 Redis(`SET NX PX` + Lua 로 "내가 쓴 처리 중 기록일 때만" 완료 · 해제)로 바꾼다
+- 설정 `Neo:Web:Idempotency`: `Ttl`(24시간 — 응답 보관), `LockTimeout`(1분), `MaxKeyLength`(128 — 보이는 ASCII), `MaxStoredResponseBytes`(256KB — 넘으면 상태 · 헤더만 되돌려 준다), `ReplayHeaders`
+
+**요청 제한 (`Neo:Web:RateLimit`)** — ASP.NET Core RateLimiter 를 설정으로 구성한다.
+
+```jsonc
+"Neo": { "Web": { "RateLimit": {
+  "Enabled": true,
+  "Policies": {
+    "purchase":  { "Algorithm": "TokenBucket", "PermitLimit": 10, "Window": "00:00:10" },          // 사용자마다 (기본 UserOrIp)
+    "app-login": { "PermitLimit": 5, "Window": "00:01:00", "PartitionBy": "Ip" },
+    "global":    { "PermitLimit": 300, "Window": "00:01:00", "PartitionBy": "Ip" }
+  },
+  "GlobalPolicy": "global",               // 선택 — 모든 요청 (헬스 체크 · ExemptPaths 제외)
+  "ExemptPaths": [ "/hubs" ]
+} } }
+```
+- 알고리즘 `FixedWindow`(기본) · `SlidingWindow`(`SegmentsPerWindow`) · `TokenBucket`(`TokensPerPeriod` · `ReplenishmentPeriod`, 없으면 `PermitLimit` · `Window`) · `Concurrency`. `QueueLimit`(기본 0 — 바로 429)
+- 파티션 `PartitionBy`: `UserOrIp`(기본 — 로그인한 사용자마다, 아니면 IP) · `Ip` · `Global`. `PerEndpoint: true` 면 같은 정책을 붙인 엔드포인트마다 따로 센다
+- 카운터는 **서버마다** 따로다 (메모리). 서버가 N 대면 한도도 대략 N 배 — 정확한 전체 한도가 필요하면 게이트웨이 · Redis 기반 제한을 앞에 둔다
+- `Neo:Identity:AppLoginRateLimitPolicy` 에 여기 정책 이름을 주면 게스트 · ID 토큰 로그인에 붙는다. **`Enabled` 면 `UseNeoWeb` 이 `UseRateLimiter` 를 부르므로 서비스는 따로 부르지 않는다** (두 번 세게 된다)
+
+**최소 클라이언트 버전 (`Neo:Web:ClientVersion`)**
+
+```jsonc
+"ClientVersion": {
+  "Minimum":    { "android": "1.4.0", "ios": "1.4.1", "default": "1.0.0" },
+  "UpdateUrls": { "android": "https://play.google.com/store/apps/details?id=…", "ios": "https://apps.apple.com/app/id…" },
+  "RequireHeader": false,                 // true 면 버전 헤더가 없는 요청도 426 client.version_required
+  "ExemptPaths": [ "/api/notice" ]        // 헬스 체크 · .AllowAnyClientVersion() 엔드포인트는 항상 제외
+}
+```
+- 클라이언트는 `X-Neo-Client-Version: 1.4.2 (Unity Android)` 를 보낸다 (SDK 의 `ClientVersion`). 앞의 숫자가 버전(`v` 접두사 · `-beta` · `+build` 는 무시, 숫자 하나는 `.0`), 괄호 안이 플랫폼. 플랫폼 글자의 **단어** 하나가 키와 같으면(대소문자 무시, 긴 키 먼저) 그 최소 버전, 아니면 `default`(또는 `*`)
+- 헤더를 못 다는 브라우저 WebSocket 은 쿼리 `?neo_client_version=` (TS SDK 의 실시간 연결이 붙인다). 버전을 읽지 못하면 헤더가 없는 것과 같다. 잘못된 최소 버전 설정은 시작할 때 예외
+
+**제재 (`Neo:Identity:Sanctions`)** — 이용 정지(기간) · 영구 정지.
+- 테이블 `NeoUserSanctions` (회원 DbContext — 마이그레이션 `AddUserSanctions`, 회원을 지우면 함께 지운다). 해제해도 지우지 않는다 (이력: 사유 · 메모 · 적용자 · 해제자 · 해제 사유)
+- 제재 중이면: 비밀번호 · 게스트 · ID 토큰 로그인과 토큰 갱신이 403 `account.sanctioned` (**리프레시 토큰은 폐기하지 않는다** — 기간이 끝나거나 해제되면 그대로 이어 쓴다). 쿠키 로그인은 쿠키를 지우고 403. 이미 받은 토큰 · 쿠키로 온 **모든 인증 요청**도 403 (`IUserAccessGuard` — 로그아웃은 `.SkipUserAccessGuard()`)
+- 적용하는 순간 `IRealtimeConnectionManager.DisconnectUserAsync` — 사용자의 연결에 `neo.kicked("sanctioned")` 를 보내고(백플레인으로 다른 서버의 연결에도) 이 서버의 연결은 끊는다. 다른 서버의 연결은 SDK 가 스스로 끊는다 — 고친 클라이언트까지 막으려면 `Neo:Realtime:CheckAccessOnInvoke`(허브 호출마다 가드 확인)를 켠다. 재접속은 협상에서 403
+- "지금 제재 중인가" 는 `ICacheService` 에 `CacheSeconds`(30초) 캐시 ("없음" 도). 적용 · 해제 때 지우므로 Redis 캐시면 모든 서버에 바로, 메모리 캐시면 다른 서버는 최대 30초 늦다. 기간이 끝나면 캐시와 상관없이 바로 풀린다
+- 관리자 API (`AdminRole`, 기본 `Admin` 역할): `GET · POST api/admin/users/{userId}/sanctions` (기록 · 적용 `{reason, note?, durationMinutes? | endsAtUtc?}` — 둘 다 없으면 영구), `POST api/admin/sanctions/{sanctionId}/lift` `{reason?}`. 서비스 코드는 `ISanctionService`
+- 계약 `SanctionDto` · `ApplySanctionRequest` · `LiftSanctionRequest` · `SanctionRoutes` · `SanctionProblemFields` (`Neo.Identity.Contracts` — SDK 에서도 쓴다)
+
+**SDK** (§6.5 · §6.6): `ApiError.IsRateLimited` · `RetryAfter`, `IsUpdateRequired` · `MinimumVersion` · `UpdateUrl`, `IsSanctioned` · `SanctionReason` · `SanctionEndsAtUtc`, `IsIdempotencyInProgress` · `IsIdempotencyKeyReused`. 이벤트 `NeoClient.UpdateRequired` · `Sanctioned` (TS `onUpdateRequired` · `onSanctioned`). 429 자동 재시도는 `RateLimitRetries`(기본 0) · `MaxRateLimitDelay`(10초) — 같은 본문 · 같은 Idempotency-Key 로 다시 보낸다. 제재 · 426 · 429 로 갱신이 거절돼도 세션(토큰)은 지우지 않는다.
 
 ---
 
@@ -668,6 +732,8 @@ npm run dev -w @neo/heroes-mobile   # Expo — 기기·에뮬레이터는 Metro 
 
 ### 6.5 게임·앱 클라이언트 SDK (Neo.Client · Neo.Client.Realtime)
 
+> 429 · 426 · 제재 · 멱등 오류와 429 재시도는 §5.5 의 SDK 항목.
+
 Unity · Godot · .NET 앱(봇·도구·부하 테스트)에서 Neo.net 서버를 부르는 C# SDK. `netstandard2.1`(엔진) + `net10.0` 를 함께 대상으로 하고, 외부 의존은 System.Text.Json(+ 실시간은 SignalR 클라이언트)뿐이다.
 
 ```csharp
@@ -721,6 +787,8 @@ var started = await hub.StartAsync();                                           
 ---
 
 ### 6.6 TS 게임·앱 SDK (`@neo/game-client`)
+
+> 429 · 426 · 제재 · 멱등 오류(`error.details`)와 429 재시도(`rateLimitRetries`)는 §5.5 의 SDK 항목. 실시간 연결은 클라이언트 버전을 쿼리 `neo_client_version` 으로도 보낸다.
 
 Cocos Creator · 웹 게임(Phaser · PixiJS …) · Node 봇에서 쓰는 TypeScript SDK. React 에 의존하지 않고 브라우저 · Cocos 네이티브(JSB) · Node 에서 돈다.
 §6.5 C# SDK 와 **같은 개념 · 이름**이다 (`NeoClient` · `ApiResult` · `ApiError` · `neo.auth` · `NeoRealtimeConnection`) — 한 게임을 Unity 와 웹으로 함께 내도 서버 계약 · 오류 처리가 같다.
@@ -1035,6 +1103,9 @@ Neo.net 은 NuGet `Neo.*`(35개)·npm `@neoletsgitit/client·i18n·ui·react·re
 **리프레시 토큰 · 실시간 · 게임 클라이언트 SDK**: 서버 리프레시 토큰(회전·저장 형식·family 폐기·유예 안 재시도·후속 토큰 사용 뒤 재사용·유예 0·기기별 폐기·비밀번호 변경·만료·잠금/삭제·동시 갱신 후 살아 있는 토큰 1개, 회전 진행 중에 온 같은 토큰 · 유예 안 재요청 세 번이 family 를 폐기하지 않음 — 두 경합은 순서를 고정한 테스트로 재현)과 허브 인증(미인증 401, 헤더/쿼리 JWT, 일반 API 는 쿼리 토큰 무시)은 `Neo.Identity.Tests`, SDK 는 `Neo.Client.Tests` 가 TestHost 에 실제로 붙여 검증 — 가입·로그인·Me·세션 복원, ProblemDetails→ApiError(401·400 필드·409·412·언어), If-Match/ETag·Idempotency-Key, 네트워크 오류·시간 초과, 만료 전 자동 갱신, 동시 401 8개에 갱신 1회, 재사용 감지 후 세션 종료, 로그아웃 폐기, 허브 연결·서버 push·Invoke·프레즌스·KickPrevious·미인증/잘못된 토큰 거부. 테스트는 SDK 의 net10.0 판으로 돈다 (netstandard2.1 판은 빌드만).
 엔진 안 실행: Godot 4.7.2 .NET(헤드리스, 19개 항목), Unity 6 (6000.0.64f1) Standalone(Mono) · WebGL(IL2CPP, Chrome, Managed Stripping Minimal · High — 각 23개 항목), Cocos Creator 3.8.8 웹 빌드(12개 항목)에서 실제 Heroes 서버로 가입 · 로그인 · 갱신 · 복원 · 게스트 · 실시간 푸시 · kick · 메인 스레드 전달을 확인 (저장소 밖 시험 프로젝트). 이 과정에서 고친 것: Unity asmdef 참조, WebGL 에서 await 가 멈추던 HTTP 처리기 · PlayerPrefs 저장소, `Task.Run` 없는 토큰 갱신, Unity 가 읽지 않던 패키지 link.xml, 배포본 TS 의 확장자 없는 import · SignalR CJS 판 · Set 펼치기.
 아직 확인하지 않음: Android · iOS · Cocos 네이티브 · Unity Standalone IL2CPP(SDK link.xml 이 실제로 필요한 .NET SignalR 경로), WebGL 에서 요청 시간 초과, Redis 백플레인(통합 테스트 없음 — Redis 프레즌스의 동시 교체는 통합 테스트가 있다), 여러 인스턴스에서 KickPrevious.
+
+**게임 · 앱 보호 (§5.5)**: `Neo.Framework.Tests` 가 TestServer 로 멱등 키(같은 키 재생 · 다른 본문 422 · 사용자 범위 · 처리 중 409 · 같은 키 동시 40개에 처리 1번 · 실패는 저장하지 않음 · 예외 시 해제 · 키 형식), 메모리 저장소(처리 권한 하나 · 주인만 완료/해제 · 만료), 요청 제한(사용자별 · 엔드포인트별 · 전역 + 헬스 제외 · 429 Retry-After), 최소 버전(플랫폼별 · default · 쿼리 · 제외 · 헤더 필수 · 잘못된 설정), 접근 가드를 확인. `Neo.Identity.Tests` 가 제재(관리자 API 권한 · 검증, 적용 뒤 기존 토큰 API · 로그인 · 갱신 403, 해제 뒤 같은 리프레시 토큰으로 이어 쓰기, 기간 만료, 쿠키 로그인 거절), `Neo.Client.Tests` 가 SDK(제재 적용 즉시 허브 `neo.kicked("sanctioned")` · 재접속 거부 · 세션 유지 후 해제 뒤 재접속, 429 · 426 · 멱등 오류 형식, 429 재시도). Redis 멱등 저장소의 동시 획득은 통합 테스트(CI).
+아직 확인하지 않음: 여러 서버에서 제재 kick(백플레인), 요청 제한의 서버 간 공유(설계상 서버마다 센다).
 
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 

@@ -16,7 +16,11 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.OpenApi.Models;
 using Neo.Core.Abstractions;
 using Neo.Core.DependencyInjection;
+using Neo.Infrastructure.Idempotency;
 using Neo.Web.Errors;
+using Neo.Web.Idempotency;
+using Neo.Web.RateLimiting;
+using Neo.Web.Versioning;
 using Neo.Web.Middleware;
 using Neo.Web.Security;
 
@@ -51,6 +55,13 @@ public static class NeoWebExtensions
         services.AddAuthentication();
         services.AddAuthorization();
         services.AddAntiforgery();
+
+        // 게임 · 앱 보호: Idempotency-Key 저장소(기본 메모리, AddNeoRedis 가 Redis 로), 요청 제한(켰을 때만)
+        services.TryAddSingleton<IIdempotencyStore>(_ => new InMemoryIdempotencyStore());
+        if (options.RateLimit.Enabled)
+            NeoRateLimiting.Add(services, options);
+        if (options.ClientVersion.Enabled)
+            options.ClientVersion.ParseMinimum();   // 잘못된 버전 설정은 시작할 때 알린다
 
         // 다국어: 프레임워크 기본 카탈로그(Neo.Core 내장) + 서비스 카탈로그(Resources/*.{문화권}.json)
         NeoText.DefaultCulture = options.DefaultCulture;
@@ -155,8 +166,18 @@ public static class NeoWebExtensions
         if (options.CorsOrigins.Length > 0)
             app.UseCors(CorsPolicyName);
 
+        // 오래된 클라이언트는 인증 전에 돌려보낸다 (CORS 뒤 — 426 응답에도 CORS 헤더가 붙게)
+        if (options.ClientVersion.Enabled)
+            app.UseMiddleware<ClientVersionMiddleware>();
+
         app.UseAuthentication();
+        app.UseMiddleware<UserAccessGuardMiddleware>();   // 제재 등 (IUserAccessGuard 가 없으면 그냥 지나간다)
         app.UseAuthorization();
+
+        if (options.RateLimit.Enabled)
+            app.UseRateLimiter();   // 사용자별로 세려면 인증 뒤
+
+        app.UseMiddleware<IdempotencyMiddleware>();   // [Idempotent] · RequireIdempotency 엔드포인트에만
         app.UseAntiforgery();
 
         app.MapHealthChecks(options.HealthCheckPath);

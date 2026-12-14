@@ -26,6 +26,12 @@ public sealed record Error(string Code, string Message, ErrorType Type = ErrorTy
     /// <summary>필드별 상세 오류 (주로 검증 오류).</summary>
     public IReadOnlyDictionary<string, string[]>? Details { get; init; }
 
+    /// <summary>
+    /// 응답에 함께 실을 값 (ProblemDetails 의 확장 멤버 — 예: 제재 종료 시각, 최소 클라이언트 버전).
+    /// 키는 camelCase, 값은 JSON 으로 직렬화할 수 있어야 한다. code · traceId 는 덮어쓰지 않는다.
+    /// </summary>
+    public IReadOnlyDictionary<string, object?>? Extensions { get; init; }
+
     public static Error Failure(string code, string message) => new(code, message, ErrorType.Failure);
 
     public static Error Validation(string message, IReadOnlyDictionary<string, string[]>? details = null)

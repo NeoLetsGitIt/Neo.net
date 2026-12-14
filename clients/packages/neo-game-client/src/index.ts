@@ -5,9 +5,12 @@
  */
 export {
   AccountRoutes,
+  type ApplySanctionRequest,
   type ExternalTokenProvider,
   ExternalTokenProviders,
   type RegisterRequest,
+  type SanctionDto,
+  SanctionRoutes,
   type TokenResponse,
   type UserDto,
 } from "./account";
@@ -18,10 +21,12 @@ export {
   NeoClient,
   type NeoClientOptions,
   type RequestOptions,
+  retryAfterMs,
 } from "./client";
 export {
   ApiError,
   ApiErrorCodes,
+  type ApiErrorDetails,
   ApiException,
   type ApiFailure,
   ApiResult,

@@ -29,6 +29,12 @@ public sealed class NeoRealtimeOptions
 
     /// <summary>클라이언트 → 서버 메시지 최대 크기 (바이트, 기본 32KB).</summary>
     public long MaximumReceiveMessageSize { get; set; } = 32 * 1024;
+
+    /// <summary>
+    /// 허브 메서드 호출마다 접근 가드(IUserAccessGuard — 제재 등)를 확인하고, 막히면 연결을 끊는다 (기본 false).
+    /// 제재는 적용할 때 연결을 끊지만, 서버가 여러 대면 다른 서버의 연결은 클라이언트가 스스로 끊는 데 기댄다 — 고친 클라이언트까지 막으려면 켠다 (호출마다 캐시 조회 한 번).
+    /// </summary>
+    public bool CheckAccessOnInvoke { get; set; }
 }
 
 /// <summary><see cref="IRealtimeNotifier"/> 의 SignalR 구현 — THub 에 연결된 클라이언트로 보낸다.</summary>
@@ -90,12 +96,16 @@ public static class RealtimeExtensions
         return signalR;
     }
 
-    /// <summary><see cref="AddNeoRealtime"/> + 애플리케이션의 <see cref="IRealtimeNotifier"/> 가 THub 의 클라이언트로 보내게 한다.</summary>
+    /// <summary>
+    /// <see cref="AddNeoRealtime"/> + 애플리케이션의 <see cref="IRealtimeNotifier"/> 가 THub 의 클라이언트로 보내고,
+    /// <see cref="IRealtimeConnectionManager"/>(제재 시 연결 끊기)가 THub 의 연결을 끊게 한다.
+    /// </summary>
     public static ISignalRServerBuilder AddNeoRealtime<THub>(this IServiceCollection services, IConfiguration configuration, Action<NeoRealtimeOptions>? configure = null)
         where THub : Hub
     {
         var builder = services.AddNeoRealtime(configuration, configure);
         services.Replace(ServiceDescriptor.Singleton<IRealtimeNotifier, SignalRRealtimeNotifier<THub>>());
+        services.Replace(ServiceDescriptor.Singleton<IRealtimeConnectionManager, SignalRConnectionManager<THub>>());   // 제재 등으로 연결 끊기
         return builder;
     }
 

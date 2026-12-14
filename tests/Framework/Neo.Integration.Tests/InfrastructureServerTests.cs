@@ -107,6 +107,58 @@ public class RedisPresenceTests
     }
 }
 
+/// <summary>Redis 멱등 키 저장소: 여러 서버가 동시에 같은 키를 잡아도 하나만 처리하고, 완료 · 해제는 권한을 가진 쪽만.</summary>
+public class RedisIdempotencyTests
+{
+    [IntegrationFact("NEO_IT_REDIS")]
+    public async Task One_owner_per_key_and_replay_after_completion()
+    {
+        await using var sp = TestServices.Build(s =>
+        {
+            s.AddNeoInfrastructure();
+            s.AddNeoRedis(o =>
+            {
+                o.ConnectionString = Env.Get("NEO_IT_REDIS");
+                o.InstanceName = Env.Unique("it:") + ":";
+            });
+        });
+        var store = sp.GetRequiredService<Neo.Infrastructure.Idempotency.IIdempotencyStore>();
+        Assert.IsType<RedisIdempotencyStore>(store);
+
+        for (var round = 0; round < 20; round++)
+        {
+            var key = "k" + round;
+            var results = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(() => store.TryBeginAsync(key, "f", TimeSpan.FromSeconds(30)))));
+            var owner = Assert.Single(results, r => r.Acquired);
+            Assert.All(results.Where(r => !r.Acquired), r => Assert.False(r.Existing!.Completed));
+
+            Assert.False(await store.CompleteAsync(key, "someone-else", new Neo.Infrastructure.Idempotency.IdempotencyRecord { Fingerprint = "f", StatusCode = 200 }, TimeSpan.FromMinutes(5)));
+            Assert.True(await store.CompleteAsync(key, owner.Token!, new Neo.Infrastructure.Idempotency.IdempotencyRecord
+            {
+                Fingerprint = "f",
+                StatusCode = 201,
+                ContentType = "application/json",
+                Headers = new Dictionary<string, string> { ["ETag"] = "\"3\"" },
+                Body = [1, 2, 3],
+            }, TimeSpan.FromMinutes(5)));
+
+            var replay = await store.TryBeginAsync(key, "f", TimeSpan.FromSeconds(30));
+            Assert.False(replay.Acquired);
+            Assert.True(replay.Existing!.Completed);
+            Assert.Equal(201, replay.Existing.StatusCode);
+            Assert.Equal("\"3\"", replay.Existing.Headers!["ETag"]);
+            Assert.Equal(new byte[] { 1, 2, 3 }, replay.Existing.Body);
+        }
+
+        // 해제하면 다시 처리할 수 있다 (실패한 요청)
+        var held = await store.TryBeginAsync("released", "f", TimeSpan.FromSeconds(30));
+        await store.ReleaseAsync("released", "someone-else");
+        Assert.False((await store.TryBeginAsync("released", "f", TimeSpan.FromSeconds(30))).Acquired);
+        await store.ReleaseAsync("released", held.Token!);
+        Assert.True((await store.TryBeginAsync("released", "f", TimeSpan.FromSeconds(30))).Acquired);
+    }
+}
+
 public class RabbitMqTests
 {
     [IntegrationFact("NEO_IT_RABBITMQ")]

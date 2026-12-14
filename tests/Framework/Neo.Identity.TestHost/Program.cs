@@ -31,6 +31,8 @@ await app.Services.InitializeNeoDatabaseAsync<TestHostDbContext>(DatabaseInitial
 app.UseNeoWeb();
 
 app.MapNeoAccountEndpoints();
+if (app.Services.GetRequiredService<NeoIdentityOptions>().Sanctions.Enabled)
+    app.MapNeoSanctionEndpoints();   // 제재 테스트 (Neo:Identity:Sanctions:Enabled)
 app.MapGet(TestHostRoutes.SecureApi, (System.Security.Claims.ClaimsPrincipal user) => Results.Ok(new { name = user.Identity!.Name }))
     .RequireAuthorization();
 app.MapNeoHub<TestGameHub>(TestHostRoutes.GameHub);

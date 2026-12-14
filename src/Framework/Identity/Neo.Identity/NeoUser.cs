@@ -30,11 +30,15 @@ public abstract class NeoIdentityDbContext<TUser> : IdentityDbContext<TUser>
     /// <summary>앱·게임 클라이언트의 리프레시 토큰 (해시만 저장, 회전).</summary>
     public DbSet<NeoRefreshToken> RefreshTokens => Set<NeoRefreshToken>();
 
+    /// <summary>회원 제재 기록 (Neo:Identity:Sanctions).</summary>
+    public DbSet<NeoUserSanction> UserSanctions => Set<NeoUserSanction>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.Entity<TUser>().Property(u => u.DisplayName).HasMaxLength(100);
         RefreshTokenValues.Configure<TUser>(builder);
+        NeoUserSanction.Configure<TUser>(builder);
         NeoModelConventions.Apply(builder, GetType().Assembly, this);
     }
 }

@@ -117,5 +117,22 @@
   "neo.login.switch_to_register": "No account? Sign up",
   "neo.login.switch_to_login": "Have an account? Sign in",
   "neo.login.register_submit": "Sign up and sign in",
-  "neo.login.recovery_code": "Use a recovery code"
+  "neo.login.recovery_code": "Use a recovery code",
+  "neo.problem.too_many_requests": "Too many requests",
+  "neo.problem.upgrade_required": "Update required",
+  "neo.problem.unprocessable": "Unprocessable request",
+  "neo.error.rate_limited": "Too many requests. Please try again in {0} seconds.",
+  "neo.error.update_required": "Please update to version {0} or later to continue.",
+  "neo.error.client_version_required": "The client version (X-Neo-Client-Version header) is required.",
+  "neo.error.idempotency_key_required": "The Idempotency-Key header is required — send a new key for each request.",
+  "neo.error.idempotency_key_invalid": "Idempotency-Key must be 1 to {0} ASCII characters without spaces.",
+  "neo.error.idempotency_in_progress": "The same request is still being processed. Please retry with the same key shortly.",
+  "neo.error.idempotency_key_reused": "This Idempotency-Key was already used for a different request. Send a new key.",
+  "account.sanctioned": "This account is restricted (reason: {0}).",
+  "account.sanctioned_until": "This account is restricted until {1:yyyy-MM-dd HH:mm} (UTC) (reason: {0}).",
+  "account.sanction_reason_required": "Enter a reason for the sanction.",
+  "account.sanction_end_invalid": "The sanction end time must be in the future.",
+  "account.sanction_not_found": "Sanction not found.",
+  "account.sanction_already_lifted": "This sanction has already been lifted.",
+  "account.user_not_found": "User not found."
 }

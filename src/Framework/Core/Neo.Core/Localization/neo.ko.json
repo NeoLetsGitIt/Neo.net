@@ -117,5 +117,22 @@
   "neo.login.switch_to_register": "계정이 없나요? 회원 가입",
   "neo.login.switch_to_login": "이미 계정이 있나요? 로그인",
   "neo.login.register_submit": "가입하고 로그인",
-  "neo.login.recovery_code": "복구 코드로 로그인"
+  "neo.login.recovery_code": "복구 코드로 로그인",
+  "neo.problem.too_many_requests": "요청 과다",
+  "neo.problem.upgrade_required": "업데이트 필요",
+  "neo.problem.unprocessable": "처리할 수 없는 요청",
+  "neo.error.rate_limited": "요청이 너무 많습니다. {0}초 뒤에 다시 시도해 주세요.",
+  "neo.error.update_required": "새 버전({0} 이상)으로 업데이트해야 계속할 수 있습니다.",
+  "neo.error.client_version_required": "클라이언트 버전(X-Neo-Client-Version 헤더)을 보내야 합니다.",
+  "neo.error.idempotency_key_required": "Idempotency-Key 헤더가 필요합니다 — 요청마다 새 키를 만들어 보내 주세요.",
+  "neo.error.idempotency_key_invalid": "Idempotency-Key 는 공백 없는 1~{0}자 ASCII 문자여야 합니다.",
+  "neo.error.idempotency_in_progress": "같은 요청을 아직 처리하고 있습니다. 잠시 후 같은 키로 다시 시도해 주세요.",
+  "neo.error.idempotency_key_reused": "이 Idempotency-Key 는 내용이 다른 요청에 이미 쓰였습니다. 새 키로 보내 주세요.",
+  "account.sanctioned": "이용이 제한된 계정입니다 (사유: {0}).",
+  "account.sanctioned_until": "{1:yyyy-MM-dd HH:mm} (UTC) 까지 이용이 제한된 계정입니다 (사유: {0}).",
+  "account.sanction_reason_required": "제재 사유를 입력하세요.",
+  "account.sanction_end_invalid": "제재 종료 시각은 지금보다 뒤여야 합니다.",
+  "account.sanction_not_found": "제재 기록을 찾을 수 없습니다.",
+  "account.sanction_already_lifted": "이미 해제된 제재입니다.",
+  "account.user_not_found": "회원을 찾을 수 없습니다."
 }

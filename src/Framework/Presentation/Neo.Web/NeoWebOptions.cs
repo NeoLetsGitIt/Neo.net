@@ -1,3 +1,7 @@
+using Neo.Web.Idempotency;
+using Neo.Web.RateLimiting;
+using Neo.Web.Versioning;
+
 namespace Neo.Web;
 
 /// <summary>appsettings 의 "Neo:Web" 섹션.</summary>
@@ -46,4 +50,13 @@ public sealed class NeoWebOptions
 
     /// <summary>서비스 메시지 카탈로그 폴더 (콘텐츠 루트 기준). 이 폴더의 "*.{문화권}.json" 을 읽는다.</summary>
     public string LocalizationPath { get; set; } = "Resources";
+
+    /// <summary>요청 제한 ("Neo:Web:RateLimit" — Enabled 가 true 일 때만).</summary>
+    public NeoRateLimitOptions RateLimit { get; set; } = new();
+
+    /// <summary>최소 클라이언트 버전 ("Neo:Web:ClientVersion" — Minimum 이 있을 때만).</summary>
+    public NeoClientVersionOptions ClientVersion { get; set; } = new();
+
+    /// <summary>Idempotency-Key ("Neo:Web:Idempotency" — RequireIdempotency · [Idempotent] 가 붙은 엔드포인트에만).</summary>
+    public NeoIdempotencyOptions Idempotency { get; set; } = new();
 }

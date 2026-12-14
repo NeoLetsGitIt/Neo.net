@@ -43,6 +43,23 @@ public sealed class NullRealtimeNotifier : IRealtimeNotifier
 }
 
 /// <summary>
+/// 사용자의 실시간 연결을 서버 쪽에서 끊는다 (제재 · 강제 로그아웃). 기본 구현은 아무것도 하지 않고(<see cref="NullRealtimeConnectionManager"/>),
+/// Neo.Realtime 의 AddNeoRealtime&lt;THub&gt; 가 SignalR 구현으로 교체한다 — 연결에 neo.kicked(reason) 를 보낸 뒤 이 서버의 연결은 끊고,
+/// 다른 서버의 연결은 메시지를 받은 클라이언트 SDK 가 스스로 끊는다.
+/// </summary>
+public interface IRealtimeConnectionManager
+{
+    /// <summary>사용자의 모든 연결을 끊는다. reason 은 클라이언트에 그대로 간다 (예: "sanctioned").</summary>
+    Task DisconnectUserAsync(string userId, string reason, CancellationToken cancellationToken = default);
+}
+
+/// <summary>실시간 통신을 붙이지 않은 서비스의 기본값 — 끊을 연결이 없다.</summary>
+public sealed class NullRealtimeConnectionManager : IRealtimeConnectionManager
+{
+    public Task DisconnectUserAsync(string userId, string reason, CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+
+/// <summary>
 /// 누가 접속해 있는지 (프레즌스). 한 사용자가 여러 기기로 접속할 수 있어 연결 ID 목록으로 관리한다.
 /// 기본은 프로세스 메모리 (<see cref="InMemoryPresenceTracker"/> — 서버 1대), AddNeoRedis 가 Redis 구현으로 교체한다 (여러 대).
 /// </summary>

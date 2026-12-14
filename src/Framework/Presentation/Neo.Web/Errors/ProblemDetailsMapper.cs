@@ -36,10 +36,20 @@ public static class ProblemDetailsMapper
             ErrorType.Unauthorized => NeoText.Get("neo.problem.unauthorized"),
             ErrorType.Forbidden => NeoText.Get("neo.problem.forbidden"),
             ErrorType.PreconditionFailed => NeoText.Get("neo.problem.precondition_failed"),
+            _ when status == StatusCodes.Status429TooManyRequests => NeoText.Get("neo.problem.too_many_requests"),
+            _ when status == StatusCodes.Status426UpgradeRequired => NeoText.Get("neo.problem.upgrade_required"),
+            _ when status == StatusCodes.Status422UnprocessableEntity => NeoText.Get("neo.problem.unprocessable"),
             _ => NeoText.Get(status >= 500 ? "neo.problem.server" : "neo.problem.failure"),
         };
         problem.Detail = error.Message;
         problem.Extensions["code"] = error.Code;
+        if (error.Extensions is { Count: > 0 } extensions)
+        {
+            foreach (var pair in extensions)
+            {
+                if (pair.Key is not ("code" or "traceId")) problem.Extensions[pair.Key] = pair.Value;
+            }
+        }
 
         if (httpContext is not null)
         {

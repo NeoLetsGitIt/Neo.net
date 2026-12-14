@@ -96,7 +96,7 @@ export class NeoRealtimeConnection {
     options.configureHttpConnection?.(http);
 
     const builder = new signalR.HubConnectionBuilder()
-      .withUrl(client.url(hubPath), http)
+      .withUrl(withClientVersion(client.url(hubPath), client.options.clientVersion), http)
       .withAutomaticReconnect(options.reconnectDelaysMs ?? defaultDelays)
       .configureLogging(options.logLevel ?? signalR.LogLevel.Warning);
     if (options.protocol) builder.withHubProtocol(options.protocol);
@@ -230,4 +230,10 @@ export class NeoRealtimeConnection {
         return new ApiError(ApiErrorCodes.networkError, message, 0);
     }
   }
+}
+
+/** 버전을 쿼리로도 붙인다 — 브라우저 WebSocket 은 헤더를 못 단다 (서버 Neo:Web:ClientVersion:QueryParameter). */
+function withClientVersion(url: string, version: string | undefined): string {
+  if (!version) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}neo_client_version=${encodeURIComponent(version)}`;
 }

@@ -191,6 +191,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountTok
         var result = await _signIn.PasswordSignInAsync(user, request.Password, request.RememberMe, lockoutOnFailure: true).ConfigureAwait(false);
         var error = ToError(result);
         if (error is not null) return Result.Failure(error);
+        if (await SanctionedAsync(user, cancellationToken, cookieSignedIn: true).ConfigureAwait(false) is { } sanctioned) return Result.Failure(sanctioned);
 
         await TouchLastLoginAsync(user).ConfigureAwait(false);
         return Result.Success();
@@ -204,6 +205,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountTok
         var result = await _signIn.TwoFactorAuthenticatorSignInAsync(NormalizeCode(request.Code), request.RememberMe, request.RememberMachine).ConfigureAwait(false);
         if (result.IsLockedOut) return Result.Failure(AccountErrors.LockedOut());
         if (!result.Succeeded) return Result.Failure(AccountErrors.TwoFactorInvalid());
+        if (await SanctionedAsync(user, cancellationToken, cookieSignedIn: true).ConfigureAwait(false) is { } sanctioned) return Result.Failure(sanctioned);
 
         await TouchLastLoginAsync(user).ConfigureAwait(false);
         return Result.Success();
@@ -219,11 +221,23 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountTok
         if (!result.Succeeded) return Result.Failure(AccountErrors.TwoFactorInvalid());
 
         _logger.LogWarning("복구 코드로 로그인: {UserId}", user.Id);
+        if (await SanctionedAsync(user, cancellationToken, cookieSignedIn: true).ConfigureAwait(false) is { } sanctioned) return Result.Failure(sanctioned);
         await TouchLastLoginAsync(user).ConfigureAwait(false);
         return Result.Success();
     }
 
     public Task SignOutAsync() => _signIn.SignOutAsync();
+
+    /// <summary>제재 중이면 그 오류 (쿠키 로그인이었으면 쿠키도 지운다). 제재를 켜지 않았으면 항상 null.</summary>
+    private async Task<Error?> SanctionedAsync(TUser user, CancellationToken cancellationToken, bool cookieSignedIn = false)
+    {
+        if (_services.GetService<ISanctionService>() is not { } sanctions) return null;
+        if (await sanctions.GetActiveAsync(user.Id, cancellationToken).ConfigureAwait(false) is not { } active) return null;
+
+        _logger.LogInformation("제재 중인 회원의 로그인 거절: {UserId}", user.Id);
+        if (cookieSignedIn) await _signIn.SignOutAsync().ConfigureAwait(false);   // 방금 발급한 로그인 쿠키를 지운다
+        return SanctionErrors.Sanctioned(active);
+    }
 
     public async Task<Result<TokenResponse>> IssueTokenAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
@@ -599,6 +613,9 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountTok
         if (tokens is null)
             return Result.Failure<TokenResponse>(Error.Failure("account.jwt_disabled", NeoText.Get("account.jwt_disabled")));
 
+        // 제재 중이면 어떤 로그인(비밀번호 · 게스트 · 외부 토큰 · 갱신)으로도 토큰을 주지 않는다
+        if (await SanctionedAsync(user, cancellationToken).ConfigureAwait(false) is { } sanctioned) return Result.Failure<TokenResponse>(sanctioned);
+
         if (touchLastLogin) await TouchLastLoginAsync(user).ConfigureAwait(false);
         var dto = await ToDtoAsync(user).ConfigureAwait(false);
         var claims = dto.DisplayName is null ? null : new[] { new Claim("display_name", dto.DisplayName) };
@@ -674,6 +691,9 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountTok
 
         if (await _users.IsLockedOutAsync(user).ConfigureAwait(false)) return Result.Failure<TokenResponse>(AccountErrors.LockedOut());
         if (MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
+
+        // 제재 중: 회전하지 않고 거절한다 — 리프레시 토큰은 그대로 두어 기간이 끝나면 다시 쓸 수 있다
+        if (await SanctionedAsync(user, cancellationToken).ConfigureAwait(false) is { } sanctioned) return Result.Failure<TokenResponse>(sanctioned);
 
         // 비밀번호 변경·재설정, 2단계 인증 변경, 소셜 연결 해제 등으로 보안 스탬프가 바뀌면 그 전에 받은 리프레시 토큰은 모두 무효
         if (!string.Equals(current.SecurityStamp, await _users.GetSecurityStampAsync(user).ConfigureAwait(false), StringComparison.Ordinal))

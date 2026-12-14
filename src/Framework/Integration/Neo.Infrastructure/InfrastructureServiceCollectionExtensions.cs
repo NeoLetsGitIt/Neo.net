@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Neo.Core.DependencyInjection;
 using Neo.Infrastructure.Caching;
+using Neo.Infrastructure.Idempotency;
 using Neo.Infrastructure.Locking;
 using Neo.Infrastructure.Messaging;
 using Neo.Infrastructure.Notifications;
@@ -39,6 +40,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddMemoryCache();
         services.TryAddSingleton<ICacheService, MemoryCacheService>();
         services.TryAddSingleton<IDistributedLock, InProcessDistributedLock>();
+        services.TryAddSingleton<IIdempotencyStore>(_ => new InMemoryIdempotencyStore());
 
         services.TryAddSingleton<IEventBus, InMemoryEventBus>();
         services.TryAddSingleton<LoggingNotificationSender>();
@@ -48,6 +50,7 @@ public static class InfrastructureServiceCollectionExtensions
         // 실시간 통신: Neo.Realtime(AddNeoRealtime) 이 SignalR 로, AddNeoRedis 가 프레즌스를 Redis 로 바꾼다
         services.TryAddSingleton<IRealtimeNotifier, NullRealtimeNotifier>();
         services.TryAddSingleton<IPresenceTracker, InMemoryPresenceTracker>();
+        services.TryAddSingleton<IRealtimeConnectionManager, NullRealtimeConnectionManager>();
 
         services.AddNeoIntegrationEventHandlers(handlerAssemblies);
         return services;

@@ -44,6 +44,15 @@ public sealed class NeoClientOptions
     /// </summary>
     public bool AllowReflectionSerialization { get; set; } = true;
 
+    /// <summary>
+    /// 429(요청 과다)를 받으면 Retry-After 만큼 기다렸다가 다시 보내는 횟수 (기본 0 — 다시 보내지 않고 <see cref="ApiError.IsRateLimited"/> 로 돌려준다).
+    /// 기다릴 시간이 <see cref="MaxRateLimitDelay"/> 보다 길면 다시 보내지 않는다. 본문까지 같은 요청을 다시 보내므로 Idempotency-Key 를 붙인 호출이 안전하다.
+    /// </summary>
+    public int RateLimitRetries { get; set; }
+
+    /// <summary>429 재시도 때 기다릴 최대 시간 (기본 10초).</summary>
+    public TimeSpan MaxRateLimitDelay { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>현재 시각 (토큰 만료 판단용 — 테스트에서 바꾼다).</summary>
     public Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
 }
