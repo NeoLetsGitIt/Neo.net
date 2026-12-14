@@ -10,6 +10,7 @@
     "Neo.Client.dll",
     "Neo.Client.Realtime.dll",
     "Neo.Identity.Contracts.dll",
+    "Neo.Economy.Contracts.dll",
     "System.Text.Json.dll",
     "Microsoft.AspNetCore.Http.Connections.Common.dll",
     "Microsoft.Bcl.AsyncInterfaces.dll"

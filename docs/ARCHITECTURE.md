@@ -68,6 +68,9 @@ Neo.net/
 │  │  │  ├─ Neo.Identity.Contracts # 회원 API DTO (서버·앱·게임 클라이언트 공유, 의존성 없음 — netstandard2.1;net10.0)
 │  │  │  ├─ Neo.Identity           # ASP.NET Core Identity, 쿠키+JWT 동시 인증, 회원 API, 한국어 오류
 │  │  │  └─ Neo.Identity.Blazor    # 회원 화면(로그인·가입·이메일 인증·비밀번호 재설정·2단계 인증·계정 관리)
+│  │  ├─ Economy/                  # 재화 · 아이템 원장 · 트랜잭션 아웃박스 — 기능 모듈 (§5.6)
+│  │  │  ├─ Neo.Economy.Contracts  # 원장 API DTO · 경로 · 오류 코드 (서버·게임 클라이언트 공유, 의존성 없음 — netstandard2.1;net10.0)
+│  │  │  └─ Neo.Economy            # ILedgerService(음수 없음 · 동시성 토큰 · 사유/참조 ID 멱등), 아웃박스 발행기, 원장 API
 │  │  ├─ Config/                   # 서버 설정 기능 — model/CommonDB/Config 에서 neo-codegen 이 Generated/ 를 만든다 (docs/ENTITY_CODEGEN.md)
 │  │  │  ├─ Neo.Config.Contracts   # 설정 API DTO · 요청 · 경로 (서버·앱 공유, 의존성 없음)
 │  │  │  ├─ Neo.Config             # 저장 프로시저 기반 Repository · Service (ASP.NET 없이 워커에서도 사용)
@@ -158,9 +161,13 @@ flowchart BT
     Identity --> Data
     Identity --> Integration
     Config[Config<br/>기능 모듈] --> Presentation
+    Economy[Economy<br/>기능 모듈] --> Presentation
+    Economy --> Data
+    Economy --> Integration
     Config --> Data
     Testing[Testing] --> Business
     Client[Client<br/>netstandard2.1] -.->|Contracts 만| Identity
+    Client -.->|Contracts 만| Economy
 ```
 
 | 그룹 | 역할 | 참조해도 되는 그룹 |
@@ -171,6 +178,7 @@ flowchart BT
 | **Integration** | 캐시·메시지·메일·관측성·네트워크 — 추상화(`Neo.Infrastructure`) + 교체 구현 | Core |
 | **Presentation** | 웹·Blazor·앱(MVVM)·MAUI 기반 | Core, Data, Integration |
 | **Identity** | 회원 기능 전체 (DB·외부 연결·화면을 묶는 수직 모듈) | Core, Data, Integration, Presentation |
+| **Economy** | 재화 · 아이템 원장과 트랜잭션 아웃박스 (EF · 이벤트 버스 · API 를 묶는 수직 모듈) | Core, Data, Integration, Presentation |
 | **Config** | 서버 설정 기능 (엔티티 XML 에서 생성한 저장 프로시저 · Repository · API) | Core, Data, Presentation |
 | **Testing** | 서비스 테스트 도우미 | Core, Data, Business |
 | **Client** | 게임·앱 클라이언트 SDK (Unity·Godot·.NET 앱) | (자기 그룹만) + `*.Contracts` — 대상은 `netstandard2.1;net10.0`, 참조 대상도 netstandard2.1 을 포함해야 함 (테스트가 검사) |
@@ -573,6 +581,71 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
 - 계약 `SanctionDto` · `ApplySanctionRequest` · `LiftSanctionRequest` · `SanctionRoutes` · `SanctionProblemFields` (`Neo.Identity.Contracts` — SDK 에서도 쓴다)
 
 **SDK** (§6.5 · §6.6): `ApiError.IsRateLimited` · `RetryAfter`, `IsUpdateRequired` · `MinimumVersion` · `UpdateUrl`, `IsSanctioned` · `SanctionReason` · `SanctionEndsAtUtc`, `IsIdempotencyInProgress` · `IsIdempotencyKeyReused`. 이벤트 `NeoClient.UpdateRequired` · `Sanctioned` (TS `onUpdateRequired` · `onSanctioned`). 429 자동 재시도는 `RateLimitRetries`(기본 0) · `MaxRateLimitDelay`(10초) — 같은 본문 · 같은 Idempotency-Key 로 다시 보낸다. 제재 · 426 · 429 로 갱신이 거절돼도 세션(토큰)은 지우지 않는다.
+
+## 5.6 재화 · 아이템 원장과 트랜잭션 아웃박스 (Neo.Economy)
+
+게임의 재화(골드 · 보석)와 아이템 수량을 **덧붙이기만 하는 원장**으로 관리하고, 업무 데이터와 같은 저장으로 통합 이벤트를 남겨 나중에 보낸다(아웃박스). 서비스의 DbContext 하나 위에서 돈다 — 켜려면 모델과 서비스 등록 둘 다 필요하다.
+
+```csharp
+// DbContext
+protected override void OnModelCreating(ModelBuilder builder)
+{
+    base.OnModelCreating(builder);
+    builder.AddNeoEconomy();   // NeoAssetBalances · NeoLedgerOperations · NeoLedgerEntries
+    builder.AddNeoOutbox();    // NeoOutboxMessages
+}
+
+// Program / DI
+services.AddNeoEconomy<GameDbContext>(configuration);   // Neo:Economy → ILedgerService
+services.AddNeoOutbox<GameDbContext>(configuration);    // Neo:Outbox  → 발행기 (IEventBus 로)
+app.MapNeoEconomyEndpoints();                           // 선택 — 내 지갑 · 원장, 관리자 지급 · 회수
+
+// 상점 구매 — 골드 차감 + 아이템 지급이 함께, 주문 번호로 한 번만
+var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase", orderId,
+    [AssetChange.Currency("gold", -price), AssetChange.Item("sword", 1)])
+{
+    AlsoSave = (db, ct) => { db.Set<Order>().Add(order); return Task.CompletedTask; },   // 같은 트랜잭션
+    Events = { new ItemPurchased(userId, orderId) },                                     // 같은 트랜잭션으로 아웃박스에
+});
+```
+
+**원장 (`ILedgerService`)**
+- **잔액은 0 밑으로 내려가지 않는다**: 모자라면 409 `economy.insufficient_balance` (확장 멤버 `assetKind` · `assetCode` · `required` · `available`), 작업의 변화는 **모두 함께 반영되거나 하나도 반영되지 않는다** (한 번의 SaveChanges). 넘치면 400 `economy.overflow`
+- **동시성**: 잔액 행(`NeoAssetBalances`, 키 = 소유자 · 종류 · 코드)의 `Version` 이 동시성 토큰이다. 읽은 뒤 다른 요청이 바꿨으면 저장이 실패하고(행을 동시에 처음 만들 때의 키 충돌 포함) **새 DbContext 로 다시 읽어** 다시 계산한다 — `MaxConcurrencyRetries`(10) 를 넘으면 409 `economy.busy` (같은 참조 ID 로 다시 보내면 된다). 잠금 대신 낙관적 동시성이라 DB 엔진 4종 · SQLite 에서 같게 동작한다
+- **한 번만 반영 (멱등)**: 작업은 (소유자, 사유, 참조 ID) 가 고유하다 (`NeoLedgerOperations` 고유 인덱스). 같은 작업이 다시 오면 처음 결과를 돌려주고 `Replayed: true`, 같은 참조 ID 에 다른 변화면 409 `economy.reference_conflict`. 참조 ID 로 주문 번호 · 영수증 번호 · 퀘스트 완료 ID, 또는 요청의 `Idempotency-Key`(§5.5)를 쓴다 — HTTP 멱등 키는 응답을 되돌려 주고(서버 메모리 · Redis, TTL), 원장은 DB 에서 영구히 막는다
+- 사유 · 코드: 1~64자 `[A-Za-z0-9._:-]`, 참조 ID 1~128자, 소유자 ID 최대 128자 (회원 ID 외에 길드 등도 된다), 한 작업 최대 `MaxChangesPerOperation`(50) 개, 같은 자산을 두 번 넣을 수 없다
+- **원장 줄(`NeoLedgerEntries`)** 은 지우거나 고치지 않는다: 작업 ID · 변화량 · 변화 뒤 잔액 · 사유 · 참조 ID · 시각. 잔액을 바로잡을 때도 반대 방향 작업을 넣는다 (예: `admin.correction`)
+- `AlsoSave`: 같은 저장에 더할 게임 데이터 (재시도하면 새 DbContext 로 다시 불린다). `Events`: 같은 저장으로 아웃박스에 넣을 통합 이벤트. `PublishOperationEvents` 를 켜면 작업마다 `LedgerOperationApplied`(`neo.economy.operation_applied`) 도 넣는다 — 실시간 잔액 알림 · 다른 서비스 연동용
+- 조회: `GetWalletAsync`(0 이 아닌 잔액), `GetBalanceAsync`, `GetLedgerAsync(before, take)`(최근 것부터, `NextBefore` 로 다음 쪽)
+
+**API (`MapNeoEconomyEndpoints`)** — 읽기는 로그인한 본인, 쓰기는 관리자(`AdminRole`, 기본 `Admin`)만. 재화를 쓰는 게임 동작(구매 · 보상)은 공개 API 가 아니라 **서버 코드에서** `ILedgerService` 로 한다.
+
+| 경로 | 내용 |
+|---|---|
+| `GET api/economy/me` · `GET api/economy/me/ledger?before&take` | 내 지갑 (`WalletDto`) · 원장 (`LedgerPageDto`) |
+| `GET api/admin/economy/users/{userId}` · `…/ledger` | 회원의 지갑 · 원장 |
+| `POST api/admin/economy/users/{userId}/operations` `{reason, referenceId, changes, note?}` | 지급 · 회수 (`LedgerReceiptDto`) — 작업자 ID 를 기록 |
+
+**트랜잭션 아웃박스 (`Neo.Economy.Outbox`)** — 원장 밖에서도 쓴다: `db.AddOutboxEvent(e)` 로 넣고 업무 데이터와 같은 `SaveChanges` 로 저장한다.
+- 발행기(`OutboxPublisherService`)가 `PollInterval`(1초) 마다 보낼 줄을 `BatchSize`(50) 개 잡아 `IEventBus.PublishAsync<실제 형식>` 으로 보낸다 (메모리 버스 · RabbitMQ — §7). 여러 서버가 돌아도 한 줄은 **조건부 UPDATE 로 한 발행기만** 잡는다 (`LockTimeout` 1분 — 발행기가 죽으면 그 뒤 다른 발행기가)
+- 실패하면 `RetryBaseDelay`(2초) × 2^(시도-1), 최대 `RetryMaxDelay`(5분) 뒤 다시. `MaxAttempts`(10) 를 넘거나 형식을 찾지 못하면 포기(`FailedAtUtc` · `LastError` · 오류 로그) — 다시 보내려면 `FailedAtUtc` 를 비우고 `NextAttemptAtUtc` 를 지금으로
+- **최소 한 번** 전달이다: 보낸 뒤 처리 시각을 적기 전에 죽으면 다시 보낸다 — 받는 쪽은 `EventId` 로 중복을 거른다. 순서는 넣은 순서대로 시도하지만 실패 · 재시도가 끼면 보장하지 않는다
+- 보낸 줄은 `RetainProcessed`(7일) 뒤 지운다. `RunPublisher: false` 면 넣기만 하고 다른 작업자가 보낸다 (`IOutboxProcessor.ProcessOnceAsync`)
+- 메모리 이벤트 버스는 처리기 오류를 로그만 남기고 성공으로 본다 — 아웃박스 재시도는 **버스 전달 실패**(브로커 장애 등)를 위한 것이다
+
+설정:
+
+```jsonc
+"Neo": {
+  "Economy": { "MaxConcurrencyRetries": 10, "MaxChangesPerOperation": 50, "PublishOperationEvents": false, "AdminRole": "Admin" },
+  "Outbox":  { "RunPublisher": true, "PollInterval": "00:00:01", "BatchSize": 50, "MaxAttempts": 10,
+               "RetryBaseDelay": "00:00:02", "RetryMaxDelay": "00:05:00", "LockTimeout": "00:01:00", "RetainProcessed": "7.00:00:00" }
+}
+```
+
+- Heroes 가 원장 · 아웃박스 · API 를 켜 둔 예다 (마이그레이션 `AddEconomyLedgerAndOutbox` 4종)
+- 계약 `Neo.Economy.Contracts` (netstandard2.1 — SDK 와 공유): `WalletDto` · `LedgerEntryDto` · `LedgerPageDto` · `LedgerReceiptDto` · `AssetChange` · `LedgerOperationRequest` · `EconomyRoutes` · `EconomyErrorCodes` · `EconomyProblemFields`
+- SDK: C# `neo.Economy.GetWalletAsync()` · `GetLedgerAsync()`, `ApiError.IsInsufficientBalance` · `Shortfall`. TS `neo.economy.getWallet()` · `getLedger()`, `error.isInsufficientBalance` · `error.details.shortfall`
 
 ---
 
@@ -1057,7 +1130,7 @@ MAUI 앱은 템플릿에 없다 — 필요하면 Heroes 의 `Neo.Heroes.App`(Vie
 
 ### 11.1 다른 저장소에서 (패키지)
 
-Neo.net 은 NuGet `Neo.*`(35개)·npm `@neoletsgitit/client·i18n·ui·react·react-native`·템플릿 `Neo.Templates` 로 배포된다 (같은 버전, GitHub Packages).
+Neo.net 은 NuGet `Neo.*`(37개)·npm `@neoletsgitit/client·i18n·ui·react·react-native`·템플릿 `Neo.Templates` 로 배포된다 (같은 버전, GitHub Packages).
 다른 저장소는 `dotnet new neo-solution -n Acme` 로 시작하고 같은 `scripts/new-service.ps1` 로 서비스를 만든다 —
 스크립트가 `src/Framework` 가 없음을 보고 `framework=package` 로 템플릿을 실행해 `PackageReference` 와 npm 별칭(`"@neo/client": "npm:@neoletsgitit/client@^1.2.0"`)을 쓴다.
 버전은 `Directory.Packages.props` 의 `NeoVersion` 하나, 올릴 때는 `scripts/update-neo.ps1 -Version x.y.z`.
@@ -1106,6 +1179,9 @@ Neo.net 은 NuGet `Neo.*`(35개)·npm `@neoletsgitit/client·i18n·ui·react·re
 
 **게임 · 앱 보호 (§5.5)**: `Neo.Framework.Tests` 가 TestServer 로 멱등 키(같은 키 재생 · 다른 본문 422 · 사용자 범위 · 처리 중 409 · 같은 키 동시 40개에 처리 1번 · 실패는 저장하지 않음 · 예외 시 해제 · 키 형식), 메모리 저장소(처리 권한 하나 · 주인만 완료/해제 · 만료), 요청 제한(사용자별 · 엔드포인트별 · 전역 + 헬스 제외 · 429 Retry-After), 최소 버전(플랫폼별 · default · 쿼리 · 제외 · 헤더 필수 · 잘못된 설정), 접근 가드를 확인. `Neo.Identity.Tests` 가 제재(관리자 API 권한 · 검증, 적용 뒤 기존 토큰 API · 로그인 · 갱신 403, 해제 뒤 같은 리프레시 토큰으로 이어 쓰기, 기간 만료, 쿠키 로그인 거절), `Neo.Client.Tests` 가 SDK(제재 적용 즉시 허브 `neo.kicked("sanctioned")` · 재접속 거부 · 세션 유지 후 해제 뒤 재접속, 429 · 426 · 멱등 오류 형식, 429 재시도). Redis 멱등 저장소의 동시 획득은 통합 테스트(CI).
 아직 확인하지 않음: 여러 서버에서 제재 kick(백플레인), 요청 제한의 서버 간 공유(설계상 서버마다 센다).
+
+**원장 · 아웃박스 (§5.6)**: `Neo.Framework.Tests` 가 파일 SQLite(WAL, 실제 동시 연결)에서 지급 · 차감 · 잔액 흐름 · 쪽 나누기, 잔액 부족 시 아무것도 바뀌지 않음, 같은 참조 ID 한 번만(다른 변화 409), **동시 차감 30개에 정확히 10개만 성공하고 잔액 0 · 원장 잔액 흐름 90→0**, 잔액 행이 없을 때 동시 첫 지급 20개 · 같은 요청 동시 20개(한 번만 반영), 재시도 0 일 때 busy, 검증 · 넘침, AlsoSave · 이벤트가 같은 트랜잭션(실패 · 재요청 때 넣지 않음), 아웃박스 발행 · 재시도 간격(2·4초) · 포기 · 형식 없음, **발행기 3개 동시에 60개를 정확히 한 번씩**, 만료된 잠금 인계 · 오래된 줄 삭제, API(권한 · 409 확장 멤버 · 검증 · 내 지갑 · 원장)를 확인. SDK 는 C# · TS 가 지갑 · 원장 · 부족 오류 형식. Heroes 마이그레이션은 `MigrationTests`(모델과 마이그레이션 일치).
+아직 확인하지 않음: SQL Server · MariaDB · PostgreSQL · MySQL 에서의 동시 차감(CI 의 엔진 통합 테스트에 넣지 않았다 — 낙관적 동시성이라 엔진별 차이는 키 충돌 오류 번호뿐이고 `EfStore.IsDuplicateKey` 가 네 엔진을 안다), RabbitMQ 로 아웃박스 발행.
 
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 

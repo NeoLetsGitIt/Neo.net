@@ -1,4 +1,5 @@
 import { NeoAuthSession } from "./auth";
+import { type AssetKind, NeoEconomy } from "./economy";
 import {
   ApiError,
   type ApiErrorDetails,
@@ -91,6 +92,8 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
  */
 export class NeoClient {
   readonly auth: NeoAuthSession;
+  /** 재화 · 아이템 (서버 MapNeoEconomyEndpoints). */
+  readonly economy: NeoEconomy;
   readonly options: Readonly<
     Required<Pick<NeoClientOptions, "timeoutMs" | "refreshBeforeExpiryMs">>
   > &
@@ -121,6 +124,7 @@ export class NeoClient {
       options.tokenStore ?? new MemoryTokenStore(),
       options.deviceCredentialStore ?? new MemoryDeviceCredentialStore(),
     );
+    this.economy = new NeoEconomy(this);
   }
 
   /** 서버가 이 클라이언트 버전을 더 받지 않는다 (426) — 업데이트 안내. 응답마다 불린다. 해제 함수를 돌려준다. */
@@ -371,6 +375,17 @@ export class NeoClient {
       ...(problem?.updateUrl && { updateUrl: problem.updateUrl }),
       ...(problem?.sanctionReason && { sanctionReason: problem.sanctionReason }),
       ...(problem?.sanctionEndsAtUtc && { sanctionEndsAtUtc: problem.sanctionEndsAtUtc }),
+      ...(problem?.assetKind &&
+        problem.assetCode &&
+        typeof problem.required === "number" &&
+        typeof problem.available === "number" && {
+          shortfall: {
+            kind: problem.assetKind as AssetKind,
+            code: problem.assetCode,
+            required: problem.required,
+            available: problem.available,
+          },
+        }),
     };
     const error = new ApiError(
       code,

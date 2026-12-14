@@ -3,7 +3,7 @@
     Unity 패키지(clients/unity/com.neoletsgitit.client)의 Plugins 폴더에 클라이언트 SDK DLL 을 모은다.
 
 .DESCRIPTION
-    Neo.Client.Realtime 을 netstandard2.1 로 publish 해 SDK(Neo.Client · Neo.Client.Realtime · Neo.Identity.Contracts)와
+    Neo.Client.Realtime 을 netstandard2.1 로 publish 해 SDK(Neo.Client · Neo.Client.Realtime · Neo.Identity.Contracts · Neo.Economy.Contracts)와
     의존 DLL(System.Text.Json, SignalR 클라이언트, Microsoft.Extensions.* 등)을 Plugins 에 복사한다.
     Plugins 의 DLL 은 커밋하지 않는다 (.gitignore).
 

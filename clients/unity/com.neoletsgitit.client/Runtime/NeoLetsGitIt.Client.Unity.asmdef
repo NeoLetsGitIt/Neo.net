@@ -8,7 +8,8 @@
   "overrideReferences": true,
   "precompiledReferences": [
     "Neo.Client.dll",
-    "Neo.Identity.Contracts.dll"
+    "Neo.Identity.Contracts.dll",
+    "Neo.Economy.Contracts.dll"
   ],
   "autoReferenced": true,
   "defineConstraints": [],

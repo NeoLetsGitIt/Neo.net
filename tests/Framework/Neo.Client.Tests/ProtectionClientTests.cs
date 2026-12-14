@@ -102,6 +102,32 @@ public class ProtectionErrorTests
     private sealed record Done(bool Ok);
 
     [Fact]
+    public async Task Economy_wallet_ledger_and_shortfall()
+    {
+        var handler = new ScriptedHandler(
+            _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"ownerId":"u1","currencies":[{"kind":"currency","code":"gold","amount":70}],"items":[{"kind":"item","code":"sword","amount":1}]}""", Encoding.UTF8, "application/json") },
+            _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"entries":[{"id":9,"operationId":"6f1c1a52-6f5e-4b9f-9a54-0d6b1a8f2a10","kind":"currency","code":"gold","delta":-30,"balanceAfter":70,"reason":"shop.purchase","referenceId":"o1","createdAtUtc":"2026-12-01T00:00:00Z"}],"nextBefore":null}""", Encoding.UTF8, "application/json") },
+            _ => Problem(409, """{"code":"economy.insufficient_balance","detail":"Not enough gold","assetKind":"currency","assetCode":"gold","required":100,"available":70}"""));
+        using var client = Client(handler);
+
+        var wallet = await client.Economy.GetWalletAsync();
+        Assert.Equal(70, Assert.Single(wallet.Value!.Currencies).Amount);
+        Assert.Equal("sword", Assert.Single(wallet.Value.Items).Code);
+        Assert.Equal("/api/economy/me", handler.Requests[0].Request.RequestUri!.AbsolutePath);
+
+        var ledger = await client.Economy.GetLedgerAsync(before: 42, take: 10);
+        Assert.Equal("?before=42&take=10", handler.Requests[1].Request.RequestUri!.Query);
+        Assert.Equal(-30, Assert.Single(ledger.Value!.Entries).Delta);
+        Assert.Null(ledger.Value.NextBefore);
+
+        var buy = (await client.PostAsync<Buy, Done>("api/shop/buy", new Buy("sword"))).Error!;
+        Assert.True(buy.IsInsufficientBalance);
+        Assert.Equal("gold", buy.Shortfall!.Code);
+        Assert.Equal(100, buy.Shortfall.Required);
+        Assert.Equal(70, buy.Shortfall.Available);
+    }
+
+    [Fact]
     public async Task Typed_errors_for_429_426_and_idempotency()
     {
         var handler = new ScriptedHandler(

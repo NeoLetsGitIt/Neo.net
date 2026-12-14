@@ -4,6 +4,8 @@
  * 호출자가 AbortSignal 로 취소한 경우만 예외(AbortError)를 던진다.
  */
 
+import type { BalanceShortfall } from "./economy";
+
 /** 클라이언트가 만드는 오류 코드 (응답이 없을 때) 와 자주 분기하는 서버 코드. */
 export const ApiErrorCodes = {
   networkError: "network_error",
@@ -36,6 +38,10 @@ export const ApiErrorCodes = {
   idempotencyKeyReused: "idempotency.key_reused",
   /** Idempotency-Key 가 필요한 API 에 키가 없다 (400). */
   idempotencyKeyRequired: "idempotency.key_required",
+  /** 재화 · 아이템이 모자란다 (409) — details.shortfall. */
+  insufficientBalance: "economy.insufficient_balance",
+  /** 같은 참조 ID 로 다른 원장 작업이 이미 처리됐다 (409). */
+  ledgerReferenceConflict: "economy.reference_conflict",
 } as const;
 
 /** 상태별 추가 정보 (서버 ProblemDetails 확장 멤버 · Retry-After 헤더). */
@@ -50,6 +56,8 @@ export interface ApiErrorDetails {
   sanctionReason?: string;
   /** 403 account.sanctioned: 제재 종료 시각 (ISO UTC). 영구 정지면 없음. */
   sanctionEndsAtUtc?: string;
+  /** 409 economy.insufficient_balance: 모자란 자산. */
+  shortfall?: BalanceShortfall;
 }
 
 /** 서버 ProblemDetails (Neo.Web.Errors.ProblemDetailsMapper). */
@@ -66,6 +74,10 @@ export interface ProblemDetails {
   updateUrl?: string | null;
   sanctionReason?: string | null;
   sanctionEndsAtUtc?: string | null;
+  assetKind?: string | null;
+  assetCode?: string | null;
+  required?: number | null;
+  available?: number | null;
 }
 
 /** 실패한 호출. message 는 서버가 요청 언어(Accept-Language)로 만든 문구. */
@@ -121,6 +133,11 @@ export class ApiError {
   /** Idempotency-Key 를 내용이 다른 요청에 다시 썼다 (422). 새 키로 보낸다. */
   get isIdempotencyKeyReused(): boolean {
     return this.code === ApiErrorCodes.idempotencyKeyReused;
+  }
+
+  /** 재화 · 아이템이 모자란다 (409 economy.insufficient_balance). details.shortfall. */
+  get isInsufficientBalance(): boolean {
+    return this.code === ApiErrorCodes.insufficientBalance;
   }
 
   /** 필드의 첫 오류 문구 (대소문자 무시 — "title" 도 "Title" 도 찾는다). 없으면 undefined. */

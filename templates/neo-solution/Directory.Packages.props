@@ -40,6 +40,8 @@
     <PackageVersion Include="Neo.Identity" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Identity.Blazor" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Identity.Contracts" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Economy" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Economy.Contracts" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Infrastructure" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Infrastructure.RabbitMQ" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Infrastructure.Redis" Version="$(NeoVersion)" />

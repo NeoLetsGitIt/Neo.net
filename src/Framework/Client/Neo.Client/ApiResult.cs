@@ -34,6 +34,9 @@ public sealed class ApiError
     /// <summary>403 account.sanctioned 의 제재 종료 시각 (UTC). 영구 정지면 null.</summary>
     public DateTime? SanctionEndsAtUtc { get; internal set; }
 
+    /// <summary>409 economy.insufficient_balance 의 모자란 자산 (종류 · 코드 · 필요량 · 보유량). 다른 오류면 null.</summary>
+    public BalanceShortfall? Shortfall { get; internal set; }
+
     /// <summary>오류 코드 (예: "validation", "account.invalid_credentials", "version_mismatch", "network_error").</summary>
     public string Code { get; }
 
@@ -71,6 +74,9 @@ public sealed class ApiError
     /// <summary>Idempotency-Key 를 내용이 다른 요청에 다시 썼다 (422). 새 키로 보낸다.</summary>
     public bool IsIdempotencyKeyReused => Code == ApiErrorCodes.IdempotencyKeyReused;
 
+    /// <summary>재화 · 아이템이 모자란다 (409 economy.insufficient_balance). <see cref="Shortfall"/>.</summary>
+    public bool IsInsufficientBalance => Code == ApiErrorCodes.InsufficientBalance;
+
     /// <summary>필드의 첫 오류 문구 (대소문자 무시). 없으면 null.</summary>
     public string? Field(string name)
     {
@@ -83,6 +89,29 @@ public sealed class ApiError
     }
 
     public override string ToString() => Status == 0 ? $"{Code}: {Message}" : $"{Status} {Code}: {Message}";
+}
+
+/// <summary>모자란 자산 (409 economy.insufficient_balance).</summary>
+public sealed class BalanceShortfall
+{
+    public BalanceShortfall(string kind, string code, long required, long available)
+    {
+        Kind = kind;
+        Code = code;
+        Required = required;
+        Available = available;
+    }
+
+    /// <summary>"currency" 또는 "item".</summary>
+    public string Kind { get; }
+
+    public string Code { get; }
+
+    public long Required { get; }
+
+    public long Available { get; }
+
+    public override string ToString() => $"{Kind}:{Code} {Available}/{Required}";
 }
 
 /// <summary>클라이언트가 만드는 오류 코드 (응답이 없을 때).</summary>
@@ -112,6 +141,12 @@ public static class ApiErrorCodes
 
     /// <summary>ID 토큰 검증 실패 (서명 · aud · 만료 · nonce).</summary>
     public const string ExternalTokenInvalid = "account.external_token_invalid";
+
+    /// <summary>재화 · 아이템 부족 (409) — Neo.Economy.Contracts.EconomyErrorCodes 와 같다.</summary>
+    public const string InsufficientBalance = "economy.insufficient_balance";
+
+    /// <summary>같은 참조 ID 로 다른 원장 작업이 이미 처리됐다 (409).</summary>
+    public const string LedgerReferenceConflict = "economy.reference_conflict";
 
     /// <summary>요청이 너무 많다 (429).</summary>
     public const string RateLimited = "rate_limited";

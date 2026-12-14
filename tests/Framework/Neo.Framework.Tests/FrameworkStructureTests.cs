@@ -19,6 +19,7 @@ public sealed partial class FrameworkStructureTests
         ["Presentation"] = ["Core", "Data", "Integration", "Presentation"],
         ["Identity"] = ["Core", "Data", "Integration", "Presentation", "Identity"],
         ["Config"] = ["Core", "Data", "Presentation", "Config"],
+        ["Economy"] = ["Core", "Data", "Integration", "Presentation", "Economy"],
         ["Testing"] = ["Core", "Data", "Business", "Testing"],
 
         // 게임·앱 클라이언트 SDK (netstandard2.1 — Unity). 서버 그룹(net10)은 참조할 수 없다 — Contracts 만 (아래 규칙)

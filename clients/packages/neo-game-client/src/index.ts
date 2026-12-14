@@ -24,6 +24,20 @@ export {
   retryAfterMs,
 } from "./client";
 export {
+  type AssetChange,
+  type AssetKind,
+  AssetKinds,
+  type BalanceDto,
+  type BalanceShortfall,
+  EconomyRoutes,
+  type LedgerEntryDto,
+  type LedgerOperationRequest,
+  type LedgerPageDto,
+  type LedgerReceiptDto,
+  NeoEconomy,
+  type WalletDto,
+} from "./economy";
+export {
   ApiError,
   ApiErrorCodes,
   type ApiErrorDetails,

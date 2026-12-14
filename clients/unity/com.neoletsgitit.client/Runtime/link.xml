@@ -6,6 +6,7 @@
   <assembly fullname="Neo.Client" preserve="all" ignoreIfMissing="1" />
   <assembly fullname="Neo.Client.Realtime" preserve="all" ignoreIfMissing="1" />
   <assembly fullname="Neo.Identity.Contracts" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Neo.Economy.Contracts" preserve="all" ignoreIfMissing="1" />
   <assembly fullname="Microsoft.AspNetCore.SignalR.Client" preserve="all" ignoreIfMissing="1" />
   <assembly fullname="Microsoft.AspNetCore.SignalR.Client.Core" preserve="all" ignoreIfMissing="1" />
   <assembly fullname="Microsoft.AspNetCore.SignalR.Common" preserve="all" ignoreIfMissing="1" />

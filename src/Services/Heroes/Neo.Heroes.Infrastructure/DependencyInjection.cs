@@ -11,6 +11,7 @@ using Neo.Data.MySql;
 using Neo.Data.PostgreSql;
 using Neo.Data.Repositories;
 using Neo.Data.SqlServer;
+using Neo.Economy;
 using Neo.Heroes.Domain;
 using Neo.Heroes.Infrastructure.Persistence;
 using Neo.Identity;
@@ -63,6 +64,8 @@ public static class DependencyInjection
 
         var handlers = typeof(Application.DependencyInjection).Assembly;
         services.AddNeoInfrastructure(handlerAssemblies: handlers);
+        services.AddNeoEconomy<HeroesDbContext>(configuration);   // Neo:Economy — 재화 · 아이템 원장
+        services.AddNeoOutbox<HeroesDbContext>(configuration);    // Neo:Outbox — 아웃박스 → IEventBus
 
         if (configuration.GetSection(RedisOptions.SectionName).Exists())
             services.AddNeoRedis(o => configuration.GetSection(RedisOptions.SectionName).Bind(o));

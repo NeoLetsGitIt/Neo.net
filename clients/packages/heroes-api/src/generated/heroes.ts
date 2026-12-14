@@ -25,6 +25,18 @@ import type {
 
 import { heroesFetch } from '../fetcher';
 import type { ErrorType } from '../fetcher';
+export interface AssetChange {
+  kind: string;
+  code: string;
+  delta: number;
+}
+
+export interface BalanceDto {
+  kind: string;
+  code: string;
+  amount: number;
+}
+
 export interface ChangePasswordRequest {
   /** @nullable */
   currentPassword?: string | null;
@@ -121,6 +133,38 @@ export interface HttpValidationProblemDetails {
   [key: string]: unknown;
 }
 
+export interface LedgerEntryDto {
+  id: number;
+  operationId: string;
+  kind: string;
+  code: string;
+  delta: number;
+  balanceAfter: number;
+  reason: string;
+  referenceId: string;
+  createdAtUtc: string;
+}
+
+export interface LedgerOperationRequest {
+  reason: string;
+  referenceId: string;
+  changes: AssetChange[];
+  /** @nullable */
+  note?: string | null;
+}
+
+export interface LedgerPageDto {
+  entries: LedgerEntryDto[];
+  /** @nullable */
+  nextBefore?: number | null;
+}
+
+export interface LedgerReceiptDto {
+  operationId: string;
+  replayed: boolean;
+  entries: LedgerEntryDto[];
+}
+
 export interface LoginRequest {
   email: string;
   password: string;
@@ -211,6 +255,22 @@ export interface TwoFactorStatusDto {
   hasAuthenticator: boolean;
   recoveryCodesLeft: number;
 }
+
+export interface WalletDto {
+  ownerId: string;
+  currencies: BalanceDto[];
+  items: BalanceDto[];
+}
+
+export type GetMyLedgerParams = {
+  before?: number;
+  take?: number;
+};
+
+export type GetUserLedgerParams = {
+  before?: number;
+  take?: number;
+};
 
 export type GetHeroesParams = {
   q?: string;
@@ -1970,6 +2030,473 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getExternalTokenLoginMutationOptions(options), queryClient);
+    }
+
+export const getGetMyWalletUrl = () => {
+
+
+
+
+  return `/api/economy/me`
+}
+
+export const getMyWallet = async ( options?: Parameters<typeof heroesFetch>[1]): Promise<WalletDto> => {
+
+  return heroesFetch<WalletDto>(getGetMyWalletUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyWalletQueryKey = () => {
+    return [
+    `/api/economy/me`
+    ] as const;
+    }
+
+
+export const getGetMyWalletQueryOptions = <TData = Awaited<ReturnType<typeof getMyWallet>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyWallet>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyWalletQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyWallet>>> = ({ signal }) => getMyWallet({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyWallet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetMyWalletQueryResult = NonNullable<Awaited<ReturnType<typeof getMyWallet>>>
+export type GetMyWalletQueryError = ErrorType<unknown>
+
+
+export function useGetMyWallet<TData = Awaited<ReturnType<typeof getMyWallet>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyWallet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMyWallet>>,
+          TError,
+          Awaited<ReturnType<typeof getMyWallet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMyWallet<TData = Awaited<ReturnType<typeof getMyWallet>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyWallet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMyWallet>>,
+          TError,
+          Awaited<ReturnType<typeof getMyWallet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMyWallet<TData = Awaited<ReturnType<typeof getMyWallet>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyWallet>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMyWallet<TData = Awaited<ReturnType<typeof getMyWallet>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyWallet>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetMyWalletQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMyLedgerUrl = (params?: GetMyLedgerParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/economy/me/ledger?${stringifiedParams}` : `/api/economy/me/ledger`
+}
+
+export const getMyLedger = async (params?: GetMyLedgerParams, options?: Parameters<typeof heroesFetch>[1]): Promise<LedgerPageDto> => {
+
+  return heroesFetch<LedgerPageDto>(getGetMyLedgerUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyLedgerQueryKey = (params?: GetMyLedgerParams,) => {
+    return [
+    `/api/economy/me/ledger`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetMyLedgerQueryOptions = <TData = Awaited<ReturnType<typeof getMyLedger>>, TError = ErrorType<unknown>>(params?: GetMyLedgerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyLedger>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyLedgerQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyLedger>>> = ({ signal }) => getMyLedger(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyLedger>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetMyLedgerQueryResult = NonNullable<Awaited<ReturnType<typeof getMyLedger>>>
+export type GetMyLedgerQueryError = ErrorType<unknown>
+
+
+export function useGetMyLedger<TData = Awaited<ReturnType<typeof getMyLedger>>, TError = ErrorType<unknown>>(
+ params: undefined |  GetMyLedgerParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyLedger>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMyLedger>>,
+          TError,
+          Awaited<ReturnType<typeof getMyLedger>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMyLedger<TData = Awaited<ReturnType<typeof getMyLedger>>, TError = ErrorType<unknown>>(
+ params?: GetMyLedgerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyLedger>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMyLedger>>,
+          TError,
+          Awaited<ReturnType<typeof getMyLedger>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMyLedger<TData = Awaited<ReturnType<typeof getMyLedger>>, TError = ErrorType<unknown>>(
+ params?: GetMyLedgerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyLedger>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMyLedger<TData = Awaited<ReturnType<typeof getMyLedger>>, TError = ErrorType<unknown>>(
+ params?: GetMyLedgerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyLedger>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetMyLedgerQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetUserWalletUrl = (userId: string,) => {
+
+
+
+
+  return `/api/admin/economy/users/${userId}`
+}
+
+export const getUserWallet = async (userId: string, options?: Parameters<typeof heroesFetch>[1]): Promise<WalletDto> => {
+
+  return heroesFetch<WalletDto>(getGetUserWalletUrl(userId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetUserWalletQueryKey = (userId: string,) => {
+    return [
+    `/api/admin/economy/users/${userId}`
+    ] as const;
+    }
+
+
+export const getGetUserWalletQueryOptions = <TData = Awaited<ReturnType<typeof getUserWallet>>, TError = ErrorType<unknown>>(userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUserWallet>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetUserWalletQueryKey(userId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getUserWallet>>> = ({ signal }) => getUserWallet(userId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getUserWallet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetUserWalletQueryResult = NonNullable<Awaited<ReturnType<typeof getUserWallet>>>
+export type GetUserWalletQueryError = ErrorType<unknown>
+
+
+export function useGetUserWallet<TData = Awaited<ReturnType<typeof getUserWallet>>, TError = ErrorType<unknown>>(
+ userId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUserWallet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUserWallet>>,
+          TError,
+          Awaited<ReturnType<typeof getUserWallet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetUserWallet<TData = Awaited<ReturnType<typeof getUserWallet>>, TError = ErrorType<unknown>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUserWallet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUserWallet>>,
+          TError,
+          Awaited<ReturnType<typeof getUserWallet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetUserWallet<TData = Awaited<ReturnType<typeof getUserWallet>>, TError = ErrorType<unknown>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUserWallet>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetUserWallet<TData = Awaited<ReturnType<typeof getUserWallet>>, TError = ErrorType<unknown>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUserWallet>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetUserWalletQueryOptions(userId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetUserLedgerUrl = (userId: string,
+    params?: GetUserLedgerParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/economy/users/${userId}/ledger?${stringifiedParams}` : `/api/admin/economy/users/${userId}/ledger`
+}
+
+export const getUserLedger = async (userId: string,
+    params?: GetUserLedgerParams, options?: Parameters<typeof heroesFetch>[1]): Promise<LedgerPageDto> => {
+
+  return heroesFetch<LedgerPageDto>(getGetUserLedgerUrl(userId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetUserLedgerQueryKey = (userId: string,
+    params?: GetUserLedgerParams,) => {
+    return [
+    `/api/admin/economy/users/${userId}/ledger`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetUserLedgerQueryOptions = <TData = Awaited<ReturnType<typeof getUserLedger>>, TError = ErrorType<unknown>>(userId: string,
+    params?: GetUserLedgerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUserLedger>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetUserLedgerQueryKey(userId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getUserLedger>>> = ({ signal }) => getUserLedger(userId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getUserLedger>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetUserLedgerQueryResult = NonNullable<Awaited<ReturnType<typeof getUserLedger>>>
+export type GetUserLedgerQueryError = ErrorType<unknown>
+
+
+export function useGetUserLedger<TData = Awaited<ReturnType<typeof getUserLedger>>, TError = ErrorType<unknown>>(
+ userId: string,
+    params: undefined |  GetUserLedgerParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUserLedger>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUserLedger>>,
+          TError,
+          Awaited<ReturnType<typeof getUserLedger>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetUserLedger<TData = Awaited<ReturnType<typeof getUserLedger>>, TError = ErrorType<unknown>>(
+ userId: string,
+    params?: GetUserLedgerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUserLedger>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUserLedger>>,
+          TError,
+          Awaited<ReturnType<typeof getUserLedger>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetUserLedger<TData = Awaited<ReturnType<typeof getUserLedger>>, TError = ErrorType<unknown>>(
+ userId: string,
+    params?: GetUserLedgerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUserLedger>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetUserLedger<TData = Awaited<ReturnType<typeof getUserLedger>>, TError = ErrorType<unknown>>(
+ userId: string,
+    params?: GetUserLedgerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUserLedger>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetUserLedgerQueryOptions(userId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getApplyUserLedgerOperationUrl = (userId: string,) => {
+
+
+
+
+  return `/api/admin/economy/users/${userId}/operations`
+}
+
+export const applyUserLedgerOperation = async (userId: string,
+    ledgerOperationRequest: LedgerOperationRequest, options?: Parameters<typeof heroesFetch>[1]): Promise<LedgerReceiptDto> => {
+
+  return heroesFetch<LedgerReceiptDto>(getApplyUserLedgerOperationUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ledgerOperationRequest)
+  }
+);}
+
+
+
+
+
+export const getApplyUserLedgerOperationMutationKey = () => ['applyUserLedgerOperation'] as const;
+
+export const getApplyUserLedgerOperationMutationOptions = <TError = ErrorType<HttpValidationProblemDetails | ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyUserLedgerOperation>>, TError,ApplyUserLedgerOperationMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof applyUserLedgerOperation>>, TError,ApplyUserLedgerOperationMutationVariables, TContext> => {
+
+const mutationKey = getApplyUserLedgerOperationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyUserLedgerOperation>>, ApplyUserLedgerOperationMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  applyUserLedgerOperation(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApplyUserLedgerOperationMutationResult = NonNullable<Awaited<ReturnType<typeof applyUserLedgerOperation>>>
+    export type ApplyUserLedgerOperationMutationBody = LedgerOperationRequest
+    export type ApplyUserLedgerOperationMutationError = ErrorType<HttpValidationProblemDetails | ProblemDetails>
+    export type ApplyUserLedgerOperationMutationVariables = {userId: string;data: LedgerOperationRequest}
+
+    export const useApplyUserLedgerOperation = <TError = ErrorType<HttpValidationProblemDetails | ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyUserLedgerOperation>>, TError,ApplyUserLedgerOperationMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof applyUserLedgerOperation>>,
+        TError,
+        ApplyUserLedgerOperationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApplyUserLedgerOperationMutationOptions(options), queryClient);
     }
 
 export const getGetHeroesUrl = (params?: GetHeroesParams,) => {

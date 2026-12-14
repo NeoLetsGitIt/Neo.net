@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Neo.Economy.Contracts;
 using Neo.Identity.Contracts;
 
 namespace Neo.Client;
@@ -29,6 +30,10 @@ namespace Neo.Client;
 [JsonSerializable(typeof(ChangePasswordRequest))]
 [JsonSerializable(typeof(ExternalProviderDto))]
 [JsonSerializable(typeof(IReadOnlyList<ExternalProviderDto>))]
+[JsonSerializable(typeof(WalletDto))]
+[JsonSerializable(typeof(LedgerPageDto))]
+[JsonSerializable(typeof(LedgerReceiptDto))]
+[JsonSerializable(typeof(LedgerOperationRequest))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(long))]
@@ -62,6 +67,14 @@ internal sealed class ProblemBody
     public string? SanctionReason { get; set; }
 
     public DateTime? SanctionEndsAtUtc { get; set; }
+
+    public string? AssetKind { get; set; }
+
+    public string? AssetCode { get; set; }
+
+    public long? Required { get; set; }
+
+    public long? Available { get; set; }
 }
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
