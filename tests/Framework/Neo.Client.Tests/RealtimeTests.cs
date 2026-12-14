@@ -108,6 +108,9 @@ public class RealtimeKickTests : IClassFixture<KickPreviousHostFactory>
         var kicked = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         first.Kicked += reason => kicked.TrySetResult(reason);
         Assert.True((await first.StartAsync()).IsSuccess);
+        // StartAsync 는 핸드셰이크에서 끝나고 서버의 접속 등록(OnConnectedAsync)은 그 뒤에 돈다 — 허브 호출은 등록이 끝난 뒤에 처리되므로
+        // 한 번 호출해 첫 기기가 등록된 것을 확인한다 ("먼저 접속한 기기"라는 이 테스트의 전제). 거의 동시 접속은 아래 테스트가 본다.
+        Assert.True(await first.InvokeAsync<bool>("IsOnline", userId));
 
         await using var second = _factory.NewHub(tablet, TestHostRoutes.GameHub);
         Assert.True((await second.StartAsync()).IsSuccess);
@@ -121,5 +124,50 @@ public class RealtimeKickTests : IClassFixture<KickPreviousHostFactory>
         Assert.Equal(RealtimeState.Connected, second.State);
         Assert.True(await second.InvokeAsync<bool>("IsOnline", userId));
         Assert.Equal($"{userId}:still", await second.InvokeAsync<string>("Echo", "still"));
+        Assert.True(await second.InvokeAsync<bool>("IsOnlyConnection"));
+    }
+
+    /// <summary>
+    /// 같은 계정이 여러 기기에서 거의 동시에 접속해도 정확히 하나만 남는다 (서로를 쫓아내 모두 끊기거나 둘이 남지 않는다).
+    /// 서버의 접속 등록이 겹치는 경우를 여러 번 만든다.
+    /// </summary>
+    [Fact]
+    public async Task Simultaneous_connections_leave_exactly_one()
+    {
+        const int Rounds = 8;
+        const int Devices = 3;
+
+        for (var round = 1; round <= Rounds; round++)
+        {
+            var email = $"kick-race-{Guid.NewGuid():N}@neo.test";
+            var clients = new List<NeoClient>();
+            var userId = string.Empty;
+            for (var i = 0; i < Devices; i++)
+            {
+                var (client, id) = await RealtimeTests.SignedInClientAsync(_factory, email);
+                clients.Add(client);
+                userId = id;
+            }
+
+            var hubs = clients.Select(c => _factory.NewHub(c, TestHostRoutes.GameHub)).ToList();
+            try
+            {
+                var started = await Task.WhenAll(hubs.Select(h => h.StartAsync()));
+                Assert.All(started, s => Assert.True(s.IsSuccess, s.ToString()));
+
+                await Wait.UntilAsync(() => hubs.Count(h => !h.WasKicked) <= 1, because: $"{round}회차: 나머지 연결이 쫓겨나야 한다");
+                await Task.Delay(TimeSpan.FromSeconds(1));   // 서버가 쫓아낸 연결을 끊는 유예(0.5초)가 지나도록
+
+                var survivors = hubs.Where(h => !h.WasKicked && h.State == RealtimeState.Connected).ToList();
+                Assert.True(survivors.Count == 1,
+                    $"{round}회차: 남은 연결 {survivors.Count}개 (1개여야 한다), 쫓겨남 {hubs.Count(h => h.WasKicked)}개, 상태 {string.Join(",", hubs.Select(h => h.State))}");
+                Assert.True(await survivors[0].InvokeAsync<bool>("IsOnlyConnection"), $"{round}회차: 프레즌스에 남은 연결만 있어야 한다");
+                Assert.True(await survivors[0].InvokeAsync<bool>("IsOnline", userId));
+            }
+            finally
+            {
+                foreach (var hub in hubs) await hub.DisposeAsync();
+            }
+        }
     }
 }

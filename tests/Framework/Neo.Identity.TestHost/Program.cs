@@ -91,6 +91,10 @@ namespace Neo.Identity.TestHost
         public string Echo(string message) => $"{UserId}:{message}";
 
         public Task<bool> IsOnline(string userId) => Presence.IsOnlineAsync(userId);
+
+        /// <summary>프레즌스에 이 사용자의 연결이 이 연결 하나뿐인가 (중복 접속 정책 확인).</summary>
+        public async Task<bool> IsOnlyConnection()
+            => (await Presence.GetConnectionsAsync(UserId!)).SequenceEqual([Context.ConnectionId]);
     }
 
     public sealed record TestPush(string Text, int Score);

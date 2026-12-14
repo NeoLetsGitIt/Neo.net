@@ -470,7 +470,7 @@ app.MapNeoHub<HeroesHub>(HeroesRealtime.HubPath);                    // 로그�
 | 구성 | 내용 |
 |---|---|
 | `NeoHub` | 허브 기반 클래스 — `UserId`, `Presence`, `OnPresenceChangedAsync`. 프레즌스·중복 접속은 허브 필터가 처리하므로 파생 허브는 생성자 인자가 필요 없다 |
-| 중복 접속 | `Neo:Realtime:DuplicateConnections` = `Allow`(기본) / `KickPrevious` — 새 연결이 오면 이전 연결에 `neo.kicked` 를 보내고 끊는다 (게임의 "다른 기기에서 로그인") |
+| 중복 접속 | `Neo:Realtime:DuplicateConnections` = `Allow`(기본) / `KickPrevious` — 새 연결이 오면 이전 연결에 `neo.kicked` 를 보내고 끊는다 (게임의 "다른 기기에서 로그인"). 이 연결 기록 · 이전 연결 지우기는 `IPresenceTracker.ReplaceConnectionsAsync` 한 번으로 원자적이다(메모리는 잠금, Redis 는 MULTI/EXEC) — 여러 기기가 거의 동시에 접속해도 서로를 쫓아내지 않고 서버에 마지막으로 등록된 연결 하나만 남는다. 직접 만든 추적기는 이 메서드를 재정의해야 원자적이다(기본 구현은 순서대로 호출) |
 | 프레즌스 | `IPresenceTracker` — 기본 메모리(인스턴스 1개), `AddNeoRedis` 가 Redis 구현으로 바꾼다 (여러 인스턴스) |
 | 서버 push | `IRealtimeNotifier` (`Neo.Infrastructure` 추상화, 기본 Null) → SignalR 구현. 비즈니스·이벤트 처리기가 SignalR 을 몰라도 사용자·그룹·전체에 보낸다 |
 | 인증 | JWT — 헤더 또는 `?access_token=`(WebSocket·브라우저). 쿼리 토큰은 `MapNeoHub` 로 등록한 경로에서만 받는다 (일반 API 는 무시). 허브 경로는 로그인 페이지로 리다이렉트하지 않고 401 |
@@ -1034,7 +1034,7 @@ Neo.net 은 NuGet `Neo.*`(35개)·npm `@neoletsgitit/client·i18n·ui·react·re
 
 **리프레시 토큰 · 실시간 · 게임 클라이언트 SDK**: 서버 리프레시 토큰(회전·저장 형식·family 폐기·유예 안 재시도·후속 토큰 사용 뒤 재사용·유예 0·기기별 폐기·비밀번호 변경·만료·잠금/삭제·동시 갱신 후 살아 있는 토큰 1개, 회전 진행 중에 온 같은 토큰 · 유예 안 재요청 세 번이 family 를 폐기하지 않음 — 두 경합은 순서를 고정한 테스트로 재현)과 허브 인증(미인증 401, 헤더/쿼리 JWT, 일반 API 는 쿼리 토큰 무시)은 `Neo.Identity.Tests`, SDK 는 `Neo.Client.Tests` 가 TestHost 에 실제로 붙여 검증 — 가입·로그인·Me·세션 복원, ProblemDetails→ApiError(401·400 필드·409·412·언어), If-Match/ETag·Idempotency-Key, 네트워크 오류·시간 초과, 만료 전 자동 갱신, 동시 401 8개에 갱신 1회, 재사용 감지 후 세션 종료, 로그아웃 폐기, 허브 연결·서버 push·Invoke·프레즌스·KickPrevious·미인증/잘못된 토큰 거부. 테스트는 SDK 의 net10.0 판으로 돈다 (netstandard2.1 판은 빌드만).
 엔진 안 실행: Godot 4.7.2 .NET(헤드리스, 19개 항목), Unity 6 (6000.0.64f1) Standalone(Mono) · WebGL(IL2CPP, Chrome, Managed Stripping Minimal · High — 각 23개 항목), Cocos Creator 3.8.8 웹 빌드(12개 항목)에서 실제 Heroes 서버로 가입 · 로그인 · 갱신 · 복원 · 게스트 · 실시간 푸시 · kick · 메인 스레드 전달을 확인 (저장소 밖 시험 프로젝트). 이 과정에서 고친 것: Unity asmdef 참조, WebGL 에서 await 가 멈추던 HTTP 처리기 · PlayerPrefs 저장소, `Task.Run` 없는 토큰 갱신, Unity 가 읽지 않던 패키지 link.xml, 배포본 TS 의 확장자 없는 import · SignalR CJS 판 · Set 펼치기.
-아직 확인하지 않음: Android · iOS · Cocos 네이티브 · Unity Standalone IL2CPP(SDK link.xml 이 실제로 필요한 .NET SignalR 경로), WebGL 에서 요청 시간 초과, Redis 프레즌스·백플레인(통합 테스트 없음), 여러 인스턴스에서 KickPrevious.
+아직 확인하지 않음: Android · iOS · Cocos 네이티브 · Unity Standalone IL2CPP(SDK link.xml 이 실제로 필요한 .NET SignalR 경로), WebGL 에서 요청 시간 초과, Redis 백플레인(통합 테스트 없음 — Redis 프레즌스의 동시 교체는 통합 테스트가 있다), 여러 인스턴스에서 KickPrevious.
 
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 
