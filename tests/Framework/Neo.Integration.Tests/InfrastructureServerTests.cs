@@ -72,6 +72,41 @@ public class RedisTests
     }
 }
 
+public class RedisPresenceTests
+{
+    /// <summary>여러 서버에서 같은 사용자가 거의 동시에 접속해도(서로 다른 연결) 마지막 하나만 남고, 나머지는 정확히 한 번씩 교체된다.</summary>
+    [IntegrationFact("NEO_IT_REDIS")]
+    public async Task Replace_is_atomic_across_concurrent_connections()
+    {
+        await using var sp = TestServices.Build(s =>
+        {
+            s.AddNeoInfrastructure();
+            s.AddNeoRedis(o =>
+            {
+                o.ConnectionString = Env.Get("NEO_IT_REDIS");
+                o.InstanceName = Env.Unique("it:") + ":";
+            });
+        });
+        var presence = sp.GetRequiredService<Neo.Infrastructure.Realtime.IPresenceTracker>();
+        Assert.IsType<RedisPresenceTracker>(presence);
+
+        for (var round = 0; round < 30; round++)
+        {
+            var user = "u" + round;
+            Assert.True(await presence.ConnectedAsync(user, "old"));
+            var ids = Enumerable.Range(0, 8).Select(i => $"c{i}").ToArray();
+            var replaced = (await Task.WhenAll(ids.Select(id => Task.Run(() => presence.ReplaceConnectionsAsync(user, id))))).SelectMany(r => r).ToList();
+
+            var left = await presence.GetConnectionsAsync(user);
+            Assert.Single(left);
+            Assert.Equal(ids.Append("old").Where(id => id != left[0]).Order(), replaced.Order());
+            Assert.False(await presence.DisconnectedAsync(user, "old"));   // 이미 교체된 연결
+            Assert.True(await presence.DisconnectedAsync(user, left[0]));   // 마지막 연결 → 오프라인
+            Assert.False(await presence.IsOnlineAsync(user));
+        }
+    }
+}
+
 public class RabbitMqTests
 {
     [IntegrationFact("NEO_IT_RABBITMQ")]

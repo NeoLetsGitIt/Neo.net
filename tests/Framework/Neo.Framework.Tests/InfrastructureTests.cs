@@ -305,3 +305,63 @@ public class FileStoreTests
         Assert.Equal("application/json", ContentTypes.FromPath("x.JSON"));
     }
 }
+
+/// <summary>중복 접속 교체(ReplaceConnectionsAsync): 거의 동시에 들어와도 마지막 하나만 남고, 나머지는 정확히 한 번씩 교체된 것으로 돌려준다.</summary>
+public class PresenceReplaceTests
+{
+    [Fact]
+    public async Task In_memory_replace_keeps_one_and_reports_every_other_exactly_once()
+    {
+        var presence = new Neo.Infrastructure.Realtime.InMemoryPresenceTracker();
+        await presence.ConnectedAsync("other-user", "x");
+
+        for (var round = 0; round < 200; round++)
+        {
+            var user = "u" + round;
+            await presence.ConnectedAsync(user, "old");
+            var ids = Enumerable.Range(0, 8).Select(i => $"c{i}").ToArray();
+            using var go = new ManualResetEventSlim();
+            var tasks = ids.Select(id => Task.Run(() => { go.Wait(); return presence.ReplaceConnectionsAsync(user, id); })).ToArray();
+            go.Set();
+            var replaced = (await Task.WhenAll(tasks)).SelectMany(r => r).ToList();
+
+            var left = await presence.GetConnectionsAsync(user);
+            Assert.Single(left);
+            Assert.Contains(left[0], ids);
+            // 남은 하나 말고는 (이전 연결 포함) 모두 한 번씩만 교체됐다 — 둘이 서로를 지우는 일이 없다
+            Assert.Equal(ids.Append("old").Where(id => id != left[0]).Order(), replaced.Order());
+        }
+
+        Assert.True(await presence.IsOnlineAsync("other-user"));   // 다른 사용자는 건드리지 않는다
+    }
+
+    [Fact]
+    public async Task Replace_reports_nothing_for_a_first_connection_and_ignores_itself()
+    {
+        var presence = new Neo.Infrastructure.Realtime.InMemoryPresenceTracker();
+        Assert.Empty(await presence.ReplaceConnectionsAsync("u", "a"));
+        Assert.Empty(await presence.ReplaceConnectionsAsync("u", "a"));
+        Assert.Equal(["a"], await presence.ReplaceConnectionsAsync("u", "b"));
+        Assert.Equal(["b"], await presence.GetConnectionsAsync("u"));
+        Assert.True(await presence.DisconnectedAsync("u", "b"));   // 마지막 연결이 끊기면 오프라인
+        Assert.False(await presence.DisconnectedAsync("u", "a"));  // 이미 교체된 연결이 나중에 끊겨도 영향 없음
+    }
+
+    [Fact]
+    public async Task Custom_tracker_without_override_still_replaces_through_the_default()
+    {
+        Neo.Infrastructure.Realtime.IPresenceTracker presence = new DelegatingTracker(new Neo.Infrastructure.Realtime.InMemoryPresenceTracker());
+        await presence.ConnectedAsync("u", "a");
+        Assert.Equal(["a"], await presence.ReplaceConnectionsAsync("u", "b"));
+        Assert.Equal(["b"], await presence.GetConnectionsAsync("u"));
+    }
+
+    /// <summary>ReplaceConnectionsAsync 를 구현하지 않은 직접 만든 추적기 (기본 구현을 쓴다).</summary>
+    private sealed class DelegatingTracker(Neo.Infrastructure.Realtime.IPresenceTracker inner) : Neo.Infrastructure.Realtime.IPresenceTracker
+    {
+        public Task<bool> ConnectedAsync(string userId, string connectionId, CancellationToken cancellationToken = default) => inner.ConnectedAsync(userId, connectionId, cancellationToken);
+        public Task<bool> DisconnectedAsync(string userId, string connectionId, CancellationToken cancellationToken = default) => inner.DisconnectedAsync(userId, connectionId, cancellationToken);
+        public Task<bool> IsOnlineAsync(string userId, CancellationToken cancellationToken = default) => inner.IsOnlineAsync(userId, cancellationToken);
+        public Task<IReadOnlyList<string>> GetConnectionsAsync(string userId, CancellationToken cancellationToken = default) => inner.GetConnectionsAsync(userId, cancellationToken);
+    }
+}

@@ -108,11 +108,9 @@ public sealed class NeoHubFilter : IHubFilter
         if (userId is not null)
         {
             var presence = context.ServiceProvider.GetRequiredService<IPresenceTracker>();
-            var cameOnline = await presence.ConnectedAsync(userId, context.Context.ConnectionId).ConfigureAwait(false);
-
             if (_options.DuplicateConnections == DuplicateConnectionPolicy.KickPrevious)
                 await KickPreviousAsync(hub, presence, userId, context.Context.ConnectionId).ConfigureAwait(false);
-            else if (cameOnline)
+            else if (await presence.ConnectedAsync(userId, context.Context.ConnectionId).ConfigureAwait(false))
                 await hub.OnPresenceChangedAsync(userId, online: true).ConfigureAwait(false);
         }
 
@@ -143,7 +141,9 @@ public sealed class NeoHubFilter : IHubFilter
 
     private async Task KickPreviousAsync(NeoHub hub, IPresenceTracker presence, string userId, string connectionId)
     {
-        var previous = (await presence.GetConnectionsAsync(userId).ConfigureAwait(false)).Where(c => c != connectionId).ToList();
+        // 기록 · 조회 · 지우기를 한 번에 — 따로 하면 거의 동시에 들어온 연결들이 서로를 이전 연결로 보고 모두 쫓겨났다.
+        // 서버의 접속 등록은 클라이언트 핸드셰이크 뒤에 돌므로, "마지막"은 서버에 마지막으로 등록된 연결이다.
+        var previous = await presence.ReplaceConnectionsAsync(userId, connectionId).ConfigureAwait(false);
         if (previous.Count == 0)
         {
             await hub.OnPresenceChangedAsync(userId, online: true).ConfigureAwait(false);
@@ -154,7 +154,6 @@ public sealed class NeoHubFilter : IHubFilter
 
         // 메시지는 백플레인을 타고 다른 서버의 연결에도 간다 (클라이언트 SDK 가 받고 스스로 끊는다)
         await hub.Clients.Clients(previous).SendAsync(NeoRealtimeMethods.Kicked, new KickedMessage("duplicate")).ConfigureAwait(false);
-        foreach (var id in previous) await presence.DisconnectedAsync(userId, id).ConfigureAwait(false);
 
         // 이 서버의 연결은 메시지가 닿을 시간을 준 뒤 서버가 끊는다
         _ = Task.Delay(KickGrace).ContinueWith(_ =>

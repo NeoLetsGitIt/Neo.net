@@ -58,6 +58,19 @@ public interface IPresenceTracker
 
     /// <summary>사용자의 현재 연결 ID (접속 순서 — 먼저 접속한 것이 앞).</summary>
     Task<IReadOnlyList<string>> GetConnectionsAsync(string userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 이 연결을 기록하고 같은 사용자의 다른 연결을 모두 지운 뒤, 지운 연결 ID 를 돌려준다 (중복 접속 정책 KickPrevious).
+    /// 한 번에(원자적으로) 해야 거의 동시에 들어온 연결들이 서로를 지우지 않고 마지막 하나가 남는다 — 내장 구현은 그렇게 재정의한다.
+    /// 이 기본 구현은 원자적이지 않다 (직접 만든 추적기가 그대로 컴파일되도록 둔 것).
+    /// </summary>
+    async Task<IReadOnlyList<string>> ReplaceConnectionsAsync(string userId, string connectionId, CancellationToken cancellationToken = default)
+    {
+        await ConnectedAsync(userId, connectionId, cancellationToken).ConfigureAwait(false);
+        var others = (await GetConnectionsAsync(userId, cancellationToken).ConfigureAwait(false)).Where(c => c != connectionId).ToArray();
+        foreach (var id in others) await DisconnectedAsync(userId, id, cancellationToken).ConfigureAwait(false);
+        return others;
+    }
 }
 
 /// <summary>프로세스 메모리 프레즌스. 서버가 여러 대면 서로의 연결을 모르므로 Redis 구현을 쓴다.</summary>
@@ -98,6 +111,16 @@ public sealed class InMemoryPresenceTracker : IPresenceTracker
         lock (_gate)
         {
             return Task.FromResult<IReadOnlyList<string>>(_connections.TryGetValue(userId, out var list) ? list.ToArray() : Array.Empty<string>());
+        }
+    }
+
+    public Task<IReadOnlyList<string>> ReplaceConnectionsAsync(string userId, string connectionId, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            var others = _connections.TryGetValue(userId, out var list) ? list.Where(c => c != connectionId).ToArray() : Array.Empty<string>();
+            _connections[userId] = [connectionId];
+            return Task.FromResult<IReadOnlyList<string>>(others);
         }
     }
 }
