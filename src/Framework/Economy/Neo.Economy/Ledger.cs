@@ -88,11 +88,27 @@ internal static class EconomyModel
     public const int ReferenceMaxLength = 128;
     public const int NoteMaxLength = 500;
 
+    /// <summary>잔액 0 이상 CHECK 제약 이름.</summary>
+    public const string BalanceCheckName = "CK_NeoAssetBalances_Amount_NonNegative";
+
+    /// <summary>
+    /// CHECK 식의 열 이름을 엔진에 맞게 감싼다. ModelBuilder 만으로는 공급자를 모르므로, 공급자 규칙이 모델을 만들 때 넣는
+    /// "Relational:MaxIdentifierLength" 로 가른다: PostgreSQL 63 → "열" (대소문자 보존), MySQL · MariaDB 64 → `열`,
+    /// 그 밖(SQL Server 128 · SQLite 없음) → [열].
+    /// </summary>
+    internal static string Quote(ModelBuilder builder, string column) => builder.Model.FindAnnotation("Relational:MaxIdentifierLength")?.Value switch
+    {
+        63 => "\"" + column + "\"",
+        64 => "`" + column + "`",
+        _ => "[" + column + "]",
+    };
+
     public static void Configure(ModelBuilder builder)
     {
         builder.Entity<NeoAssetBalance>(b =>
         {
-            b.ToTable("NeoAssetBalances");
+            // 잔액은 0 이상 — 앱 검사(차감 전 확인)를 비켜 간 쓰기(직접 SQL · 다른 코드의 AlsoSave 등)도 DB 가 막는다
+            b.ToTable("NeoAssetBalances", t => t.HasCheckConstraint(BalanceCheckName, Quote(builder, nameof(NeoAssetBalance.Amount)) + " >= 0"));
             b.HasKey(x => new { x.OwnerId, x.Kind, x.Code });
             b.Property(x => x.OwnerId).HasMaxLength(OwnerMaxLength);
             b.Property(x => x.Kind).HasMaxLength(KindMaxLength);
@@ -356,6 +372,11 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
         {
             return null;   // 같은 잔액 행을 동시에 처음 만들었거나, 같은 작업이 동시에 왔다 — 다시 읽으면 갈린다
         }
+        catch (DbUpdateException ex) when (EfStore.IsCheckViolation(ex))
+        {
+            // 잔액 0 이상 CHECK 제약 — 앞의 검사를 비켜 간 쓰기(AlsoSave 가 다른 잔액을 바꾸는 등)가 음수를 만들었다. 아무것도 저장되지 않았다.
+            return NegativeBalance(db);
+        }
 
         return Result.Success(new LedgerReceiptDto(record.Id, false, entries.Select(e => e.ToDto()).ToList()));
     }
@@ -456,6 +477,22 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
     {
         var text = string.Join("\n", changes.Select(c => $"{c.Kind}|{c.Code}|{c.Delta}").Order(StringComparer.Ordinal));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
+
+    /// <summary>CHECK 제약 위반 → 잔액 부족 오류 (추적 중인 잔액 가운데 음수가 된 첫 행으로).</summary>
+    private Error NegativeBalance(TContext db)
+    {
+        var negative = db.ChangeTracker.Entries<NeoAssetBalance>().FirstOrDefault(e => e.Entity.Amount < 0);
+        if (negative is null)
+        {
+            _logger.LogWarning("원장 저장이 잔액 CHECK 제약에 걸렸지만 음수 잔액 행을 찾지 못했습니다");
+            return new Error(EconomyErrorCodes.InsufficientBalance, NeoText.Get("economy.insufficient_balance", "?", 0, 0), ErrorType.Conflict);
+        }
+
+        var available = negative.State == EntityState.Added ? 0 : negative.Property(b => b.Amount).OriginalValue;
+        var balance = negative.Entity;
+        _logger.LogWarning("원장 저장이 잔액 CHECK 제약에 걸렸습니다: {Owner} {Kind}/{Code} {Before} → {After}", balance.OwnerId, balance.Kind, balance.Code, available, balance.Amount);
+        return Insufficient(new AssetChange(balance.Kind, balance.Code, balance.Amount - available), available);
     }
 
     private static Error Insufficient(AssetChange change, long available) => new(

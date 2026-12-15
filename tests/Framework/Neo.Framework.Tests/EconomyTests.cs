@@ -300,6 +300,40 @@ public sealed class LedgerTests
         Assert.Equal(2, names.Count(n => n == "neo.economy.operation_applied"));   // 지급 + 구매
         Assert.Equal(1, names.Count(n => n == nameof(ItemBought)));
     }
+
+    [Fact]
+    public async Task Database_check_rejects_negative_balance_written_around_the_ledger()
+    {
+        await using var f = await EconomyFixture.CreateAsync();
+        await f.Ledger.ApplyAsync(Op("u1", "grant", "g", AssetChange.Currency("gold", 5), AssetChange.Currency("gem", 3)));
+
+        // 원장 검사를 비켜 간 쓰기 — AlsoSave 가 다른 자산 잔액을 음수로 만든다 → DB CHECK 제약 → 잔액 부족 오류, 아무것도 저장되지 않는다
+        var result = await f.Ledger.ApplyAsync(new LedgerOperation("u1", "shop.purchase", "o1", [AssetChange.Currency("gold", -1)])
+        {
+            AlsoSave = async (db, ct) =>
+            {
+                var gem = await db.Set<NeoAssetBalance>().SingleAsync(b => b.OwnerId == "u1" && b.Code == "gem", ct);
+                gem.Amount -= 10;
+            },
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(EconomyErrorCodes.InsufficientBalance, result.Error.Code);
+        Assert.Equal("gem", result.Error.Extensions![EconomyProblemFields.Code]);
+        Assert.Equal(3L, result.Error.Extensions[EconomyProblemFields.Available]);
+        Assert.Equal(10L, result.Error.Extensions[EconomyProblemFields.Required]);
+        Assert.Equal(5, await f.Ledger.GetBalanceAsync("u1", AssetKinds.Currency, "gold"));
+        Assert.Equal(3, await f.Ledger.GetBalanceAsync("u1", AssetKinds.Currency, "gem"));
+        Assert.Equal(1, await f.QueryAsync(db => db.Set<NeoLedgerOperation>().CountAsync()));
+
+        // 직접 쓴 음수 잔액도 DB 가 막는다
+        var direct = await Assert.ThrowsAsync<DbUpdateException>(() => f.QueryAsync(async db =>
+        {
+            db.Add(new NeoAssetBalance { OwnerId = "u2", Kind = AssetKinds.Currency, Code = "gold", Amount = -1, Version = 1 });
+            return await db.SaveChangesAsync();
+        }));
+        Assert.True(EfStore.IsCheckViolation(direct));
+    }
 }
 
 public sealed class OutboxTests

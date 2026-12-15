@@ -180,7 +180,10 @@ namespace Neo.Heroes.Migrations.MariaDb.Migrations
 
                     b.HasKey("OwnerId", "Kind", "Code");
 
-                    b.ToTable("NeoAssetBalances", (string)null);
+                    b.ToTable("NeoAssetBalances", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_NeoAssetBalances_Amount_NonNegative", "`Amount` >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Neo.Economy.NeoLedgerEntry", b =>

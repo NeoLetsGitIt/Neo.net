@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -12,6 +14,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Neo.Core.Results;
 using Neo.Infrastructure.Idempotency;
+using Neo.Infrastructure.RateLimiting;
 using Neo.Web;
 using Neo.Web.Idempotency;
 using Neo.Web.RateLimiting;
@@ -419,6 +422,132 @@ public sealed class RateLimitTests
             o.RateLimit.Enabled = true;
             o.RateLimit.GlobalPolicy = "missing";
         }));
+    }
+}
+
+/// <summary>
+/// 서버 간 요청 제한 (Neo:Web:RateLimit:Store = Redis) — 미들웨어와의 연결을 저장소 가짜로 확인한다 (한 요청에 한 번만 세는지, 서버 두 대가 한도를 나눠 쓰는지,
+/// 저장소 장애 시 통과 · 거절). 실제 Redis 의 Lua 알고리즘은 통합 테스트(RedisRateLimitTests).
+/// </summary>
+public sealed class DistributedRateLimitTests
+{
+    /// <summary>키마다 고정 창 수를 세는 가짜 — 서버 두 대가 같은 객체를 쓰면 "공유 저장소".</summary>
+    private sealed class CountingStore : IDistributedRateLimitStore
+    {
+        public ConcurrentDictionary<string, int> Counts { get; } = new();
+
+        public List<DistributedRateLimitRule> Rules { get; } = [];
+
+        public Func<Task>? Before { get; set; }
+
+        public async Task<DistributedRateLimitDecision> AcquireAsync(string key, DistributedRateLimitRule rule, CancellationToken cancellationToken = default)
+        {
+            if (Before is not null) await Before();
+            lock (Rules) Rules.Add(rule);
+            var count = Counts.AddOrUpdate(key, 1, (_, c) => c + 1);
+            return count <= rule.PermitLimit ? new(true, TimeSpan.Zero) : new(false, TimeSpan.FromSeconds(7));
+        }
+    }
+
+    private static Task<ProtectedHost> StartAsync(CountingStore store, Action<NeoRateLimitOptions> configure)
+        => ProtectedHost.StartAsync(o =>
+        {
+            o.RateLimit.Enabled = true;
+            o.RateLimit.Store = NeoRateLimitStore.Redis;
+            configure(o.RateLimit);
+        }, s => s.AddSingleton<IDistributedRateLimitStore>(store), app =>
+        {
+            app.MapPost("/api/buy", () => Results.Ok()).RequireRateLimiting("purchase");
+            app.MapGet("/api/free", () => Results.Ok());
+        });
+
+    private static Task<HttpResponseMessage> BuyAsync(ProtectedHost host, string user = "u1")
+        => host.Client.SendAsync(ProtectedHost.Request(HttpMethod.Post, "/api/buy", user));
+
+    [Fact]
+    public async Task Two_servers_share_one_limit_and_each_request_counts_once()
+    {
+        var store = new CountingStore();
+        await using var a = await StartAsync(store, r => r.Policies["purchase"] = new NeoRateLimitPolicy { PermitLimit = 3, Algorithm = NeoRateLimitAlgorithm.SlidingWindow, Window = TimeSpan.FromSeconds(30) });
+        await using var b = await StartAsync(store, r => r.Policies["purchase"] = new NeoRateLimitPolicy { PermitLimit = 3, Algorithm = NeoRateLimitAlgorithm.SlidingWindow, Window = TimeSpan.FromSeconds(30) });
+
+        Assert.Equal(HttpStatusCode.OK, (await BuyAsync(a)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await BuyAsync(b)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await BuyAsync(a)).StatusCode);
+        var limited = await BuyAsync(b);   // 서버마다 따로 셌다면 b 는 아직 2번째
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.Equal(7, limited.Headers.RetryAfter?.Delta?.TotalSeconds);
+        Assert.Equal(7, (await limited.ReadProblemAsync()).GetProperty("retryAfterSeconds").GetInt32());
+
+        Assert.Equal(4, store.Counts.Values.Sum());   // 요청마다 저장소에 한 번만 (동기 시도에서 세지 않는다)
+        Assert.All(store.Rules, r => Assert.Equal(DistributedRateLimitAlgorithm.SlidingWindow, r.Algorithm));
+        Assert.Equal(HttpStatusCode.OK, (await BuyAsync(b, "u2")).StatusCode);   // 사용자마다 따로
+        Assert.Equal(HttpStatusCode.OK, (await a.Client.GetAsync("/api/free")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Global_policy_uses_the_store_too_and_concurrency_stays_local()
+    {
+        var store = new CountingStore();
+        await using var host = await StartAsync(store, r =>
+        {
+            r.Policies["purchase"] = new NeoRateLimitPolicy { PermitLimit = 100, Algorithm = NeoRateLimitAlgorithm.Concurrency };
+            r.Policies["global"] = new NeoRateLimitPolicy { PermitLimit = 2, Algorithm = NeoRateLimitAlgorithm.TokenBucket, TokensPerPeriod = 1, ReplenishmentPeriod = TimeSpan.FromSeconds(5), PartitionBy = NeoRateLimitPartition.Ip };
+            r.GlobalPolicy = "global";
+        });
+
+        Assert.Equal(HttpStatusCode.OK, (await BuyAsync(host)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/free")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await host.Client.GetAsync("/api/free")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/health")).StatusCode);
+        Assert.Equal(3, store.Counts.Values.Sum());   // 동시 실행 정책(purchase)은 저장소에 가지 않는다
+        var rule = Assert.Single(store.Rules.Distinct());
+        Assert.Equal(new DistributedRateLimitRule(DistributedRateLimitAlgorithm.TokenBucket, 2, TimeSpan.FromMinutes(1), 1, TimeSpan.FromSeconds(5)), rule);
+    }
+
+    [Fact]
+    public async Task Store_failures_allow_by_default_and_reject_when_configured()
+    {
+        var broken = new CountingStore { Before = () => throw new InvalidOperationException("redis down") };
+        await using (var open = await StartAsync(broken, r => r.Policies["purchase"] = new NeoRateLimitPolicy { PermitLimit = 1 }))
+        {
+            for (var i = 0; i < 3; i++) Assert.Equal(HttpStatusCode.OK, (await BuyAsync(open)).StatusCode);
+        }
+
+        await using (var closed = await StartAsync(broken, r =>
+        {
+            r.Policies["purchase"] = new NeoRateLimitPolicy { PermitLimit = 1 };
+            r.OnStoreFailure = NeoRateLimitFailureMode.Reject;
+        }))
+        {
+            var rejected = await BuyAsync(closed);
+            Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
+            Assert.Equal(1, rejected.Headers.RetryAfter?.Delta?.TotalSeconds);
+        }
+
+        // 느린 저장소 — StoreTimeout 을 넘으면 장애와 같다
+        var slow = new CountingStore { Before = () => Task.Delay(TimeSpan.FromSeconds(10)) };
+        await using var timeout = await StartAsync(slow, r =>
+        {
+            r.Policies["purchase"] = new NeoRateLimitPolicy { PermitLimit = 1 };
+            r.StoreTimeout = TimeSpan.FromMilliseconds(100);
+            r.OnStoreFailure = NeoRateLimitFailureMode.Reject;
+        });
+        var started = Stopwatch.StartNew();
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await BuyAsync(timeout)).StatusCode);
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Redis_store_without_a_registered_store_fails_at_startup()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => ProtectedHost.StartAsync(o =>
+        {
+            o.RateLimit.Enabled = true;
+            o.RateLimit.Store = NeoRateLimitStore.Redis;
+            o.RateLimit.Policies["purchase"] = new NeoRateLimitPolicy { PermitLimit = 1 };
+        }));
+        Assert.Contains("AddNeoRedis", error.Message, StringComparison.Ordinal);
     }
 }
 

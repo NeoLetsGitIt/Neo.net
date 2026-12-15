@@ -551,12 +551,20 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
     "global":    { "PermitLimit": 300, "Window": "00:01:00", "PartitionBy": "Ip" }
   },
   "GlobalPolicy": "global",               // 선택 — 모든 요청 (헬스 체크 · ExemptPaths 제외)
-  "ExemptPaths": [ "/hubs" ]
+  "ExemptPaths": [ "/hubs" ],
+  "Store": "Redis",                       // 선택 — 기본 Memory(서버마다). Redis 면 모든 서버가 한도를 나눠 쓴다 (AddNeoRedis 필요)
+  "OnStoreFailure": "Allow",              // Redis 를 못 쓸 때: Allow(기본, fail-open) · Reject(fail-closed — 429 Retry-After 1초)
+  "StoreTimeout": "00:00:00.500"          // 한 번 세는 데 기다리는 최대 시간 — 넘으면 OnStoreFailure 대로
 } } }
 ```
 - 알고리즘 `FixedWindow`(기본) · `SlidingWindow`(`SegmentsPerWindow`) · `TokenBucket`(`TokensPerPeriod` · `ReplenishmentPeriod`, 없으면 `PermitLimit` · `Window`) · `Concurrency`. `QueueLimit`(기본 0 — 바로 429)
 - 파티션 `PartitionBy`: `UserOrIp`(기본 — 로그인한 사용자마다, 아니면 IP) · `Ip` · `Global`. `PerEndpoint: true` 면 같은 정책을 붙인 엔드포인트마다 따로 센다
-- 카운터는 **서버마다** 따로다 (메모리). 서버가 N 대면 한도도 대략 N 배 — 정확한 전체 한도가 필요하면 게이트웨이 · Redis 기반 제한을 앞에 둔다
+- 기본(`Store: Memory`) 카운터는 **서버마다** 따로다. 서버가 N 대면 한도도 대략 N 배
+- **`Store: Redis`** — `AddNeoRedis` 가 등록한 `IDistributedRateLimitStore`(`RedisRateLimitStore`)에서 센다. 알고리즘마다 Lua 스크립트 하나가 읽기 · 판단 · 쓰기를 원자적으로 하고, 시각은 Redis 서버의 `TIME` 이라 앱 서버 시계가 어긋나도 창이 같다. 키 `{InstanceName}rl:{파티션}` 은 창 · 버킷이 끝나면 스스로 만료된다 (해시 태그로 Redis Cluster 의 한 슬롯)
+  - `FixedWindow` — 창 번호마다 카운터 (거절은 세지 않는다). `SlidingWindow` — 지난 창의 수를 아직 걸친 비율만큼 더하는 두 창 어림 (`SegmentsPerWindow` 는 메모리 전용). `TokenBucket` — `{tokens, ts}` 해시, 주기마다 `TokensPerPeriod` 채움
+  - `Concurrency` 정책은 Redis 에서도 서버마다 센다 (임대를 돌려받아야 해서). `QueueLimit` 은 Redis 에서 쓰지 않는다 — 넘으면 바로 429
+  - Redis 장애 · `StoreTimeout` 초과: `OnStoreFailure: Allow`(기본)면 통과시키고 경고 로그(10초에 한 번), `Reject` 면 429 + Retry-After 1초. 로그인 · 일반 API 는 Allow, 비싼 외부 API · 결제 보호는 Reject 를 권한다
+  - `Store: Redis` 인데 `AddNeoRedis` 가 없으면 앱이 시작할 때 실패한다
 - `Neo:Identity:AppLoginRateLimitPolicy` 에 여기 정책 이름을 주면 게스트 · ID 토큰 로그인에 붙는다. **`Enabled` 면 `UseNeoWeb` 이 `UseRateLimiter` 를 부르므로 서비스는 따로 부르지 않는다** (두 번 세게 된다)
 
 **최소 클라이언트 버전 (`Neo:Web:ClientVersion`)**
@@ -643,6 +651,7 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 }
 ```
 
+- **잔액 CHECK 제약**: `NeoAssetBalances` 에 `CK_NeoAssetBalances_Amount_NonNegative` (`Amount >= 0`) — 앱 검사를 비켜 간 쓰기(직접 SQL, `AlsoSave` 가 다른 잔액을 음수로 바꾸는 등)도 DB 가 막는다. `AddNeoEconomy()` 가 엔진에 맞게 열 이름을 감싼다 (공급자 규칙이 넣는 `Relational:MaxIdentifierLength` 로 가름: PostgreSQL `"Amount"`, MySQL · MariaDB `` `Amount` ``, SQL Server · SQLite `[Amount]`). 원장 저장이 이 제약에 걸리면 아무것도 저장하지 않고 409 `economy.insufficient_balance` (음수가 된 잔액의 종류 · 코드 · 필요량 · 보유량). 이미 있는 서비스는 마이그레이션을 하나 더 만든다 (`./scripts/add-migration.ps1 -Service <이름> -Name AddLedgerBalanceCheck` — Heroes 에 있다)
 - **SQLite 주의**: 같은 잔액 행에 동시 쓰기와 충돌이 몰리면 Microsoft.Data.Sqlite 연결 풀이 드물게 정리되지 않은 연결(열린 트랜잭션 · 끝나지 않은 문장)을 다음 요청에 내준다 (`cannot start a transaction within a transaction`, `unable to delete/modify user-function due to active statements` — 6개 병렬 300회 부하 테스트에서 7번, `Pooling=False` 면 0번). SQLite 파일 DB 에서 원장을 동시에 많이 쓰면 연결 문자열에 `Pooling=False` 를 준다. SQL Server · MariaDB · PostgreSQL · MySQL 은 해당 없다 (CI 통합 테스트). 또 `SqliteConnection.ClearAllPools()` 는 다른 스레드가 쓰는 연결의 핸들까지 닫으므로 실행 중에 부르지 않는다
 - Heroes 가 원장 · 아웃박스 · API 를 켜 둔 예다 (마이그레이션 `AddEconomyLedgerAndOutbox` 4종)
 - 계약 `Neo.Economy.Contracts` (netstandard2.1 — SDK 와 공유): `WalletDto` · `LedgerEntryDto` · `LedgerPageDto` · `LedgerReceiptDto` · `AssetChange` · `LedgerOperationRequest` · `EconomyRoutes` · `EconomyErrorCodes` · `EconomyProblemFields`
@@ -1179,10 +1188,11 @@ Neo.net 은 NuGet `Neo.*`(37개)·npm `@neoletsgitit/client·i18n·ui·react·re
 아직 확인하지 않음: Android · iOS · Cocos 네이티브 · Unity Standalone IL2CPP(SDK link.xml 이 실제로 필요한 .NET SignalR 경로), WebGL 에서 요청 시간 초과, Redis 백플레인(통합 테스트 없음 — Redis 프레즌스의 동시 교체는 통합 테스트가 있다), 여러 인스턴스에서 KickPrevious.
 
 **게임 · 앱 보호 (§5.5)**: `Neo.Framework.Tests` 가 TestServer 로 멱등 키(같은 키 재생 · 다른 본문 422 · 사용자 범위 · 처리 중 409 · 같은 키 동시 40개에 처리 1번 · 실패는 저장하지 않음 · 예외 시 해제 · 키 형식), 메모리 저장소(처리 권한 하나 · 주인만 완료/해제 · 만료), 요청 제한(사용자별 · 엔드포인트별 · 전역 + 헬스 제외 · 429 Retry-After), 최소 버전(플랫폼별 · default · 쿼리 · 제외 · 헤더 필수 · 잘못된 설정), 접근 가드를 확인. `Neo.Identity.Tests` 가 제재(관리자 API 권한 · 검증, 적용 뒤 기존 토큰 API · 로그인 · 갱신 403, 해제 뒤 같은 리프레시 토큰으로 이어 쓰기, 기간 만료, 쿠키 로그인 거절), `Neo.Client.Tests` 가 SDK(제재 적용 즉시 허브 `neo.kicked("sanctioned")` · 재접속 거부 · 세션 유지 후 해제 뒤 재접속, 429 · 426 · 멱등 오류 형식, 429 재시도). Redis 멱등 저장소의 동시 획득은 통합 테스트(CI).
-아직 확인하지 않음: 여러 서버에서 제재 kick(백플레인), 요청 제한의 서버 간 공유(설계상 서버마다 센다).
+**서버 간 요청 제한 (`Store: Redis`)**: `Neo.Framework.Tests` 가 미들웨어 연결(서버 두 대가 한 저장소로 한도를 나눠 씀, 요청마다 한 번만 셈, 전역 정책도 저장소 · 동시 실행 정책은 서버마다, 장애 · 시간 초과 시 Allow 통과 · Reject 429, `AddNeoRedis` 없으면 시작 실패)을, 통합 테스트(CI, `RedisRateLimitTests`)가 실제 Redis 에서 연결 3개가 같은 키를 동시에 60번 세도 알고리즘 3종 모두 정확히 20번만 통과, 창 · 버킷이 Retry-After 뒤 다시 열림, TestServer 웹 서버 두 대가 한도 3을 나눠 씀을 확인.
+아직 확인하지 않음: 여러 서버에서 제재 kick(백플레인), Redis Cluster · Sentinel 장애 조치 중의 요청 제한.
 
 **원장 · 아웃박스 (§5.6)**: `Neo.Framework.Tests` 가 파일 SQLite(WAL, 실제 동시 연결)에서 지급 · 차감 · 잔액 흐름 · 쪽 나누기, 잔액 부족 시 아무것도 바뀌지 않음, 같은 참조 ID 한 번만(다른 변화 409), **동시 차감 30개에 정확히 10개만 성공하고 잔액 0 · 원장 잔액 흐름 90→0**, 잔액 행이 없을 때 동시 첫 지급 20개 · 같은 요청 동시 20개(한 번만 반영), 재시도 0 일 때 busy, 검증 · 넘침, AlsoSave · 이벤트가 같은 트랜잭션(실패 · 재요청 때 넣지 않음), 아웃박스 발행 · 재시도 간격(2·4초) · 포기 · 형식 없음, **발행기 3개 동시에 60개를 정확히 한 번씩**, 만료된 잠금 인계 · 오래된 줄 삭제, API(권한 · 409 확장 멤버 · 검증 · 내 지갑 · 원장)를 확인. SDK 는 C# · TS 가 지갑 · 원장 · 부족 오류 형식. Heroes 마이그레이션은 `MigrationTests`(모델과 마이그레이션 일치).
-실제 DB 엔진은 통합 테스트(CI, `EconomyDatabaseTests`)가 SQL Server · MariaDB · PostgreSQL · MySQL 에서 동시 첫 지급 10개(모두 반영), 동시 차감 25개에 정확히 10개만 성공 · 잔액 0, 같은 요청 동시 10개에 한 번만 반영, 아웃박스 발행기 3개가 30개를 정확히 한 번씩을 확인. 파일 SQLite 는 부하(6개 병렬 300회)에서 연결 풀 때문에 드물게 실패해 테스트를 `Pooling=False` 로 연다 (§5.6 SQLite 주의).
+실제 DB 엔진은 통합 테스트(CI, `EconomyDatabaseTests`)가 SQL Server · MariaDB · PostgreSQL · MySQL 에서 동시 첫 지급 10개(모두 반영), 동시 차감 25개에 정확히 10개만 성공 · 잔액 0, 같은 요청 동시 10개에 한 번만 반영, 아웃박스 발행기 3개가 30개를 정확히 한 번씩, 잔액 0 이상 CHECK 제약(엔진별 열 이름 감싸기 · 위반 오류 번호 — 원장을 비켜 간 음수는 잔액 부족 오류, 직접 쓴 음수는 거절)을 확인. 파일 SQLite 에서도 같은 CHECK 를 확인한다. 파일 SQLite 는 부하(6개 병렬 300회)에서 연결 풀 때문에 드물게 실패해 테스트를 `Pooling=False` 로 연다 (§5.6 SQLite 주의).
 아직 확인하지 않음: RabbitMQ 로 아웃박스 발행.
 
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).

@@ -1,11 +1,14 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Neo.Core.Localization;
+using Neo.Infrastructure.RateLimiting;
 using Neo.Core.Results;
 using Neo.Web.Errors;
 
@@ -38,6 +41,29 @@ public enum NeoRateLimitPartition
 
     /// <summary>모두 합쳐 하나 (외부 API 보호 등).</summary>
     Global = 2,
+}
+
+/// <summary>한도를 어디서 세는가.</summary>
+public enum NeoRateLimitStore
+{
+    /// <summary>서버마다 메모리에서 (기본). 서버가 N 대면 한도도 사실상 N 배.</summary>
+    Memory = 0,
+
+    /// <summary>
+    /// Redis 에서 — 모든 서버가 한도를 나눠 쓴다 (<c>AddNeoRedis</c> 필요). FixedWindow · SlidingWindow · TokenBucket 만 해당하고
+    /// Concurrency 는 서버마다 센다. Redis 에서는 QueueLimit 이 없다 (넘으면 바로 429).
+    /// </summary>
+    Redis = 1,
+}
+
+/// <summary>Redis 를 쓸 수 없을 때 (끊김 · 시간 초과) 요청을 어떻게 하는가.</summary>
+public enum NeoRateLimitFailureMode
+{
+    /// <summary>통과시킨다 (fail-open, 기본) — 제한보다 서비스가 우선. 경고 로그를 남긴다.</summary>
+    Allow = 0,
+
+    /// <summary>거절한다 (fail-closed) — 429 + Retry-After 1초. 비싼 외부 API · 결제처럼 넘치면 안 되는 곳에.</summary>
+    Reject = 1,
 }
 
 /// <summary>요청 제한 정책 하나 ("Neo:Web:RateLimit:Policies:{이름}").</summary>
@@ -86,6 +112,15 @@ public sealed class NeoRateLimitOptions
 
     /// <summary>전역 정책에서 빼는 경로 접두사 (예: "/hubs").</summary>
     public string[] ExemptPaths { get; set; } = Array.Empty<string>();
+
+    /// <summary>한도를 세는 곳 (기본 Memory — 서버마다). Redis 면 서버 여러 대가 한도를 나눠 쓴다.</summary>
+    public NeoRateLimitStore Store { get; set; } = NeoRateLimitStore.Memory;
+
+    /// <summary>Store 가 Redis 일 때 Redis 를 쓸 수 없으면 (기본 Allow — 통과).</summary>
+    public NeoRateLimitFailureMode OnStoreFailure { get; set; } = NeoRateLimitFailureMode.Allow;
+
+    /// <summary>Store 가 Redis 일 때 한 번 세는 데 기다리는 최대 시간 (기본 0.5초). 넘으면 <see cref="OnStoreFailure"/> 대로.</summary>
+    public TimeSpan StoreTimeout { get; set; } = TimeSpan.FromMilliseconds(500);
 }
 
 internal static class NeoRateLimiting
@@ -96,6 +131,8 @@ internal static class NeoRateLimiting
         if (options.GlobalPolicy is { Length: > 0 } global && !options.Policies.ContainsKey(global))
             throw new InvalidOperationException($"Neo:Web:RateLimit:GlobalPolicy '{global}' 정책이 Policies 에 없습니다.");
 
+        if (options.Store == NeoRateLimitStore.Redis) services.AddSingleton<IStartupFilter, StoreCheck>();
+
         services.AddRateLimiter(limiter =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -104,16 +141,27 @@ internal static class NeoRateLimiting
             foreach (var (name, policy) in options.Policies)
             {
                 var policyName = name;
-                limiter.AddPolicy(policyName, context => Partition(policyName, policy, context));
+                limiter.AddPolicy(policyName, context => Partition(policyName, policy, context, options));
             }
 
             if (options.GlobalPolicy is { Length: > 0 } globalName)
             {
                 var policy = options.Policies[globalName];
                 limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                    IsExempt(context, web, options) ? RateLimitPartition.GetNoLimiter("exempt") : Partition("global:" + globalName, policy, context));
+                    IsExempt(context, web, options) ? RateLimitPartition.GetNoLimiter("exempt") : Partition("global:" + globalName, policy, context, options));
             }
         });
+    }
+
+    /// <summary>Store = Redis 인데 저장소가 없으면 첫 요청이 아니라 시작할 때 알린다 (AddNeoRedis 는 AddNeoWeb 뒤에 불러도 된다).</summary>
+    private sealed class StoreCheck(IServiceProvider services) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
+        {
+            if (services.GetService<IDistributedRateLimitStore>() is null)
+                throw new InvalidOperationException("Neo:Web:RateLimit:Store 가 Redis 인데 IDistributedRateLimitStore 가 없습니다 — AddNeoRedis 를 호출하세요.");
+            return next;
+        }
     }
 
     private static bool IsExempt(HttpContext context, NeoWebOptions web, NeoRateLimitOptions options)
@@ -129,7 +177,7 @@ internal static class NeoRateLimiting
     }
 
     /// <summary>정책 → 파티션 (키: 정책 이름 · 엔드포인트 · 사용자/IP).</summary>
-    internal static RateLimitPartition<string> Partition(string name, NeoRateLimitPolicy policy, HttpContext context)
+    internal static RateLimitPartition<string> Partition(string name, NeoRateLimitPolicy policy, HttpContext context, NeoRateLimitOptions? options = null)
     {
         var who = policy.PartitionBy switch
         {
@@ -141,6 +189,18 @@ internal static class NeoRateLimiting
             ? (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? context.Request.Path.Value ?? string.Empty
             : string.Empty;
         var key = name + "|" + endpoint + "|" + who;
+
+        if (options?.Store == NeoRateLimitStore.Redis && policy.Algorithm != NeoRateLimitAlgorithm.Concurrency)
+        {
+            var services = context.RequestServices;
+            return RateLimitPartition.Get(key, k => new DistributedRateLimiter(
+                services.GetService<IDistributedRateLimitStore>()
+                    ?? throw new InvalidOperationException("Neo:Web:RateLimit:Store 가 Redis 인데 IDistributedRateLimitStore 가 없습니다 — AddNeoRedis 를 호출하세요."),
+                k,
+                Rule(policy),
+                options,
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DistributedRateLimiter))));
+        }
 
         return policy.Algorithm switch
         {
@@ -175,6 +235,18 @@ internal static class NeoRateLimiting
             }),
         };
     }
+
+    private static DistributedRateLimitRule Rule(NeoRateLimitPolicy policy) => new(
+        policy.Algorithm switch
+        {
+            NeoRateLimitAlgorithm.SlidingWindow => DistributedRateLimitAlgorithm.SlidingWindow,
+            NeoRateLimitAlgorithm.TokenBucket => DistributedRateLimitAlgorithm.TokenBucket,
+            _ => DistributedRateLimitAlgorithm.FixedWindow,
+        },
+        policy.PermitLimit,
+        policy.Window,
+        policy.TokensPerPeriod ?? policy.PermitLimit,
+        policy.ReplenishmentPeriod ?? policy.Window);
 
     private static async ValueTask OnRejectedAsync(OnRejectedContext context, CancellationToken cancellationToken)
     {
