@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Neo Clicker 샘플(samples/Clicker)이 계속 동작하는지 CI 에서 확인한다: 샘플 서버를 띄우고 게임 클라이언트 SDK(Neo.Client · Neo.Client.Realtime)로
+    Godot 시나리오와 같은 흐름을 돈다. Godot 엔진 안의 실행은 samples/Clicker/README.md 의 헤드리스 시나리오.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\samples\Clicker\Neo.Clicker.Server\Neo.Clicker.Server.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Neo Clicker 샘플 서버: 게스트 로그인 · 실시간(접속자 · 중복 접속 kick) · 재화 원장(클릭 지급 · 상점 차감 · 멱등 키) · 요청 제한을
+    프레임워크만으로 묶은 작은 게임 서버. DB 는 파일 SQLite (설치 없이 실행). 클라이언트: ../godot (Godot 4 .NET).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Clicker.Contracts\Neo.Clicker.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Identity\Neo.Identity\Neo.Identity.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Economy\Neo.Economy\Neo.Economy.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Presentation\Neo.Realtime\Neo.Realtime.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Integration\Neo.Infrastructure.Redis\Neo.Infrastructure.Redis.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+
+</Project>

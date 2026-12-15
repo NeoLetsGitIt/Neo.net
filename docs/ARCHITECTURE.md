@@ -530,6 +530,8 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
 | 최소 클라이언트 버전 | `Neo:Web:ClientVersion:Minimum` | 426 `client.update_required` (`minimumVersion` · `updateUrl` · `platform`) · 426 `client.version_required` |
 | 제재 | `Neo:Identity:Sanctions:Enabled` + `app.MapNeoSanctionEndpoints()` | 403 `account.sanctioned` (`sanctionReason` · `sanctionEndsAtUtc`) + 실시간 `neo.kicked("sanctioned")` |
 
+핸들러는 `HttpContext.GetIdempotencyKey()` 로 같은 키를 업무 쪽 참조 ID 로도 쓸 수 있다 — 예: 구매의 원장 참조 ID (멱등 저장소가 만료된 뒤 같은 키가 다시 와도 원장이 한 번만 반영, `samples/Clicker`).
+
 `UseNeoWeb` 의 순서: … Routing → CORS → **최소 버전** → Authentication → **접근 가드(제재)** → Authorization → **RateLimiter** → **멱등 키** → Antiforgery. 허브 협상 · 연결도 이 파이프라인을 지나므로 최소 버전 · 제재가 함께 적용된다.
 
 **멱등 키 (`Idempotency-Key`)** — 결제 · 구매 · 보상 수령처럼 두 번 처리되면 안 되는 POST · PUT · PATCH · DELETE 에 붙인다.
@@ -1194,6 +1196,8 @@ Neo.net 은 NuGet `Neo.*`(37개)·npm `@neoletsgitit/client·i18n·ui·react·re
 **원장 · 아웃박스 (§5.6)**: `Neo.Framework.Tests` 가 파일 SQLite(WAL, 실제 동시 연결)에서 지급 · 차감 · 잔액 흐름 · 쪽 나누기, 잔액 부족 시 아무것도 바뀌지 않음, 같은 참조 ID 한 번만(다른 변화 409), **동시 차감 30개에 정확히 10개만 성공하고 잔액 0 · 원장 잔액 흐름 90→0**, 잔액 행이 없을 때 동시 첫 지급 20개 · 같은 요청 동시 20개(한 번만 반영), 재시도 0 일 때 busy, 검증 · 넘침, AlsoSave · 이벤트가 같은 트랜잭션(실패 · 재요청 때 넣지 않음), 아웃박스 발행 · 재시도 간격(2·4초) · 포기 · 형식 없음, **발행기 3개 동시에 60개를 정확히 한 번씩**, 만료된 잠금 인계 · 오래된 줄 삭제, API(권한 · 409 확장 멤버 · 검증 · 내 지갑 · 원장)를 확인. SDK 는 C# · TS 가 지갑 · 원장 · 부족 오류 형식. Heroes 마이그레이션은 `MigrationTests`(모델과 마이그레이션 일치).
 실제 DB 엔진은 통합 테스트(CI, `EconomyDatabaseTests`)가 SQL Server · MariaDB · PostgreSQL · MySQL 에서 동시 첫 지급 10개(모두 반영), 동시 차감 25개에 정확히 10개만 성공 · 잔액 0, 같은 요청 동시 10개에 한 번만 반영, 아웃박스 발행기 3개가 30개를 정확히 한 번씩, 잔액 0 이상 CHECK 제약(엔진별 열 이름 감싸기 · 위반 오류 번호 — 원장을 비켜 간 음수는 잔액 부족 오류, 직접 쓴 음수는 거절)을 확인. 파일 SQLite 에서도 같은 CHECK 를 확인한다. 파일 SQLite 는 부하(6개 병렬 300회)에서 연결 풀 때문에 드물게 실패해 테스트를 `Pooling=False` 로 연다 (§5.6 SQLite 주의).
 아직 확인하지 않음: RabbitMQ 로 아웃박스 발행.
+
+**예제 게임 (`samples/Clicker`)**: `Neo.Clicker.Tests` 가 샘플 서버를 띄워 SDK 로 게스트 로그인 · 접속자 목록 · 클릭 묶음 재전송 한 번만 · 멱등 키 필수 구매와 재생 · 잔액 부족 · 지갑 · 실시간 활동 · 같은 기기 재접속 kick 을 확인(CI). Godot 4.7.2 .NET 헤드리스 시나리오(22개 항목, 429 포함)는 로컬에서 실제 서버로 통과 — CI 에는 Godot 이 없다. 샘플을 만들며 찾은 SDK 불편한 점은 `samples/Clicker/README.md`.
 
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 
