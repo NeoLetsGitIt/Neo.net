@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Identity\Neo.Identity.Contracts\Neo.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Economy\Neo.Economy.Contracts\Neo.Economy.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

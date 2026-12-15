@@ -26,6 +26,8 @@
             "src\\Framework\\Data\\Neo.Data.Providers\\Neo.Data.Providers.csproj",
             "src\\Framework\\Data\\Neo.Data.SqlServer\\Neo.Data.SqlServer.csproj",
             "src\\Framework\\Data\\Neo.Data\\Neo.Data.csproj",
+            "src\\Framework\\Economy\\Neo.Economy.Contracts\\Neo.Economy.Contracts.csproj",
+            "src\\Framework\\Economy\\Neo.Economy\\Neo.Economy.csproj",
             "src\\Framework\\Identity\\Neo.Identity.Blazor\\Neo.Identity.Blazor.csproj",
             "src\\Framework\\Identity\\Neo.Identity.Contracts\\Neo.Identity.Contracts.csproj",
             "src\\Framework\\Identity\\Neo.Identity\\Neo.Identity.csproj",

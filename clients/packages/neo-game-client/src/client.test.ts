@@ -171,6 +171,48 @@ describe("NeoClient", () => {
     expect((await neo.post("api/reused", {})).error?.isIdempotencyKeyReused).toBe(true);
   });
 
+  it("reads the wallet and ledger, and maps insufficient balance to a shortfall", async () => {
+    const { neo, requests } = client((r) => {
+      const url = new URL(r.url);
+      if (url.pathname === "/api/economy/me")
+        return {
+          status: 200,
+          body: {
+            ownerId: "u1",
+            currencies: [{ kind: "currency", code: "gold", amount: 70 }],
+            items: [],
+          },
+        };
+      if (url.pathname === "/api/economy/me/ledger")
+        return { status: 200, body: { entries: [], nextBefore: null } };
+      return {
+        status: 409,
+        body: {
+          code: "economy.insufficient_balance",
+          detail: "Not enough gold",
+          assetKind: "currency",
+          assetCode: "gold",
+          required: 100,
+          available: 70,
+        },
+      };
+    });
+
+    const wallet = await neo.economy.getWallet();
+    expect(wallet.isSuccess && wallet.value.currencies[0]?.amount).toBe(70);
+    await neo.economy.getLedger(42, 10);
+    expect(new URL(requests[1]?.url ?? "").search).toBe("?before=42&take=10");
+
+    const buy = await neo.post("api/shop/buy", { item: "sword" });
+    expect(buy.isFailure && buy.error.isInsufficientBalance).toBe(true);
+    expect(buy.isFailure && buy.error.details.shortfall).toEqual({
+      kind: "currency",
+      code: "gold",
+      required: 100,
+      available: 70,
+    });
+  });
+
   it("retries 429 after Retry-After only when enabled and within the limit", async () => {
     let calls = 0;
     const waits: number[] = [];

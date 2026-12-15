@@ -134,5 +134,18 @@
   "account.sanction_end_invalid": "The sanction end time must be in the future.",
   "account.sanction_not_found": "Sanction not found.",
   "account.sanction_already_lifted": "This sanction has already been lifted.",
-  "account.user_not_found": "User not found."
+  "account.user_not_found": "User not found.",
+  "economy.insufficient_balance": "Not enough {0} (required {1}, available {2}).",
+  "economy.reference_conflict": "A different request with the same reference ID has already been processed.",
+  "economy.busy": "The request could not be processed because of heavy contention. Try again shortly.",
+  "economy.overflow": "The amount of {0} would exceed the maximum.",
+  "economy.owner_required": "An owner ID is required.",
+  "economy.reason_invalid": "The reason code must be 1-64 characters of letters, digits, '.', '_', ':' or '-'.",
+  "economy.reference_invalid": "The reference ID must be 1-128 characters.",
+  "economy.changes_required": "Add at least one currency or item change (at most {0}).",
+  "economy.kind_invalid": "The asset kind must be 'currency' or 'item'.",
+  "economy.code_invalid": "The currency or item code must be 1-64 characters of letters, digits, '.', '_', ':' or '-'.",
+  "economy.delta_invalid": "The change amount must not be zero.",
+  "economy.change_duplicate": "The same currency or item cannot appear twice: {0}",
+  "economy.note_too_long": "The note must be at most {0} characters."
 }

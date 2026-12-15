@@ -7,18 +7,18 @@
 
 Neo.net 서버(Neo.Identity · Neo.Realtime)에 붙는 게임 클라이언트 SDK 의 Unity 패키지다.
 
-| 구성                                                                | 내용                                                                                                                                     |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `Plugins/*.dll`                                                     | `Neo.Client` · `Neo.Client.Realtime` · `Neo.Identity.Contracts` 와 의존 DLL (netstandard2.1). `scripts/pack-unity.ps1` 이 채운다         |
-| `Runtime/UnityMainThreadDispatcher`                                 | 백그라운드 콜백(HTTP 응답, 실시간 메시지)을 메인 스레드 `Update` 에서 실행                                                               |
-| `Runtime/PlayerPrefsTokenStore`                                     | 토큰을 PlayerPrefs 에 저장 (앱 재시작 후 자동 로그인) — 아래 보안 한계 참고                                                              |
-| `Runtime/PlayerPrefsDeviceCredentialStore`                          | 게스트 로그인의 기기 ID · 비밀값을 PlayerPrefs 에 저장 (로그아웃해도 남는다)                                                             |
-| `Runtime/UnityWebRequestHandler`                                    | WebGL 용 HTTP 처리기 (UnityWebRequest)                                                                                                   |
-| `Runtime/link.xml`                                                  | IL2CPP 코드 제거에서 SDK·SignalR 어셈블리 보존 (아래 `Editor/NeoLinkXmlProcessor` 가 UnityLinker 에 넘긴다)                              |
-| `Editor/NeoLinkXmlProcessor`                                        | Unity 는 패키지 안의 link.xml 을 스스로 읽지 않으므로 `IUnityLinkerProcessor` 로 `Runtime/link.xml` 을 넘긴다 (에디터 전용)              |
-| `Runtime/Realtime/NeoRealtime`                                      | `NeoRealtime.Create` — 플랫폼에 맞는 `INeoRealtimeConnection` (WebGL 은 브라우저 브리지, 그 밖은 SignalR .NET 클라이언트)                |
-| `Runtime/Realtime/NeoWebGLRealtimeConnection` · `NeoRealtime.jslib` | WebGL 실시간 — 브라우저 `@microsoft/signalr` 를 부른다. 토큰 · 갱신은 C# 세션이 맡는다                                                   |
-| `Plugins/WebGL/NeoRealtimeBridge.jspre`                             | WebGL 실시간 브리지 JS 묶음 (`clients/packages/neo-unity-webgl`). `scripts/pack-unity.ps1` 이 만든다 (Node 필요, `-SkipWebGL` 로 건너뜀) |
+| 구성                                                                | 내용                                                                                                                                                       |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Plugins/*.dll`                                                     | `Neo.Client` · `Neo.Client.Realtime` · `Neo.Identity.Contracts` · `Neo.Economy.Contracts` 와 의존 DLL (netstandard2.1). `scripts/pack-unity.ps1` 이 채운다 |
+| `Runtime/UnityMainThreadDispatcher`                                 | 백그라운드 콜백(HTTP 응답, 실시간 메시지)을 메인 스레드 `Update` 에서 실행                                                                                 |
+| `Runtime/PlayerPrefsTokenStore`                                     | 토큰을 PlayerPrefs 에 저장 (앱 재시작 후 자동 로그인) — 아래 보안 한계 참고                                                                                |
+| `Runtime/PlayerPrefsDeviceCredentialStore`                          | 게스트 로그인의 기기 ID · 비밀값을 PlayerPrefs 에 저장 (로그아웃해도 남는다)                                                                               |
+| `Runtime/UnityWebRequestHandler`                                    | WebGL 용 HTTP 처리기 (UnityWebRequest)                                                                                                                     |
+| `Runtime/link.xml`                                                  | IL2CPP 코드 제거에서 SDK·SignalR 어셈블리 보존 (아래 `Editor/NeoLinkXmlProcessor` 가 UnityLinker 에 넘긴다)                                                |
+| `Editor/NeoLinkXmlProcessor`                                        | Unity 는 패키지 안의 link.xml 을 스스로 읽지 않으므로 `IUnityLinkerProcessor` 로 `Runtime/link.xml` 을 넘긴다 (에디터 전용)                                |
+| `Runtime/Realtime/NeoRealtime`                                      | `NeoRealtime.Create` — 플랫폼에 맞는 `INeoRealtimeConnection` (WebGL 은 브라우저 브리지, 그 밖은 SignalR .NET 클라이언트)                                  |
+| `Runtime/Realtime/NeoWebGLRealtimeConnection` · `NeoRealtime.jslib` | WebGL 실시간 — 브라우저 `@microsoft/signalr` 를 부른다. 토큰 · 갱신은 C# 세션이 맡는다                                                                     |
+| `Plugins/WebGL/NeoRealtimeBridge.jspre`                             | WebGL 실시간 브리지 JS 묶음 (`clients/packages/neo-unity-webgl`). `scripts/pack-unity.ps1` 이 만든다 (Node 필요, `-SkipWebGL` 로 건너뜀)                   |
 
 요구: Unity 2022.3 LTS 이상 (.NET Standard 2.1 API 호환성 수준).
 

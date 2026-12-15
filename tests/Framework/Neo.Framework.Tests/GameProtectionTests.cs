@@ -30,7 +30,10 @@ internal sealed class TestUserHandler(IOptionsMonitor<AuthenticationSchemeOption
     {
         var user = Request.Headers["X-Test-User"].ToString();
         if (user.Length == 0) return Task.FromResult(AuthenticateResult.NoResult());
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, user)], Name);
+        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user) };
+        foreach (var role in Request.Headers["X-Test-Roles"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            claims.Add(new Claim(ClaimTypes.Role, role));
+        var identity = new ClaimsIdentity(claims, Name);
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Name)));
     }
 }

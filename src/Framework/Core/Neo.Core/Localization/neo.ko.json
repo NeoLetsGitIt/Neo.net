@@ -134,5 +134,18 @@
   "account.sanction_end_invalid": "제재 종료 시각은 지금보다 뒤여야 합니다.",
   "account.sanction_not_found": "제재 기록을 찾을 수 없습니다.",
   "account.sanction_already_lifted": "이미 해제된 제재입니다.",
-  "account.user_not_found": "회원을 찾을 수 없습니다."
+  "account.user_not_found": "회원을 찾을 수 없습니다.",
+  "economy.insufficient_balance": "{0} 이(가) 부족합니다 (필요 {1}, 보유 {2}).",
+  "economy.reference_conflict": "같은 참조 ID 로 다른 내용의 요청이 이미 처리되었습니다.",
+  "economy.busy": "요청이 몰려 처리하지 못했습니다. 잠시 후 다시 시도하세요.",
+  "economy.overflow": "{0} 의 보유량이 최댓값을 넘습니다.",
+  "economy.owner_required": "대상 회원 ID 가 필요합니다.",
+  "economy.reason_invalid": "사유 코드는 1~64자의 영문 · 숫자 · . _ : - 로 입력하세요.",
+  "economy.reference_invalid": "참조 ID 는 1~128자로 입력하세요.",
+  "economy.changes_required": "바꿀 재화 · 아이템을 하나 이상 넣으세요 (최대 {0}개).",
+  "economy.kind_invalid": "자산 종류는 currency 또는 item 이어야 합니다.",
+  "economy.code_invalid": "재화 · 아이템 코드는 1~64자의 영문 · 숫자 · . _ : - 로 입력하세요.",
+  "economy.delta_invalid": "변화량은 0 이 아니어야 합니다.",
+  "economy.change_duplicate": "같은 재화 · 아이템을 두 번 넣을 수 없습니다: {0}",
+  "economy.note_too_long": "메모는 {0}자 이하로 입력하세요."
 }

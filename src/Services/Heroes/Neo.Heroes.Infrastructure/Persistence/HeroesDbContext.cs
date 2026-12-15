@@ -1,11 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Neo.Economy;
 using Neo.Heroes.Domain;
 using Neo.Identity;
 
 namespace Neo.Heroes.Infrastructure.Persistence;
 
-/// <summary>회원(AspNet* 테이블) + 히어로 데이터를 한 DB 에 둔다.</summary>
+/// <summary>회원(AspNet* 테이블) + 히어로 데이터 + 재화 · 아이템 원장 + 아웃박스를 한 DB 에 둔다.</summary>
 public sealed class HeroesDbContext : NeoIdentityDbContext<NeoUser>
 {
     public HeroesDbContext(DbContextOptions<HeroesDbContext> options) : base(options)
@@ -15,6 +16,13 @@ public sealed class HeroesDbContext : NeoIdentityDbContext<NeoUser>
     public DbSet<Hero> Heroes => Set<Hero>();
 
     public DbSet<Comic> Comics => Set<Comic>();
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+        builder.AddNeoEconomy();   // 재화 · 아이템 원장 (Neo.Economy)
+        builder.AddNeoOutbox();    // 트랜잭션 아웃박스 — 원장 · 히어로 변경과 같은 저장으로 이벤트를 넣는다
+    }
 }
 
 internal sealed class HeroConfiguration : IEntityTypeConfiguration<Hero>

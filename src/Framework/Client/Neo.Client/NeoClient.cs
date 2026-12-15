@@ -43,12 +43,16 @@ public sealed class NeoClient : IDisposable
         Json = NeoJson.Create(options);
         Dispatcher = options.Dispatcher ?? ImmediateDispatcher.Instance;
         Auth = new NeoAuthSession(this, options.TokenStore ?? new MemoryTokenStore(), options.DeviceCredentialStore ?? new MemoryDeviceCredentialStore());
+        Economy = new NeoEconomy(this);
     }
 
     public NeoClientOptions Options { get; }
 
     /// <summary>회원 세션: 로그인 · 가입 · 내 정보 · 로그아웃 · 토큰 갱신.</summary>
     public NeoAuthSession Auth { get; }
+
+    /// <summary>재화 · 아이템 (서버 MapNeoEconomyEndpoints): 내 지갑 · 원장 기록.</summary>
+    public NeoEconomy Economy { get; }
 
     public IMainThreadDispatcher Dispatcher { get; }
 
@@ -260,6 +264,9 @@ public sealed class NeoClient : IDisposable
             UpdateUrl = problem?.UpdateUrl,
             SanctionReason = problem?.SanctionReason,
             SanctionEndsAtUtc = problem?.SanctionEndsAtUtc,
+            Shortfall = problem is { AssetKind: { } kind, AssetCode: { } assetCode, Required: { } required, Available: { } available }
+                ? new BalanceShortfall(kind, assetCode, required, available)
+                : null,
         };
 
         if (error.IsUpdateRequired) Dispatcher.Post(() => UpdateRequired?.Invoke(error));

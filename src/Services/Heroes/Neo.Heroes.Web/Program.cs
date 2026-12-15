@@ -1,3 +1,4 @@
+using Neo.Economy;
 using Neo.Heroes.Application;
 using Neo.Heroes.Infrastructure;
 using Neo.Heroes.Web.Api;
@@ -47,6 +48,7 @@ app.UseNeoWeb();
 
 app.MapNeoAccountEndpoints();   // /api/account/*, /account/logout
 app.MapHeroesApi();             // /api/heroes (MAUI 앱 등 외부 클라이언트용)
+app.MapNeoEconomyEndpoints();   // /api/economy/me · /api/admin/economy/* (재화 · 아이템 원장)
 app.MapNeoHub<HeroesHub>(HeroesRealtime.HubPath);   // /hubs/heroes — 실시간 알림 (로그인 필요)
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().AddNeoAccountPages();
 app.MapNeoSpa("app");           // /app/* — React 화면 (clients/apps/heroes-web 빌드 결과, 선택)
