@@ -46,6 +46,13 @@ public static class IdempotencyEndpointExtensions
     /// <summary>엔드포인트에 Idempotency-Key 처리를 붙인다 (결제 · 구매 · 보상 수령처럼 두 번 처리되면 안 되는 POST · PUT · PATCH · DELETE).</summary>
     public static TBuilder RequireIdempotency<TBuilder>(this TBuilder builder, bool required = false) where TBuilder : IEndpointConventionBuilder
         => builder.WithMetadata(new IdempotentAttribute { Required = required });
+
+    /// <summary>
+    /// 이 요청의 Idempotency-Key (없으면 null). 핸들러가 같은 키를 업무 쪽 참조 ID 로 쓸 때 — 예: 원장 작업의 참조 ID
+    /// (미들웨어가 재요청을 먼저 막지만, 저장소가 만료된 뒤 다시 와도 원장이 한 번만 반영한다).
+    /// </summary>
+    public static string? GetIdempotencyKey(this HttpContext context)
+        => context.Request.Headers[IdempotencyMiddleware.HeaderName].ToString() is { Length: > 0 } key ? key.Trim() : null;
 }
 
 /// <summary>

@@ -289,6 +289,15 @@ public sealed class IdempotencyTests
     [InlineData("has space", false)]
     [InlineData("한글", false)]
     public void Key_format(string key, bool valid) => Assert.Equal(valid, IdempotencyMiddleware.IsValidKey(key, 64));
+
+    [Fact]
+    public void Handlers_can_read_the_key_for_business_references()
+    {
+        var http = new DefaultHttpContext();
+        Assert.Null(http.GetIdempotencyKey());
+        http.Request.Headers[IdempotencyMiddleware.HeaderName] = " order-42 ";
+        Assert.Equal("order-42", http.GetIdempotencyKey());
+    }
 }
 
 /// <summary>멱등 키 저장소 (메모리) — 처리 권한은 하나, 완료 · 해제는 권한을 가진 쪽만.</summary>
