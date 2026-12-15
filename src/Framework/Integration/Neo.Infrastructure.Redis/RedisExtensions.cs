@@ -30,6 +30,12 @@ public sealed class RedisOptions
     /// 키는 "{InstanceName}DataProtection-Keys" 에 저장되므로 Redis 데이터를 영구 보존(AOF/RDB)할 것.
     /// </summary>
     public bool PersistDataProtectionKeys { get; set; }
+
+    /// <summary>
+    /// 프레즌스 연결의 임대 (기본 2분). 서버는 자기 연결의 임대를 Neo:Realtime:PresenceRefreshInterval(기본 30초)마다 늘린다 —
+    /// 서버가 죽으면 그 서버의 연결은 이 시간 안에 접속자 목록 · 수에서 빠진다. 알림 간격보다 넉넉히 길게 (3배 이상).
+    /// </summary>
+    public TimeSpan PresenceLease { get; set; } = TimeSpan.FromMinutes(2);
 }
 
 /// <summary>Redis SET NX PX 기반 잠금. 해제 시 토큰을 비교해 자신이 건 잠금만 푼다.</summary>

@@ -92,6 +92,28 @@ public class ClickerSampleTests
         hub.Kicked += reason => kicked = reason;
         Assert.True((await hub.StartAsync()).IsSuccess);
         Assert.Contains(await hub.InvokeAsync<List<PlayerDto>>(ClickerRoutes.HubOnlinePlayers), p => p.UserId == me.Id);
+        Assert.Equal(1, (await neo.Presence.GetOnlineCountAsync()).Value.Count);
+
+        // 다른 플레이어가 들어오고 나가면 접속 · 퇴장 알림 (neo.presence) · 목록 · 수가 바뀐다
+        var presence = new ConcurrentQueue<PresenceChangedMessage>();
+        hub.PresenceChanged += presence.Enqueue;
+        using (var otherClient = host.NewClient(ClickerHost.NewDevice()))
+        {
+            Assert.True((await otherClient.Auth.LoginAsGuestAsync()).IsSuccess);
+            var other = (await otherClient.Auth.MeAsync()).Value;
+            await using (var otherHub = host.NewHub(otherClient))
+            {
+                Assert.True((await otherHub.StartAsync()).IsSuccess);
+                Assert.True(await WaitAsync(() => presence.Any(p => p.UserId == other.Id && p.Online)));
+                var players = await hub.InvokeAsync<List<PlayerDto>>(ClickerRoutes.HubOnlinePlayers);
+                Assert.Equal(new[] { me.Id, other.Id }.Order(StringComparer.Ordinal), players.Select(p => p.UserId));
+                Assert.All(players, p => Assert.False(string.IsNullOrEmpty(p.Name)));
+                Assert.Equal(2, (await neo.Presence.GetOnlineCountAsync()).Value.Count);
+            }
+
+            Assert.True(await WaitAsync(() => presence.Any(p => p.UserId == other.Id && !p.Online)));
+            Assert.Equal(1, (await neo.Presence.GetOnlineCountAsync()).Value.Count);
+        }
 
         // 클릭 묶음 — 같은 묶음 재전송은 한 번만
         var first = await neo.PostAsync<ClickBatchRequest, ClickResultDto>(ClickerRoutes.Clicks, new ClickBatchRequest("b1", 20));

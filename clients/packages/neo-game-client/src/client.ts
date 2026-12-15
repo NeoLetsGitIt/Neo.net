@@ -9,6 +9,7 @@ import {
   NeoETag,
   type ProblemDetails,
 } from "./errors";
+import { NeoPresence } from "./presence";
 import {
   type DeviceCredentialStore,
   defaultRandomBytes,
@@ -94,6 +95,8 @@ export class NeoClient {
   readonly auth: NeoAuthSession;
   /** 재화 · 아이템 (서버 MapNeoEconomyEndpoints). */
   readonly economy: NeoEconomy;
+  /** 접속자 목록 · 수 (서버 MapNeoPresenceEndpoints). */
+  readonly presence: NeoPresence;
   readonly options: Readonly<
     Required<Pick<NeoClientOptions, "timeoutMs" | "refreshBeforeExpiryMs">>
   > &
@@ -125,6 +128,7 @@ export class NeoClient {
       options.deviceCredentialStore ?? new MemoryDeviceCredentialStore(),
     );
     this.economy = new NeoEconomy(this);
+    this.presence = new NeoPresence(this);
   }
 
   /** 서버가 이 클라이언트 버전을 더 받지 않는다 (426) — 업데이트 안내. 응답마다 불린다. 해제 함수를 돌려준다. */

@@ -22,6 +22,17 @@ public static class NeoRealtimeMethods
 {
     /// <summary>같은 계정이 다른 곳에서 접속해 이 연결이 끊긴다 (서버 정책 KickPrevious). 자동 재연결하지 않는다.</summary>
     public const string Kicked = "neo.kicked";
+
+    /// <summary>사용자가 접속했거나 나갔다 (사람 단위 — 서버 Neo:Realtime:PresenceEvents 를 켰을 때). 인자: <see cref="PresenceChangedMessage"/>.</summary>
+    public const string PresenceChanged = "neo.presence";
+}
+
+/// <summary>neo.presence 메시지: Online 이 true 면 처음 접속, false 면 마지막 연결이 끊겼다.</summary>
+public sealed class PresenceChangedMessage
+{
+    public string UserId { get; set; } = string.Empty;
+
+    public bool Online { get; set; }
 }
 
 /// <summary>neo.kicked 메시지.</summary>
@@ -114,6 +125,10 @@ public sealed class NeoRealtimeConnection : INeoRealtimeConnection
         };
 
         _connection.On<KickedMessage>(NeoRealtimeMethods.Kicked, OnKicked);
+        _connection.On<PresenceChangedMessage>(NeoRealtimeMethods.PresenceChanged, message =>
+        {
+            if (message is not null) _client.Dispatcher.Post(() => PresenceChanged?.Invoke(message));
+        });
     }
 
     public RealtimeState State
@@ -135,6 +150,9 @@ public sealed class NeoRealtimeConnection : INeoRealtimeConnection
 
     /// <summary>같은 계정의 다른 접속 때문에 끊겼다 (메인 스레드). 인자는 이유 ("duplicate"). 자동 재연결하지 않는다.</summary>
     public event Action<string>? Kicked;
+
+    /// <summary>다른 사용자가 접속했거나 나갔다 (메인 스레드 — 서버 Neo:Realtime:PresenceEvents 를 켰을 때).</summary>
+    public event Action<PresenceChangedMessage>? PresenceChanged;
 
     /// <summary>
     /// 연결한다. 로그인하지 않았거나 토큰이 거부되면 401 ApiError, 서버에 닿지 못하면 network_error.

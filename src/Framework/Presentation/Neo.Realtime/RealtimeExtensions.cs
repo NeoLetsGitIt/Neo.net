@@ -35,6 +35,18 @@ public sealed class NeoRealtimeOptions
     /// 제재는 적용할 때 연결을 끊지만, 서버가 여러 대면 다른 서버의 연결은 클라이언트가 스스로 끊는 데 기댄다 — 고친 클라이언트까지 막으려면 켠다 (호출마다 캐시 조회 한 번).
     /// </summary>
     public bool CheckAccessOnInvoke { get; set; }
+
+    /// <summary>
+    /// 접속 · 퇴장을 모든 클라이언트에 neo.presence({ userId, online }) 로 보낸다 (기본 false — 접속 여부를 모두에게 알리므로 게임 성격에 맞춰 켠다).
+    /// AddNeoRealtime&lt;THub&gt; 의 허브로 보낸다. 친구에게만 알리려면 끄고 <see cref="IPresenceChangeHandler"/> 를 직접 등록한다.
+    /// </summary>
+    public bool PresenceEvents { get; set; }
+
+    /// <summary>
+    /// 이 서버의 연결을 프레즌스에 다시 알리는 간격 (기본 30초, 0 이면 끈다). Redis 프레즌스는 알림이 끊긴 연결(죽은 서버)을
+    /// Neo:Redis:PresenceLease(기본 2분)가 지나면 접속자 목록 · 수에서 뺀다 — 임대보다 넉넉히 짧게 (1/3 이하).
+    /// </summary>
+    public TimeSpan PresenceRefreshInterval { get; set; } = TimeSpan.FromSeconds(30);
 }
 
 /// <summary><see cref="IRealtimeNotifier"/> 의 SignalR 구현 — THub 에 연결된 클라이언트로 보낸다.</summary>
@@ -70,7 +82,10 @@ public static class RealtimeExtensions
         services.TryAddSingleton<IRealtimeNotifier, NullRealtimeNotifier>();
         services.TryAddSingleton<JwtQueryTokenPaths>();
         services.TryAddSingleton<NeoConnectionRegistry>();
+        services.TryAddSingleton<PresenceChangeDispatcher>();
         services.TryAddSingleton<NeoHubFilter>();
+        services.AddHostedService<PresenceRefreshService>();
+        if (options.PresenceEvents) services.TryAddEnumerable(ServiceDescriptor.Singleton<IPresenceChangeHandler, BroadcastPresenceHandler>());
 
         var signalR = services.AddSignalR(o =>
         {

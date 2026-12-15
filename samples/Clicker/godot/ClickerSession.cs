@@ -77,6 +77,13 @@ public sealed class ClickerSession : IAsyncDisposable
 
     public Task<IReadOnlyList<PlayerDto>> OnlinePlayersAsync() => Hub.InvokeAsync<IReadOnlyList<PlayerDto>>(ClickerRoutes.HubOnlinePlayers);
 
+    /// <summary>접속 중인 사람 수 (SDK neo.Presence — 서버 MapNeoPresenceEndpoints).</summary>
+    public async Task<long?> OnlineCountAsync()
+    {
+        var count = await Neo.Presence.GetOnlineCountAsync();
+        return count.IsSuccess ? count.Value.Count : null;
+    }
+
     public Task<ApiResult<List<ShopItemDto>>> ShopAsync() => Neo.GetAsync<List<ShopItemDto>>(ClickerRoutes.Shop);
 
     /// <summary>모은 클릭을 묶음 하나로 보낸다. 묶음 ID 는 새로 만들거나, 재전송이면 같은 ID 를 준다.</summary>

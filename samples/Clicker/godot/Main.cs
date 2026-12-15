@@ -25,6 +25,7 @@ public partial class Main : Control
     private Label _goldLabel = null!;
     private VBoxContainer _shop = null!;
     private ItemList _players = null!;
+    private Label _playersTitle = null!;
     private RichTextLabel _log = null!;
 
     public override async void _Ready()
@@ -43,7 +44,7 @@ public partial class Main : Control
         _session = new ClickerSession(server, _queue, args.TryGetValue("--profile", out var profile) && profile.Length > 0 ? profile : "player");
         _session.Neo.Auth.SessionEnded += reason => _status.Text = $"세션 끝: {reason}";
         _session.Hub.On<ActivityDto>(ClickerRoutes.ActivityEvent, a => Log($"{a.Name}: {a.Text}"));
-        _session.Hub.On<PresenceDto>(ClickerRoutes.PresenceEvent, _ => RefreshPlayers());
+        _session.Hub.PresenceChanged += _ => RefreshPlayers();   // 누가 들어오거나 나가면 (neo.presence)
         _session.Hub.Kicked += reason => _status.Text = $"다른 곳에서 접속해 연결이 끊겼습니다 ({reason})";
 
         var signIn = await _session.SignInAsync();
@@ -137,6 +138,7 @@ public partial class Main : Control
             IReadOnlyList<PlayerDto> players = await _session.OnlinePlayersAsync();
             _players.Clear();
             foreach (var p in players) _players.AddItem(p.UserId == _session.User?.Id ? p.Name + " (나)" : p.Name);
+            _playersTitle.Text = $"접속자 {await _session.OnlineCountAsync()}명";
         }
         catch (Exception ex)
         {
@@ -179,7 +181,8 @@ public partial class Main : Control
 
         var right = new VBoxContainer { CustomMinimumSize = new Vector2(200, 0) };
         root.AddChild(right);
-        right.AddChild(new Label { Text = "접속자" });
+        _playersTitle = new Label { Text = "접속자" };
+        right.AddChild(_playersTitle);
         _players = new ItemList { SizeFlagsVertical = SizeFlags.ExpandFill };
         right.AddChild(_players);
     }

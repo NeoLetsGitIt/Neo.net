@@ -6,7 +6,7 @@ Neo.net 의 게임 기능을 한 번에 써 본다:
 | 기능 | 프레임워크 | 샘플에서 |
 | --- | --- | --- |
 | 게스트 로그인 | Neo.Identity (`Neo:Identity:Guest`) · SDK `LoginAsGuestAsync` | 처음 실행하면 기기 자격을 만들어 가입, 다음부터 같은 계정 |
-| 실시간 | Neo.Realtime (`NeoHub`) · SDK `NeoRealtimeConnection` | 접속자 목록, 활동 알림, 같은 계정 재접속 시 앞 연결 kick (`KickPrevious`) |
+| 실시간 | Neo.Realtime (`NeoHub`) · SDK `NeoRealtimeConnection` | 접속자 목록 · 수(프레즌스 — 서버가 여러 대여도 같은 값), 접속 · 퇴장 알림(`PresenceEvents` → SDK `PresenceChanged`), 활동 알림, 같은 계정 재접속 시 앞 연결 kick (`KickPrevious`) |
 | 재화 원장 | Neo.Economy (`ILedgerService`) · SDK `neo.Economy` | 클릭 → 골드 지급, 구매 → 골드 차감 + 물건 지급을 한 작업으로, 잔액 부족 오류 |
 | 멱등 | 원장 참조 ID · `RequireIdempotency` | 클릭 묶음 ID 로 재전송 안전, 구매는 Idempotency-Key 필수 |
 | 요청 제한 | `Neo:Web:RateLimit` | 클릭 전송에 토큰 버킷 (429 + Retry-After) |
@@ -40,12 +40,12 @@ godot --path samples/Clicker/godot -- --server=http://localhost:5080 --profile=p
 godot --headless --path samples/Clicker/godot -- --scenario --server=http://localhost:5080
 ```
 
-새 게스트 계정으로 아래 22개 항목을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
-게스트 로그인 · 허브 연결 · 접속자 목록 · 상점 · 클릭 묶음 3번 · 같은 묶음 재전송은 한 번만 · 실시간 활동 알림 ·
+새 게스트 계정으로 아래 29개 항목을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
+게스트 로그인 · 허브 연결 · 접속자 목록 · 수 · 다른 플레이어의 접속 · 퇴장 알림과 목록 반영 · 상점 · 클릭 묶음 3번 · 같은 묶음 재전송은 한 번만 · 실시간 활동 알림 ·
 몰린 클릭에 429 + Retry-After · 구매 · 같은 멱등 키로 다시 사도 한 번만 · 지갑 · 잔액 부족(필요 · 보유) · 원장 기록 ·
 같은 기기 자격 → 같은 계정 · 다른 접속이 앞 연결을 kick · 실시간 콜백이 메인 스레드에서.
 
-**확인한 환경**: Godot 4.7.2 .NET (Windows, 헤드리스) — 실제 서버에 붙여 22/22 통과.
+**확인한 환경**: Godot 4.7.2 .NET (Windows, 헤드리스) — 실제 서버에 붙여 29/29 통과.
 
 ## 코드 둘러보기
 
@@ -63,7 +63,7 @@ godot --headless --path samples/Clicker/godot -- --scenario --server=http://loca
 
 | # | 불편한 점 | 영향 | 상태 · 제안 |
 | --- | --- | --- | --- |
-| 1 | 프레즌스(`IPresenceTracker`)가 "이 사용자가 접속 중인가"만 알려 주고 **접속자 목록 · 수를 주지 않는다** | 접속자 목록을 게임이 따로 모아야 한다 (샘플은 서버 메모리 — 서버가 여러 대면 틀림) | 제안: `GetOnlineUsersAsync` / `CountAsync` (메모리 · Redis 집합). 큰 작업 |
+| 1 | 프레즌스(`IPresenceTracker`)가 "이 사용자가 접속 중인가"만 알려 주고 **접속자 목록 · 수를 주지 않는다** | 접속자 목록을 게임이 따로 모아야 했다 (서버 메모리 — 서버가 여러 대면 틀림) | ✅ `CountOnlineAsync` · `GetOnlineUsersAsync` (메모리 · Redis, 죽은 서버의 연결은 임대로 정리), `MapNeoPresenceEndpoints` · SDK `neo.Presence`, 접속 · 퇴장 알림 `neo.presence` (ARCHITECTURE §5.3) |
 | 2 | 게스트 계정에 **표시 이름이 없다** (`UserDto.DisplayName` null) | 접속자 목록 · 활동에 GUID 가 보인다 | 제안: 게스트 로그인 요청에 표시 이름, 또는 프로필 이름 변경 API. 계약 · 서버 · SDK 변경 |
 | 3 | CodeGen 클라이언트는 **CRUD 엔티티 전용** — 게임 동작 API(클릭 · 구매)는 생성되지 않는다 | `PostAsync<Req, Res>(경로 문자열)` 를 손으로 쓴다. 샘플은 CodeGen 을 쓰지 않았다 | 제안: Contracts 의 "동작 엔드포인트" 정의(경로 · 요청 · 응답 · 멱등 여부)에서 C# · TS 클라이언트 메서드 생성. 큰 작업 |
 | 4 | Godot 의 `GodotMainThreadDispatcher` 는 **노드 스크립트**라 Autoload 로 쓰려면 프로젝트 안으로 파일을 복사해야 한다 (링크 · NuGet 으로는 안 됨) | 애드온 버전이 프로젝트마다 갈라진다 | 샘플은 노드가 아닌 큐(`MainThreadQueue`)를 두고 `_Process` 에서 비운다. 제안: SDK 에 노드가 아닌 `QueueDispatcher` 를 두고 엔진 쪽은 `Drain()` 만 부르게 |

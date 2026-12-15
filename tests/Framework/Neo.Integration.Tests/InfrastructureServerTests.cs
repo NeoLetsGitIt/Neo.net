@@ -105,6 +105,95 @@ public class RedisPresenceTests
             Assert.False(await presence.IsOnlineAsync(user));
         }
     }
+    private static ServiceProvider Server(string instance, TimeSpan? lease = null) => TestServices.Build(s =>
+    {
+        s.AddNeoInfrastructure();
+        s.AddNeoRedis(o =>
+        {
+            o.ConnectionString = Env.Get("NEO_IT_REDIS");
+            o.InstanceName = instance;
+            if (lease is not null) o.PresenceLease = lease.Value;
+        });
+    });
+
+    /// <summary>서버 두 대(각자 Redis 연결)가 같은 접속자 수 · 목록을 보고, 한쪽의 접속 · 해제가 다른 쪽에 바로 보인다.</summary>
+    [IntegrationFact("NEO_IT_REDIS")]
+    public async Task Servers_share_the_online_list_and_count()
+    {
+        var instance = Env.Unique("it:") + ":";
+        await using var spA = Server(instance);
+        await using var spB = Server(instance);
+        var a = spA.GetRequiredService<Neo.Infrastructure.Realtime.IPresenceTracker>();
+        var b = spB.GetRequiredService<Neo.Infrastructure.Realtime.IPresenceTracker>();
+
+        var users = Enumerable.Range(0, 25).Select(i => $"user-{i:D2}").ToArray();
+        await Task.WhenAll(users.Select((u, i) => Task.Run(() => (i % 2 == 0 ? a : b).ConnectedAsync(u, "c-" + u))));
+        await a.ConnectedAsync("user-00", "second-device");   // 두 번째 기기 — 사람 수는 그대로
+
+        Assert.Equal(25, await a.CountOnlineAsync());
+        Assert.Equal(25, await b.CountOnlineAsync());
+
+        var listed = new List<string>();
+        string? after = null;
+        do
+        {
+            var page = await b.GetOnlineUsersAsync(after, 10);
+            Assert.True(page.UserIds.Count <= 10);
+            listed.AddRange(page.UserIds);
+            after = page.Next;
+        }
+        while (after is not null);
+        Assert.Equal(users, listed);   // 사용자 ID 순서, 빠짐 · 겹침 없음
+
+        Assert.False(await b.DisconnectedAsync("user-00", "c-user-00"));   // 아직 다른 기기
+        Assert.True(await b.DisconnectedAsync("user-00", "second-device"));
+        Assert.Equal(24, await a.CountOnlineAsync());
+        Assert.DoesNotContain("user-00", (await a.GetOnlineUsersAsync(take: 500)).UserIds);
+
+        Assert.Equal(["c-user-01"], await a.ReplaceConnectionsAsync("user-01", "new"));   // 교체해도 사람 수 그대로
+        Assert.Equal(24, await b.CountOnlineAsync());
+    }
+
+    /// <summary>
+    /// 서버 A 가 죽으면(갱신을 멈추면) A 의 연결은 임대가 끝난 뒤 B 의 갱신이 지운다 — A 에만 있던 사용자는 오프라인으로 알리고,
+    /// B 에도 연결이 있는 사용자는 남긴다. 살아 있는 연결이 지워졌으면 갱신이 다시 넣는다.
+    /// </summary>
+    [IntegrationFact("NEO_IT_REDIS")]
+    public async Task Connections_of_a_dead_server_expire_and_live_ones_are_kept()
+    {
+        var instance = Env.Unique("it:") + ":";
+        var lease = TimeSpan.FromSeconds(1);
+        await using var spA = Server(instance, lease);
+        await using var spB = Server(instance, lease);
+        var dead = spA.GetRequiredService<Neo.Infrastructure.Realtime.IPresenceTracker>();
+        var live = spB.GetRequiredService<Neo.Infrastructure.Realtime.IPresenceTracker>();
+
+        await dead.ConnectedAsync("only-on-a", "a1");
+        await dead.ConnectedAsync("both", "a2");
+        await live.ConnectedAsync("both", "b2");
+        await live.ConnectedAsync("only-on-b", "b1");
+        Neo.Infrastructure.Realtime.PresenceConnection[] alive = [new("both", "b2"), new("only-on-b", "b1")];
+
+        Assert.Empty(await live.RefreshAsync(alive));   // 임대 안 — 아무것도 지우지 않는다
+        Assert.Equal(3, await live.CountOnlineAsync());
+
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        Assert.Equal(["only-on-a"], await live.RefreshAsync(alive));   // 살아 있는 서버의 갱신이 죽은 서버의 연결을 지운다
+        Assert.False(await live.IsOnlineAsync("only-on-a"));
+        Assert.Equal(["b2"], await live.GetConnectionsAsync("both"));
+        Assert.Equal(["both", "only-on-b"], (await live.GetOnlineUsersAsync()).UserIds);
+        Assert.Equal(2, await dead.CountOnlineAsync());
+
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        Assert.Empty(await live.RefreshAsync(alive));   // 갱신한 연결은 임대가 늘어 남는다
+        Assert.Equal(2, await live.CountOnlineAsync());
+
+        // 살아 있는데 지워진 연결 (예: Redis 재시작) — 다음 갱신이 다시 넣는다
+        Assert.True(await live.DisconnectedAsync("only-on-b", "b1"));
+        Assert.Empty(await live.RefreshAsync(alive));
+        Assert.Equal(["b1"], await live.GetConnectionsAsync("only-on-b"));
+        Assert.Equal(2, await dead.CountOnlineAsync());
+    }
 }
 
 /// <summary>Redis 멱등 키 저장소: 여러 서버가 동시에 같은 키를 잡아도 하나만 처리하고, 완료 · 해제는 권한을 가진 쪽만.</summary>
