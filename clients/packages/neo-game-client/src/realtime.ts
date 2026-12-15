@@ -36,10 +36,18 @@ export type RealtimeState = "disconnected" | "connecting" | "connected" | "recon
 export const NeoRealtimeMethods = {
   /** 서버가 이전 연결에 보내는 "다른 기기에서 로그인" 알림. */
   kicked: "neo.kicked",
+  /** 사용자가 접속했거나 나갔다 (서버 Neo:Realtime:PresenceEvents 를 켰을 때). */
+  presenceChanged: "neo.presence",
 } as const;
 
 export interface KickedMessage {
   reason: string;
+}
+
+/** "neo.presence": online 이 true 면 처음 접속, false 면 마지막 연결이 끊겼다 (사람 단위). */
+export interface PresenceChangedMessage {
+  userId: string;
+  online: boolean;
 }
 
 export interface NeoRealtimeOptions {
@@ -147,6 +155,11 @@ export class NeoRealtimeConnection {
   onKicked(handler: (reason: string) => void): () => void {
     this.kickedHandlers.add(handler);
     return () => this.kickedHandlers.delete(handler);
+  }
+
+  /** 다른 사용자가 접속했거나 나갔다 (서버 Neo:Realtime:PresenceEvents). 해제 함수를 돌려준다. */
+  onPresenceChanged(handler: (message: PresenceChangedMessage) => void): () => void {
+    return this.on<PresenceChangedMessage>(NeoRealtimeMethods.presenceChanged, handler);
   }
 
   /** 서버 → 클라이언트 메시지. 해제 함수를 돌려준다. */

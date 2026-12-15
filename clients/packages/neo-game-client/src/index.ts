@@ -50,6 +50,7 @@ export {
   type ProblemDetails,
 } from "./errors";
 export { createNeoMutator } from "./orval";
+export { NeoPresence, type OnlineCountDto, type OnlineUsersPage, PresenceRoutes } from "./presence";
 export { type ApiPage, NeoQuery } from "./query";
 export {
   createDeviceCredential,

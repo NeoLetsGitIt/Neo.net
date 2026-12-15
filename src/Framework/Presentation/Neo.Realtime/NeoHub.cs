@@ -22,6 +22,9 @@ public static class NeoRealtimeMethods
 {
     /// <summary>서버가 연결을 끊는다 (중복 접속 · 제재). 인자: <see cref="KickedMessage"/>. 클라이언트는 자동 재연결하지 않는다.</summary>
     public const string Kicked = "neo.kicked";
+
+    /// <summary>사용자가 접속했거나 나갔다 (사람 단위). 인자: <see cref="PresenceChangedMessage"/>. Neo:Realtime:PresenceEvents 를 켜면 모든 클라이언트에 보낸다.</summary>
+    public const string PresenceChanged = "neo.presence";
 }
 
 /// <summary><see cref="KickedMessage.Reason"/> 값.</summary>
@@ -65,6 +68,10 @@ public sealed class NeoConnectionRegistry
 
     public int Count => _local.Count;
 
+    /// <summary>이 서버에 붙은 로그인 사용자의 연결 (프레즌스 임대 갱신).</summary>
+    public IReadOnlyCollection<PresenceConnection> Snapshot()
+        => _local.Values.Where(c => c.UserIdentifier is not null).Select(c => new PresenceConnection(c.UserIdentifier!, c.ConnectionId)).ToArray();
+
     internal void Add(HubCallerContext context) => _local[context.ConnectionId] = context;
 
     internal void Remove(string connectionId) => _local.TryRemove(connectionId, out _);
@@ -90,12 +97,26 @@ public sealed class NeoHubFilter : IHubFilter
     private readonly NeoRealtimeOptions _options;
     private readonly NeoConnectionRegistry _registry;
     private readonly ILogger<NeoHubFilter> _logger;
+    private readonly PresenceChangeDispatcher? _presenceChanges;
 
     public NeoHubFilter(NeoRealtimeOptions options, NeoConnectionRegistry registry, ILogger<NeoHubFilter> logger)
+        : this(options, registry, logger, null)
+    {
+    }
+
+    [ActivatorUtilitiesConstructor]
+    public NeoHubFilter(NeoRealtimeOptions options, NeoConnectionRegistry registry, ILogger<NeoHubFilter> logger, PresenceChangeDispatcher? presenceChanges)
     {
         _options = options;
         _registry = registry;
         _logger = logger;
+        _presenceChanges = presenceChanges;
+    }
+
+    private async Task PresenceChangedAsync(NeoHub hub, string userId, bool online)
+    {
+        await hub.OnPresenceChangedAsync(userId, online).ConfigureAwait(false);
+        if (_presenceChanges is not null) await _presenceChanges.DispatchAsync(userId, online).ConfigureAwait(false);
     }
 
     public async ValueTask<object?> InvokeMethodAsync(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
@@ -145,7 +166,7 @@ public sealed class NeoHubFilter : IHubFilter
             if (_options.DuplicateConnections == DuplicateConnectionPolicy.KickPrevious)
                 await KickPreviousAsync(hub, presence, userId, context.Context.ConnectionId).ConfigureAwait(false);
             else if (await presence.ConnectedAsync(userId, context.Context.ConnectionId).ConfigureAwait(false))
-                await hub.OnPresenceChangedAsync(userId, online: true).ConfigureAwait(false);
+                await PresenceChangedAsync(hub, userId, online: true).ConfigureAwait(false);
         }
 
         await next(context).ConfigureAwait(false);
@@ -167,7 +188,7 @@ public sealed class NeoHubFilter : IHubFilter
         {
             var presence = context.ServiceProvider.GetRequiredService<IPresenceTracker>();
             if (await presence.DisconnectedAsync(userId, context.Context.ConnectionId).ConfigureAwait(false))
-                await hub.OnPresenceChangedAsync(userId, online: false).ConfigureAwait(false);
+                await PresenceChangedAsync(hub, userId, online: false).ConfigureAwait(false);
         }
 
         await next(context, exception).ConfigureAwait(false);
@@ -180,7 +201,7 @@ public sealed class NeoHubFilter : IHubFilter
         var previous = await presence.ReplaceConnectionsAsync(userId, connectionId).ConfigureAwait(false);
         if (previous.Count == 0)
         {
-            await hub.OnPresenceChangedAsync(userId, online: true).ConfigureAwait(false);
+            await PresenceChangedAsync(hub, userId, online: true).ConfigureAwait(false);
             return;
         }
 

@@ -34,6 +34,8 @@ namespace Neo.Client;
 [JsonSerializable(typeof(LedgerPageDto))]
 [JsonSerializable(typeof(LedgerReceiptDto))]
 [JsonSerializable(typeof(LedgerOperationRequest))]
+[JsonSerializable(typeof(OnlineUsersPage))]
+[JsonSerializable(typeof(OnlineCountDto))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(long))]

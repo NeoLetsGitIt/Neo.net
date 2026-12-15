@@ -171,6 +171,20 @@ describe("NeoClient", () => {
     expect((await neo.post("api/reused", {})).error?.isIdempotencyKeyReused).toBe(true);
   });
 
+  it("reads online users and the online count", async () => {
+    const { neo, requests } = client((r) => {
+      const url = new URL(r.url);
+      if (url.pathname === "/api/presence/online/count") return { status: 200, body: { count: 3 } };
+      return { status: 200, body: { userIds: ["a", "b"], next: "b" } };
+    });
+
+    const page = await neo.presence.getOnlineUsers("a b", 2);
+    expect(page.isSuccess && page.value).toEqual({ userIds: ["a", "b"], next: "b" });
+    expect(new URL(requests[0]?.url ?? "").search).toBe("?after=a%20b&take=2");
+    const count = await neo.presence.getOnlineCount();
+    expect(count.isSuccess && count.value.count).toBe(3);
+  });
+
   it("reads the wallet and ledger, and maps insufficient balance to a shortfall", async () => {
     const { neo, requests } = client((r) => {
       const url = new URL(r.url);

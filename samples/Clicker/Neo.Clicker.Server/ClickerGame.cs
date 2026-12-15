@@ -1,6 +1,4 @@
-using System.Collections.Concurrent;
 using System.Security.Claims;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Neo.Clicker.Contracts;
 using Neo.Core.Results;
@@ -25,34 +23,17 @@ public sealed class ClickerDbContext(DbContextOptions<ClickerDbContext> options)
 }
 
 /// <summary>
-/// 지금 접속한 플레이어 (이 서버 기준). 프레즌스(IPresenceTracker)는 "이 사용자가 접속 중인가"만 알려 주고 목록은 주지 않아
-/// 샘플이 이름과 함께 따로 모은다 — 서버 여러 대면 Redis 집합 등으로 옮겨야 한다 (README 의 SDK 불편점).
+/// 실시간 허브: 접속 · 중복 접속 kick · 접속 / 퇴장 알림(neo.presence — Neo:Realtime:PresenceEvents)은 NeoHub 가 한다.
+/// 접속자 목록은 프레즌스(IPresenceTracker — 메모리 또는 Redis, 서버가 여러 대여도 같은 목록)에서 꺼내 이름을 붙인다.
+/// 접속자 수만 필요하면 REST GET api/presence/online/count (MapNeoPresenceEndpoints · SDK neo.Presence).
 /// </summary>
-public sealed class OnlinePlayers
+public sealed class ClickerHub(ClickerDbContext db) : NeoHub
 {
-    private readonly ConcurrentDictionary<string, string> _players = new(StringComparer.Ordinal);
-
-    public void Set(string userId, string name, bool online)
+    public async Task<IReadOnlyList<PlayerDto>> OnlinePlayers()
     {
-        if (online) _players[userId] = name;
-        else _players.TryRemove(userId, out _);
-    }
-
-    public string NameOf(string userId) => _players.TryGetValue(userId, out var name) ? name : userId;
-
-    public IReadOnlyList<PlayerDto> List() => _players.Select(p => new PlayerDto(p.Key, p.Value)).OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
-}
-
-/// <summary>실시간 허브: 접속 · 중복 접속 kick 은 NeoHub 가, 접속자 목록 · 알림은 여기서.</summary>
-public sealed class ClickerHub(OnlinePlayers players) : NeoHub
-{
-    public IReadOnlyList<PlayerDto> OnlinePlayers() => players.List();
-
-    protected override async Task OnPresenceChangedAsync(string userId, bool online)
-    {
-        var name = Context.User?.Identity?.Name ?? userId;
-        players.Set(userId, name, online);
-        await Clients.All.SendAsync(ClickerRoutes.PresenceEvent, new PresenceDto(userId, name, online));
+        var page = await Presence.GetOnlineUsersAsync(take: ClickerRoutes.MaxListedPlayers, cancellationToken: Context.ConnectionAborted);
+        var names = await db.Users.Where(u => page.UserIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.UserName, Context.ConnectionAborted);
+        return page.UserIds.Select(id => new PlayerDto(id, names.GetValueOrDefault(id) ?? id)).ToList();
     }
 }
 
@@ -65,7 +46,7 @@ public static class ClickerApi
         api.MapGet(ClickerRoutes.Shop, () => Results.Ok(ClickerShop.Items)).WithName("GetShop").Produces<ShopItemDto[]>();
 
         // 클릭 묶음 → 골드 지급. 묶음 ID 가 원장 참조 ID 라 같은 묶음은 한 번만. 토큰 버킷으로 너무 잦은 전송을 막는다.
-        api.MapPost(ClickerRoutes.Clicks, async (ClickBatchRequest request, ClaimsPrincipal user, ILedgerService ledger, IRealtimeNotifier realtime, OnlinePlayers players, HttpContext http, CancellationToken ct) =>
+        api.MapPost(ClickerRoutes.Clicks, async (ClickBatchRequest request, ClaimsPrincipal user, ILedgerService ledger, IRealtimeNotifier realtime, HttpContext http, CancellationToken ct) =>
         {
             if (UserId(user) is not { } userId) return Results.Unauthorized();
             if (request.Count is < 1 or > ClickerRoutes.MaxClicksPerBatch || string.IsNullOrWhiteSpace(request.BatchId))
@@ -76,12 +57,12 @@ public static class ClickerApi
 
             var gold = await ledger.GetBalanceAsync(userId, AssetKinds.Currency, ClickerRoutes.Gold, ct);
             if (!result.Value.Replayed)
-                await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, players.NameOf(userId), "click", $"+{request.Count} gold"), ct);
+                await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, NameOf(user, userId), "click", $"+{request.Count} gold"), ct);
             return Results.Ok(new ClickResultDto(request.Count, gold, result.Value.Replayed));
         }).RequireRateLimiting("clicks").WithName("SendClicks").Produces<ClickResultDto>().ProducesValidationProblem();
 
         // 구매 → 골드 차감 + 물건 지급을 한 작업으로. Idempotency-Key 가 필수 — 같은 키로 다시 보내면 처음 응답을 그대로 (두 번 사지 않는다).
-        api.MapPost(ClickerRoutes.Purchases, async (PurchaseRequest request, ClaimsPrincipal user, ILedgerService ledger, IRealtimeNotifier realtime, OnlinePlayers players, HttpContext http, CancellationToken ct) =>
+        api.MapPost(ClickerRoutes.Purchases, async (PurchaseRequest request, ClaimsPrincipal user, ILedgerService ledger, IRealtimeNotifier realtime, HttpContext http, CancellationToken ct) =>
         {
             if (UserId(user) is not { } userId) return Results.Unauthorized();
             var item = ClickerShop.Items.FirstOrDefault(i => i.Code == request.ItemCode);
@@ -95,12 +76,14 @@ public static class ClickerApi
 
             var gold = result.Value.Entries.Single(e => e.Code == ClickerRoutes.Gold).BalanceAfter;
             var owned = result.Value.Entries.Single(e => e.Code == item.Code).BalanceAfter;
-            await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, players.NameOf(userId), "purchase", $"bought {item.Name}"), ct);
+            await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, NameOf(user, userId), "purchase", $"bought {item.Name}"), ct);
             return Results.Ok(new PurchaseResultDto(item.Code, gold, owned));
         }).RequireIdempotency(required: true).WithName("Purchase").Produces<PurchaseResultDto>().ProducesProblem(StatusCodes.Status409Conflict);
 
         return endpoints;
     }
+
+    private static string NameOf(ClaimsPrincipal user, string userId) => user.Identity?.Name ?? userId;
 
     private static string? UserId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
 }

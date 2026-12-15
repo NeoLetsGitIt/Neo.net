@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Neo.Clicker.Contracts;
+using Neo.Client.Realtime;
 using Neo.Economy.Contracts;
 
 namespace NeoClicker;
@@ -55,7 +56,7 @@ public sealed class Scenario
         var profile = "scenario-" + Guid.NewGuid().ToString("N")[..8];   // 새 기기 = 새 게스트 계정
         await using var player = new ClickerSession(_server, _queue, profile);
         var activities = new List<ActivityDto>();
-        var presence = new List<PresenceDto>();
+        var presence = new List<PresenceChangedMessage>();
         var kicked = (string?)null;
         var mainThread = System.Environment.CurrentManagedThreadId;
         var callbacksOnMain = true;
@@ -71,12 +72,29 @@ public sealed class Scenario
             callbacksOnMain &= System.Environment.CurrentManagedThreadId == mainThread;
             activities.Add(a);
         });
-        player.Hub.On<PresenceDto>(ClickerRoutes.PresenceEvent, p => presence.Add(p));
+        player.Hub.PresenceChanged += presence.Add;   // SDK 의 접속 · 퇴장 알림 (neo.presence)
         player.Hub.Kicked += reason => kicked = reason;
         var connect = await player.ConnectAsync();
         Check(connect.IsSuccess, "허브 연결", connect.Error);
         var online = await player.OnlinePlayersAsync();
         Check(online.Any(p => p.UserId == player.User!.Id), "접속자 목록에 내가 있다", string.Join(", ", online.Select(p => p.Name)));
+        var count = await player.OnlineCountAsync();
+        Check(count >= 1 && count >= online.Count, "접속자 수 (SDK Presence)", count);
+
+        // 다른 플레이어가 들어왔다 나가면 접속 · 퇴장 알림이 온다
+        await using (var other = new ClickerSession(_server, _queue, profile + "-other"))
+        {
+            var otherIn = await other.SignInAsync();
+            var otherConnect = otherIn.IsSuccess ? await other.ConnectAsync() : otherIn;
+            Check(otherConnect.IsSuccess, "다른 플레이어 접속", otherConnect.Error);
+            var otherId = other.User?.Id;
+            Check(await WaitAsync(() => presence.Any(p => p.UserId == otherId && p.Online)), "접속 알림 (neo.presence)", otherId);
+            Check((await player.OnlinePlayersAsync()).Any(p => p.UserId == otherId), "접속자 목록에 다른 플레이어", otherId);
+            Check(await player.OnlineCountAsync() >= 2, "접속자 수 2 이상");
+            await other.Hub.StopAsync();
+            Check(await WaitAsync(() => presence.Any(p => p.UserId == otherId && !p.Online)), "퇴장 알림 (neo.presence)", otherId);
+            Check((await player.OnlinePlayersAsync()).All(p => p.UserId != otherId), "퇴장한 플레이어는 목록에서 빠짐");
+        }
 
         // 3. 상점
         var shop = await player.ShopAsync();

@@ -30,11 +30,15 @@ public class ClientHostFactory : WebApplicationFactory<Program>
     /// <summary>회원 제재를 켠다 (Neo:Identity:Sanctions:Enabled).</summary>
     protected virtual bool Sanctions => false;
 
+    /// <summary>접속 · 퇴장을 모두에게 보낸다 (Neo:Realtime:PresenceEvents).</summary>
+    protected virtual bool PresenceEvents => false;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("Neo:Database:DatabaseName", "neo-client-" + Guid.NewGuid().ToString("N"));
         if (Sanctions) builder.UseSetting("Neo:Identity:Sanctions:Enabled", "true");
         builder.UseSetting("Neo:Realtime:DuplicateConnections", DuplicateConnections);
+        if (PresenceEvents) builder.UseSetting("Neo:Realtime:PresenceEvents", "true");
         builder.UseSetting("Neo:Identity:Guest:Enabled", "true");
         builder.UseSetting("Neo:Identity:External:Apple:ClientIds:0", Neo.Identity.TestHost.FakeIdTokenIssuer.AppleAudience);
         builder.UseSetting("Neo:Identity:External:Google:ClientIds:0", Neo.Identity.TestHost.FakeIdTokenIssuer.GoogleAudience);
@@ -85,6 +89,12 @@ public class ClientHostFactory : WebApplicationFactory<Program>
 public sealed class SanctionHostFactory : ClientHostFactory
 {
     protected override bool Sanctions => true;
+}
+
+/// <summary>접속 · 퇴장 알림(neo.presence)을 켠 호스트.</summary>
+public sealed class PresenceEventsHostFactory : ClientHostFactory
+{
+    protected override bool PresenceEvents => true;
 }
 
 /// <summary>이전 연결을 끊는 정책 (게임의 "다른 기기에서 로그인").</summary>

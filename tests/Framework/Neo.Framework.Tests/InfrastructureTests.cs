@@ -365,3 +365,110 @@ public class PresenceReplaceTests
         public Task<IReadOnlyList<string>> GetConnectionsAsync(string userId, CancellationToken cancellationToken = default) => inner.GetConnectionsAsync(userId, cancellationToken);
     }
 }
+
+/// <summary>접속자 목록 · 수 (메모리 프레즌스), 직접 만든 추적기의 기본 구현, 주기 갱신이 정리한 사용자를 처리기에 알리는 것.</summary>
+public class PresenceListTests
+{
+    [Fact]
+    public async Task In_memory_counts_people_and_pages_in_user_id_order()
+    {
+        var presence = new Neo.Infrastructure.Realtime.InMemoryPresenceTracker();
+        Assert.Equal(0, await presence.CountOnlineAsync());
+        var empty = await presence.GetOnlineUsersAsync();
+        Assert.Empty(empty.UserIds);
+        Assert.Null(empty.Next);
+
+        foreach (var user in new[] { "c", "a", "B", "b" }) await presence.ConnectedAsync(user, user + "-1");
+        await presence.ConnectedAsync("a", "a-2");   // 두 번째 기기 — 사람 수는 그대로
+        Assert.Equal(4, await presence.CountOnlineAsync());
+
+        var first = await presence.GetOnlineUsersAsync(take: 3);
+        Assert.Equal(["B", "a", "b"], first.UserIds);   // 서수 비교 (대문자가 앞)
+        Assert.Equal("b", first.Next);
+        var second = await presence.GetOnlineUsersAsync(first.Next, 3);
+        Assert.Equal(["c"], second.UserIds);
+        Assert.Null(second.Next);
+        var exact = await presence.GetOnlineUsersAsync(take: 4);
+        Assert.Equal(4, exact.UserIds.Count);
+        Assert.Null(exact.Next);   // 딱 맞게 끝나면 다음 쪽 없음
+
+        await presence.DisconnectedAsync("a", "a-1");
+        Assert.Equal(4, await presence.CountOnlineAsync());
+        await presence.DisconnectedAsync("a", "a-2");
+        Assert.Equal(3, await presence.CountOnlineAsync());
+        Assert.DoesNotContain("a", (await presence.GetOnlineUsersAsync()).UserIds);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => presence.GetOnlineUsersAsync(take: 0));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => presence.GetOnlineUsersAsync(take: Neo.Infrastructure.Realtime.IPresenceTracker.MaxPageSize + 1));
+        Assert.Empty(await ((Neo.Infrastructure.Realtime.IPresenceTracker)presence).RefreshAsync([new("b", "b-1")]));   // 메모리는 정리할 것이 없다 (기본 구현)
+    }
+
+    [Fact]
+    public async Task Custom_tracker_compiles_and_reports_unsupported_listing()
+    {
+        Neo.Infrastructure.Realtime.IPresenceTracker presence = new MinimalTracker();
+        await Assert.ThrowsAsync<NotSupportedException>(() => presence.CountOnlineAsync());
+        await Assert.ThrowsAsync<NotSupportedException>(() => presence.GetOnlineUsersAsync());
+        Assert.Empty(await presence.RefreshAsync([]));
+    }
+
+    [Fact]
+    public async Task Refresh_announces_users_whose_connections_expired_to_every_handler()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var seen = new List<(string, bool)>();
+        services.AddSingleton<Neo.Realtime.IPresenceChangeHandler>(new RecordingHandler(seen));
+        services.AddSingleton<Neo.Realtime.IPresenceChangeHandler>(new FailingHandler());   // 하나가 실패해도 다른 처리기는 불린다
+        services.AddSingleton<Neo.Realtime.IPresenceChangeHandler>(new RecordingHandler(seen));
+        services.AddSingleton<Neo.Realtime.PresenceChangeDispatcher>();
+        await using var sp = services.BuildServiceProvider();
+
+        var tracker = new ExpiringTracker(["gone"]);
+        var refresher = new Neo.Realtime.PresenceRefreshService(tracker, new Neo.Realtime.NeoConnectionRegistry(),
+            sp.GetRequiredService<Neo.Realtime.PresenceChangeDispatcher>(), new Neo.Realtime.NeoRealtimeOptions(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Neo.Realtime.PresenceRefreshService>>());
+
+        Assert.Equal(["gone"], await refresher.RefreshOnceAsync());
+        Assert.Equal([("gone", false), ("gone", false)], seen);
+        Assert.Empty(tracker.Refreshed!);   // 이 서버에 붙은 연결이 없다
+    }
+
+    private sealed class MinimalTracker : Neo.Infrastructure.Realtime.IPresenceTracker
+    {
+        public Task<bool> ConnectedAsync(string userId, string connectionId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> DisconnectedAsync(string userId, string connectionId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> IsOnlineAsync(string userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<IReadOnlyList<string>> GetConnectionsAsync(string userId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
+    }
+
+    private sealed class ExpiringTracker(IReadOnlyList<string> offline) : Neo.Infrastructure.Realtime.IPresenceTracker
+    {
+        public IReadOnlyCollection<Neo.Infrastructure.Realtime.PresenceConnection>? Refreshed { get; private set; }
+
+        public Task<bool> ConnectedAsync(string userId, string connectionId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> DisconnectedAsync(string userId, string connectionId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> IsOnlineAsync(string userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<IReadOnlyList<string>> GetConnectionsAsync(string userId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
+
+        public Task<IReadOnlyList<string>> RefreshAsync(IReadOnlyCollection<Neo.Infrastructure.Realtime.PresenceConnection> connections, CancellationToken cancellationToken = default)
+        {
+            Refreshed = connections;
+            return Task.FromResult(offline);
+        }
+    }
+
+    private sealed class RecordingHandler(List<(string, bool)> seen) : Neo.Realtime.IPresenceChangeHandler
+    {
+        public Task OnPresenceChangedAsync(string userId, bool online, CancellationToken cancellationToken = default)
+        {
+            lock (seen) seen.Add((userId, online));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FailingHandler : Neo.Realtime.IPresenceChangeHandler
+    {
+        public Task OnPresenceChangedAsync(string userId, bool online, CancellationToken cancellationToken = default) => throw new InvalidOperationException("boom");
+    }
+}

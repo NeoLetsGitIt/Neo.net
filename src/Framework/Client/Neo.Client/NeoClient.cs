@@ -44,6 +44,7 @@ public sealed class NeoClient : IDisposable
         Dispatcher = options.Dispatcher ?? ImmediateDispatcher.Instance;
         Auth = new NeoAuthSession(this, options.TokenStore ?? new MemoryTokenStore(), options.DeviceCredentialStore ?? new MemoryDeviceCredentialStore());
         Economy = new NeoEconomy(this);
+        Presence = new NeoPresence(this);
     }
 
     public NeoClientOptions Options { get; }
@@ -53,6 +54,9 @@ public sealed class NeoClient : IDisposable
 
     /// <summary>재화 · 아이템 (서버 MapNeoEconomyEndpoints): 내 지갑 · 원장 기록.</summary>
     public NeoEconomy Economy { get; }
+
+    /// <summary>접속자 목록 · 수 (서버 MapNeoPresenceEndpoints).</summary>
+    public NeoPresence Presence { get; }
 
     public IMainThreadDispatcher Dispatcher { get; }
 

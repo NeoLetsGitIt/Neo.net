@@ -36,6 +36,7 @@ if (app.Services.GetRequiredService<NeoIdentityOptions>().Sanctions.Enabled)
 app.MapGet(TestHostRoutes.SecureApi, (System.Security.Claims.ClaimsPrincipal user) => Results.Ok(new { name = user.Identity!.Name }))
     .RequireAuthorization();
 app.MapNeoHub<TestGameHub>(TestHostRoutes.GameHub);
+app.MapNeoPresenceEndpoints();   // 접속자 목록 · 수
 app.MapPost(TestHostRoutes.Push, async (TestPush push, System.Security.Claims.ClaimsPrincipal user, IRealtimeNotifier notifier) =>
 {
     var userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
