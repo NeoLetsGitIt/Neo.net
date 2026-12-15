@@ -105,6 +105,23 @@ public class EconomyDatabaseTests
             Assert.Single(same, r => !r.Value!.Replayed);
             Assert.Equal(7, await ledger.GetBalanceAsync("u1", AssetKinds.Currency, "gem"));
 
+            // 잔액 0 이상 CHECK 제약 (엔진마다 열 이름 감싸기 · 오류 번호가 다르다) — 원장 검사를 비켜 간 음수는 잔액 부족 오류로
+            var around = await ledger.ApplyAsync(new LedgerOperation("u1", "shop", "check-1", [AssetChange.Currency("gem", -1)])
+            {
+                AlsoSave = async (db, ct) => (await db.Set<NeoAssetBalance>().SingleAsync(b => b.OwnerId == "u1" && b.Kind == AssetKinds.Item && b.Code == "arrow", ct)).Amount -= 11,
+            });
+            Assert.Equal(EconomyErrorCodes.InsufficientBalance, around.Error.Code);
+            Assert.Equal("arrow", around.Error.Extensions![EconomyProblemFields.Code]);
+            Assert.Equal(7, await ledger.GetBalanceAsync("u1", AssetKinds.Currency, "gem"));
+            Assert.Equal(10, await ledger.GetBalanceAsync("u1", AssetKinds.Item, "arrow"));
+            await using (var scope = sp.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<EconomyItDbContext>();
+                db.Add(new NeoAssetBalance { OwnerId = "u2", Kind = AssetKinds.Currency, Code = "gold", Amount = -1, Version = 1 });
+                var direct = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+                Assert.True(EfStore.IsCheckViolation(direct), direct.InnerException?.Message);
+            }
+
             // 아웃박스: 발행기 3개가 동시에 — 한 번씩
             await using (var scope = sp.CreateAsyncScope())
             {
