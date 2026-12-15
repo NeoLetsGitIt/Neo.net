@@ -62,7 +62,9 @@ internal sealed class EconomyFixture : IAsyncDisposable
     public static async Task<EconomyFixture> CreateAsync(Action<EconomyOptions>? economy = null, Action<OutboxOptions>? outbox = null, Action<IServiceCollection>? services = null)
     {
         var path = Path.Combine(Path.GetTempPath(), $"neo-economy-{Guid.NewGuid():N}.db");
-        var connection = new SqliteConnectionStringBuilder { DataSource = path, DefaultTimeout = 60 }.ToString();
+        // 연결 풀을 쓰지 않는다: 같은 행에 동시 쓰기 · 충돌이 몰리면 Microsoft.Data.Sqlite 풀이 정리되지 않은 연결(열린 트랜잭션 · 끝나지 않은 문장)을
+        // 다음 요청에 내주는 일이 드물게 생긴다 (6개 병렬 300회에 7번 — "cannot start a transaction within a transaction" 등). 끄면 300회 0번.
+        var connection = Connection(path);
         var collection = new ServiceCollection();
         collection.AddLogging(b => b.SetMinimumLevel(LogLevel.Warning));
         collection.AddNeoDbContext<EconomyTestDbContext>((_, o) => o.UseSqlite(connection));
@@ -94,10 +96,15 @@ internal sealed class EconomyFixture : IAsyncDisposable
         return await query(scope.ServiceProvider.GetRequiredService<EconomyTestDbContext>());
     }
 
+    /// <summary>
+    /// 테스트 DB 연결 문자열 — 풀 없이. (예전에는 끝날 때 SqliteConnection.ClearAllPools() 를 불렀는데, 병렬로 도는 다른 테스트 클래스가
+    /// 쓰던 연결의 네이티브 핸들까지 닫아 ObjectDisposedException(SQLitePCL.sqlite3)이 났다 — 풀이 없으니 비울 것도 없다.)
+    /// </summary>
+    public static string Connection(string path) => new SqliteConnectionStringBuilder { DataSource = path, DefaultTimeout = 60, Pooling = false }.ToString();
+
     public async ValueTask DisposeAsync()
     {
         await Services.DisposeAsync();
-        SqliteConnection.ClearAllPools();
         foreach (var file in new[] { _path, _path + "-wal", _path + "-shm" })
         {
             try
@@ -497,9 +504,10 @@ public sealed class EconomyEndpointTests
     public async Task Me_and_admin_endpoints()
     {
         var path = Path.Combine(Path.GetTempPath(), $"neo-economy-api-{Guid.NewGuid():N}.db");
+        var connection = EconomyFixture.Connection(path);
         var host = await ProtectedHost.StartAsync(services: s =>
         {
-            s.AddNeoDbContext<EconomyTestDbContext>((_, o) => o.UseSqlite($"Data Source={path}"));
+            s.AddNeoDbContext<EconomyTestDbContext>((_, o) => o.UseSqlite(connection));
             s.AddNeoEconomy<EconomyTestDbContext>();
         }, map: app => app.MapNeoEconomyEndpoints());
         await using (var scope = host.Services.CreateAsyncScope())
@@ -543,7 +551,6 @@ public sealed class EconomyEndpointTests
         var admin = await host.Client.SendAsync(Admin(HttpMethod.Get, EconomyRoutes.ForUser(EconomyRoutes.UserLedger, "u1")));
         Assert.Single((await admin.Content.ReadFromJsonAsync<LedgerPageDto>())!.Entries);
         await host.DisposeAsync();
-        SqliteConnection.ClearAllPools();
         File.Delete(path);
     }
 }

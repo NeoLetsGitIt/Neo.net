@@ -643,6 +643,7 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 }
 ```
 
+- **SQLite 주의**: 같은 잔액 행에 동시 쓰기와 충돌이 몰리면 Microsoft.Data.Sqlite 연결 풀이 드물게 정리되지 않은 연결(열린 트랜잭션 · 끝나지 않은 문장)을 다음 요청에 내준다 (`cannot start a transaction within a transaction`, `unable to delete/modify user-function due to active statements` — 6개 병렬 300회 부하 테스트에서 7번, `Pooling=False` 면 0번). SQLite 파일 DB 에서 원장을 동시에 많이 쓰면 연결 문자열에 `Pooling=False` 를 준다. SQL Server · MariaDB · PostgreSQL · MySQL 은 해당 없다 (CI 통합 테스트). 또 `SqliteConnection.ClearAllPools()` 는 다른 스레드가 쓰는 연결의 핸들까지 닫으므로 실행 중에 부르지 않는다
 - Heroes 가 원장 · 아웃박스 · API 를 켜 둔 예다 (마이그레이션 `AddEconomyLedgerAndOutbox` 4종)
 - 계약 `Neo.Economy.Contracts` (netstandard2.1 — SDK 와 공유): `WalletDto` · `LedgerEntryDto` · `LedgerPageDto` · `LedgerReceiptDto` · `AssetChange` · `LedgerOperationRequest` · `EconomyRoutes` · `EconomyErrorCodes` · `EconomyProblemFields`
 - SDK: C# `neo.Economy.GetWalletAsync()` · `GetLedgerAsync()`, `ApiError.IsInsufficientBalance` · `Shortfall`. TS `neo.economy.getWallet()` · `getLedger()`, `error.isInsufficientBalance` · `error.details.shortfall`
