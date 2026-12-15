@@ -14,7 +14,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Neo.Core.Localization;
 using Neo.Identity.Contracts;
+using Neo.Infrastructure.Caching;
 using Neo.Infrastructure.Notifications;
+using Neo.Infrastructure.Realtime;
 using Neo.Web;
 using Neo.Web.Errors;
 using Neo.Web.Security;
@@ -79,6 +81,9 @@ public sealed class NeoIdentityOptions
     public string[] MobileRedirectUris { get; set; } = Array.Empty<string>();
 
     public int CookieExpireDays { get; set; } = 14;
+
+    /// <summary>회원 제재 (Neo:Identity:Sanctions). 기본 꺼짐.</summary>
+    public SanctionOptions Sanctions { get; set; } = new();
 }
 
 public static class IdentityExtensions
@@ -177,6 +182,19 @@ public static class IdentityExtensions
         services.TryAddSingleton<IExternalIdTokenValidator>(sp => new OidcExternalIdTokenValidator(
             idTokenProviders, sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OidcExternalIdTokenValidator>>()));
         services.TryAddScoped<IRefreshTokenStore, EfRefreshTokenStore<TContext>>();
+
+        // 회원 제재: 켜면 로그인 · 토큰 갱신(IssueAsync)과 모든 인증 요청(IUserAccessGuard)에서 확인한다
+        if (options.Sanctions.Enabled)
+        {
+            services.AddMemoryCache();
+            services.TryAddSingleton(new CacheOptions());
+            services.TryAddSingleton<ICacheService, MemoryCacheService>();   // AddNeoRedis 가 Redis 로 바꾼다
+            services.TryAddSingleton<IRealtimeConnectionManager, NullRealtimeConnectionManager>();   // AddNeoRealtime<THub> 가 SignalR 로 바꾼다
+            services.TryAddScoped<ISanctionStore, EfSanctionStore<TContext>>();
+            services.TryAddScoped<ISanctionService, SanctionService<TUser>>();
+            services.TryAddEnumerable(ServiceDescriptor.Scoped<IUserAccessGuard, SanctionAccessGuard>());
+        }
+
         return services;
     }
 
@@ -287,7 +305,7 @@ public static class IdentityExtensions
         {
             await accounts.SignOutAsync();
             return Results.NoContent();
-        }).WithName("CookieLogout").Produces(StatusCodes.Status204NoContent);
+        }).WithName("CookieLogout").Produces(StatusCodes.Status204NoContent).SkipUserAccessGuard();
 
         api.MapGet(AccountRoutes.Me, async (ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
             => UserId(user) is { } id ? NeoResults.From(await accounts.GetUserAsync(id, ct), http) : Results.Unauthorized())
@@ -382,7 +400,7 @@ public static class IdentityExtensions
         {
             await accounts.SignOutAsync();
             return Results.LocalRedirect(Local(returnUrl));
-        });
+        }).SkipUserAccessGuard();
 
         pages.MapPost(AccountRoutes.ExternalLogin, async ([FromForm] string provider, [FromForm] string? returnUrl, IAccountService accounts) =>
         {
@@ -422,6 +440,33 @@ public static class IdentityExtensions
             var result = UserId(user) is { } id ? await accounts.UnlinkExternalLoginAsync(id, provider) : Neo.Core.Results.Result.Failure(Neo.Core.Results.Error.Unauthorized());
             return Results.Redirect(result.IsSuccess ? WithMessage(options.ManagePath, NeoText.Get("account.login_unlinked")) : WithError(options.ManagePath, result.Error.Message));
         }).RequireAuthorization();
+
+        return endpoints;
+    }
+
+    /// <summary>
+    /// 관리자용 제재 API (Neo:Identity:Sanctions:Enabled 와 AdminRole 역할 필요):
+    /// GET · POST <see cref="SanctionRoutes.UserSanctions"/> (기록 · 적용), POST <see cref="SanctionRoutes.Lift"/> (해제).
+    /// </summary>
+    public static IEndpointRouteBuilder MapNeoSanctionEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var options = endpoints.ServiceProvider.GetRequiredService<NeoIdentityOptions>();
+        if (!options.Sanctions.Enabled)
+            throw new InvalidOperationException("MapNeoSanctionEndpoints 를 쓰려면 Neo:Identity:Sanctions:Enabled 를 true 로 설정하세요.");
+
+        var admin = endpoints.MapGroup(string.Empty).WithTags("Sanctions").RequireAuthorization(p => p.RequireRole(options.Sanctions.AdminRole));
+
+        admin.MapGet(SanctionRoutes.UserSanctions, async (string userId, ISanctionService sanctions, CancellationToken ct)
+            => Results.Ok(await sanctions.ListAsync(userId, ct)))
+            .WithName("ListSanctions").Produces<IReadOnlyList<SanctionDto>>();
+
+        admin.MapPost(SanctionRoutes.UserSanctions, async (string userId, ApplySanctionRequest request, ClaimsPrincipal user, ISanctionService sanctions, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await sanctions.ApplyAsync(userId, request, UserId(user), ct), http))
+            .WithName("ApplySanction").Produces<SanctionDto>().ProducesValidationProblem().ProducesProblem(StatusCodes.Status404NotFound);
+
+        admin.MapPost(SanctionRoutes.Lift, async (Guid sanctionId, LiftSanctionRequest request, ClaimsPrincipal user, ISanctionService sanctions, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await sanctions.LiftAsync(sanctionId, request, UserId(user), ct), http))
+            .WithName("LiftSanction").Produces<SanctionDto>().ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status409Conflict);
 
         return endpoints;
     }

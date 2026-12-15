@@ -22,7 +22,35 @@ export const ApiErrorCodes = {
   guestDisabled: "account.guest_disabled",
   /** ID 토큰 검증 실패 (서명 · aud · 만료 · nonce). */
   externalTokenInvalid: "account.external_token_invalid",
+  /** 요청이 너무 많다 (429). */
+  rateLimited: "rate_limited",
+  /** 최소 버전보다 낮은 클라이언트 (426). */
+  updateRequired: "client.update_required",
+  /** 서버가 클라이언트 버전을 요구한다 (426 — NeoClientOptions.clientVersion). */
+  clientVersionRequired: "client.version_required",
+  /** 계정 제재 중 (403). */
+  sanctioned: "account.sanctioned",
+  /** 같은 Idempotency-Key 의 요청을 아직 처리하는 중 (409). */
+  idempotencyInProgress: "idempotency.in_progress",
+  /** Idempotency-Key 를 다른 요청에 다시 썼다 (422). */
+  idempotencyKeyReused: "idempotency.key_reused",
+  /** Idempotency-Key 가 필요한 API 에 키가 없다 (400). */
+  idempotencyKeyRequired: "idempotency.key_required",
 } as const;
+
+/** 상태별 추가 정보 (서버 ProblemDetails 확장 멤버 · Retry-After 헤더). */
+export interface ApiErrorDetails {
+  /** 429 · 409 in_progress: 다시 시도할 때까지 기다릴 시간 (ms). */
+  retryAfterMs?: number;
+  /** 426: 최소 버전. */
+  minimumVersion?: string;
+  /** 426: 업데이트 주소 (스토어 링크). */
+  updateUrl?: string;
+  /** 403 account.sanctioned: 제재 사유. */
+  sanctionReason?: string;
+  /** 403 account.sanctioned: 제재 종료 시각 (ISO UTC). 영구 정지면 없음. */
+  sanctionEndsAtUtc?: string;
+}
 
 /** 서버 ProblemDetails (Neo.Web.Errors.ProblemDetailsMapper). */
 export interface ProblemDetails {
@@ -33,6 +61,11 @@ export interface ProblemDetails {
   code?: string;
   traceId?: string;
   errors?: Record<string, string[]>;
+  retryAfterSeconds?: number;
+  minimumVersion?: string | null;
+  updateUrl?: string | null;
+  sanctionReason?: string | null;
+  sanctionEndsAtUtc?: string | null;
 }
 
 /** 실패한 호출. message 는 서버가 요청 언어(Accept-Language)로 만든 문구. */
@@ -47,6 +80,8 @@ export class ApiError {
     /** 필드별 검증 오류. 키는 서버 DTO 속성 이름 (예: "Email"). */
     readonly fieldErrors: Readonly<Record<string, readonly string[]>> = {},
     readonly traceId?: string,
+    /** 상태별 추가 정보 (retryAfterMs · updateUrl · sanctionEndsAtUtc …). */
+    readonly details: Readonly<ApiErrorDetails> = {},
   ) {}
 
   /** 응답을 받지 못했다 (네트워크 오류 · 시간 초과). */
@@ -61,6 +96,31 @@ export class ApiError {
   /** 다른 곳에서 먼저 바꿨다 (412 — If-Match 행 버전 불일치). 다시 읽고 시도한다. */
   get isVersionMismatch(): boolean {
     return this.status === 412;
+  }
+
+  /** 요청이 너무 많다 (429). details.retryAfterMs 뒤에 다시 (NeoClientOptions.rateLimitRetries 로 자동 재시도). */
+  get isRateLimited(): boolean {
+    return this.status === 429;
+  }
+
+  /** 클라이언트를 업데이트해야 한다 (426). details.updateUrl 로 안내 — NeoClient.onUpdateRequired 도 불린다. */
+  get isUpdateRequired(): boolean {
+    return this.status === 426;
+  }
+
+  /** 계정 제재 중 (403 account.sanctioned). details.sanctionReason · sanctionEndsAtUtc — NeoClient.onSanctioned 도 불린다. */
+  get isSanctioned(): boolean {
+    return this.code === ApiErrorCodes.sanctioned;
+  }
+
+  /** 같은 Idempotency-Key 의 요청을 아직 처리하는 중 (409). 잠시 뒤 같은 키로 다시 보낸다. */
+  get isIdempotencyInProgress(): boolean {
+    return this.code === ApiErrorCodes.idempotencyInProgress;
+  }
+
+  /** Idempotency-Key 를 내용이 다른 요청에 다시 썼다 (422). 새 키로 보낸다. */
+  get isIdempotencyKeyReused(): boolean {
+    return this.code === ApiErrorCodes.idempotencyKeyReused;
   }
 
   /** 필드의 첫 오류 문구 (대소문자 무시 — "title" 도 "Title" 도 찾는다). 없으면 undefined. */

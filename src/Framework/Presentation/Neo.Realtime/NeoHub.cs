@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Neo.Infrastructure.Realtime;
+using Neo.Web.Security;
 
 namespace Neo.Realtime;
 
@@ -19,11 +20,21 @@ public enum DuplicateConnectionPolicy
 /// <summary>프레임워크가 클라이언트로 보내는 메시지 이름 (클라이언트 SDK Neo.Client.Realtime 과 같은 값).</summary>
 public static class NeoRealtimeMethods
 {
-    /// <summary>중복 접속으로 끊긴다. 인자: <see cref="KickedMessage"/>. 클라이언트는 자동 재연결하지 않는다.</summary>
+    /// <summary>서버가 연결을 끊는다 (중복 접속 · 제재). 인자: <see cref="KickedMessage"/>. 클라이언트는 자동 재연결하지 않는다.</summary>
     public const string Kicked = "neo.kicked";
 }
 
-/// <summary><see cref="NeoRealtimeMethods.Kicked"/> 의 인자. Reason: "duplicate" (다른 연결이 들어옴).</summary>
+/// <summary><see cref="KickedMessage.Reason"/> 값.</summary>
+public static class KickReasons
+{
+    /// <summary>같은 사용자의 다른 연결이 들어왔다 (<see cref="DuplicateConnectionPolicy.KickPrevious"/>).</summary>
+    public const string Duplicate = "duplicate";
+
+    /// <summary>계정이 제재됐다 (Neo.Identity 제재 · <see cref="IUserAccessGuard"/>).</summary>
+    public const string Sanctioned = "sanctioned";
+}
+
+/// <summary><see cref="NeoRealtimeMethods.Kicked"/> 의 인자. Reason: <see cref="KickReasons"/> ("duplicate" · "sanctioned" …).</summary>
 public sealed record KickedMessage(string Reason);
 
 /// <summary>
@@ -87,11 +98,34 @@ public sealed class NeoHubFilter : IHubFilter
         _logger = logger;
     }
 
-    public ValueTask<object?> InvokeMethodAsync(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
+    public async ValueTask<object?> InvokeMethodAsync(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
     {
-        (invocationContext.Hub as NeoHub)?.Attach(invocationContext.ServiceProvider);
-        return next(invocationContext);
+        if (invocationContext.Hub is NeoHub hub)
+        {
+            hub.Attach(invocationContext.ServiceProvider);
+
+            // 다른 서버에서 제재된 사용자의 연결은 이 서버가 끊을 수 없다 — 호출마다 가드를 확인해 막는다 (켰을 때만)
+            if (_options.CheckAccessOnInvoke && invocationContext.Context.UserIdentifier is { } userId
+                && await UserAccessGuards.CheckAsync(invocationContext.ServiceProvider, userId).ConfigureAwait(false) is { } error)
+            {
+                _logger.LogInformation("접근이 막힌 사용자의 허브 호출 — 연결 종료: {UserId} ({Code})", userId, error.Code);
+                await invocationContext.Hub.Clients.Caller.SendAsync(NeoRealtimeMethods.Kicked, new KickedMessage(KickReasonOf(error.Code))).ConfigureAwait(false);
+                AbortLater([invocationContext.Context.ConnectionId]);
+                throw new HubException(error.Message);
+            }
+        }
+
+        return await next(invocationContext).ConfigureAwait(false);
     }
+
+    internal static string KickReasonOf(string code) => code == "account.sanctioned" ? KickReasons.Sanctioned : code;
+
+    /// <summary>이 서버의 연결을 kicked 메시지가 닿을 시간을 준 뒤 끊는다.</summary>
+    internal void AbortLater(IReadOnlyCollection<string> connectionIds)
+        => _ = Task.Delay(KickGrace).ContinueWith(_ =>
+        {
+            foreach (var id in connectionIds) _registry.Abort(id);
+        }, TaskScheduler.Default);
 
     public async Task OnConnectedAsync(HubLifetimeContext context, Func<HubLifetimeContext, Task> next)
     {
@@ -153,12 +187,40 @@ public sealed class NeoHubFilter : IHubFilter
         _logger.LogInformation("중복 접속 — 이전 연결 {Count}개 종료: {UserId}", previous.Count, userId);
 
         // 메시지는 백플레인을 타고 다른 서버의 연결에도 간다 (클라이언트 SDK 가 받고 스스로 끊는다)
-        await hub.Clients.Clients(previous).SendAsync(NeoRealtimeMethods.Kicked, new KickedMessage("duplicate")).ConfigureAwait(false);
+        await hub.Clients.Clients(previous).SendAsync(NeoRealtimeMethods.Kicked, new KickedMessage(KickReasons.Duplicate)).ConfigureAwait(false);
 
         // 이 서버의 연결은 메시지가 닿을 시간을 준 뒤 서버가 끊는다
-        _ = Task.Delay(KickGrace).ContinueWith(_ =>
-        {
-            foreach (var id in previous) _registry.Abort(id);
-        }, TaskScheduler.Default);
+        AbortLater(previous);
+    }
+}
+
+/// <summary>
+/// <see cref="IRealtimeConnectionManager"/> 의 SignalR 구현: 사용자의 모든 연결에 neo.kicked(reason) 를 보내고(백플레인으로 다른 서버의 연결에도),
+/// 이 서버의 연결은 잠시 뒤 끊는다. 다른 서버의 연결은 클라이언트 SDK 가 메시지를 받고 스스로 끊는다
+/// (SDK 를 고친 클라이언트까지 막으려면 <see cref="NeoRealtimeOptions.CheckAccessOnInvoke"/>).
+/// </summary>
+public sealed class SignalRConnectionManager<THub> : IRealtimeConnectionManager where THub : Hub
+{
+    private readonly IHubContext<THub> _hub;
+    private readonly IPresenceTracker _presence;
+    private readonly NeoHubFilter _filter;
+    private readonly ILogger<SignalRConnectionManager<THub>> _logger;
+
+    public SignalRConnectionManager(IHubContext<THub> hub, IPresenceTracker presence, NeoHubFilter filter, ILogger<SignalRConnectionManager<THub>> logger)
+    {
+        _hub = hub;
+        _presence = presence;
+        _filter = filter;
+        _logger = logger;
+    }
+
+    public async Task DisconnectUserAsync(string userId, string reason, CancellationToken cancellationToken = default)
+    {
+        var connections = await _presence.GetConnectionsAsync(userId, cancellationToken).ConfigureAwait(false);
+        await _hub.Clients.User(userId).SendAsync(NeoRealtimeMethods.Kicked, new KickedMessage(reason), cancellationToken).ConfigureAwait(false);
+        if (connections.Count == 0) return;
+
+        _logger.LogInformation("사용자 연결 {Count}개 종료 ({Reason}): {UserId}", connections.Count, reason, userId);
+        _filter.AbortLater(connections);
     }
 }

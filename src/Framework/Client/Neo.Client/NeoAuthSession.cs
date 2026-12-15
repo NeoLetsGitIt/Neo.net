@@ -293,6 +293,9 @@ public sealed class NeoAuthSession
 
         if (result.Error!.IsNetworkError) return RefreshOutcome.NetworkError;
 
+        // 제재 · 업데이트 필요 · 요청 과다: 토큰이 무효가 된 것은 아니다 — 세션을 지우지 않는다 (제재가 끝나면 그대로 이어 쓴다)
+        if (result.Error.IsSanctioned || result.Error.IsUpdateRequired || result.Error.IsRateLimited) return RefreshOutcome.NetworkError;
+
         await EndAsync(SessionEndReason.Expired).ConfigureAwait(false);
         return RefreshOutcome.Ended;
     }

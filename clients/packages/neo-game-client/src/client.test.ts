@@ -109,6 +109,101 @@ describe("NeoClient", () => {
     );
   });
 
+  it("maps 429 · 426 · sanction · idempotency problems to typed errors and events", async () => {
+    const replies: Record<
+      string,
+      { status: number; body?: unknown; headers?: Record<string, string> }
+    > = {
+      "/api/limited": {
+        status: 429,
+        headers: { "Retry-After": "7" },
+        body: { code: "rate_limited", detail: "slow down", retryAfterSeconds: 7 },
+      },
+      "/api/old": {
+        status: 426,
+        body: {
+          code: "client.update_required",
+          detail: "update",
+          minimumVersion: "2.0",
+          updateUrl: "https://store.test/app",
+        },
+      },
+      "/api/banned": {
+        status: 403,
+        body: {
+          code: "account.sanctioned",
+          detail: "banned",
+          sanctionReason: "cheating",
+          sanctionEndsAtUtc: "2026-12-31T00:00:00Z",
+        },
+      },
+      "/api/busy": {
+        status: 409,
+        headers: { "Retry-After": "1" },
+        body: { code: "idempotency.in_progress" },
+      },
+      "/api/reused": { status: 422, body: { code: "idempotency.key_reused" } },
+    };
+    const { neo } = client((r) => replies[path(r)] ?? { status: 404 });
+    const updates: string[] = [];
+    const sanctions: string[] = [];
+    neo.onUpdateRequired((e) => updates.push(e.details.updateUrl ?? ""));
+    const off = neo.onSanctioned((e) => sanctions.push(e.details.sanctionReason ?? ""));
+
+    const limited = (await neo.get("api/limited")).error;
+    expect(limited?.isRateLimited).toBe(true);
+    expect(limited?.details.retryAfterMs).toBe(7000);
+
+    const old = (await neo.get("api/old")).error;
+    expect(old?.isUpdateRequired).toBe(true);
+    expect(old?.details.minimumVersion).toBe("2.0");
+    expect(updates).toEqual(["https://store.test/app"]);
+
+    const banned = (await neo.get("api/banned")).error;
+    expect(banned?.isSanctioned).toBe(true);
+    expect(banned?.details.sanctionEndsAtUtc).toBe("2026-12-31T00:00:00Z");
+    expect(sanctions).toEqual(["cheating"]);
+    off();
+    await neo.get("api/banned");
+    expect(sanctions).toHaveLength(1);
+
+    expect((await neo.post("api/busy", {})).error?.isIdempotencyInProgress).toBe(true);
+    expect((await neo.post("api/reused", {})).error?.isIdempotencyKeyReused).toBe(true);
+  });
+
+  it("retries 429 after Retry-After only when enabled and within the limit", async () => {
+    let calls = 0;
+    const waits: number[] = [];
+    const handler = () =>
+      ++calls === 1
+        ? { status: 429, headers: { "Retry-After": "2" }, body: { code: "rate_limited" } }
+        : { status: 200, body: { ok: true } };
+
+    const off = client(handler);
+    expect((await off.neo.post("api/buy", {}, { idempotencyKey: "k" })).error?.isRateLimited).toBe(
+      true,
+    );
+    expect(off.requests).toHaveLength(1);
+
+    calls = 0;
+    const on = client(handler, { rateLimitRetries: 1, delay: async (ms) => void waits.push(ms) });
+    const ok = await on.neo.post<{ ok: boolean }>("api/buy", { n: 1 }, { idempotencyKey: "k" });
+    expect(ok.isSuccess && ok.value.ok).toBe(true);
+    expect(waits).toEqual([2000]);
+    expect(on.requests).toHaveLength(2);
+    expect(on.requests[1]?.headers["Idempotency-Key"]).toBe("k");
+    expect(on.requests[1]?.body).toBe(on.requests[0]?.body);
+
+    calls = 0;
+    const tooLong = client(handler, {
+      rateLimitRetries: 3,
+      maxRateLimitDelayMs: 1000,
+      delay: async () => {},
+    });
+    expect((await tooLong.neo.post("api/buy", {})).error?.isRateLimited).toBe(true);
+    expect(tooLong.requests).toHaveLength(1);
+  });
+
   it("sends If-Match and Idempotency-Key, reads ETag version, maps 412", async () => {
     const { neo, requests } = client((r) =>
       r.headers["If-Match"] === '"7"'
@@ -209,6 +304,28 @@ describe("NeoAuthSession", () => {
     expect(neo.auth.isSignedIn).toBe(false);
     expect(ended).toEqual(["expired"]);
     expect(store.load()).toBeNull();
+  });
+
+  it("keeps the session when refresh is refused for a sanction, and raises onSanctioned", async () => {
+    const { neo } = client((r) => {
+      if (path(r) === "/api/account/token") return { status: 200, body: token("a1", 0.5) };
+      if (path(r) === "/api/account/token/refresh")
+        return {
+          status: 403,
+          body: { code: "account.sanctioned", detail: "banned", sanctionReason: "spam" },
+        };
+      return { status: 200, body: {} };
+    });
+    const ended: string[] = [];
+    const sanctioned: string[] = [];
+    neo.auth.onSessionEnded((reason) => ended.push(reason));
+    neo.onSanctioned((e) => sanctioned.push(e.details.sanctionReason ?? ""));
+    await neo.auth.login("a@neo.test", "pw");
+
+    await neo.get("api/x");
+    expect(sanctioned).toEqual(["spam"]);
+    expect(neo.auth.isSignedIn).toBe(true);
+    expect(ended).toEqual([]);
   });
 
   it("restores a saved session and logs out with revoke", async () => {

@@ -55,6 +55,12 @@ public sealed class NeoClient : IDisposable
     /// <summary>서버 주소 ('/' 로 끝남).</summary>
     public Uri BaseUrl => _http.BaseAddress!;
 
+    /// <summary>서버가 이 클라이언트 버전을 더 받지 않는다 (426). 업데이트 안내 화면을 띄운다 — Dispatcher 스레드에서, 응답마다 한 번.</summary>
+    public event Action<ApiError>? UpdateRequired;
+
+    /// <summary>계정이 제재 중이다 (403 account.sanctioned — 로그인 · 갱신 · API 어디서든). Dispatcher 스레드에서.</summary>
+    public event Action<ApiError>? Sanctioned;
+
     /// <summary>요청 언어 (Accept-Language). 바꾸면 다음 요청부터 적용된다.</summary>
     public string? Language
     {
@@ -162,8 +168,19 @@ public sealed class NeoClient : IDisposable
             if (renewed is not null)
             {
                 response.Dispose();
-                return await SendOnceAsync(method, path, body, options, renewed, cancellationToken).ConfigureAwait(false);
+                token = renewed;
+                (response, error) = await SendOnceAsync(method, path, body, options, renewed, cancellationToken).ConfigureAwait(false);
             }
+        }
+
+        // 429: Retry-After 만큼 기다렸다 다시 (켰을 때만)
+        for (var attempt = 0; attempt < Options.RateLimitRetries && response is { StatusCode: (HttpStatusCode)429 }; attempt++)
+        {
+            var delay = RetryAfterOf(response) ?? TimeSpan.FromSeconds(1);
+            if (delay > Options.MaxRateLimitDelay) break;
+            response.Dispose();
+            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            (response, error) = await SendOnceAsync(method, path, body, options, token, cancellationToken).ConfigureAwait(false);
         }
 
         return (response, error);
@@ -236,7 +253,32 @@ public sealed class NeoClient : IDisposable
             _ => "http_" + status,
         };
         var message = problem?.Detail ?? problem?.Title ?? ClientText.Failure(Language, status);
-        return new ApiError(code, message, status, problem?.Errors, problem?.TraceId);
+        var error = new ApiError(code, message, status, problem?.Errors, problem?.TraceId)
+        {
+            RetryAfter = RetryAfterOf(response) ?? (problem?.RetryAfterSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null),
+            MinimumVersion = problem?.MinimumVersion,
+            UpdateUrl = problem?.UpdateUrl,
+            SanctionReason = problem?.SanctionReason,
+            SanctionEndsAtUtc = problem?.SanctionEndsAtUtc,
+        };
+
+        if (error.IsUpdateRequired) Dispatcher.Post(() => UpdateRequired?.Invoke(error));
+        if (error.IsSanctioned) Dispatcher.Post(() => Sanctioned?.Invoke(error));
+        return error;
+    }
+
+    /// <summary>Retry-After 헤더 (초 또는 HTTP 날짜).</summary>
+    private TimeSpan? RetryAfterOf(HttpResponseMessage response)
+    {
+        var header = response.Headers.RetryAfter;
+        if (header?.Delta is { } delta) return delta < TimeSpan.Zero ? TimeSpan.Zero : delta;
+        if (header?.Date is { } date)
+        {
+            var wait = date.UtcDateTime - Options.UtcNow();
+            return wait < TimeSpan.Zero ? TimeSpan.Zero : wait;
+        }
+
+        return null;
     }
 
     private static string? ETagOf(HttpResponseMessage response) => response.Headers.ETag?.ToString();

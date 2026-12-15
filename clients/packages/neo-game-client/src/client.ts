@@ -1,6 +1,7 @@
 import { NeoAuthSession } from "./auth";
 import {
   ApiError,
+  type ApiErrorDetails,
   ApiException,
   type ApiFailure,
   ApiResult,
@@ -17,6 +18,7 @@ import {
 } from "./stores";
 import { clientText } from "./text";
 import {
+  abortError,
   defaultTransport,
   isAbortError,
   type NeoTransport,
@@ -49,6 +51,15 @@ export interface NeoClientOptions {
   randomBytes?: RandomBytes;
   /** 현재 시각 밀리초 (토큰 만료 판단 — 테스트에서 바꾼다). */
   now?: () => number;
+  /**
+   * 429(요청 과다)를 받으면 Retry-After 만큼 기다렸다 다시 보내는 횟수 (기본 0 — 다시 보내지 않고 error.isRateLimited 로 돌려준다).
+   * 기다릴 시간이 maxRateLimitDelayMs 보다 길면 다시 보내지 않는다. 본문까지 같은 요청을 다시 보내므로 idempotencyKey 를 붙인 호출이 안전하다.
+   */
+  rateLimitRetries?: number;
+  /** 429 재시도 때 기다릴 최대 시간 (기본 10000ms). */
+  maxRateLimitDelayMs?: number;
+  /** 기다리기 (테스트에서 바꾼다). 기본 setTimeout. */
+  delay?: (ms: number) => Promise<void>;
 }
 
 /** 요청별 옵션. */
@@ -90,6 +101,8 @@ export class NeoClient {
   language: string | undefined;
   readonly now: () => number;
   readonly randomBytes: RandomBytes;
+  private readonly updateRequiredHandlers = new Set<(error: ApiError) => void>();
+  private readonly sanctionedHandlers = new Set<(error: ApiError) => void>();
 
   constructor(options: NeoClientOptions) {
     if (!options?.baseUrl || !/^https?:\/\//i.test(options.baseUrl)) {
@@ -108,6 +121,18 @@ export class NeoClient {
       options.tokenStore ?? new MemoryTokenStore(),
       options.deviceCredentialStore ?? new MemoryDeviceCredentialStore(),
     );
+  }
+
+  /** 서버가 이 클라이언트 버전을 더 받지 않는다 (426) — 업데이트 안내. 응답마다 불린다. 해제 함수를 돌려준다. */
+  onUpdateRequired(handler: (error: ApiError) => void): () => void {
+    this.updateRequiredHandlers.add(handler);
+    return () => this.updateRequiredHandlers.delete(handler);
+  }
+
+  /** 계정이 제재 중이다 (403 account.sanctioned — 로그인 · 갱신 · API 어디서든). 해제 함수를 돌려준다. */
+  onSanctioned(handler: (error: ApiError) => void): () => void {
+    this.sanctionedHandlers.add(handler);
+    return () => this.sanctionedHandlers.delete(handler);
   }
 
   /** 32자 hex 키 (Idempotency-Key). */
@@ -155,7 +180,8 @@ export class NeoClient {
     );
     if ("error" in response) return response.error;
     const { status, header, body: text } = response;
-    if (status < 200 || status >= 300) return ApiResult.failure(this.readError(status, text));
+    if (status < 200 || status >= 300)
+      return ApiResult.failure(this.readError(status, text, header("Retry-After")));
 
     const etag = header("ETag") ?? undefined;
     if (!text) return ApiResult.success(undefined as T, status, etag);
@@ -232,11 +258,25 @@ export class NeoClient {
     body: string | undefined,
     options: RequestOptions | undefined,
   ) {
-    const token = options?.anonymous ? null : await this.auth.getAccessToken();
+    let token = options?.anonymous ? null : await this.auth.getAccessToken();
     let response = await this.sendOnce(method, path, body, options, token);
     if (!("error" in response) && response.status === 401 && token) {
       const renewed = await this.auth.renewAfterUnauthorized(token);
-      if (renewed) response = await this.sendOnce(method, path, body, options, renewed);
+      if (renewed) {
+        token = renewed;
+        response = await this.sendOnce(method, path, body, options, renewed);
+      }
+    }
+
+    // 429: Retry-After 만큼 기다렸다 다시 (켰을 때만)
+    const retries = this.options.rateLimitRetries ?? 0;
+    for (let attempt = 0; attempt < retries; attempt++) {
+      if ("error" in response || response.status !== 429) break;
+      const wait = retryAfterMs(response.header("Retry-After"), this.now()) ?? 1000;
+      if (wait > (this.options.maxRateLimitDelayMs ?? 10_000)) break;
+      await (this.options.delay ?? sleep)(wait);
+      if (options?.signal?.aborted) throw abortError();
+      response = await this.sendOnce(method, path, body, options, token);
     }
     return response;
   }
@@ -298,7 +338,7 @@ export class NeoClient {
     }
   }
 
-  private readError(status: number, text: string): ApiError {
+  private readError(status: number, text: string, retryAfter?: string | null): ApiError {
     let problem: ProblemDetails | undefined;
     if (text.trimStart().startsWith("{")) {
       try {
@@ -320,6 +360,42 @@ export class NeoClient {
       )[status] ??
       `http_${status}`;
     const message = problem?.detail || problem?.title || clientText.failure(this.language, status);
-    return new ApiError(code, message, status, problem?.errors ?? {}, problem?.traceId);
+    const wait =
+      retryAfterMs(retryAfter ?? null, this.now()) ??
+      (typeof problem?.retryAfterSeconds === "number"
+        ? problem.retryAfterSeconds * 1000
+        : undefined);
+    const details: ApiErrorDetails = {
+      ...(wait !== undefined && { retryAfterMs: wait }),
+      ...(problem?.minimumVersion && { minimumVersion: problem.minimumVersion }),
+      ...(problem?.updateUrl && { updateUrl: problem.updateUrl }),
+      ...(problem?.sanctionReason && { sanctionReason: problem.sanctionReason }),
+      ...(problem?.sanctionEndsAtUtc && { sanctionEndsAtUtc: problem.sanctionEndsAtUtc }),
+    };
+    const error = new ApiError(
+      code,
+      message,
+      status,
+      problem?.errors ?? {},
+      problem?.traceId,
+      details,
+    );
+    if (error.isUpdateRequired)
+      for (const handler of [...this.updateRequiredHandlers]) handler(error);
+    if (error.isSanctioned) for (const handler of [...this.sanctionedHandlers]) handler(error);
+    return error;
   }
+}
+
+/** Retry-After (초 또는 HTTP 날짜) → ms. 없거나 읽지 못하면 undefined. */
+export function retryAfterMs(value: string | null, nowMs: number): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const date = Date.parse(trimmed);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - nowMs);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

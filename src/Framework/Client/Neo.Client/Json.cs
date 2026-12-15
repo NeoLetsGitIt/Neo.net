@@ -51,6 +51,17 @@ internal sealed class ProblemBody
     public Dictionary<string, string[]>? Errors { get; set; }
 
     public string? TraceId { get; set; }
+
+    // 확장 멤버 (서버 Neo.Web · Neo.Identity)
+    public int? RetryAfterSeconds { get; set; }
+
+    public string? MinimumVersion { get; set; }
+
+    public string? UpdateUrl { get; set; }
+
+    public string? SanctionReason { get; set; }
+
+    public DateTime? SanctionEndsAtUtc { get; set; }
 }
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]

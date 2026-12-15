@@ -19,6 +19,21 @@ public sealed class ApiError
         TraceId = traceId;
     }
 
+    /// <summary>429 의 다시 시도할 때까지 기다릴 시간 (Retry-After). 409 idempotency.in_progress 에도 온다.</summary>
+    public TimeSpan? RetryAfter { get; internal set; }
+
+    /// <summary>426 의 최소 버전 (서버 Neo:Web:ClientVersion:Minimum).</summary>
+    public string? MinimumVersion { get; internal set; }
+
+    /// <summary>426 의 업데이트 주소 (스토어 링크). 없으면 null.</summary>
+    public string? UpdateUrl { get; internal set; }
+
+    /// <summary>403 account.sanctioned 의 제재 사유.</summary>
+    public string? SanctionReason { get; internal set; }
+
+    /// <summary>403 account.sanctioned 의 제재 종료 시각 (UTC). 영구 정지면 null.</summary>
+    public DateTime? SanctionEndsAtUtc { get; internal set; }
+
     /// <summary>오류 코드 (예: "validation", "account.invalid_credentials", "version_mismatch", "network_error").</summary>
     public string Code { get; }
 
@@ -40,6 +55,21 @@ public sealed class ApiError
 
     /// <summary>다른 사람이 먼저 바꿨다 (412 — If-Match 행 버전 불일치). 다시 읽고 시도한다.</summary>
     public bool IsVersionMismatch => Status == 412;
+
+    /// <summary>요청이 너무 많다 (429). <see cref="RetryAfter"/> 뒤에 다시 시도한다 (NeoClientOptions.RateLimitRetries 로 자동 재시도).</summary>
+    public bool IsRateLimited => Status == 429;
+
+    /// <summary>클라이언트를 업데이트해야 한다 (426). <see cref="UpdateUrl"/> 로 안내한다 — NeoClient.UpdateRequired 이벤트도 온다.</summary>
+    public bool IsUpdateRequired => Status == 426;
+
+    /// <summary>계정이 제재 중이다 (403 account.sanctioned). <see cref="SanctionReason"/> · <see cref="SanctionEndsAtUtc"/> — NeoClient.Sanctioned 이벤트도 온다.</summary>
+    public bool IsSanctioned => Code == ApiErrorCodes.Sanctioned;
+
+    /// <summary>같은 Idempotency-Key 의 요청을 서버가 아직 처리하고 있다 (409). 잠시 뒤 같은 키로 다시 보낸다.</summary>
+    public bool IsIdempotencyInProgress => Code == ApiErrorCodes.IdempotencyInProgress;
+
+    /// <summary>Idempotency-Key 를 내용이 다른 요청에 다시 썼다 (422). 새 키로 보낸다.</summary>
+    public bool IsIdempotencyKeyReused => Code == ApiErrorCodes.IdempotencyKeyReused;
 
     /// <summary>필드의 첫 오류 문구 (대소문자 무시). 없으면 null.</summary>
     public string? Field(string name)
@@ -82,6 +112,27 @@ public static class ApiErrorCodes
 
     /// <summary>ID 토큰 검증 실패 (서명 · aud · 만료 · nonce).</summary>
     public const string ExternalTokenInvalid = "account.external_token_invalid";
+
+    /// <summary>요청이 너무 많다 (429).</summary>
+    public const string RateLimited = "rate_limited";
+
+    /// <summary>최소 버전보다 낮은 클라이언트 (426).</summary>
+    public const string UpdateRequired = "client.update_required";
+
+    /// <summary>서버가 클라이언트 버전 헤더를 요구한다 (426 — NeoClientOptions.ClientVersion 을 지정한다).</summary>
+    public const string ClientVersionRequired = "client.version_required";
+
+    /// <summary>계정 제재 중 (403).</summary>
+    public const string Sanctioned = "account.sanctioned";
+
+    /// <summary>같은 Idempotency-Key 의 요청을 아직 처리하는 중 (409).</summary>
+    public const string IdempotencyInProgress = "idempotency.in_progress";
+
+    /// <summary>Idempotency-Key 를 다른 요청에 다시 썼다 (422).</summary>
+    public const string IdempotencyKeyReused = "idempotency.key_reused";
+
+    /// <summary>Idempotency-Key 가 필요한 API 에 키가 없다 (400).</summary>
+    public const string IdempotencyKeyRequired = "idempotency.key_required";
 }
 
 /// <summary>본문 없는 호출 결과. 예외를 던지지 않고 성공/실패를 돌려준다 (취소만 OperationCanceledException).</summary>

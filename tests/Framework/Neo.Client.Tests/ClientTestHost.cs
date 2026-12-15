@@ -27,9 +27,13 @@ public class ClientHostFactory : WebApplicationFactory<Program>
 
     protected virtual string DuplicateConnections => "Allow";
 
+    /// <summary>회원 제재를 켠다 (Neo:Identity:Sanctions:Enabled).</summary>
+    protected virtual bool Sanctions => false;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("Neo:Database:DatabaseName", "neo-client-" + Guid.NewGuid().ToString("N"));
+        if (Sanctions) builder.UseSetting("Neo:Identity:Sanctions:Enabled", "true");
         builder.UseSetting("Neo:Realtime:DuplicateConnections", DuplicateConnections);
         builder.UseSetting("Neo:Identity:Guest:Enabled", "true");
         builder.UseSetting("Neo:Identity:External:Apple:ClientIds:0", Neo.Identity.TestHost.FakeIdTokenIssuer.AppleAudience);
@@ -75,6 +79,12 @@ public class ClientHostFactory : WebApplicationFactory<Program>
                 return await Server.CreateWebSocketClient().ConnectAsync(uri.Uri, ct);
             },
         });
+}
+
+/// <summary>회원 제재를 켠 호스트.</summary>
+public sealed class SanctionHostFactory : ClientHostFactory
+{
+    protected override bool Sanctions => true;
 }
 
 /// <summary>이전 연결을 끊는 정책 (게임의 "다른 기기에서 로그인").</summary>

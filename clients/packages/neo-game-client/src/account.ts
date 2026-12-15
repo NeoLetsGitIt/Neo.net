@@ -45,3 +45,34 @@ export interface RegisterRequest {
   password: string;
   displayName?: string | null;
 }
+
+/** 회원 제재 (C# Neo.Identity.Contracts.SanctionDto). endsAtUtc 가 없으면 영구. */
+export interface SanctionDto {
+  id: string;
+  userId: string;
+  reason: string;
+  note?: string | null;
+  startsAtUtc: string;
+  endsAtUtc?: string | null;
+  createdBy?: string | null;
+  liftedAtUtc?: string | null;
+  liftedBy?: string | null;
+  liftReason?: string | null;
+  isActive: boolean;
+}
+
+/** 제재 적용 요청 (관리자). durationMinutes · endsAtUtc 가 모두 없으면 영구 정지. */
+export interface ApplySanctionRequest {
+  reason: string;
+  note?: string | null;
+  durationMinutes?: number | null;
+  endsAtUtc?: string | null;
+}
+
+/** 관리자용 제재 API 경로 (서버 MapNeoSanctionEndpoints — Admin 역할 필요). */
+export const SanctionRoutes = {
+  /** GET 기록 · POST 적용. */
+  forUser: (userId: string) => `api/admin/users/${encodeURIComponent(userId)}/sanctions`,
+  /** POST 해제 ({ reason? }). */
+  lift: (sanctionId: string) => `api/admin/sanctions/${encodeURIComponent(sanctionId)}/lift`,
+} as const;
