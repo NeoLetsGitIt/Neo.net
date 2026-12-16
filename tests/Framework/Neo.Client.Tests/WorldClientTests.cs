@@ -166,6 +166,60 @@ public sealed class WorldClientTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Single_threaded_mode_waits_through_the_given_delay_and_still_reconnects()
+    {
+        // Unity WebGL 설정 (NeoWorldUnity.Options): Task.Run · 비동기 이어짐 없이, 기다림은 주어진 Delay 로 (WebGL 에는 타이머가 없다)
+        await _host.StartZoneAsync("zone-a", [1], grace: TimeSpan.FromSeconds(5));
+        await _host.StartGatewayAsync();
+        var delays = new List<TimeSpan>();
+        var transports = new List<IWorldTransport>();
+        var (_, world) = await _host.SignInAsync("mina", o =>
+        {
+            o.SingleThreaded = true;
+            o.Delay = (delay, token) =>
+            {
+                lock (delays)
+                {
+                    delays.Add(delay);
+                }
+
+                return Task.Delay(delay, token);
+            };
+            o.TransportFactory = _ =>
+            {
+                var t = new WebSocketWorldTransport();
+                lock (transports)
+                {
+                    transports.Add(t);
+                }
+
+                return t;
+            };
+        });
+        var character = (await world.CreateCharacterAsync("Mina")).Value;
+        await using var mina = (await world.EnterAsync(character.Id)).Value;
+        await _host.WaitUntilAsync(() => mina.Zone is not null && mina.RoundTripMilliseconds >= 0);
+        lock (delays)
+        {
+            Assert.Contains(TimeSpan.FromSeconds(10), delays); // 연결 시간 초과도 Delay 로 (CancelAfter 대신)
+            Assert.Contains(TimeSpan.FromMilliseconds(100), delays); // Ping 간격
+        }
+
+        var entity = mina.EntityId;
+        lock (transports)
+        {
+            transports[^1].Dispose();
+        }
+
+        await _host.WaitUntilAsync(() => mina.Reconnects == 1 && mina.State == WorldConnectionState.Entered);
+        Assert.Equal(entity, mina.EntityId);
+        _host.Read(() => mina.Move(64.2f, 64));
+        await _host.WaitUntilAsync(() => _host.Read(() => mina.Movement.Pending == 0));
+        await mina.DisposeAsync();
+        Assert.Equal(WorldConnectionState.Closed, mina.State);
+    }
+
+    [Fact]
     public async Task Duplicate_login_kicks_the_first_connection_without_reconnecting()
     {
         await _host.StartZoneAsync("zone-a", [1]);

@@ -992,7 +992,12 @@ c.ZoneChanged += …; c.Reconnecting += …; c.Kicked += …; c.Disconnected += 
 
 - 존 이동(`Transfer`)은 SDK 가 새 서버로 다시 연결하고 `ZoneChanged` 만 올린다. 끊기면 재접속 유예(`ReconnectWindow` 25초 — 서버 유예 20초보다 조금 길게) 안에서 게이트웨이에 새 티켓을 받아 같은 엔터티로 돌아간다. kick · 제재 · 버전 거절 같은 끝 사유는 다시 붙지 않는다.
 - 상태(엔터티 · 이동 확인 · 이벤트)는 `Dispatcher` 로 메인 스레드에서, 연결 제어(입장 · 이동 · 끊김)와 ping(`RoundTripMilliseconds`, 2초)은 I/O 스레드에서. 보내기는 대기열 하나를 작업 하나가 비운다(작은 메시지를 묶어 보냄).
-- 전송은 `IWorldTransport`(TCP · `ClientWebSocket`) — `TransportFactory` 로 바꾼다. **Unity WebGL 용 jslib 브리지는 아직 없다** (WebGL 에는 `ClientWebSocket` 이 없다 — 실시간 `NeoRealtime.jslib` 처럼 브라우저 WebSocket 을 감싼 `IWorldTransport` 가 다음 할 일).
+- 전송은 `IWorldTransport`(TCP · `ClientWebSocket`) — `TransportFactory` 로 바꾼다.
+- **Unity** (UPM 패키지 `Runtime/World`, `pack-unity.ps1` 이 `Neo.Client.World` · `Neo.World.Protocol` DLL 도 모은다): `new NeoWorld(neo, NeoWorldUnity.Options())`.
+  - WebGL 빌드는 `NeoWebGLWorldTransport` — 브라우저 WebSocket 을 `NeoWorldSocket.jslib` 로 부른다 (실시간 브리지와 같은 `DllImport("__Internal")` · 콜백 방식, JS 묶음은 필요 없다). 존 서버의 WebSocket 주소(`Neo:World:Entry:PublicWebSocketUrl`)가 있어야 하고, 게이트웨이 API 는 게임 도메인 CORS 를 허용해야 한다. 그 밖의 플랫폼은 TCP(또는 `preferWebSocket`).
+  - WebGL 에는 스레드 풀 · 타이머가 없다: `Task.Run` · `Task.Delay` · `CancelAfter` 가 끝나지 않고, 메인 스레드 컨텍스트에서 끝낸 Task 의 `ConfigureAwait(false)` 이어짐도 스레드 풀로 가 멈춘다 (Unity 6 WebGL 에서 확인). 그래서 WebGL 설정은 `WorldConnectionOptions.SingleThreaded`(연결 작업을 같은 스레드에서 이어 감) 와 `Delay`(프레임으로 재는 `NeoWorldUnity.FrameDelay` — Ping · 재접속 간격 · 연결 시간 초과)를 켜고, 브리지 · 타이머는 SynchronizationContext 를 비우고 Task 를 끝낸다(`NeoWorldUnity.CompleteInline`).
+  - link.xml 에 `Neo.Client.World` · `Neo.World.Protocol` 을 더했다 (리플렉션은 없지만 SDK 어셈블리 보존 원칙대로).
+  - 확인: Unity 6 (6000.0.64f1) WebGL(IL2CPP, 헤드리스 Chrome)에서 샘플 서버(Neo Wander, 존 서버 두 대)로 27항목 — 게스트 · 캐릭터 · 입장 · NPC · 걷기 · 서버 확인 · Ping · 두 번째 플레이어와 서로 보기 · 보간 · 퇴장 · 서버 간 존 이동(새 WebSocket) · 메인 스레드 이벤트 · 다른 곳 재입장 kick · kick 은 재접속 안 함. 6번 모두 27/27 (저장소 밖 시험 프로젝트).
 - 확인: `Neo.Client.Tests`(`WorldClientTests` — 게이트웨이 + 실제 존 서버로 TCP · WebSocket 입장 · 서로 보기, 서버 간 자동 존 이동, 끊긴 뒤 유예 안 같은 엔터티로 재접속, 중복 로그인 kick 은 재접속 안 함, 골드 줍기),
   샘플 `samples/World`(Godot 4.7.2 .NET 헤드리스 시나리오 30/30)와 `tools/Neo.World.Bots`(봇 1,000).
 

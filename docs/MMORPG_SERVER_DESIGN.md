@@ -294,12 +294,20 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 - 부하에서 찾아 고친 M4 문제: 주기 저장이 위치를 한 명씩 기다리고, 유예 만료를 한 명씩 처리(퇴장 저장 대기)해 갱신 루프가 몇 분 멈춤 → 디렉터리 · 세션 임대 만료 → 새 입장 `no_server` · 남은 세션 kick. 위치는 한꺼번에 묻고 유예 만료는 뒤에서 함께 처리한다 (ARCHITECTURE §5.7)
 - 설계와 다르게 / 더 정한 것:
   - 진입점은 `neo.World` 속성이 아니라 `new NeoWorld(neo)` (Neo.Client 가 월드 패키지를 몰라도 되게). TS 도 `new NeoWorld(neo)`
-  - **Unity WebGL 용 jslib 월드 전송은 아직** — `IWorldTransport` · `TransportFactory` 자리만. Unity · Godot 전용 어댑터는 따로 만들지 않았다 (기존 Dispatcher · 토큰 저장소로 충분 — Godot 샘플이 그대로 씀)
+  - **Unity WebGL 용 jslib 월드 전송은 아직** — `IWorldTransport` · `TransportFactory` 자리만 → M5 마무리에서 더했다 (아래). Unity · Godot 전용 어댑터는 따로 만들지 않았다 (기존 Dispatcher · 토큰 저장소로 충분 — Godot 샘플이 그대로 씀)
   - 이동 보정은 받은 확인 위치로 바로 옮기고(snap) 기다리던 입력을 버린다 (다시 적용하지 않음) — `MoveInput` 이 방향이 아니라 절대 위치라 다시 적용할 것이 없다
   - 채팅은 서버에 아직 없어 SDK 에도 넣지 않았다 (기존 `NeoRealtimeConnection` 허브로)
   - `AddNeoWorld` 가 TCP 포트와 함께 `urls` 의 http 주소도 Listen (Kestrel 이 코드 Listen 이 있으면 `urls` 를 무시하던 것)
   - 파일 SQLite 는 1,000명이 한꺼번에 나간 직후 다시 들어오는 것을 감당하지 못한다 (퇴장 저장 · 가입이 한 파일 쓰기에 몰림) — 샘플은 WAL 로 열고, 대량 접속은 서버 DB 로 (샘플 README)
   - 1,000명 서버 두 대 측정은 같은 프로세스의 두 존 서버(메모리 백플레인)로 했다 — 프로세스 · 기계를 나눈 Redis 측정은 아직
+
+**M5 마무리 — Unity WebGL 월드 전송** (2026-12-17)
+
+- `NeoWorldSocket.jslib` + `NeoWebGLWorldTransport`(브라우저 WebSocket 을 `IWorldTransport` 로), `NeoWorldUnity.Options()` 가 플랫폼에 맞게 고른다. Unity 6 WebGL 빌드 · 헤드리스 Chrome 으로 샘플 서버(존 서버 두 대)에 27항목, 6번 모두 통과 (ARCHITECTURE §6.5)
+- WebGL 에서 SDK 가 멈추던 것: 스레드 풀 · 타이머가 없어 `Task.Run` · `Task.Delay` · `CancelAfter` · 비동기 이어짐이 실행되지 않았다 → `WorldConnectionOptions.SingleThreaded` · `Delay` 를 더했다 (데스크톱 · 모바일 동작은 그대로)
+- 찾아 고친 서버 문제: WebSocket 세션을 닫을 때(존 이동 · kick · 서버 종료) 받기를 취소했는데, .NET WebSocket 은 받기가 취소되면 연결을 끊어(Abort) 함께 보내던 마지막 메시지(`Transfer` · `Kicked` · `Disconnect`)가 가끔 클라이언트에 닿지 못했다. 클라이언트는 그냥 끊긴 줄 알고 게이트웨이로 다시 들어가 — 존 이동이 늦거나, kick 된 쪽이 다시 들어가 새 연결을 밀어냈다
+  - 이제 닫기는 남은 메시지 · 닫기 프레임을 보내고 상대의 닫기 응답을 2초까지 기다린다 (`WebSocket_close_delivers_the_last_messages_and_a_close_frame` — 고치기 전 코드는 3번 모두 실패)
+  - 월드 채팅 PR 에서 적은 Godot 서버 두 대 시나리오의 간헐 실패(WebSocket 존 이동 · 다른 기기 재입장)가 이것이다: 고친 서버로 Godot 시나리오 WebSocket 4번 · TCP 2번 모두 30/30
 
 ## 11. 결정할 것
 

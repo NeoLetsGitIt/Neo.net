@@ -5,6 +5,8 @@
 <linker>
   <assembly fullname="Neo.Client" preserve="all" ignoreIfMissing="1" />
   <assembly fullname="Neo.Client.Realtime" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Neo.Client.World" preserve="all" ignoreIfMissing="1" />
+  <assembly fullname="Neo.World.Protocol" preserve="all" ignoreIfMissing="1" />
   <assembly fullname="Neo.Identity.Contracts" preserve="all" ignoreIfMissing="1" />
   <assembly fullname="Neo.Economy.Contracts" preserve="all" ignoreIfMissing="1" />
   <assembly fullname="Microsoft.AspNetCore.SignalR.Client" preserve="all" ignoreIfMissing="1" />
