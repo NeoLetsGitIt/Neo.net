@@ -1,0 +1,308 @@
+using System.Buffers;
+using Neo.World.Protocol;
+
+namespace Neo.Framework.Tests;
+
+/// <summary>
+/// 월드 패킷 프로토콜 (docs/MMORPG_SERVER_DESIGN.md §5): 프레임 · 읽기/쓰기 · 생성된 메시지 · 할당 0 · C# ↔ TS 골든 바이트.
+/// 골든 파일(model/world/golden/*.bin)은 TS 테스트(@neo/world-protocol)도 같은 값으로 확인한다.
+/// 스키마를 바꿔 바이트가 달라지면: NEO_UPDATE_GOLDEN=1 dotnet test --filter WorldProtocolTests → 두 테스트를 다시 돌린다.
+/// </summary>
+public sealed class WorldProtocolTests
+{
+    [Fact]
+    public void Frame_header_is_little_endian_length_then_message_id()
+    {
+        var buffer = new byte[64];
+        var written = WorldFrame.Write(buffer.AsSpan(), new MoveInput { Seq = 0x0102, X = 0x0304, Z = 0x0506, Yaw = 7, Flags = 8 });
+
+        Assert.Equal(4 + 8, written);
+        Assert.Equal(new byte[] { 10, 0, 0x01, 0x01, 0x02, 0x01, 0x04, 0x03, 0x06, 0x05, 7, 8 }, buffer[..written]);
+    }
+
+    [Fact]
+    public void Messages_round_trip_through_frames()
+    {
+        var snapshot = Samples.EntitySnapshot();
+        var frame = Encode(snapshot);
+
+        var span = (ReadOnlySpan<byte>)frame;
+        Assert.True(WorldFrame.TryRead(ref span, WorldFrame.MaxLength, out var id, out var body, out var error));
+        Assert.Equal(WorldFrameError.None, error);
+        Assert.Equal(EntitySnapshot.TypeId, id);
+        Assert.True(span.IsEmpty);
+
+        var decoded = new EntitySnapshot();
+        var reader = new WorldReader(body);
+        decoded.Read(ref reader);
+        reader.EnsureEnd();
+        Assert.Equal(snapshot.Tick, decoded.Tick);
+        Assert.Equal(snapshot.Entities, decoded.Entities);
+    }
+
+    [Theory]
+    [InlineData(0u, new byte[] { 0x00 })]
+    [InlineData(127u, new byte[] { 0x7F })]
+    [InlineData(128u, new byte[] { 0x80, 0x01 })]
+    [InlineData(16384u, new byte[] { 0x80, 0x80, 0x01 })]
+    [InlineData(uint.MaxValue, new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0x0F })]
+    public void Varint_is_unsigned_leb128(uint value, byte[] expected)
+    {
+        var buffer = new byte[5];
+        var writer = new WorldWriter(buffer);
+        writer.WriteVarUInt(value);
+        Assert.Equal(expected, writer.Written.ToArray());
+        Assert.Equal(expected.Length, WorldEncoding.VarUIntSize(value));
+
+        var reader = new WorldReader(expected);
+        Assert.Equal(value, reader.ReadVarUInt());
+    }
+
+    [Fact]
+    public void Reader_rejects_truncated_and_invalid_bodies()
+    {
+        Assert.Throws<WorldProtocolException>(() => new WorldReader([1, 2]).ReadU32());
+        Assert.Throws<WorldProtocolException>(() => new WorldReader([0xFF, 0xFF, 0xFF, 0xFF, 0x1F]).ReadVarUInt()); // 32비트 초과
+        Assert.Throws<WorldProtocolException>(() => new WorldReader([2]).ReadBool());
+        Assert.Throws<WorldProtocolException>(() => new WorldReader([3, 0xC3, 0x28, 0x41]).ReadString()); // 잘못된 UTF-8
+        Assert.Throws<WorldProtocolException>(() => new WorldReader([0xE8, 0x07]).ReadCount()); // 1000개라는데 본문이 없다
+
+        // 목록 개수로 큰 메모리를 잡게 하지 못한다
+        var snapshot = new EntitySnapshot();
+        Assert.Throws<WorldProtocolException>(() =>
+        {
+            var reader = new WorldReader([0, 0, 0, 0, 0xFF, 0xFF, 0x03]);
+            snapshot.Read(ref reader);
+        });
+    }
+
+    [Fact]
+    public void Frames_split_across_segments_and_coalesced_in_one_read_are_parsed()
+    {
+        var a = Encode(new Ping { ClientTime = 1 });
+        var b = Encode(Samples.Chat());
+        var c = Encode(new MoveInput { Seq = 3 });
+        var all = a.Concat(b).Concat(c).ToArray();
+
+        // 한 번에 붙어서 온 경우
+        var coalesced = new ReadOnlySequence<byte>(all);
+        Assert.Equal([Ping.TypeId, Chat.TypeId, MoveInput.TypeId], ReadIds(ref coalesced));
+        Assert.True(coalesced.IsEmpty);
+
+        // 바이트 하나씩 조각난 경우 (세그먼트마다 1바이트)
+        var split = Segments(all.Select(x => new[] { x }).ToArray());
+        Assert.Equal([Ping.TypeId, Chat.TypeId, MoveInput.TypeId], ReadIds(ref split));
+
+        // 프레임 중간까지만 온 경우: 아직 꺼내지 않는다
+        var partial = new ReadOnlySequence<byte>(all, 0, a.Length + 3);
+        Assert.Equal([Ping.TypeId], ReadIds(ref partial));
+        Assert.Equal(3, partial.Length);
+    }
+
+    [Fact]
+    public void Oversize_or_malformed_header_is_reported_before_the_body_arrives()
+    {
+        var tooLarge = new ReadOnlySequence<byte>(new byte[] { 0x00, 0x10, 0x01, 0x00 }); // 길이 4096, 본문은 아직 없음
+        Assert.False(WorldFrame.TryRead(ref tooLarge, 1024, out _, out _, out var error));
+        Assert.Equal(WorldFrameError.TooLarge, error);
+
+        var malformed = new ReadOnlySequence<byte>(new byte[] { 0x01, 0x00, 0x01, 0x00 });
+        Assert.False(WorldFrame.TryRead(ref malformed, 1024, out _, out _, out error));
+        Assert.Equal(WorldFrameError.Malformed, error);
+    }
+
+    [Fact]
+    public void Writing_a_body_larger_than_the_frame_limit_fails()
+    {
+        var chat = new Chat { Text = new string('a', WorldFrame.MaxBodySize) };
+        Assert.Throws<WorldProtocolException>(() => WorldFrame.Write(new byte[70_000].AsSpan(), chat));
+    }
+
+    [Fact]
+    public void Encode_and_decode_do_not_allocate_when_messages_are_reused()
+    {
+        var buffer = new byte[WorldFrame.MaxLength + 2];
+        var move = new MoveInput { Seq = 1, X = 100, Z = 200, Yaw = 3, Flags = 1 };
+        var snapshot = Samples.EntitySnapshot(count: 50);
+        var moveIn = new MoveInput();
+        var snapshotIn = new EntitySnapshot();
+        var segmented = Segments(Encode(snapshot).Chunk(97).ToArray());
+
+        void Run()
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                move.Seq = (ushort)i;
+                var n = WorldFrame.Write(buffer.AsSpan(), move);
+                var reader = new WorldReader(buffer.AsSpan(WorldFrame.HeaderSize, n - WorldFrame.HeaderSize));
+                moveIn.Read(ref reader);
+
+                n = WorldFrame.Write(buffer.AsSpan(), snapshot);
+                reader = new WorldReader(buffer.AsSpan(WorldFrame.HeaderSize, n - WorldFrame.HeaderSize));
+                snapshotIn.Read(ref reader);
+
+                var sequence = segmented;
+                WorldFrame.TryRead(ref sequence, WorldFrame.MaxLength, out _, out var body, out _);
+                body.CopyTo(buffer);
+            }
+        }
+
+        Run(); // 준비 (JIT · 목록 용량)
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Run();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(snapshot.Entities, snapshotIn.Entities);
+    }
+
+    [Fact]
+    public void Generated_ids_and_schema_hash_are_exposed()
+    {
+        Assert.Equal(0x0101, WorldMessageIds.MoveInput);
+        Assert.Equal(MoveInput.TypeId, new MoveInput().MessageId);
+        Assert.NotEqual(0u, WorldProtocolInfo.SchemaHash);
+    }
+
+    [Fact]
+    public void Q16_maps_the_range_onto_sixteen_bits()
+    {
+        Assert.Equal(0, Q16.Encode(-5, 0, 1000));
+        Assert.Equal(ushort.MaxValue, Q16.Encode(2000, 0, 1000));
+        Assert.Equal(32768, Q16.Encode(500, 0, 1000));
+        Assert.InRange(Q16.Decode(Q16.Encode(123.4f, 0, 1000), 0, 1000), 123.38f, 123.42f);
+    }
+
+    /// <summary>C# 와 TS 가 같은 값에서 같은 바이트를 만든다 (TS: clients/packages/neo-world-protocol/src/golden.test.ts).</summary>
+    [Fact]
+    public void Encoding_matches_golden_bytes_shared_with_typescript()
+    {
+        var dir = Path.Combine(RepoRoot(), "model", "world", "golden");
+        var update = Environment.GetEnvironmentVariable("NEO_UPDATE_GOLDEN") == "1";
+        foreach (var (name, message, fresh) in Samples.All())
+        {
+            var bytes = Encode(message);
+            var path = Path.Combine(dir, name + ".bin");
+            if (update)
+            {
+                Directory.CreateDirectory(dir);
+                File.WriteAllBytes(path, bytes);
+                continue;
+            }
+
+            Assert.True(File.Exists(path), $"{path} 가 없습니다 — NEO_UPDATE_GOLDEN=1 로 만드세요.");
+            var golden = File.ReadAllBytes(path);
+            Assert.True(golden.AsSpan().SequenceEqual(bytes), $"{name}: 인코딩이 골든 파일과 다릅니다.\n  기대 {Convert.ToHexString(golden)}\n  실제 {Convert.ToHexString(bytes)}");
+
+            // 골든 → 읽기 → 다시 쓰기 = 같은 바이트
+            var span = (ReadOnlySpan<byte>)golden;
+            Assert.True(WorldFrame.TryRead(ref span, WorldFrame.MaxLength, out var id, out var body, out _));
+            Assert.Equal(message.MessageId, id);
+            var decoded = fresh();
+            var reader = new WorldReader(body);
+            decoded.Read(ref reader);
+            reader.EnsureEnd();
+            Assert.Equal(golden, Encode(decoded));
+        }
+    }
+
+    internal static byte[] Encode<T>(T message) where T : IWorldMessage
+    {
+        var buffer = new byte[WorldFrame.HeaderSize + message.GetSize()];
+        WorldFrame.Write(buffer.AsSpan(), message);
+        return buffer;
+    }
+
+    private static List<ushort> ReadIds(ref ReadOnlySequence<byte> buffer)
+    {
+        var ids = new List<ushort>();
+        while (WorldFrame.TryRead(ref buffer, WorldFrame.MaxLength, out var id, out _, out var error))
+        {
+            Assert.Equal(WorldFrameError.None, error);
+            ids.Add(id);
+        }
+
+        return ids;
+    }
+
+    internal static ReadOnlySequence<byte> Segments(byte[][] parts)
+    {
+        var first = new Segment(parts[0], 0);
+        var last = first;
+        foreach (var part in parts.Skip(1))
+        {
+            last = last.Append(part);
+        }
+
+        return new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
+    }
+
+    private sealed class Segment : ReadOnlySequenceSegment<byte>
+    {
+        public Segment(ReadOnlyMemory<byte> memory, long runningIndex)
+        {
+            Memory = memory;
+            RunningIndex = runningIndex;
+        }
+
+        public Segment Append(ReadOnlyMemory<byte> memory)
+        {
+            var next = new Segment(memory, RunningIndex + Memory.Length);
+            Next = next;
+            return next;
+        }
+    }
+
+    internal static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Neo.net.sln")))
+        {
+            dir = dir.Parent;
+        }
+
+        return dir?.FullName ?? throw new InvalidOperationException("Neo.net.sln 을 찾을 수 없습니다.");
+    }
+
+    /// <summary>골든 값 — TS 테스트(golden.test.ts)에 같은 값이 있다. 바꾸면 둘 다 바꾼다.</summary>
+    internal static class Samples
+    {
+        public static EntityState State(uint id, ushort x, ushort z, byte yaw, byte hp, byte anim) =>
+            new() { Id = id, X = x, Z = z, Yaw = yaw, HpPct = hp, Anim = anim };
+
+        public static EntitySnapshot EntitySnapshot(int count = 0)
+        {
+            var snapshot = new EntitySnapshot { Tick = 1000 };
+            if (count == 0)
+            {
+                snapshot.Entities.Add(State(1, 0, 0, 0, 100, 0));
+                snapshot.Entities.Add(State(16384, 32768, 12345, 64, 50, 2));
+                snapshot.Entities.Add(State(uint.MaxValue, 65535, 65535, 255, 0, 255));
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                snapshot.Entities.Add(State((uint)(i * 37), (ushort)(i * 1000), (ushort)(i * 7), (byte)i, 100, 1));
+            }
+
+            return snapshot;
+        }
+
+        public static Chat Chat()
+        {
+            var chat = new Chat { Speaker = 127, Text = "안녕 👋 world" };
+            chat.Mentions.AddRange([0u, 128u, 2097152u]);
+            return chat;
+        }
+
+        public static IEnumerable<(string Name, IWorldMessage Message, Func<IWorldMessage> Fresh)> All()
+        {
+            yield return ("Ping", new Ping { ClientTime = 123456789 }, () => new Ping());
+            yield return ("Pong", new Pong { ClientTime = 123456789, ServerTime = 4000000000 }, () => new Pong());
+            yield return ("Disconnect", new Disconnect { Reason = 3, RetryAfterMs = -1 }, () => new Disconnect());
+            yield return ("Enter", new Enter { Ticket = "tkt-ABC_123", SchemaHash = 0xDEADBEEF, ClientVersion = "1.2.3-한글" }, () => new Enter());
+            yield return ("EnterResult", new EnterResult { Ok = true, Code = 0, EntityId = 300, Zone = 12, Channel = 2, Tick = 77, Spawn = State(300, 32768, 65535, 128, 100, 1) }, () => new EnterResult());
+            yield return ("MoveInput", new MoveInput { Seq = 65535, X = 1, Z = 2, Yaw = 255, Flags = 5 }, () => new MoveInput());
+            yield return ("EntitySnapshot", EntitySnapshot(), () => new EntitySnapshot());
+            yield return ("Chat", Chat(), () => new Chat());
+        }
+    }
+}

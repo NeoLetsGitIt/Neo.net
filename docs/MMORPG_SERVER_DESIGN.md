@@ -1,6 +1,7 @@
 # MMORPG 서버 설계
 
 > 상태: **설계 확정 (2026-12-16) — 전투 방식 ①로 결정, 나머지는 추천안으로 진행. 구현은 M1부터.** (§11 결정 열 참고)
+> 진행: **M1 전송 · 프로토콜 구현** (§10) — 사용법은 ARCHITECTURE §5.7.
 > 기준: master `9ed25be` (.NET 10, ASP.NET Core, SignalR `Neo.Realtime`, Redis 프레즌스 · 요청 제한, `Neo.Economy` 원장 · 아웃박스, C# · TS 게임 SDK).
 
 이 문서는 Neo.net 위에 MMORPG 서버를 올릴 때 **무엇이 이미 있고, 무엇을 새로 만들고, 기존 인증 · SDK · 원장과 어떻게 잇는지**를 정한다.
@@ -89,6 +90,9 @@ builder.WebHost.ConfigureKestrel(k =>
 [u16 길이][u16 메시지 ID][본문 …]         길이 = 메시지 ID + 본문, 최대 64KB (큰 데이터는 게이트웨이 HTTP 로)
 ```
 
+- **바이트 순서: 리틀 엔디언** (M1 에서 확정). 서버 · 클라이언트 CPU(x64 · ARM)가 모두 리틀 엔디언이라 변환이 없고, JS 는 `DataView` 에 `littleEndian = true` 로 읽는다.
+- 받는 쪽 길이 상한은 설정(`Neo:World:MaxInboundFrameLength`, 기본 4KB)으로 더 낮춘다 — 클라이언트 → 서버 메시지는 작다. 넘으면 본문이 오기 전에 끊는다.
+
 - 한 TCP 쓰기에 여러 프레임을 붙여 보낸다 (틱 배치).
 - 시퀀스 · ack 는 TCP 에서는 필요 없고, UDP 를 붙일 때 그 채널에만 둔다.
 - 압축: 큰 스냅샷(입장 시 주변 전체)만 선택적으로 (LZ4). 일반 델타는 압축하지 않는다.
@@ -103,7 +107,7 @@ C# 서버 · C# 클라이언트(Unity IL2CPP · Godot) · TS 클라이언트(Coc
 | B. Protocol Buffers | 성숙, 다언어, 스키마 진화 규칙 | C# 생성 코드가 할당이 많고(메시지 객체) Unity 에서 무겁다. 양자화는 직접 |
 | C. MessagePack / MemoryPack | 빠름, 이미 SignalR 에 MessagePack 있음 | TS · IL2CPP 지원이 고르지 않거나 별도 설정 필요, 스키마 공유가 코드 기반 |
 
-스키마 예 (`model/world/*.yaml`, CodeGen 이 읽는다):
+스키마 예 (설계 때 YAML 로 적었으나 **구현은 JSON** `model/world/protocol.json` — 저장소에 YAML 파서 의존을 늘리지 않으려고. 필드 순서 = 바이트 순서):
 
 ```yaml
 messages:
@@ -112,7 +116,9 @@ messages:
   EntityState:        { struct: true, fields: { id: varint, x: q16, z: q16, yaw: u8, hpPct: u8, anim: u8 } }
 ```
 
-`q16` = 존 크기 기준으로 양자화한 16비트 좌표. 생성 결과: `Neo.World.Protocol`(C#, netstandard2.1 + net10.0 — 서버와 SDK 공용), `@neo/world-protocol`(TS).
+(실제 파일에서는 `"MoveInput": { "id": "0x0101", "dir": "c2s", "fields": { "seq": "u16", "x": "q16", … } }` 처럼 적는다. 생성: `dotnet run --project tools/Neo.CodeGen -- protocol model/world/protocol.json`, CI 는 커밋본과 같은지 확인한다.)
+
+`q16` = 존 크기 기준으로 양자화한 16비트 좌표 (프로토콜에는 `ushort` 로 실리고, 변환은 `Q16.Encode/Decode` · `q16.encode/decode`). `varint` = 부호 없는 LEB128(u32), `string` = varint 바이트 수 + UTF-8, `list<T>` = varint 개수 + 항목. 구조체 안에는 list 를 두지 않는다 (값 타입으로 재사용하려고). 스키마 해시(FNV-1a)는 생성 코드에 상수로 들어가 `Enter.schemaHash` 로 호환을 확인한다. 생성 결과: `Neo.World.Protocol`(C#, netstandard2.1 + net10.0 — 서버와 SDK 공용), `@neo/world-protocol`(TS).
 
 ## 6. 인증 · 입장 (기존 Identity 와 연결)
 
@@ -201,7 +207,7 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 
 | 단계 | 내용 | 완료 기준 |
 |---|---|---|
-| **M1 전송 · 프로토콜** | `Neo.World` 호스트, Kestrel 연결 처리기(TCP + WebSocket), 프레임, 스키마 → C# · TS 생성 | 에코 · 왕복 테스트, 틱 경로 할당 0, C# · TS 직렬화 결과가 바이트 단위로 같음 |
+| **M1 전송 · 프로토콜** ✅ 구현 | `Neo.World` 호스트, Kestrel 연결 처리기(TCP + WebSocket), 프레임, 스키마 → C# · TS 생성 | 에코 · 왕복 테스트, 틱 경로 할당 0, C# · TS 직렬화 결과가 바이트 단위로 같음 |
 | **M2 존 시뮬레이션 · AOI** | 틱 워커, 존 액터, 이동 · 서버 권위 검증, 그리드 AOI, 델타 전송 | 결정적 틱 테스트(입력 → 상태), AOI 출입 테스트 |
 | **M3 입장 · 디렉터리 · 존 이동** | 티켓, 월드 세션 잠금, 디렉터리 임대, 채널 생성, 존 이동, 재접속 유예, 제재 kick | TestHost + Redis 통합 테스트 (서버 두 대) |
 | **M4 저장 · 원장** | 캐릭터 엔터티 · write-behind, 드롭 묶음 원장 반영, 거래 | 서버 강제 종료 후 복사 없음 · 손실 범위 테스트, 4개 DB |
@@ -209,6 +215,15 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 | M6 (선택) | UDP 이동 채널, 심리스 경계 | §11 결정에 따라 |
 
 각 단계는 기존처럼 PR 하나씩, CI 를 통과시키며 진행한다.
+
+**M1 에서 한 것** (2026-12-16)
+
+- `src/Framework/World/Neo.World.Protocol` (netstandard2.1;net10.0, 의존성 없음): `WorldFrame`(쓰기 · `ReadOnlySequence`/`Span` 에서 꺼내기, 크기 초과 · 잘못된 길이 판정), `WorldWriter`/`WorldReader`(ref struct, 리틀 엔디언), `Q16`, 생성 메시지 `Generated/WorldMessages.g.cs`
+- `src/Framework/World/Neo.World` (net10.0): `AddNeoWorld(configuration)` · `UseHandler<T>()` · `app.UseNeoWorld()`, `WorldConnectionHandler`(원시 TCP) · WebSocket `/world` → 공통 `IWorldSession`, ArrayPool 이중 송신 버퍼 · 배치마다 flush · Nagle 끔 · 송신 대기 상한, 토큰 버킷 속도 제한, `Ping` 자동 응답, 끊기 전 `Disconnect` 사유, TLS 옵션, 미터 `Neo.World`
+- `tools/Neo.CodeGen`: `neo-codegen protocol <스키마.json> [--check]` — C# · TS 생성, 스키마 검사(ID 중복 · 타입 · 순환 · 예약 이름), 스키마 해시
+- `clients/packages/neo-world-protocol` (`@neo/world-protocol`): 같은 프레임 · 읽기/쓰기 런타임 + 생성 코덱 + `FrameDecoder`
+- 테스트: 실제 Kestrel 에 TCP · WebSocket · TLS 로 에코 · Ping 왕복, 1바이트씩 조각난 프레임 · 한 번에 붙은 프레임, 크기 초과 · 잘못된 프레임 · WebSocket 텍스트 → 끊기, 속도 제한 → 끊기, 송신 대기 상한, 서버 받기 → 처리 → 보내기 경로 할당 0, 인코딩 · 디코딩 할당 0, C# · TS 골든 바이트(`model/world/golden/*.bin`), CodeGen 스키마 검사 · 생성 결과 최신 여부
+- 아직 없는 것 (다음 단계): 존 틱 · 입력 큐(M2), 입장 티켓 검증 · `Enter` 처리(M3 — 지금은 처리기로 넘긴다), C# 클라이언트 SDK `Neo.Client.World` · TS `@neo/world-client`(소켓 연결 · 재접속, M3 와 함께)
 
 ## 11. 결정할 것
 

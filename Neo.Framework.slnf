@@ -39,6 +39,8 @@
             "src\\Framework\\Presentation\\Neo.Realtime\\Neo.Realtime.csproj",
             "src\\Framework\\Presentation\\Neo.Web\\Neo.Web.csproj",
             "src\\Framework\\Testing\\Neo.Testing\\Neo.Testing.csproj",
+            "src\\Framework\\World\\Neo.World.Protocol\\Neo.World.Protocol.csproj",
+            "src\\Framework\\World\\Neo.World\\Neo.World.csproj",
             "tests\\Framework\\Neo.Client.Tests\\Neo.Client.Tests.csproj",
             "tests\\Framework\\Neo.Config.Tests\\Neo.Config.Tests.csproj",
             "tests\\Framework\\Neo.Framework.Tests\\Neo.Framework.Tests.csproj",

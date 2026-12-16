@@ -53,6 +53,8 @@
     <PackageVersion Include="Neo.Testing" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Utilities" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Web" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.World" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.World.Protocol" Version="$(NeoVersion)" />
   </ItemGroup>
 
   <ItemGroup Label="이 저장소 전용">

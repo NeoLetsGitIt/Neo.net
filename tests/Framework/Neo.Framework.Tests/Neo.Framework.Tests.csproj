@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\..\src\Framework\Presentation\Neo.Web\Neo.Web.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Presentation\Neo.Realtime\Neo.Realtime.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Economy\Neo.Economy\Neo.Economy.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\World\Neo.World\Neo.World.csproj" />
   </ItemGroup>
 
   <ItemGroup>

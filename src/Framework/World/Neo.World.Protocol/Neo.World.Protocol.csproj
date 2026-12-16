@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    월드(존 서버) 패킷 프로토콜: 프레임 · 할당 없는 읽기/쓰기 · 생성된 메시지 (docs/MMORPG_SERVER_DESIGN.md §5).
+    서버(Neo.World)와 클라이언트 SDK(Unity · Godot)가 함께 쓰므로 의존성이 없고 netstandard2.1;net10.0 을 대상으로 한다.
+    Generated/ 는 model/world/protocol.json 에서 neo-codegen protocol 이 만든다 — 손으로 고치지 않는다.
+  -->
+  <PropertyGroup>
+    <Description>Neo.net 월드 패킷 프로토콜 (서버 · 게임 클라이언트 공용, 의존성 없음): [u16 길이][u16 메시지 ID][본문] 프레임, Span 기반 할당 없는 읽기/쓰기, 스키마에서 생성한 메시지</Description>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+    <PackageTags>$(PackageTags);unity;godot;game;mmorpg;protocol</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Neo.Framework.Tests" />
+  </ItemGroup>
+
+</Project>

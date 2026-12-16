@@ -1,4 +1,4 @@
-// 공용 TS 패키지(@neo/client, @neo/game-client, @neo/i18n, @neo/ui, @neo/react, @neo/react-native)를 다른 저장소에서 받을 수 있는 npm 패키지로 만든다.
+// 공용 TS 패키지(@neo/client, @neo/game-client, @neo/world-protocol, @neo/i18n, @neo/ui, @neo/react, @neo/react-native)를 다른 저장소에서 받을 수 있는 npm 패키지로 만든다.
 //
 //   node scripts/pack-shared.mjs --version 1.2.0                 → artifacts/npm/*.tgz
 //   (올리기는 .github/workflows/publish-framework.yml 이 이 묶음으로 한다 — scripts/pack-framework.ps1 참고)
@@ -47,6 +47,8 @@ const packages = [
   { dir: "neo-client", name: "client", node: true },
   // 게임 · 앱 SDK (React 없음). 실시간은 @microsoft/signalr 를 peer 로. node: 묶은 뒤 Node ESM 으로 진입점을 불러 본다
   { dir: "neo-game-client", name: "game-client", node: true },
+  // 존 서버 패킷 프레임 · 생성 코덱 (의존성 없음, Cocos 웹 · 네이티브 · Node 봇)
+  { dir: "neo-world-protocol", name: "world-protocol", node: true },
   { dir: "neo-i18n", name: "i18n", node: true },
   { dir: "ui", name: "ui" },
   { dir: "neo-react", name: "react" }, // client·i18n·ui 를 peer 로 쓴다
