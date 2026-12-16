@@ -4,6 +4,7 @@
         "projects": [
             "src\\Framework\\Business\\Neo.Business\\Neo.Business.csproj",
             "src\\Framework\\Client\\Neo.Client.Realtime\\Neo.Client.Realtime.csproj",
+            "src\\Framework\\Client\\Neo.Client.World\\Neo.Client.World.csproj",
             "src\\Framework\\Client\\Neo.Client\\Neo.Client.csproj",
             "src\\Framework\\Client\\Neo.Config.Client\\Neo.Config.Client.csproj",
             "src\\Framework\\Config\\Neo.Config.Contracts\\Neo.Config.Contracts.csproj",

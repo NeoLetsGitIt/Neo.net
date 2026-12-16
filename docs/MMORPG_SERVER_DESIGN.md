@@ -211,7 +211,7 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 | **M2 존 시뮬레이션 · AOI** ✅ 구현 | 틱 워커, 존 액터, 이동 · 서버 권위 검증, 그리드 AOI, 델타 전송 | 결정적 틱 테스트(입력 → 상태), AOI 출입 테스트 |
 | **M3 입장 · 디렉터리 · 존 이동** ✅ 구현 | 티켓, 월드 세션 잠금, 디렉터리 임대, 채널 생성, 존 이동, 재접속 유예, 제재 kick | TestHost + Redis 통합 테스트 (서버 두 대) |
 | **M4 저장 · 원장** ✅ 구현 | 캐릭터 엔터티 · write-behind, 드롭 묶음 원장 반영, 거래 | 서버 강제 종료 후 복사 없음 · 손실 범위 테스트, 4개 DB |
-| **M5 샘플 · 부하** | `samples/` 에 작은 MMO 샘플 (Godot 또는 Unity 클라이언트), 헤드리스 봇 도구(`tools/Neo.World.Bots`, C# SDK 사용) | 존 서버 1대에 봇 1,000명 · 20Hz 에서 틱 p99 < 25ms, 세션당 송신량 측정 |
+| **M5 샘플 · 부하** ✅ 구현 | `samples/` 에 작은 MMO 샘플 (Godot 또는 Unity 클라이언트), 헤드리스 봇 도구(`tools/Neo.World.Bots`, C# SDK 사용) | 존 서버 1대에 봇 1,000명 · 20Hz 에서 틱 p99 < 25ms, 세션당 송신량 측정 |
 | M6 (선택) | UDP 이동 채널, 심리스 경계 | §11 결정에 따라 |
 
 각 단계는 기존처럼 PR 하나씩, CI 를 통과시키며 진행한다.
@@ -273,6 +273,33 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
   - 존 이동 저장은 도착 맵 · 위치로 한다 (클라이언트가 오지 않아도 다음 입장은 도착지에서)
   - 캐릭터 이름 규칙 · 상한은 설정, 이름 고유는 대문자로 바꾼 열의 고유 인덱스 (DB 엔진마다 다른 정렬 규칙에 기대지 않음). 계정 상한은 동시에 만들면 1개 넘을 수 있다 (세는 쿼리 + 넣기)
   - 거래 · 지갑 메시지는 프로토콜에 넣지 않았다 — 거래 흐름(신청 · 확인)은 게임마다 달라 서버 코드 API(`TradeAsync`)까지, 지갑은 게이트웨이 API(`GET api/world/characters/{id}/wallet`)
+
+**M5 에서 한 것** (2026-12-16)
+
+- C# SDK `Neo.Client.World` (netstandard2.1;net10.0, Client 그룹): `NeoWorld`(캐릭터 목록 · 만들기 · 지우기 · 지갑 · 입장), `WorldConnection`(TCP · WebSocket, 형식별 `On<T>` → Dispatcher, `Send` · `Move`, 자동 `Transfer`, 유예 안 재접속(새 티켓), `Kicked` · `Disconnected`, ping/RTT), `WorldEntities`(보간 버퍼) · `MovementPredictor`(예측 · 보정) — 엔진 독립
+- TS SDK `@neo/world-client` (WebSocket, Node 전용 API 없음 — Cocos 네이티브 · 웹): 같은 기능 · 같은 이름
+- 봇 도구 `tools/Neo.World.Bots` (C# SDK): 게스트 가입 → 캐릭터 → 입장 → 20Hz 걷기 · 골드 줍기 · 가끔 출구, 클라이언트 수치 + 서버 수치(샘플 `api/wander/stats`)
+- 샘플 `samples/World` (Neo Wander): 게이트웨이 + 존 서버 한 프로세스(파일 SQLite), 두 맵 · NPC · 줍는 골드 · 출구, `Wander:SplitMaps` 로 맵 2 를 두 번째 존 서버로. Godot 4 .NET 클라이언트(게스트 · 캐릭터 고르기 · 보간 · 존 이동 · 지갑) + 헤드리스 시나리오 30항목
+- 프로토콜: `EntityState.kind`(1 플레이어 · 2 NPC · 3 골드), `GoldPickup`(0x0401). 존: `GoldPickups` · `GoldPerPickup` · `PickupRadius` → `IWorldEconomy.AddGold`
+- 테스트: `Neo.Client.Tests` `WorldClientTests` 5개(TCP · WebSocket 입장 · 서로 보기, 서버 간 자동 존 이동, 유예 안 재접속 같은 엔터티, 중복 로그인 kick 은 재접속 안 함, 골드 줍기), TS 가짜 소켓 6개, 샘플 `Neo.Wander.Tests` 6개(CI), Godot 4.7.2 헤드리스 시나리오 — 서버 한 대 TCP 30/30, 서버 두 대 TCP 30/30 · WebSocket 30/30 (로컬)
+- **부하 측정** (CI 기준 아님): 개발 PC 12코어 한 대에 서버와 봇 1,000개를 함께, Release, TCP, 20Hz 입력, 100초에 걸쳐 들여보내고 120초 측정. 존 서버는 맵 1(192m × 192m, 채널 정원 200 — 1,000명이면 채널 여럿) · 맵 2, NPC 15 · 20, 골드 60 · 40
+
+| 구성 | 입장 | 틱 p50 | 틱 p95 | 틱 p99 (목표 < 25ms) | 최대 | 밀린 틱 | 서버 CPU (100% = 코어 하나) | 메모리 | 세션당 송신 | RTT p50 / p99 | 보정 | 오류 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 존 서버 1대 | 1,000/1,000 | 2.33ms | 5.86ms | **9.46ms** | 18.5ms | 0 | 270% | 214MB (GC 힙 58MB) | 3.16 KB/s | 3.8 / 6.3ms | 0.28% | 0 |
+| 존 서버 2대 + 존 이동 | 1,000/1,000 | 2.70ms | 6.34ms | **9.27ms** | 17.6ms | 0 | 300% | 216MB (GC 힙 58MB) | 3.04 KB/s | 3.9 / 9.3ms | 0.04% | 0 (서버 간 이동 84 · 재접속 0) |
+
+  - 세션당 받는 양 약 3 KB/s (위치 델타 · 확인 · 핑), 보내는 양 약 0.15 KB/s (20Hz 이동). 틱 수치는 모든 존 · 채널의 틱을 합친 분포 (`neo.world.tick.duration`)
+  - 봇과 서버가 같은 PC 라 CPU 가 겹친다 — 서버만 따로 두면 더 낮을 것
+- 부하에서 찾아 고친 M4 문제: 주기 저장이 위치를 한 명씩 기다리고, 유예 만료를 한 명씩 처리(퇴장 저장 대기)해 갱신 루프가 몇 분 멈춤 → 디렉터리 · 세션 임대 만료 → 새 입장 `no_server` · 남은 세션 kick. 위치는 한꺼번에 묻고 유예 만료는 뒤에서 함께 처리한다 (ARCHITECTURE §5.7)
+- 설계와 다르게 / 더 정한 것:
+  - 진입점은 `neo.World` 속성이 아니라 `new NeoWorld(neo)` (Neo.Client 가 월드 패키지를 몰라도 되게). TS 도 `new NeoWorld(neo)`
+  - **Unity WebGL 용 jslib 월드 전송은 아직** — `IWorldTransport` · `TransportFactory` 자리만. Unity · Godot 전용 어댑터는 따로 만들지 않았다 (기존 Dispatcher · 토큰 저장소로 충분 — Godot 샘플이 그대로 씀)
+  - 이동 보정은 받은 확인 위치로 바로 옮기고(snap) 기다리던 입력을 버린다 (다시 적용하지 않음) — `MoveInput` 이 방향이 아니라 절대 위치라 다시 적용할 것이 없다
+  - 채팅은 서버에 아직 없어 SDK 에도 넣지 않았다 (기존 `NeoRealtimeConnection` 허브로)
+  - `AddNeoWorld` 가 TCP 포트와 함께 `urls` 의 http 주소도 Listen (Kestrel 이 코드 Listen 이 있으면 `urls` 를 무시하던 것)
+  - 파일 SQLite 는 1,000명이 한꺼번에 나간 직후 다시 들어오는 것을 감당하지 못한다 (퇴장 저장 · 가입이 한 파일 쓰기에 몰림) — 샘플은 WAL 로 열고, 대량 접속은 서버 DB 로 (샘플 README)
+  - 1,000명 서버 두 대 측정은 같은 프로세스의 두 존 서버(메모리 백플레인)로 했다 — 프로세스 · 기계를 나눈 Redis 측정은 아직
 
 ## 11. 결정할 것
 

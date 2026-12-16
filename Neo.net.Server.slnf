@@ -8,8 +8,10 @@
             "samples\\Clicker\\Neo.Clicker.Contracts\\Neo.Clicker.Contracts.csproj",
             "samples\\Clicker\\Neo.Clicker.Server\\Neo.Clicker.Server.csproj",
             "samples\\Drop\\Neo.Drop.Server\\Neo.Drop.Server.csproj",
+            "samples\\World\\Neo.Wander.Server\\Neo.Wander.Server.csproj",
             "src\\Framework\\Business\\Neo.Business\\Neo.Business.csproj",
             "src\\Framework\\Client\\Neo.Client.Realtime\\Neo.Client.Realtime.csproj",
+            "src\\Framework\\Client\\Neo.Client.World\\Neo.Client.World.csproj",
             "src\\Framework\\Client\\Neo.Client\\Neo.Client.csproj",
             "src\\Framework\\Client\\Neo.Config.Client\\Neo.Config.Client.csproj",
             "src\\Framework\\Config\\Neo.Config.Contracts\\Neo.Config.Contracts.csproj",
@@ -86,10 +88,12 @@
             "tests\\Framework\\Neo.Integration.Tests\\Neo.Integration.Tests.csproj",
             "tests\\Samples\\Neo.Clicker.Tests\\Neo.Clicker.Tests.csproj",
             "tests\\Samples\\Neo.Drop.Tests\\Neo.Drop.Tests.csproj",
+            "tests\\Samples\\Neo.Wander.Tests\\Neo.Wander.Tests.csproj",
             "tests\\Services\\Neo.Heroes.Tests\\Neo.Heroes.Tests.csproj",
             "tests\\Services\\Neo.Sample.Web.Tests\\Neo.Sample.Web.Tests.csproj",
             "tests\\Tools\\Neo.CodeGen.Tests\\Neo.CodeGen.Tests.csproj",
-            "tools\\Neo.CodeGen\\Neo.CodeGen.csproj"
+            "tools\\Neo.CodeGen\\Neo.CodeGen.csproj",
+            "tools\\Neo.World.Bots\\Neo.World.Bots.csproj"
         ]
     }
 }

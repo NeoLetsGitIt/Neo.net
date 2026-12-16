@@ -261,11 +261,20 @@ public class WanderSampleTests
     {
         await using var server = await WanderTestServer.StartAsync();
         using var http = new HttpClient { BaseAddress = server.BaseAddress };
-        await Task.Delay(500);
+
+        // 플레이어가 있는 존만 틱 시간을 남긴다 — 한 명 들여보낸다
+        var (client, world) = await server.NewPlayerAsync();
+        using var _ = client;
+        var character = (await world.CreateCharacterAsync("Stat" + Guid.NewGuid().ToString("N")[..6])).Value;
+        var c = (await world.EnterAsync(character.Id)).Value;
+        await using var _c = c;
+        await Task.Delay(1000);
+
         var stats = await http.GetFromJsonAsync<WanderStatsDto>(WanderStatsEndpoints.Route + "?seconds=5");
         Assert.NotNull(stats);
-        Assert.True(stats.Ticks > 0);
+        Assert.Equal(1, stats.Players);
+        Assert.True(stats.Ticks > 0, $"틱 {stats.Ticks}");
         Assert.True(stats.TickP99Ms >= stats.TickP50Ms);
-        Assert.Equal(0, stats.Players);
+        Assert.True(stats.BytesSent > 0);
     }
 }
