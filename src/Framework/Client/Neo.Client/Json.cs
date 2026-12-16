@@ -74,6 +74,10 @@ internal sealed class ProblemBody
 
     public string? AssetCode { get; set; }
 
+    /// <summary>위에 없는 확장 멤버 (게임 API 가 덧붙인 값) → ApiError.Extensions.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+
     public long? Required { get; set; }
 
     public long? Available { get; set; }

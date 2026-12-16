@@ -15,7 +15,7 @@
 - **실시간**: SignalR 허브 기반(`Neo.Realtime`) — JWT(헤더·쿼리), 프레즌스(메모리·Redis — 접속자 목록·수 API, 접속·퇴장 알림, 죽은 서버의 연결은 임대로 정리), 중복 접속 정책(다른 기기 로그인 시 이전 연결 끊기), MessagePack, Redis 백플레인, 서버 push 추상화(`IRealtimeNotifier`)
 - **게임 · 앱 보호** (설정으로 켠다, 기본 꺼짐): `Idempotency-Key` 멱등 처리(메모리 · Redis), 요청 제한(`Neo:Web:RateLimit` — 사용자 · IP · 엔드포인트별, 429 + Retry-After, `Store: Redis` 면 서버 여러 대가 한도를 나눠 씀), 최소 클라이언트 버전(플랫폼별, 426 + 업데이트 주소), 회원 제재(기간 · 영구, 로그인 · 갱신 · API · 실시간 차단과 즉시 연결 종료, 관리자 API) — SDK 가 형식 있는 오류 · 이벤트 · 429 재시도로 받는다
 - **재화 · 아이템 원장 · 아웃박스** (`Neo.Economy`): 덧붙이기만 하는 원장(잔액 0 미만 없음 — 앱 검사 + DB CHECK 제약, 동시성 토큰 + 재시도로 동시 차감에 안전, 사유 · 참조 ID 로 한 번만 반영, 여러 자산을 함께), 같은 저장으로 넣는 트랜잭션 아웃박스(→ `IEventBus`, 재시도 · 여러 서버에서 한 번씩), 내 지갑 · 원장 · 관리자 지급 API
-- **게임 클라이언트 (C#)**: `Neo.Client` · `Neo.Client.Realtime` (netstandard2.1 — Unity · Godot, + net10.0) — `ApiResult`·ProblemDetails 매핑, 로그인 세션·토큰 자동 갱신, 실시간 허브 연결, 게스트(기기) · Apple/Google ID 토큰 로그인, 엔티티 API 클라이언트 생성(`neo-codegen` `client` 출력 · `new-service.ps1 -Client`), Unity UPM 패키지(`clients/unity`, WebGL 실시간 브리지 포함) · Godot 어댑터(`clients/godot`) — Unity 6 Standalone · WebGL, Godot 4.7 .NET 에서 실제 서버로 검증 (모바일 미검증)
+- **게임 클라이언트 (C#)**: `Neo.Client` · `Neo.Client.Realtime` (netstandard2.1 — Unity · Godot, + net10.0) — `ApiResult`·ProblemDetails 매핑, 로그인 세션·토큰 자동 갱신, 실시간 허브 연결, 게스트(기기) · Apple/Google ID 토큰 로그인, 엔티티 API 클라이언트 생성(`neo-codegen` `client` 출력 · `new-service.ps1 -Client`), Unity UPM 패키지(`clients/unity`, WebGL 실시간 브리지 포함) · Godot 어댑터(`clients/godot`) — Unity 6 Standalone · WebGL, Godot 4.7 .NET 에서 실제 서버로 검증 (모바일 미검증 — 기기 검증 절차: [docs/DEVICE_VERIFICATION.md](docs/DEVICE_VERIFICATION.md))
 - **게임 클라이언트 (TS)**: `@neo/game-client` (React 없음 — Cocos Creator · 웹 게임 · Node 봇) — C# SDK 와 같은 모양 (`ApiResult`, 세션 자동 갱신, 게스트 · Apple/Google, `If-Match` · `Idempotency-Key`), 실시간 `@neo/game-client/realtime` (`@microsoft/signalr`), 엔티티 API TS 클라이언트 생성(`neo-codegen` `tsClient` 출력 · `new-service.ps1 -TsClient`), Cocos Creator 3.8+ 어댑터(`clients/cocos`) — Cocos Creator 3.8.8 웹 빌드에서 실제 서버로 검증 (네이티브 미검증)
 - **외부 서비스**: Redis(캐시·분산 잠금), RabbitMQ(이벤트 버스), SMTP(MailKit)
 - **관측성**: Serilog 구조화 로그 + OpenTelemetry 추적/메트릭 (OTLP)
@@ -31,7 +31,7 @@
 | `src/Services/<서비스>/` | 실구현 — 프레임워크 위의 서비스·샘플 (Heroes, Sample, AdventureWorks, WideWorldImporters) |
 | `database/` | 공통 DB(CommonDB) — SQL Server(SSDT) · PostgreSQL · MySQL · MariaDB (Atlas + DbUp) |
 | `clients/` | TS 화면 (React 웹 · Expo 앱) 과 npm 패키지(`@neo/game-client` 포함), Unity · Godot · Cocos 어댑터 |
-| `samples/` | 프레임워크를 써 본 예제 — **Neo Clicker** (`samples/Clicker`: 게스트 로그인 · 실시간 · 재화 원장 · 멱등 · 요청 제한을 쓰는 클릭 게임, 서버 + Godot 4 .NET 클라이언트, 헤드리스 검증 시나리오) · **Neo Chess** (`samples/Chess`: 방 · 빠른 대전 · 서버가 판정하는 실시간 대국 · 재접속 후 이어 두기 · 중복 접속 kick · 접속자 목록, 직접 구현한 규칙 엔진, 서버 + Godot 4 .NET 클라이언트, 두 클라이언트가 메이트까지 두는 헤드리스 시나리오) |
+| `samples/` | 프레임워크를 써 본 예제 — **Neo Clicker** (`samples/Clicker`: 게스트 로그인 · 실시간 · 재화 원장 · 멱등 · 요청 제한을 쓰는 클릭 게임, 서버 + Godot 4 .NET 클라이언트, 헤드리스 검증 시나리오) · **Neo Drop** (`samples/Drop`: 서버가 입력 기록을 다시 두어 점수를 검증하는 낙하 블록 퍼즐 — 전체 / 일간 랭킹 · 플레이 보상 · 접속자 수, 서버 + Cocos Creator 3.8 웹 클라이언트(TS SDK)) · **Neo Chess** (`samples/Chess`: 방 · 빠른 대전 · 서버가 판정하는 실시간 대국 · 재접속 후 이어 두기 · 중복 접속 kick · 접속자 목록, 직접 구현한 규칙 엔진, 서버 + Godot 4 .NET 클라이언트, 두 클라이언트가 메이트까지 두는 헤드리스 시나리오) |
 | `tests/Framework` · `tests/Services` · `tests/Samples` | 프레임워크 테스트 (서비스 미참조) · 서비스별 테스트 · 예제 테스트 |
 | `templates/` · `scripts/` · `deploy/` · `.github/workflows/` | 새 서비스·새 저장소 템플릿 / 생성·패키징 스크립트 / 운영 배포 / CI·릴리스 |
 

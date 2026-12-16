@@ -271,6 +271,7 @@ public sealed class NeoClient : IDisposable
             Shortfall = problem is { AssetKind: { } kind, AssetCode: { } assetCode, Required: { } required, Available: { } available }
                 ? new BalanceShortfall(kind, assetCode, required, available)
                 : null,
+            Extensions = problem?.Extra is { Count: > 0 } extra ? extra : new Dictionary<string, JsonElement>(),
         };
 
         if (error.IsUpdateRequired) Dispatcher.Post(() => UpdateRequired?.Invoke(error));

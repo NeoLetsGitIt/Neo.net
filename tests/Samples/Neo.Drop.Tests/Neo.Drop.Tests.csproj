@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Neo Drop 샘플(samples/Drop)이 계속 동작하는지 CI 에서 확인한다: 서버 규칙이 TS 규칙과 같은지(fixtures/replays.json),
+    샘플 서버를 띄워 게임 클라이언트 SDK(Neo.Client · Neo.Client.Realtime)로 점수 제출 · 랭킹 · 보상 · 접속자 수를 돈다.
+    Cocos 클라이언트와 같은 흐름의 TS 시나리오는 samples/Drop/cocos/test (vitest).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\samples\Drop\Neo.Drop.Server\Neo.Drop.Server.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\..\samples\Drop\fixtures\replays.json" Link="replays.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

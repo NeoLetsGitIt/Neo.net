@@ -143,6 +143,10 @@ describe("NeoClient", () => {
         body: { code: "idempotency.in_progress" },
       },
       "/api/reused": { status: 422, body: { code: "idempotency.key_reused" } },
+      "/api/cheat": {
+        status: 400,
+        body: { code: "drop.score_mismatch", detail: "no", traceId: "t", score: 120, lines: 3 },
+      },
     };
     const { neo } = client((r) => replies[path(r)] ?? { status: 404 });
     const updates: string[] = [];
@@ -169,6 +173,11 @@ describe("NeoClient", () => {
 
     expect((await neo.post("api/busy", {})).error?.isIdempotencyInProgress).toBe(true);
     expect((await neo.post("api/reused", {})).error?.isIdempotencyKeyReused).toBe(true);
+
+    // 게임 API 가 덧붙인 확장 값 — 표준 · SDK 가 읽는 멤버는 빠진다
+    const cheat = (await neo.post("api/cheat", {})).error;
+    expect(cheat?.details.extensions).toEqual({ score: 120, lines: 3 });
+    expect(limited?.details.extensions).toBeUndefined();
   });
 
   it("reads online users and the online count", async () => {

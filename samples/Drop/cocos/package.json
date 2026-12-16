@@ -1,0 +1,13 @@
+{
+  "name": "neo-drop",
+  "uuid": "4dd7dec5-c2e6-42c2-9e05-b0c94b34256b",
+  "version": "1.0.0",
+  "private": true,
+  "creator": {
+    "version": "3.8.8"
+  },
+  "dependencies": {
+    "@neo/game-client": "file:../../../artifacts/npm/neoletsgitit-game-client-0.0.0-local.tgz",
+    "@microsoft/signalr": "^11.0.0"
+  }
+}

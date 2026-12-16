@@ -1,0 +1,4 @@
+# 샘플 서버의 파일 SQLite
+*.db
+*.db-shm
+*.db-wal

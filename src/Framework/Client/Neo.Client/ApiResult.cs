@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 
 namespace Neo.Client;
 
@@ -37,6 +38,12 @@ public sealed class ApiError
     /// <summary>409 economy.insufficient_balance 의 모자란 자산 (종류 · 코드 · 필요량 · 보유량). 다른 오류면 null.</summary>
     public BalanceShortfall? Shortfall { get; internal set; }
 
+    /// <summary>
+    /// 서버가 ProblemDetails 에 덧붙인 그 밖의 값 (게임 API 의 Error.Extensions — 예: 서버가 계산한 점수). 위의 속성으로 읽는 값은 빠진다.
+    /// <c>error.Extensions.TryGetValue("score", out var score) ? score.GetInt64() : …</c>
+    /// </summary>
+    public IReadOnlyDictionary<string, JsonElement> Extensions { get; internal set; } = NoExtensions;
+
     /// <summary>오류 코드 (예: "validation", "account.invalid_credentials", "version_mismatch", "network_error").</summary>
     public string Code { get; }
 
@@ -50,6 +57,8 @@ public sealed class ApiError
     public IReadOnlyDictionary<string, string[]> FieldErrors { get; }
 
     public string? TraceId { get; }
+
+    private static readonly IReadOnlyDictionary<string, JsonElement> NoExtensions = new Dictionary<string, JsonElement>();
 
     /// <summary>응답을 받지 못했다 (네트워크 오류·시간 초과).</summary>
     public bool IsNetworkError => Status == 0;
