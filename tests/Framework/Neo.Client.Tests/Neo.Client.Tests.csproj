@@ -8,6 +8,8 @@
     <ProjectReference Include="..\Neo.Identity.TestHost\Neo.Identity.TestHost.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.World\Neo.Client.World.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\World\Neo.World\Neo.World.csproj" />
   </ItemGroup>
 
   <ItemGroup>

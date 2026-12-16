@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Neo Wander 샘플(samples/World)이 계속 동작하는지 CI 에서 확인한다: 샘플 서버(게이트웨이 + 존 서버)를 실제 포트로 띄우고
+    월드 SDK(Neo.Client.World)로 Godot 시나리오와 같은 흐름을 돈다. Godot 엔진 안의 실행은 samples/World/README.md 의 헤드리스 시나리오.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\samples\World\Neo.Wander.Server\Neo.Wander.Server.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.World\Neo.Client.World.csproj" />
+  </ItemGroup>
+
+</Project>

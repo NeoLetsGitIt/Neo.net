@@ -16,7 +16,8 @@
         "z": { "type": "q16", "doc": "존 범위로 양자화한 Z" },
         "yaw": { "type": "u8", "doc": "방향 (360도 / 256)" },
         "hpPct": { "type": "u8", "doc": "HP 백분율 0~100" },
-        "anim": "u8"
+        "anim": "u8",
+        "kind": { "type": "u8", "doc": "엔터티 종류 1 플레이어 · 2 NPC · 3 줍는 골드 (처음 보일 때만 — 바뀌지 않는다)" }
       }
     },
     "EntityDelta": {
@@ -151,6 +152,15 @@
       "dir": "both",
       "doc": "주변 채팅 (AOI 범위)",
       "fields": { "speaker": "varint", "text": "string", "mentions": "list<varint>" }
+    },
+    "GoldPickup": {
+      "id": "0x0401",
+      "dir": "s2c",
+      "doc": "골드를 주웠다 (존 서버가 판정 — 원장 반영은 모아서 Neo:World:Persistence:GoldFlushInterval 마다). 지갑에는 반영 뒤에 보인다",
+      "fields": {
+        "entityId": { "type": "varint", "doc": "주운 골드 엔터티 (곧 사라진다)" },
+        "amount": { "type": "u32", "doc": "주운 양" }
+      }
     }
   }
 }

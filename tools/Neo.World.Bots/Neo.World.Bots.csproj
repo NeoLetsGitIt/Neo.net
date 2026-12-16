@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    월드 봇 · 부하 도구 (docs/MMORPG_SERVER_DESIGN.md §9 M5): 월드 SDK(Neo.Client.World)로 봇 N 개가 게스트 로그인 → 캐릭터 만들기 → 입장 →
+    돌아다니기 · 골드 줍기 · 가끔 출구(존 이동)를 하고, 클라이언트 수치(왕복 시간 · 바이트 · 오류)와 서버 수치(틱 p50 · p99 · CPU · 메모리 —
+    샘플 서버의 api/wander/stats)를 찍는다. 실행: samples/World/README.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Neo.World.Bots</RootNamespace>
+    <AssemblyName>neo-world-bots</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Client\Neo.Client.World\Neo.Client.World.csproj" />
+  </ItemGroup>
+
+</Project>

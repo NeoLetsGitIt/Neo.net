@@ -1,0 +1,174 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Neo.Client.World;
+
+namespace NeoWander;
+
+/// <summary>
+/// 헤드리스 검증 시나리오 — 실제 서버에 새 게스트 둘(A · B)로 붙어 아래를 확인하고 <c>[PASS]</c>/<c>[FAIL]</c> 을 찍는다. 종료 코드 0 = 모두 통과.
+/// <c>godot --headless --path samples/World/godot -- --scenario --server=http://localhost:5090</c> (README).
+/// </summary>
+public sealed class Scenario
+{
+    private readonly Uri _server;
+    private readonly MainThreadQueue _queue;
+    private readonly bool _webSocket;
+    private readonly int _mainThread = System.Environment.CurrentManagedThreadId;
+    private int _passed;
+    private int _failed;
+
+    public Scenario(Uri server, MainThreadQueue queue, bool webSocket)
+    {
+        _server = server;
+        _queue = queue;
+        _webSocket = webSocket;
+    }
+
+    public async Task<int> RunAsync()
+    {
+        var run = Guid.NewGuid().ToString("N")[..6];
+        GD.Print($"Neo Wander 시나리오 — {_server} ({(_webSocket ? "WebSocket" : "TCP")})");
+        try
+        {
+            await RunCoreAsync(run);
+        }
+        catch (Exception ex)
+        {
+            Check("예외 없이 끝남", false, ex.ToString());
+        }
+
+        GD.Print($"[RESULT] {_passed} passed, {_failed} failed");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    private async Task RunCoreAsync(string run)
+    {
+        using var a = new WanderSession(_server, _queue, "scenario-a-" + run, webSocket: _webSocket);
+        using var b = new WanderSession(_server, _queue, "scenario-b-" + run, webSocket: _webSocket);
+
+        // 1) 로그인 · 캐릭터
+        Check("A 게스트 로그인", (await a.SignInAsync()).IsSuccess);
+        Check("B 게스트 로그인", (await b.SignInAsync()).IsSuccess);
+        Check("새 계정은 캐릭터가 없다", (await a.CharactersAsync()).Count == 0);
+        var created = await a.CreateAsync("Ash" + run);
+        Check("A 캐릭터 만들기", created.IsSuccess, created.Error?.Message);
+        var taken = await b.CreateAsync("Ash" + run);
+        Check("같은 이름은 거절 (name_taken)", taken.IsFailure && taken.Error!.Code == WorldErrorCodes.NameTaken, taken.Error?.Code);
+        var bad = await b.CreateAsync("x");
+        Check("짧은 이름은 거절 (검증)", bad.IsFailure);
+        var createdB = await b.CreateAsync("Birch" + run);
+        Check("B 캐릭터 만들기", createdB.IsSuccess, createdB.Error?.Message);
+        var listed = await a.CharactersAsync();
+        Check("A 캐릭터 목록", listed.Count == 1 && listed[0].Name == "Ash" + run && listed[0].MapId == 1);
+
+        // 2) 입장
+        var enteredA = await a.EnterAsync(listed[0]);
+        Check("A 입장 (티켓 → 존 서버)", enteredA.IsSuccess, enteredA.Error?.Message);
+        var enteredB = await b.EnterAsync((await b.CharactersAsync())[0]);
+        Check("B 입장", enteredB.IsSuccess, enteredB.Error?.Message);
+        if (a.Connection is null || b.Connection is null) return;
+        var ca = a.Connection;
+        var cb = b.Connection;
+        var mainThread = true;
+        ca.On<Neo.World.Protocol.AoiUpdate>(_ => mainThread &= System.Environment.CurrentManagedThreadId == _mainThread);
+        Check("맵 1 (초원) 에 들어옴", ca.Zone?.MapId == 1 && cb.Zone?.MapId == 1);
+        Check("내 엔터티 번호를 받음", ca.EntityId != 0 && cb.EntityId != 0);
+
+        // 3) 서로 보기 · NPC · 골드
+        Check("A 가 B 를 본다", await WaitAsync(() => ca.Entities.TryGet(cb.EntityId, out _), 5));
+        Check("NPC 가 보인다", await WaitAsync(() => ca.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Npc), 5));
+        // 골드는 맵에 흩어져 있다 — 시야에 없으면 맵 가운데 쪽 여기저기로 걸어 본다
+        bool GoldInView() => ca.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Gold);
+        var spots = new[] { (60f, 60f), (130f, 60f), (130f, 130f), (60f, 130f) };
+        for (var i = 0; i < spots.Length && !await WaitAsync(GoldInView, 2); i++)
+        {
+            var (sx, sz) = spots[i];
+            await WaitAsync(() => a.StepToward(sx, sz, 0.05) || GoldInView(), 20, stepping: true);
+        }
+
+        Check("골드가 보인다", GoldInView());
+
+        // 4) 이동 — B 가 걸으면 A 화면에서 B 가 (보간해서) 움직인다
+        ca.Entities.TryGet(cb.EntityId, out var seen);
+        var startX = seen?.X ?? 0;
+        var targetX = cb.Movement.X + 4;
+        Check("B 가 4m 걷는다 (예측 · 확인)", await WaitAsync(() => b.StepToward(targetX, cb.Movement.Z, 0.05), 5, stepping: true));
+        Check("A 가 B 의 이동을 받음", await WaitAsync(() => ca.Entities.TryGet(cb.EntityId, out var e) && Math.Abs(e.X - startX) > 3, 5));
+        Check("보간 위치가 앞뒤 틱 사이", ca.Entities.TryGetRenderPosition(cb.EntityId, out var rx, out _) && rx >= Math.Min(startX, targetX) - 0.5f && rx <= Math.Max(startX, targetX) + 0.5f);
+        Check("이동 보정 없음 (정상 속도)", cb.Movement.Corrections == 0, $"보정 {cb.Movement.Corrections}");
+        Check("왕복 시간 측정 (ping)", await WaitAsync(() => ca.RoundTripMilliseconds >= 0, 5), $"{ca.RoundTripMilliseconds}ms");
+
+        // 5) 골드 줍기 → 원장
+        var picked = 0u;
+        ca.GoldPicked += g => picked += g.Amount;
+        var walletBefore = await a.WalletGoldAsync() ?? -1;
+        var gotGold = false;
+        for (var attempt = 0; attempt < 5 && picked == 0; attempt++)
+        {
+            var gold = ca.Entities.All.Values.Where(e => e.Kind == WorldEntityKinds.Gold)
+                .OrderBy(e => (e.X - ca.Movement.X) * (e.X - ca.Movement.X) + (e.Z - ca.Movement.Z) * (e.Z - ca.Movement.Z)).FirstOrDefault();
+            if (gold is null) break;
+            var (gx, gz) = (gold.X, gold.Z);
+            await WaitAsync(() => a.StepToward(gx, gz, 0.05) || picked > 0, 15, stepping: true);
+            gotGold = await WaitAsync(() => picked > 0, 2);
+        }
+
+        Check("골드를 밟으면 줍는다 (GoldPickup)", gotGold, $"{picked}");
+        Check("주운 골드가 원장에 묶여 반영 (10초 이내)", await WaitAsync(async () => (await a.WalletGoldAsync() ?? -1) >= walletBefore + picked, 15), $"전 {walletBefore}, 주움 {picked}");
+
+        // 6) 출구 → 맵 2 (숲)
+        var zoneChanged = false;
+        ca.ZoneChanged += _ => zoneChanged = true;
+        await WaitAsync(() => a.StepToward(190.5f, Math.Clamp(ca.Movement.Z, 88, 104), 0.05) || zoneChanged, 60, stepping: true);
+        Check("동쪽 출구로 가면 숲(맵 2)으로", await WaitAsync(() => ca.Zone?.MapId == 2, 5), $"맵 {ca.Zone?.MapId}");
+        Check("숲에서 출구 쪽 (서쪽) 에 선다", ca.Movement.X < 16, $"x {ca.Movement.X:0.0}");
+        Check("A 가 떠나자 B 화면에서 사라짐", await WaitAsync(() => !cb.Entities.TryGet(ca.EntityId, out _), 5));
+
+        // 7) 같은 계정이 다른 기기로 들어오면 앞 연결이 끊긴다
+        var kicked = false;
+        cb.Kicked += _ => kicked = true;
+        using (var b2 = new WanderSession(_server, _queue, "scenario-b-" + run, tokenProfile: "scenario-b2-" + run, webSocket: _webSocket))
+        {
+            Check("같은 기기 자격 → 같은 계정", (await b2.SignInAsync()).IsSuccess && b2.User?.Id == b.User?.Id);
+            var again = await b2.EnterAsync((await b2.CharactersAsync())[0]);
+            Check("다른 기기로 다시 입장", again.IsSuccess, again.Error?.Message);
+            Check("앞 연결은 kick", await WaitAsync(() => kicked, 5));
+            Check("kick 은 재접속하지 않음", cb.State == WorldConnectionState.Closed && cb.Reconnects == 0, cb.State.ToString());
+        }
+
+        Check("월드 메시지 콜백이 메인 스레드에서", mainThread);
+    }
+
+    private void Check(string name, bool ok, string? detail = null)
+    {
+        if (ok) _passed++;
+        else _failed++;
+        GD.Print($"{(ok ? "[PASS]" : "[FAIL]")} {name}{(ok || detail is null ? "" : " — " + detail)}");
+    }
+
+    /// <summary>조건이 될 때까지 메인 스레드 큐를 비우며 기다린다 (<paramref name="stepping"/> 이면 20Hz 로 조건 함수를 부른다 — 걷기).</summary>
+    private async Task<bool> WaitAsync(Func<bool> condition, double seconds, bool stepping = false)
+        => await WaitAsync(() => Task.FromResult(condition()), seconds, stepping);
+
+    private async Task<bool> WaitAsync(Func<Task<bool>> condition, double seconds, bool stepping = false)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        var sinceCheck = DateTime.MinValue;
+        while (DateTime.UtcNow < until)
+        {
+            _queue.Drain();
+            if (stepping || DateTime.UtcNow - sinceCheck > TimeSpan.FromMilliseconds(200))
+            {
+                sinceCheck = DateTime.UtcNow;
+                if (await condition()) return true;
+            }
+
+            await Task.Delay(50);
+        }
+
+        _queue.Drain();
+        return await condition();
+    }
+}

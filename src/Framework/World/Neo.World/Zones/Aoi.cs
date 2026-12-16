@@ -249,6 +249,7 @@ internal sealed class AoiSystem
                 var state = new EntityState
                 {
                     Id = store.Ids[slot], X = QX(store.X[slot]), Z = QZ(store.Z[slot]), Yaw = store.Yaw[slot], HpPct = store.HpPct(slot), Anim = store.Anim[slot],
+                    Kind = (byte)store.Kind[slot],
                 };
                 var size = state.GetSize();
                 if (size > budget)

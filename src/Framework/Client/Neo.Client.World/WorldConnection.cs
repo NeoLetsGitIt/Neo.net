@@ -1,0 +1,727 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using Neo.World.Protocol;
+
+namespace Neo.Client.World;
+
+/// <summary>연결 설정.</summary>
+public sealed class WorldConnectionOptions
+{
+    /// <summary>입장 때 서버에 알리는 클라이언트 버전.</summary>
+    public string ClientVersion { get; set; } = "neo-client-world";
+
+    /// <summary>서버가 WebSocket 주소를 주면 TCP 대신 WebSocket (방화벽 · 프록시 뒤). WebGL 은 <see cref="TransportFactory"/> 로 브리지를 준다.</summary>
+    public bool PreferWebSocket { get; set; }
+
+    /// <summary>전송을 직접 만든다 (Unity WebGL 브리지 · 테스트). 없으면 TCP, 또는 <see cref="PreferWebSocket"/> 이면 WebSocket.</summary>
+    public Func<WorldEndpoint, IWorldTransport>? TransportFactory { get; set; }
+
+    /// <summary>존 서버 연결 · 입장 응답을 기다리는 시간.</summary>
+    public TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Ping 간격 (왕복 시간 · 연결 유지). 0 이면 보내지 않는다.</summary>
+    public TimeSpan PingInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// 갑자기 끊겼을 때(네트워크 · 서버 종료) 다시 들어가기를 시도하는 시간. 서버의 재접속 유예(<c>Neo:World:Entry:ReconnectGrace</c>, 기본 20초) 안이면
+    /// 같은 캐릭터 · 같은 존으로 돌아간다. 0 이면 다시 들어가지 않는다.
+    /// </summary>
+    public TimeSpan ReconnectWindow { get; set; } = TimeSpan.FromSeconds(25);
+
+    /// <summary>재접속 시도 사이 간격 (마지막 값을 되풀이).</summary>
+    public IReadOnlyList<TimeSpan> ReconnectDelays { get; set; } = new[] { TimeSpan.Zero, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2) };
+}
+
+/// <summary>연결 상태.</summary>
+public enum WorldConnectionState
+{
+    Connecting,
+    Entered,
+    Transferring,
+    Reconnecting,
+    Closed,
+}
+
+/// <summary>연결이 끝난 까닭.</summary>
+public sealed class WorldDisconnectInfo
+{
+    public WorldDisconnectInfo(byte reason, string? kickReason, bool willReconnect, string? error)
+    {
+        Reason = reason;
+        KickReason = kickReason;
+        WillReconnect = willReconnect;
+        Error = error;
+    }
+
+    /// <summary>서버의 Disconnect 사유 (<see cref="WorldDisconnectReasons"/>) — 서버가 말없이 끊었으면 <see cref="WorldDisconnectReasons.ClientClosed"/>.</summary>
+    public byte Reason { get; }
+
+    /// <summary>Kicked 를 먼저 받았으면 그 사유 ("duplicate", "sanctioned" …).</summary>
+    public string? KickReason { get; }
+
+    /// <summary>SDK 가 다시 들어가려 하는지.</summary>
+    public bool WillReconnect { get; }
+
+    public string? Error { get; }
+
+    public override string ToString() => $"reason {Reason}{(KickReason is null ? "" : " kicked " + KickReason)}{(Error is null ? "" : " " + Error)}";
+}
+
+/// <summary>서버의 Disconnect 사유 (서버 WorldDisconnectReason 과 같은 값).</summary>
+public static class WorldDisconnectReasons
+{
+    public const byte ClientClosed = 0;
+    public const byte ProtocolError = 1;
+    public const byte FrameTooLarge = 2;
+    public const byte RateLimited = 3;
+    public const byte SlowConsumer = 4;
+    public const byte ServerShutdown = 5;
+    public const byte Kicked = 6;
+    public const byte Duplicate = 7;
+    public const byte Sanctioned = 8;
+    public const byte ServerError = 9;
+    public const byte Transferred = 10;
+
+    /// <summary>다시 들어가도 소용없는 사유 (다른 곳에서 들어옴 · 제재 · 게임이 내보냄 · 프로토콜).</summary>
+    public static bool IsFinal(byte reason) => reason is Duplicate or Sanctioned or Kicked or ProtocolError or FrameTooLarge;
+}
+
+/// <summary>EnterResult 코드 (서버 EnterResultCodes 와 같은 값).</summary>
+public static class WorldEnterCodes
+{
+    public const byte Ok = 0;
+    public const byte InvalidTicket = 1;
+    public const byte SchemaMismatch = 2;
+    public const byte ZoneFull = 3;
+    public const byte UnknownZone = 4;
+    public const byte AlreadyInZone = 5;
+    public const byte WrongServer = 6;
+    public const byte Busy = 7;
+    public const byte CharacterUnavailable = 8;
+}
+
+/// <summary>
+/// 존 서버 연결 하나 (캐릭터 하나): 받은 메시지를 메인 스레드(<see cref="NeoClient.Dispatcher"/>)로 넘겨 <see cref="Entities"/> · <see cref="Movement"/> 를 채우고
+/// <see cref="On{T}"/> 처리기를 부른다. 존 이동(Transfer)은 새 서버로 다시 붙고, 갑자기 끊기면 게이트웨이에서 새 티켓을 받아 다시 들어간다(재접속 유예).
+/// 다른 곳에서 같은 계정이 들어오거나(duplicate) 제재 · kick 이면 끝난다 — <see cref="Disconnected"/>.
+/// </summary>
+public sealed class WorldConnection : IAsyncDisposable
+{
+    private const int ReceiveBufferSize = 128 * 1024;
+
+    private readonly NeoWorld _world;
+    private readonly WorldConnectionOptions _options;
+    private readonly IMainThreadDispatcher _dispatcher;
+    private readonly Dictionary<ushort, Func<IWorldMessage>> _factories = new();
+    private readonly Dictionary<ushort, List<Action<IWorldMessage>>> _handlers = new();
+    private readonly object _handlerGate = new();
+    private readonly ConcurrentQueue<byte[]> _sendQueue = new();
+    private readonly CancellationTokenSource _closing = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly TaskCompletionSource<bool> _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private IWorldTransport? _transport;
+    private TaskCompletionSource<EnterResult?>? _enter;
+    private Task? _reader;
+    private Task? _runner;
+    private Transfer? _pendingTransfer;
+    private Disconnect? _lastDisconnect;
+    private string? _lastKick;
+    private int _sending;
+    private EntityState _spawn;
+    private double _rttMs = -1;
+    private long _bytesSent;
+    private long _bytesReceived;
+    private long _messagesReceived;
+    private volatile WorldConnectionState _state = WorldConnectionState.Connecting;
+
+    internal WorldConnection(NeoWorld world, string characterId)
+    {
+        _world = world;
+        _options = world.Options;
+        _dispatcher = world.Client.Dispatcher;
+        CharacterId = characterId;
+        Register<Pong>();
+        Register<Disconnect>();
+        Register<Kicked>();
+        Register<EnterResult>();
+        Register<ZoneInfo>();
+        Register<Transfer>();
+        Register<MoveAck>();
+        Register<EntitySnapshot>();
+        Register<AoiUpdate>();
+        Register<Chat>();
+        Register<GoldPickup>();
+    }
+
+    public string CharacterId { get; }
+
+    public WorldConnectionState State => _state;
+
+    /// <summary>내 엔터티 ID (존이 바뀌면 바뀐다).</summary>
+    public uint EntityId { get; private set; }
+
+    /// <summary>지금 존 (입장 · 존 이동 뒤의 ZoneInfo).</summary>
+    public ZoneInfo? Zone { get; private set; }
+
+    /// <summary>보이는 엔터티 (메인 스레드에서 채운다).</summary>
+    public WorldEntities Entities { get; } = new();
+
+    /// <summary>내 캐릭터 이동 예측 · 보정.</summary>
+    public MovementPredictor Movement { get; } = new();
+
+    /// <summary>왕복 시간 (부드럽게 한 값, ms). 아직 모르면 -1.</summary>
+    public double RoundTripMilliseconds => Volatile.Read(ref _rttMs);
+
+    public long BytesSent => Interlocked.Read(ref _bytesSent);
+
+    public long BytesReceived => Interlocked.Read(ref _bytesReceived);
+
+    public long MessagesReceived => Interlocked.Read(ref _messagesReceived);
+
+    /// <summary>존 서버를 옮긴 횟수 (Transfer).</summary>
+    public int Transfers { get; private set; }
+
+    /// <summary>끊긴 뒤 다시 들어간 횟수.</summary>
+    public int Reconnects { get; private set; }
+
+    /// <summary>들어갔다 (처음 · 존 이동 · 재접속 — 메인 스레드).</summary>
+    public event Action<EnterResult>? Entered;
+
+    /// <summary>존 정보 (입장 · 존 이동 — 메인 스레드). <see cref="Entities"/> 는 이미 비웠다.</summary>
+    public event Action<ZoneInfo>? ZoneChanged;
+
+    /// <summary>다른 존 서버로 옮긴다 (메인 스레드).</summary>
+    public event Action<Transfer>? Transferring;
+
+    /// <summary>끊겨서 다시 들어가는 중 (메인 스레드).</summary>
+    public event Action? Reconnecting;
+
+    /// <summary>서버가 내보냈다: 사유 ("duplicate" · "sanctioned" …, 메인 스레드). 곧 <see cref="Disconnected"/>.</summary>
+    public event Action<string>? Kicked;
+
+    /// <summary>연결이 끝났다 — 다시 들어가지 않는다 (메인 스레드).</summary>
+    public event Action<WorldDisconnectInfo>? Disconnected;
+
+    /// <summary>골드를 주웠다 (메인 스레드). 지갑(원장)에는 서버가 묶어서 반영한 뒤에 보인다.</summary>
+    public event Action<GoldPickup>? GoldPicked;
+
+    /// <summary>닫히면 끝나는 작업.</summary>
+    public Task Completion => _closed.Task;
+
+    // ── 받기 ────────────────────────────────────────────
+
+    /// <summary>메시지 처리기 (메인 스레드). 생성된 메시지 타입이면 무엇이든 — 돌려준 것을 Dispose 하면 뗀다.</summary>
+    public IDisposable On<T>(Action<T> handler) where T : class, IWorldMessage, new()
+    {
+        var id = Register<T>();
+        Action<IWorldMessage> wrapped = m => handler((T)m);
+        lock (_handlerGate)
+        {
+            if (!_handlers.TryGetValue(id, out var list))
+            {
+                _handlers[id] = list = new List<Action<IWorldMessage>>();
+            }
+
+            list.Add(wrapped);
+        }
+
+        return new Subscription(() =>
+        {
+            lock (_handlerGate)
+            {
+                _handlers[id].Remove(wrapped);
+            }
+        });
+    }
+
+    private ushort Register<T>() where T : class, IWorldMessage, new()
+    {
+        var id = new T().MessageId;
+        lock (_handlerGate)
+        {
+            _factories[id] = () => new T();
+        }
+
+        return id;
+    }
+
+    // ── 보내기 ──────────────────────────────────────────
+
+    /// <summary>메시지 하나를 보낸다 (어느 스레드에서나 — 순서는 지킨다). 연결이 없으면(이동 · 재접속 중) false.</summary>
+    public bool Send<T>(T message) where T : IWorldMessage
+    {
+        if (_state != WorldConnectionState.Entered || _transport is null)
+        {
+            return false;
+        }
+
+        var frame = new byte[WorldFrame.HeaderSize + message.GetSize()];
+        WorldFrame.Write(frame, message);
+        Enqueue(frame);
+        return true;
+    }
+
+    /// <summary>
+    /// 내 캐릭터를 (x, z) 로 — 예측에 바로 반영하고 MoveInput 을 보낸다. 서버가 MoveAck 로 확인 · 보정한다 (<see cref="Movement"/>).
+    /// 보통 틱마다(20Hz) 한 번. 돌려주는 값은 순번.
+    /// </summary>
+    public ushort Move(float x, float z, byte yaw = 0, byte flags = 0)
+    {
+        x = Math.Max(0, Math.Min(Entities.Width - 0.01f, x));
+        z = Math.Max(0, Math.Min(Entities.Height - 0.01f, z));
+        var seq = Movement.Predict(x, z);
+        Send(new MoveInput { Seq = seq, X = Q16.Encode(x, 0, Entities.Width), Z = Q16.Encode(z, 0, Entities.Height), Yaw = yaw, Flags = flags });
+        return seq;
+    }
+
+    private void Enqueue(byte[] frame)
+    {
+        _sendQueue.Enqueue(frame);
+        if (Interlocked.CompareExchange(ref _sending, 1, 0) == 0)
+        {
+            _ = DrainAsync();
+        }
+    }
+
+    /// <summary>쌓인 프레임을 한 번에 묶어 보낸다 (작업 하나 — 순서 유지).</summary>
+    private async Task DrainAsync()
+    {
+        var batch = new MemoryStream();
+        while (true)
+        {
+            batch.SetLength(0);
+            while (batch.Length < 16 * 1024 && _sendQueue.TryDequeue(out var frame))
+            {
+                batch.Write(frame, 0, frame.Length);
+            }
+
+            if (batch.Length > 0 && _transport is { } transport)
+            {
+                try
+                {
+                    await transport.SendAsync(new ReadOnlyMemory<byte>(batch.GetBuffer(), 0, (int)batch.Length), _closing.Token).ConfigureAwait(false);
+                    Interlocked.Add(ref _bytesSent, batch.Length);
+                }
+                catch (Exception ex) when (IsConnectionError(ex))
+                {
+                    // 연결이 끊겼다 — 받기 쪽이 알아채고 처리한다
+                    while (_sendQueue.TryDequeue(out _))
+                    {
+                    }
+                }
+
+                continue;
+            }
+
+            Volatile.Write(ref _sending, 0);
+            if (_sendQueue.IsEmpty || Interlocked.CompareExchange(ref _sending, 1, 0) != 0)
+            {
+                return;
+            }
+        }
+    }
+
+    // ── 연결 · 입장 · 이동 · 재접속 ─────────────────────────
+
+    internal async Task<ApiError?> StartAsync(WorldEntryGrantDto grant, CancellationToken cancellationToken)
+    {
+        var (result, error) = await OpenAsync(EndpointOf(grant), grant.Ticket, cancellationToken).ConfigureAwait(false);
+        if (result is not { Ok: true })
+        {
+            _state = WorldConnectionState.Closed;
+            _closed.TrySetResult(true);
+            return error ?? Rejected(result);
+        }
+
+        _runner = Task.Run(RunAsync);
+        if (_options.PingInterval > TimeSpan.Zero)
+        {
+            _ = PingLoopAsync();
+        }
+
+        return null;
+    }
+
+    private static ApiError Rejected(EnterResult? result) => new(WorldErrorCodes.EnterRejected,
+        result is null ? "존 서버가 입장 전에 연결을 닫았습니다." : $"존 서버가 입장을 거절했습니다 (EnterResult {result.Code}).", 0);
+
+    private WorldEndpoint EndpointOf(WorldEntryGrantDto grant) => new(grant.Host, grant.Port, grant.WsUrl);
+
+    /// <summary>존 서버에 붙어 Enter 를 보내고 EnterResult 를 기다린다. 받기 작업을 띄운다 (실패면 닫고 끝낸다).</summary>
+    private async Task<(EnterResult? Result, ApiError? Error)> OpenAsync(WorldEndpoint endpoint, string ticket, CancellationToken cancellationToken)
+    {
+        var transport = _options.TransportFactory?.Invoke(endpoint)
+            ?? (_options.PreferWebSocket && endpoint.WebSocketUrl is not null ? new WebSocketWorldTransport() : new TcpWorldTransport());
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closing.Token);
+        timeout.CancelAfter(_options.ConnectTimeout);
+        try
+        {
+            await transport.ConnectAsync(endpoint, timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsConnectionError(ex) || ex is OperationCanceledException)
+        {
+            transport.Dispose();
+            return (null, new ApiError(WorldErrorCodes.ConnectFailed, $"존 서버({endpoint})에 붙지 못했습니다: {ex.Message}", 0));
+        }
+
+        var enter = new TaskCompletionSource<EnterResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _enter = enter;
+        _lastDisconnect = null;
+        _lastKick = null;
+        _transport = transport;
+        _reader = ReadLoopAsync(transport);
+
+        var hello = new Enter { Ticket = ticket, SchemaHash = WorldProtocolInfo.SchemaHash, ClientVersion = _options.ClientVersion };
+        var frame = new byte[WorldFrame.HeaderSize + hello.GetSize()];
+        WorldFrame.Write(frame, hello);
+        Enqueue(frame);
+
+        EnterResult? result;
+        using (timeout.Token.Register(() => enter.TrySetResult(null)))
+        {
+            result = await enter.Task.ConfigureAwait(false);
+        }
+
+        if (result is { Ok: true })
+        {
+            _state = WorldConnectionState.Entered;
+            return (result, null);
+        }
+
+        transport.Dispose();
+        await _reader.ConfigureAwait(false);
+        return (result, result is null && !_closing.IsCancellationRequested
+            ? new ApiError(WorldErrorCodes.ConnectFailed, "존 서버가 입장 응답을 주지 않았습니다.", 0)
+            : null);
+    }
+
+    /// <summary>연결이 닫힐 때마다: 존 이동이면 새 서버로, 갑작스러우면 재접속, 끝이면 Disconnected.</summary>
+    private async Task RunAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                await _reader!.ConfigureAwait(false);
+                _transport?.Dispose();
+                if (_closing.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                if (Interlocked.Exchange(ref _pendingTransfer, null) is { } transfer)
+                {
+                    _state = WorldConnectionState.Transferring;
+                    Transfers++;
+                    Post(() => Transferring?.Invoke(transfer));
+                    var (moved, _) = await OpenAsync(new WorldEndpoint(transfer.Host, transfer.Port, transfer.WsUrl), transfer.Ticket, CancellationToken.None).ConfigureAwait(false);
+                    if (moved is { Ok: true })
+                    {
+                        continue;
+                    }
+
+                    // 대상 서버에 못 붙었다 — 게이트웨이를 거쳐 다시 (잠금은 대상 서버에 있다)
+                }
+                else
+                {
+                    var disconnect = _lastDisconnect;
+                    var reason = disconnect?.Reason ?? WorldDisconnectReasons.ClientClosed;
+                    if (WorldDisconnectReasons.IsFinal(reason) || _lastKick is not null || _options.ReconnectWindow <= TimeSpan.Zero)
+                    {
+                        Finish(new WorldDisconnectInfo(reason, _lastKick, false, null));
+                        return;
+                    }
+                }
+
+                _state = WorldConnectionState.Reconnecting;
+                Post(() => Reconnecting?.Invoke());
+                if (!await ReconnectAsync().ConfigureAwait(false))
+                {
+                    if (!_closing.IsCancellationRequested)
+                    {
+                        Finish(new WorldDisconnectInfo(_lastDisconnect?.Reason ?? WorldDisconnectReasons.ClientClosed, _lastKick, false, "다시 들어가지 못했습니다."));
+                    }
+
+                    return;
+                }
+
+                Reconnects++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Finish(new WorldDisconnectInfo(WorldDisconnectReasons.ClientClosed, null, false, ex.Message));
+            return;
+        }
+
+        Finish(new WorldDisconnectInfo(WorldDisconnectReasons.ClientClosed, null, false, null));
+    }
+
+    /// <summary>게이트웨이에서 새 티켓 → 존 서버. 유예 안이면 같은 캐릭터 · 같은 존으로 돌아간다.</summary>
+    private async Task<bool> ReconnectAsync()
+    {
+        var until = _clock.Elapsed + _options.ReconnectWindow;
+        for (var attempt = 0; _clock.Elapsed < until && !_closing.IsCancellationRequested; attempt++)
+        {
+            var delays = _options.ReconnectDelays;
+            var delay = delays.Count == 0 ? TimeSpan.FromSeconds(1) : delays[Math.Min(attempt, delays.Count - 1)];
+            if (delay > TimeSpan.Zero)
+            {
+                try
+                {
+                    await Task.Delay(delay, _closing.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return false;
+                }
+            }
+
+            var grant = await _world.RequestEntryAsync(CharacterId, _closing.Token).ConfigureAwait(false);
+            if (grant.IsFailure)
+            {
+                if (grant.Error!.Status is 401 or 403 or 404)
+                {
+                    return false; // 로그아웃 · 캐릭터 없음 — 소용없다
+                }
+
+                continue;
+            }
+
+            var (result, _) = await OpenAsync(EndpointOf(grant.Value), grant.Value.Ticket, _closing.Token).ConfigureAwait(false);
+            if (result is { Ok: true })
+            {
+                return true;
+            }
+
+            if (result is { Code: WorldEnterCodes.SchemaMismatch or WorldEnterCodes.CharacterUnavailable })
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private void Finish(WorldDisconnectInfo info)
+    {
+        if (_state == WorldConnectionState.Closed)
+        {
+            return;
+        }
+
+        _state = WorldConnectionState.Closed;
+        Post(() =>
+        {
+            Disconnected?.Invoke(info);
+            _closed.TrySetResult(true);
+        });
+    }
+
+    private async Task PingLoopAsync()
+    {
+        try
+        {
+            while (!_closing.IsCancellationRequested && _state != WorldConnectionState.Closed)
+            {
+                await Task.Delay(_options.PingInterval, _closing.Token).ConfigureAwait(false);
+                Send(new Ping { ClientTime = NowMs() });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private uint NowMs() => unchecked((uint)_clock.ElapsedMilliseconds);
+
+    // ── 받기 작업 (I/O 스레드) ─────────────────────────────
+
+    private async Task ReadLoopAsync(IWorldTransport transport)
+    {
+        await Task.Yield();
+        var buffer = new byte[ReceiveBufferSize];
+        var filled = 0;
+        try
+        {
+            while (true)
+            {
+                if (filled == buffer.Length)
+                {
+                    throw new WorldProtocolException("프레임이 수신 버퍼보다 큽니다.");
+                }
+
+                var read = await transport.ReceiveAsync(buffer.AsMemory(filled), _closing.Token).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                Interlocked.Add(ref _bytesReceived, read);
+                filled += read;
+                var consumed = Parse(buffer.AsSpan(0, filled));
+                if (consumed > 0)
+                {
+                    Buffer.BlockCopy(buffer, consumed, buffer, 0, filled - consumed);
+                    filled -= consumed;
+                }
+            }
+        }
+        catch (Exception ex) when (IsConnectionError(ex) || ex is OperationCanceledException or WorldProtocolException)
+        {
+        }
+        finally
+        {
+            _enter?.TrySetResult(null);
+        }
+    }
+
+    /// <summary>온 프레임을 모두 읽는다. 읽은 바이트 수를 돌려준다.</summary>
+    private int Parse(ReadOnlySpan<byte> data)
+    {
+        var rest = data;
+        while (WorldFrame.TryRead(ref rest, WorldFrame.MaxLength, out var id, out var body, out var error))
+        {
+            Interlocked.Increment(ref _messagesReceived);
+            Func<IWorldMessage>? factory;
+            lock (_handlerGate)
+            {
+                _factories.TryGetValue(id, out factory);
+            }
+
+            if (factory is null)
+            {
+                continue; // 모르는 메시지 — 새 서버 기능
+            }
+
+            var message = factory();
+            var reader = new WorldReader(body);
+            message.Read(ref reader);
+            OnReceived(message);
+        }
+
+        return data.Length - rest.Length;
+    }
+
+    /// <summary>I/O 스레드에서 먼저 볼 것(입장 응답 · 왕복 시간 · 이동 · 끊김)을 보고, 나머지는 메인 스레드로.</summary>
+    private void OnReceived(IWorldMessage message)
+    {
+        switch (message)
+        {
+            case Pong pong:
+                var rtt = unchecked(NowMs() - pong.ClientTime);
+                var previous = Volatile.Read(ref _rttMs);
+                Volatile.Write(ref _rttMs, previous < 0 ? rtt : previous + (rtt - previous) * 0.2);
+                break;
+            case Transfer transfer:
+                Volatile.Write(ref _pendingTransfer, transfer);
+                break;
+            case Disconnect disconnect:
+                _lastDisconnect = disconnect;
+                break;
+            case Kicked kicked:
+                _lastKick = kicked.Reason;
+                Post(() => Kicked?.Invoke(kicked.Reason));
+                break;
+        }
+
+        Post(() => Handle(message));
+        if (message is EnterResult result)
+        {
+            _enter?.TrySetResult(result); // 같은 서버 안 존 이동의 EnterResult 는 이미 끝난 TCS — 무시된다
+        }
+    }
+
+    /// <summary>메인 스레드: 상태를 고치고 처리기를 부른다.</summary>
+    private void Handle(IWorldMessage message)
+    {
+        switch (message)
+        {
+            case EnterResult result when result.Ok:
+                EntityId = result.EntityId;
+                _spawn = result.Spawn; // 위치는 존 크기(ZoneInfo, 바로 뒤에 온다)를 알아야 푼다
+                Entities.Clear();
+                Entered?.Invoke(result);
+                break;
+            case ZoneInfo info:
+                Zone = info;
+                Entities.Reset(info);
+                Movement.Reset(Entities.DecodeX(_spawn.X), Entities.DecodeZ(_spawn.Z));
+                ZoneChanged?.Invoke(info);
+                break;
+            case AoiUpdate update:
+                Entities.Apply(update);
+                break;
+            case EntitySnapshot snapshot:
+                Entities.Apply(snapshot);
+                break;
+            case MoveAck ack:
+                Movement.Acknowledge(ack.Seq, Entities.DecodeX(ack.X), Entities.DecodeZ(ack.Z), ack.Corrected);
+                break;
+            case GoldPickup pickup:
+                GoldPicked?.Invoke(pickup);
+                break;
+        }
+
+        List<Action<IWorldMessage>>? handlers;
+        lock (_handlerGate)
+        {
+            handlers = _handlers.TryGetValue(message.MessageId, out var list) && list.Count > 0 ? new List<Action<IWorldMessage>>(list) : null;
+        }
+
+        if (handlers is not null)
+        {
+            foreach (var handler in handlers)
+            {
+                handler(message);
+            }
+        }
+    }
+
+    private void Post(Action action) => _dispatcher.Post(action);
+
+    private static bool IsConnectionError(Exception ex)
+        => ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException or System.Net.WebSockets.WebSocketException;
+
+    // ── 끝내기 ─────────────────────────────────────────
+
+    /// <summary>연결을 닫는다 (서버는 재접속 유예 뒤 캐릭터를 내보내고 저장한다). 다시 들어가지 않는다.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (_closing.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _closing.Cancel();
+        _transport?.Dispose();
+        if (_reader is { } reader)
+        {
+            await reader.ConfigureAwait(false);
+        }
+
+        if (_runner is { } runner)
+        {
+            await runner.ConfigureAwait(false);
+        }
+
+        _state = WorldConnectionState.Closed;
+        _closed.TrySetResult(true);
+    }
+
+    private sealed class Subscription : IDisposable
+    {
+        private Action? _dispose;
+
+        public Subscription(Action dispose) => _dispose = dispose;
+
+        public void Dispose() => Interlocked.Exchange(ref _dispose, null)?.Invoke();
+    }
+}

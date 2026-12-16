@@ -32,7 +32,7 @@ public sealed class Zone
         definition.Validate();
         Id = id;
         Definition = definition;
-        _store = new EntityStore(definition.MaxPlayers + definition.Npcs + 16);
+        _store = new EntityStore(definition.MaxPlayers + definition.Npcs + definition.GoldPickups + 16);
         _collision = new CollisionGrid(definition);
         Grid = new AoiGrid(definition.Width, definition.Height, definition.ViewRadius);
         _aoi = new AoiSystem(definition, options.Aoi);
@@ -53,7 +53,19 @@ public sealed class Zone
         {
             SpawnNpc();
         }
+
+        _pickups = new int[definition.GoldPickups];
+        for (var i = 0; i < _pickups.Length; i++)
+        {
+            _pickups[i] = SpawnGold();
+        }
     }
+
+    private readonly int[] _pickups;
+    private readonly GoldPickup _goldPickup = new();
+
+    /// <summary>플레이어가 골드를 주웠다 (존 틱 스레드에서 — 오래 걸리는 일은 하지 않는다): 존, 세션 ID, 양.</summary>
+    internal Action<Zone, long, int>? GoldPicked { get; set; }
 
     public ZoneId Id { get; }
 
@@ -143,6 +155,12 @@ public sealed class Zone
                     Move(command, tick);
                     break;
             }
+        }
+
+        // 1.5) 골드 줍기 (움직인 뒤 위치로)
+        if (_pickups.Length > 0)
+        {
+            CollectGold(tick);
         }
 
         // 2) 시뮬레이션 (NPC 배회) + 3) AOI 셀 갱신
@@ -248,7 +266,7 @@ public sealed class Zone
         _enterResult.Zone = Id.MapId;
         _enterResult.Channel = Id.Channel;
         _enterResult.Tick = tick;
-        _enterResult.Spawn = new EntityState { Id = _store.Ids[slot], X = _aoi.QX(sx), Z = _aoi.QZ(sz), HpPct = 100 };
+        _enterResult.Spawn = new EntityState { Id = _store.Ids[slot], X = _aoi.QX(sx), Z = _aoi.QZ(sz), HpPct = 100, Kind = (byte)EntityKind.Player };
         session.Send(_enterResult);
 
         _zoneInfo.MapId = Id.MapId;
@@ -336,6 +354,55 @@ public sealed class Zone
                 break;
             }
         }
+    }
+
+    /// <summary>플레이어 × 골드 거리 확인 (골드는 수십 개 — 플레이어 1,000 명이어도 틱당 수만 번의 곱셈).</summary>
+    private void CollectGold(uint tick)
+    {
+        var r2 = Definition.PickupRadius * Definition.PickupRadius;
+        for (var i = 0; i < _playerCount; i++)
+        {
+            var player = _players[i];
+            var px = _store.X[player];
+            var pz = _store.Z[player];
+            for (var g = 0; g < _pickups.Length; g++)
+            {
+                var gold = _pickups[g];
+                var dx = _store.X[gold] - px;
+                var dz = _store.Z[gold] - pz;
+                if (dx * dx + dz * dz > r2)
+                {
+                    continue;
+                }
+
+                var session = _store.Session[player]!;
+                _goldPickup.EntityId = _store.Ids[gold];
+                _goldPickup.Amount = (uint)Definition.GoldPerPickup;
+                session.Send(_goldPickup);
+                GoldPicked?.Invoke(this, session.Id, Definition.GoldPerPickup);
+
+                if (_store.Cell[gold] >= 0)
+                {
+                    Grid.Remove(gold, _store.Cell[gold], tick);
+                }
+
+                _store.Despawn(gold);
+                _pickups[g] = SpawnGold(); // 다른 곳에 새로 (새 ID — 관찰자에게는 사라짐 + 나타남)
+            }
+        }
+    }
+
+    private int SpawnGold()
+    {
+        float x, z;
+        do
+        {
+            x = (float)_random.NextDouble() * Definition.Width;
+            z = (float)_random.NextDouble() * Definition.Height;
+        }
+        while (_collision.IsBlocked(x, z));
+
+        return _store.Spawn(EntityKind.Gold, x, z);
     }
 
     private void SpawnNpc()

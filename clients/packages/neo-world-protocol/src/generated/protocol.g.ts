@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0xB0A02433;
+export const SCHEMA_HASH = 0xBA24B052;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -30,6 +30,7 @@ export const MessageIds = {
   EntitySnapshot: 0x0201,
   AoiUpdate: 0x0202,
   Chat: 0x0301,
+  GoldPickup: 0x0401,
 } as const;
 
 /** 스냅샷에 실리는 엔터티 하나의 상태 */
@@ -44,11 +45,13 @@ export interface EntityState {
   /** HP 백분율 0~100 */
   hpPct: number;
   anim: number;
+  /** 엔터티 종류 1 플레이어 · 2 NPC · 3 줍는 골드 (처음 보일 때만 — 바뀌지 않는다) */
+  kind: number;
 }
 
 export const EntityState: WorldStructCodec<EntityState> = {
   size: (m) => {
-    let size = 7;
+    let size = 8;
     size += varUIntSize(m.id);
     return size;
   },
@@ -59,6 +62,7 @@ export const EntityState: WorldStructCodec<EntityState> = {
     w.writeU8(m.yaw);
     w.writeU8(m.hpPct);
     w.writeU8(m.anim);
+    w.writeU8(m.kind);
   },
   read: (r) => ({
     id: r.readVarUInt(),
@@ -67,6 +71,7 @@ export const EntityState: WorldStructCodec<EntityState> = {
     yaw: r.readU8(),
     hpPct: r.readU8(),
     anim: r.readU8(),
+    kind: r.readU8(),
   }),
 };
 
@@ -499,6 +504,32 @@ export const Chat: WorldMessageCodec<Chat> = {
   }),
 };
 
+/** 골드를 주웠다 (존 서버가 판정 — 원장 반영은 모아서 Neo:World:Persistence:GoldFlushInterval 마다). 지갑에는 반영 뒤에 보인다 (0x0401 · s2c) */
+export interface GoldPickup {
+  /** 주운 골드 엔터티 (곧 사라진다) */
+  entityId: number;
+  /** 주운 양 */
+  amount: number;
+}
+
+export const GoldPickup: WorldMessageCodec<GoldPickup> = {
+  id: 0x0401,
+  name: "GoldPickup",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.entityId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.entityId);
+    w.writeU32(m.amount);
+  },
+  read: (r) => ({
+    entityId: r.readVarUInt(),
+    amount: r.readU32(),
+  }),
+};
+
 /** 메시지 ID → 코덱. */
 export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new Map<number, WorldMessageCodec<unknown>>([
   [0x0001, Ping as WorldMessageCodec<unknown>],
@@ -514,4 +545,5 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0201, EntitySnapshot as WorldMessageCodec<unknown>],
   [0x0202, AoiUpdate as WorldMessageCodec<unknown>],
   [0x0301, Chat as WorldMessageCodec<unknown>],
+  [0x0401, GoldPickup as WorldMessageCodec<unknown>],
 ]);

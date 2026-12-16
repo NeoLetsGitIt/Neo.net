@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    게임 클라이언트 월드 SDK (MMORPG 존 서버 — docs/MMORPG_SERVER_DESIGN.md §9). Neo.Client(HTTP · 회원 세션) 위에:
+    캐릭터 API, 입장(게이트웨이 티켓 → 존 서버 TCP · WebSocket), 타입 지정 메시지 처리기(메인 스레드 전달), 보내기 도우미,
+    존 이동(Transfer) 자동 처리, 재접속 유예 안 자동 재입장, 왕복 시간, 보간 · 이동 예측 · 보정 도우미(엔진 무관).
+    Unity · Godot 가 받는 netstandard2.1 과 net10.0(봇 · 도구). 외부 의존 없음 (Neo.Client · Neo.World.Protocol).
+  -->
+  <PropertyGroup>
+    <Description>Neo.net 게임 클라이언트 월드 SDK (netstandard2.1 — Unity·Godot, net10.0): 캐릭터 API, 존 서버 입장(TCP · WebSocket), 타입 지정 메시지 처리기, 존 이동 · 재접속 자동 처리, 왕복 시간, 보간 · 이동 예측 도우미</Description>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+    <PackageTags>$(PackageTags);unity;godot;game;client;mmorpg</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\World\Neo.World.Protocol\Neo.World.Protocol.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Neo.Client.Tests" />
+  </ItemGroup>
+</Project>

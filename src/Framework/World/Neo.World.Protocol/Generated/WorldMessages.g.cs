@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0xB0A02433;
+    public const uint SchemaHash = 0xBA24B052;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -30,6 +30,7 @@ public static partial class WorldMessageIds
     public const ushort EntitySnapshot = 0x0201;
     public const ushort AoiUpdate = 0x0202;
     public const ushort Chat = 0x0301;
+    public const ushort GoldPickup = 0x0401;
 }
 
 /// <summary>스냅샷에 실리는 엔터티 하나의 상태</summary>
@@ -54,10 +55,13 @@ public partial struct EntityState : IWorldMessage
 
     public byte Anim { get; set; }
 
+    /// <summary>엔터티 종류 1 플레이어 · 2 NPC · 3 줍는 골드 (처음 보일 때만 — 바뀌지 않는다)</summary>
+    public byte Kind { get; set; }
+
     /// <inheritdoc />
     public readonly int GetSize()
     {
-        var size = 7;
+        var size = 8;
         size += WorldEncoding.VarUIntSize(Id);
         return size;
     }
@@ -71,6 +75,7 @@ public partial struct EntityState : IWorldMessage
         writer.WriteU8(Yaw);
         writer.WriteU8(HpPct);
         writer.WriteU8(Anim);
+        writer.WriteU8(Kind);
     }
 
     /// <inheritdoc />
@@ -82,6 +87,7 @@ public partial struct EntityState : IWorldMessage
         Yaw = reader.ReadU8();
         HpPct = reader.ReadU8();
         Anim = reader.ReadU8();
+        Kind = reader.ReadU8();
     }
 }
 
@@ -797,5 +803,42 @@ public sealed partial class Chat : IWorldMessage
         {
             Mentions.Add(reader.ReadVarUInt());
         }
+    }
+}
+
+/// <summary>골드를 주웠다 (존 서버가 판정 — 원장 반영은 모아서 Neo:World:Persistence:GoldFlushInterval 마다). 지갑에는 반영 뒤에 보인다 (0x0401 · s2c)</summary>
+public sealed partial class GoldPickup : IWorldMessage
+{
+    public const ushort TypeId = 0x0401;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>주운 골드 엔터티 (곧 사라진다)</summary>
+    public uint EntityId { get; set; }
+
+    /// <summary>주운 양</summary>
+    public uint Amount { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize(EntityId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt(EntityId);
+        writer.WriteU32(Amount);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        EntityId = reader.ReadVarUInt();
+        Amount = reader.ReadU32();
     }
 }
