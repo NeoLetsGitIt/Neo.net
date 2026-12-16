@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Neo.World;
+using Neo.World.Zones;
 
 // 등록 확장은 받는 쪽에서 using 없이 보이도록 Microsoft.Extensions.DependencyInjection 에 둔다 (다른 Neo 모듈과 같음)
 namespace Microsoft.Extensions.DependencyInjection;
@@ -96,5 +97,16 @@ public sealed class WorldBuilder(IServiceCollection services)
     {
         Services.Replace(ServiceDescriptor.Singleton<IWorldMessageHandler, THandler>());
         return this;
+    }
+
+    /// <summary>
+    /// 존 시뮬레이션 (M2): 틱 워커 · 존 액터 · 서버 권위 이동 · AOI. 메시지 처리기를 <see cref="ZoneMessageHandler"/> 로 바꾼다.
+    /// 맵은 <c>Neo:World:Zones</c>, 워커 수는 <c>Neo:World:Workers</c>.
+    /// </summary>
+    public WorldBuilder AddZones()
+    {
+        Services.TryAddSingleton<WorldZones>();
+        Services.AddHostedService(sp => sp.GetRequiredService<WorldZones>());
+        return UseHandler<ZoneMessageHandler>();
     }
 }

@@ -1,4 +1,5 @@
 using Neo.World.Protocol;
+using Neo.World.Zones;
 
 namespace Neo.World;
 
@@ -34,6 +35,24 @@ public sealed class WorldOptions
 
     /// <summary>패킷 속도 제한 (세션당 토큰 버킷).</summary>
     public WorldRateLimitOptions RateLimit { get; set; } = new();
+
+    /// <summary>틱 워커 스레드 수 (0 = 코어 수). 워커 하나가 존 여러 개를 돌린다 (§8.1).</summary>
+    public int Workers { get; set; }
+
+    /// <summary>맵 정의 (<c>Neo:World:Zones:0:MapId</c> …). 채널 · 인스턴스는 같은 정의로 만든다.</summary>
+    public List<ZoneDefinition> Zones { get; set; } = [];
+
+    /// <summary>AOI 전송 (송신 예산 · 거리별 주기).</summary>
+    public WorldAoiOptions Aoi { get; set; } = new();
+
+    /// <summary>존 입력 큐 크기. 가득 차면 입력을 버린다 (존 틱이 밀릴 때 I/O 를 막지 않으려고).</summary>
+    public int ZoneInputCapacity { get; set; } = 8192;
+
+    /// <summary>
+    /// <b>개발 · 테스트 전용</b>: <c>Enter.ticket = "dev:{맵}:{채널}"</c> 로 티켓 검증 없이 입장한다 (봇 · 테스트).
+    /// Production 환경에서 켜면 시작하지 않는다. 게이트웨이 티켓 검증은 M3.
+    /// </summary>
+    public bool AllowDevTickets { get; set; }
 
     internal void Validate()
     {

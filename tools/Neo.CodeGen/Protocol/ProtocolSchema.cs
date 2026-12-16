@@ -28,7 +28,7 @@ internal sealed record ProtocolSchema(
                     .Append(':').Append(type.Id.ToString(CultureInfo.InvariantCulture)).Append(':').Append(type.Direction).Append('{');
                 foreach (var f in type.Fields)
                 {
-                    canonical.Append(f.Name).Append(':').Append(f.Type.Text).Append(';');
+                    canonical.Append(f.Name).Append(':').Append(f.Type.Text).Append(f.Optional ? "?" : "").Append(';');
                 }
 
                 canonical.Append('}');
@@ -46,9 +46,15 @@ internal sealed record ProtocolSchema(
 }
 
 /// <summary>메시지(ID 있음) 또는 구조체(ID 0).</summary>
-internal sealed record ProtocolType(string Name, bool IsStruct, ushort Id, string Direction, string? Doc, IReadOnlyList<ProtocolField> Fields);
+internal sealed record ProtocolType(string Name, bool IsStruct, ushort Id, string Direction, string? Doc, IReadOnlyList<ProtocolField> Fields)
+{
+    /// <summary>선택 필드 (존재 마스크 u8 의 비트 순서). 마스크는 첫 선택 필드 바로 앞에 쓴다.</summary>
+    public IReadOnlyList<ProtocolField> OptionalFields => Fields.Where(f => f.Optional).ToList();
 
-internal sealed record ProtocolField(string Name, FieldType Type, string? Doc);
+    public bool HasOptional => Fields.Any(f => f.Optional);
+}
+
+internal sealed record ProtocolField(string Name, FieldType Type, string? Doc, bool Optional = false);
 
 /// <summary>필드 타입: 기본 타입 · 구조체 이름 · list&lt;T&gt;.</summary>
 internal sealed record FieldType(string Text, string? Primitive, string? Struct, FieldType? Element)
@@ -127,7 +133,7 @@ internal static partial class ProtocolSchemaLoader
         {
             var fields = new List<ProtocolField>();
             var fieldNames = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var (name, typeText, doc) in raw.Fields)
+            foreach (var (name, typeText, doc, optional) in raw.Fields)
             {
                 var where = $"{raw.Name}.{name}";
                 if (!IdentifierPattern().IsMatch(name))
@@ -151,10 +157,20 @@ internal static partial class ProtocolSchemaLoader
                     errors.Add($"{where}: 구조체에는 list 필드를 둘 수 없습니다 (구조체는 값 타입이라 목록을 재사용할 수 없다 — 메시지에 두세요).");
                 }
 
+                if (type is not null && optional && type.IsList)
+                {
+                    errors.Add($"{where}: list 는 선택 필드가 될 수 없습니다 (빈 목록을 쓰세요).");
+                }
+
                 if (type is not null)
                 {
-                    fields.Add(new ProtocolField(name, type, doc));
+                    fields.Add(new ProtocolField(name, type, doc, optional));
                 }
+            }
+
+            if (fields.Count(f => f.Optional) > 8)
+            {
+                errors.Add($"{raw.Name}: 선택 필드는 8개까지입니다 (존재 마스크 u8).");
             }
 
             return new ProtocolType(raw.Name, raw.IsStruct, raw.Id, raw.Direction, raw.Doc, fields);
@@ -234,7 +250,7 @@ internal static partial class ProtocolSchemaLoader
         return null;
     }
 
-    private sealed record RawType(string Name, bool IsStruct, ushort Id, string Direction, string? Doc, List<(string Name, string Type, string? Doc)> Fields);
+    private sealed record RawType(string Name, bool IsStruct, ushort Id, string Direction, string? Doc, List<(string Name, string Type, string? Doc, bool Optional)> Fields);
 
     private static List<RawType> ReadTypes(JsonElement root, string property, bool isStruct, List<string> errors)
     {
@@ -269,7 +285,7 @@ internal static partial class ProtocolSchemaLoader
                 }
             }
 
-            var fields = new List<(string, string, string?)>();
+            var fields = new List<(string, string, string?, bool)>();
             if (entry.Value.TryGetProperty("fields", out var fieldsElement))
             {
                 foreach (var field in fieldsElement.EnumerateObject())
@@ -277,10 +293,11 @@ internal static partial class ProtocolSchemaLoader
                     switch (field.Value.ValueKind)
                     {
                         case JsonValueKind.String:
-                            fields.Add((field.Name, field.Value.GetString()!.Trim(), null));
+                            fields.Add((field.Name, field.Value.GetString()!.Trim(), null, false));
                             break;
                         case JsonValueKind.Object when GetString(field.Value, "type") is { } type:
-                            fields.Add((field.Name, type.Trim(), GetString(field.Value, "doc")));
+                            fields.Add((field.Name, type.Trim(), GetString(field.Value, "doc"),
+                                field.Value.TryGetProperty("optional", out var opt) && opt.ValueKind == JsonValueKind.True));
                             break;
                         default:
                             errors.Add($"{name}.{field.Name}: 타입은 \"u16\" 또는 {{ \"type\": \"u16\", \"doc\": \"…\" }} 로 적습니다.");

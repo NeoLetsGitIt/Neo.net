@@ -44,6 +44,8 @@ public sealed class ProtocolTests
     [InlineData("""{ "messages": { "A": { "id": "1", "dir": "c2s", "fields": { "Bad": "u8" } } } }""", "camelCase")]
     [InlineData("""{ "messages": { "A": { "id": "1", "dir": "c2s", "fields": { "write": "u8" } } } }""", "생성 코드가 쓰는 이름")]
     [InlineData("""{ "messages": { "a": { "id": "1", "dir": "c2s" } } }""", "PascalCase")]
+    [InlineData("""{ "messages": { "A": { "id": "1", "dir": "c2s", "fields": { "xs": { "type": "list<u8>", "optional": true } } } } }""", "list 는 선택 필드가 될 수 없습니다")]
+    [InlineData("""{ "structs": { "S": { "fields": { "a": { "type": "u8", "optional": true }, "b": { "type": "u8", "optional": true }, "c": { "type": "u8", "optional": true }, "d": { "type": "u8", "optional": true }, "e": { "type": "u8", "optional": true }, "f": { "type": "u8", "optional": true }, "g": { "type": "u8", "optional": true }, "h": { "type": "u8", "optional": true }, "i": { "type": "u8", "optional": true } } } } }""", "8개까지")]
     public void Rejects_invalid_schemas(string json, string expected)
     {
         var ex = Assert.Throws<ProtocolSchemaException>(() => ProtocolSchemaLoader.Parse(json));
@@ -94,6 +96,39 @@ public sealed class ProtocolTests
         Assert.Contains("  size: () => 0,", ts); // Hello: 필드 없음
         Assert.Contains("  [0x0101, Move as WorldMessageCodec<unknown>],", ts);
         Assert.Contains("export const SCHEMA_HASH = 0x", ts);
+    }
+
+    private const string OptionalSchema = """
+        {
+          "structs": {
+            "Delta": { "fields": { "id": "varint", "x": { "type": "q16", "optional": true }, "name": { "type": "string", "optional": true } } }
+          }
+        }
+        """;
+
+    [Fact]
+    public void Optional_fields_get_a_presence_mask_and_change_the_hash()
+    {
+        var schema = ProtocolSchemaLoader.Parse(OptionalSchema);
+        var delta = Assert.Single(schema.Structs);
+        Assert.Equal(["x", "name"], delta.OptionalFields.Select(f => f.Name));
+        Assert.NotEqual(schema.Hash, ProtocolSchemaLoader.Parse(OptionalSchema.Replace("\"optional\": true }, \"name\"", "\"optional\": false }, \"name\"")).Hash);
+
+        var cs = ProtocolCSharpEmitter.Emit(schema);
+        Assert.Contains("public ushort? X { get; set; }", cs);
+        Assert.Contains("public string? Name { get; set; }", cs);
+        Assert.Contains("var size = 1;", cs); // 마스크만 고정 (id 는 varint)
+        Assert.Contains("if (X.HasValue) size += 2;", cs);
+        Assert.Contains("if (X.HasValue) mask |= 0x01;", cs);
+        Assert.Contains("if (Name is not null) mask |= 0x02;", cs);
+        Assert.Contains("writer.WriteU8(mask);", cs);
+        Assert.Contains("if ((mask & ~0x03) != 0) throw new WorldProtocolException(", cs);
+
+        var ts = ProtocolTypeScriptEmitter.Emit(schema);
+        Assert.Contains("  x?: number;", ts);
+        Assert.Contains("  name?: string;", ts);
+        Assert.Contains("(m.x !== undefined ? 0x01 : 0)", ts);
+        Assert.Contains("    if (mask & 0x02) m.name = r.readString();", ts);
     }
 
     /// <summary>저장소의 model/world/protocol.json 으로 만든 결과가 커밋된 파일과 같다 (CI 가 생성 누락을 잡는다).</summary>

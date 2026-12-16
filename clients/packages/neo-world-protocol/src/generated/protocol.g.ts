@@ -5,6 +5,7 @@
 import {
   stringSize,
   varUIntSize,
+  WorldProtocolError,
   type WorldMessageCodec,
   type WorldReader,
   type WorldStructCodec,
@@ -12,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0x9CC73788;
+export const SCHEMA_HASH = 0xBBB28A5A;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -21,8 +22,11 @@ export const MessageIds = {
   Disconnect: 0x0003,
   Enter: 0x0010,
   EnterResult: 0x0011,
+  ZoneInfo: 0x0012,
   MoveInput: 0x0101,
+  MoveAck: 0x0102,
   EntitySnapshot: 0x0201,
+  AoiUpdate: 0x0202,
   Chat: 0x0301,
 } as const;
 
@@ -62,6 +66,50 @@ export const EntityState: WorldStructCodec<EntityState> = {
     hpPct: r.readU8(),
     anim: r.readU8(),
   }),
+};
+
+/** 관찰자에게 지난번 보낸 값에서 바뀐 필드만 (존재 마스크 — 없는 필드는 그대로) */
+export interface EntityDelta {
+  id: number;
+  x?: number;
+  z?: number;
+  yaw?: number;
+  hpPct?: number;
+  anim?: number;
+}
+
+export const EntityDelta: WorldStructCodec<EntityDelta> = {
+  size: (m) => {
+    let size = 1;
+    size += varUIntSize(m.id);
+    if (m.x !== undefined) size += 2;
+    if (m.z !== undefined) size += 2;
+    if (m.yaw !== undefined) size += 1;
+    if (m.hpPct !== undefined) size += 1;
+    if (m.anim !== undefined) size += 1;
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.id);
+    w.writeU8((m.x !== undefined ? 0x01 : 0) | (m.z !== undefined ? 0x02 : 0) | (m.yaw !== undefined ? 0x04 : 0) | (m.hpPct !== undefined ? 0x08 : 0) | (m.anim !== undefined ? 0x10 : 0));
+    if (m.x !== undefined) w.writeQ16(m.x);
+    if (m.z !== undefined) w.writeQ16(m.z);
+    if (m.yaw !== undefined) w.writeU8(m.yaw);
+    if (m.hpPct !== undefined) w.writeU8(m.hpPct);
+    if (m.anim !== undefined) w.writeU8(m.anim);
+  },
+  read: (r) => {
+    const m = {} as EntityDelta;
+    m.id = r.readVarUInt();
+    const mask = r.readU8();
+    if (mask & ~0x1F) throw new WorldProtocolError("EntityDelta: 알 수 없는 선택 필드 비트");
+    if (mask & 0x01) m.x = r.readQ16();
+    if (mask & 0x02) m.z = r.readQ16();
+    if (mask & 0x04) m.yaw = r.readU8();
+    if (mask & 0x08) m.hpPct = r.readU8();
+    if (mask & 0x10) m.anim = r.readU8();
+    return m;
+  },
 };
 
 /** 왕복 시간 측정 · 연결 유지. 서버(Neo.World)가 바로 Pong 으로 답한다 (0x0001 · c2s) */
@@ -194,6 +242,49 @@ export const EnterResult: WorldMessageCodec<EnterResult> = {
   }),
 };
 
+/** 입장 직후 존 정보 — q16 좌표는 [0, width] · [0, height] 범위 (0x0012 · s2c) */
+export interface ZoneInfo {
+  mapId: number;
+  channel: number;
+  instance: number;
+  /** 존 너비 (m) */
+  width: number;
+  /** 존 높이 (m) */
+  height: number;
+  /** 시야 반경 (m) = AOI 셀 크기 */
+  viewRadius: number;
+  /** 초당 틱 */
+  tickRate: number;
+  /** 최대 이동 속도 (cm/s) */
+  maxSpeed: number;
+}
+
+export const ZoneInfo: WorldMessageCodec<ZoneInfo> = {
+  id: 0x0012,
+  name: "ZoneInfo",
+  size: () => 17,
+  write: (w, m) => {
+    w.writeU16(m.mapId);
+    w.writeU16(m.channel);
+    w.writeU32(m.instance);
+    w.writeU16(m.width);
+    w.writeU16(m.height);
+    w.writeU16(m.viewRadius);
+    w.writeU8(m.tickRate);
+    w.writeU16(m.maxSpeed);
+  },
+  read: (r) => ({
+    mapId: r.readU16(),
+    channel: r.readU16(),
+    instance: r.readU32(),
+    width: r.readU16(),
+    height: r.readU16(),
+    viewRadius: r.readU16(),
+    tickRate: r.readU8(),
+    maxSpeed: r.readU16(),
+  }),
+};
+
 /** 이동 입력 (서버 권위 — 서버가 속도 · 충돌을 검증한다) (0x0101 · c2s) */
 export interface MoveInput {
   seq: number;
@@ -223,6 +314,32 @@ export const MoveInput: WorldMessageCodec<MoveInput> = {
   }),
 };
 
+/** 이동 입력 확인 — 클라이언트 예측 보정용. corrected 면 서버 위치로 되돌린다 (속도 · 경계 · 충돌 위반) (0x0102 · s2c) */
+export interface MoveAck {
+  seq: number;
+  x: number;
+  z: number;
+  corrected: boolean;
+}
+
+export const MoveAck: WorldMessageCodec<MoveAck> = {
+  id: 0x0102,
+  name: "MoveAck",
+  size: () => 7,
+  write: (w, m) => {
+    w.writeU16(m.seq);
+    w.writeQ16(m.x);
+    w.writeQ16(m.z);
+    w.writeBool(m.corrected);
+  },
+  read: (r) => ({
+    seq: r.readU16(),
+    x: r.readQ16(),
+    z: r.readQ16(),
+    corrected: r.readBool(),
+  }),
+};
+
 /** 틱마다 관찰자별로 보내는 주변 엔터티 상태 (0x0201 · s2c) */
 export interface EntitySnapshot {
   tick: number;
@@ -246,6 +363,44 @@ export const EntitySnapshot: WorldMessageCodec<EntitySnapshot> = {
   read: (r) => ({
     tick: r.readU32(),
     entities: r.readList(() => EntityState.read(r)),
+  }),
+};
+
+/** 관찰자별 시야 변화 (틱마다 한 번, 송신 예산 안에서): 들어온 엔터티 전체 상태, 나간 엔터티, 바뀐 필드만 (0x0202 · s2c) */
+export interface AoiUpdate {
+  tick: number;
+  appear: EntityState[];
+  disappear: number[];
+  updates: EntityDelta[];
+}
+
+export const AoiUpdate: WorldMessageCodec<AoiUpdate> = {
+  id: 0x0202,
+  name: "AoiUpdate",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.appear.length);
+    for (const item of m.appear) size += EntityState.size(item);
+    size += varUIntSize(m.disappear.length);
+    for (const item of m.disappear) size += varUIntSize(item);
+    size += varUIntSize(m.updates.length);
+    for (const item of m.updates) size += EntityDelta.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU32(m.tick);
+    w.writeVarUInt(m.appear.length);
+    for (const item of m.appear) EntityState.write(w, item);
+    w.writeVarUInt(m.disappear.length);
+    for (const item of m.disappear) w.writeVarUInt(item);
+    w.writeVarUInt(m.updates.length);
+    for (const item of m.updates) EntityDelta.write(w, item);
+  },
+  read: (r) => ({
+    tick: r.readU32(),
+    appear: r.readList(() => EntityState.read(r)),
+    disappear: r.readList(() => r.readVarUInt()),
+    updates: r.readList(() => EntityDelta.read(r)),
   }),
 };
 
@@ -287,7 +442,10 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0003, Disconnect as WorldMessageCodec<unknown>],
   [0x0010, Enter as WorldMessageCodec<unknown>],
   [0x0011, EnterResult as WorldMessageCodec<unknown>],
+  [0x0012, ZoneInfo as WorldMessageCodec<unknown>],
   [0x0101, MoveInput as WorldMessageCodec<unknown>],
+  [0x0102, MoveAck as WorldMessageCodec<unknown>],
   [0x0201, EntitySnapshot as WorldMessageCodec<unknown>],
+  [0x0202, AoiUpdate as WorldMessageCodec<unknown>],
   [0x0301, Chat as WorldMessageCodec<unknown>],
 ]);
