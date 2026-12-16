@@ -74,6 +74,21 @@ dotnet run -c Release --project tools/Neo.World.Bots -- --bots 1000 --duration 1
 > 그 사이 바로 다시 1,000개가 들어오면 가입 · 캐릭터 읽기가 밀려 입장 시간 초과가 난다. 많은 접속 · 대량 재접속은 서버 DB(PostgreSQL · SQL Server · MySQL · MariaDB —
 > ARCHITECTURE §3)를 쓴다. 샘플은 WAL 모드로 연다 (읽기가 쓰기를 기다리지 않게).
 
+### 프로세스 나누기 (Redis 백플레인 · 서버 DB)
+
+게이트웨이와 존 서버를 따로 띄운다. 모두 같은 Redis 와 같은 서버 DB 를 쓰고, 게이트웨이를 먼저 띄운다 (DB 를 만든다).
+
+```powershell
+$common = @('--Neo:Redis:ConnectionString=localhost:6379', '--Wander:DatabaseProvider=SqlServer',
+  '--ConnectionStrings:Wander=Server=localhost;Database=NeoWander;Integrated Security=True;TrustServerCertificate=True')
+dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll @common --Wander:Role=Gateway --urls http://localhost:5090
+dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=1 --urls http://localhost:5091 --Neo:World:TcpPort=7777 --Neo:World:Entry:ServerId=zone-1 --Neo:World:Entry:PublicWebSocketUrl=ws://localhost:5091/world
+dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=2 --urls http://localhost:5092 --Neo:World:TcpPort=7778 --Neo:World:Entry:ServerId=zone-2 --Neo:World:Entry:PublicWebSocketUrl=ws://localhost:5092/world
+```
+
+봇은 게이트웨이(`--server http://localhost:5090`)로 붙는다. 서버 수치(`api/wander/stats`)는 프로세스마다 따로 읽는다 (존 서버 5091 · 5092).
+아직 이 구성으로 1,000명을 재지 않았다 (설계 문서 §10 "M5 마무리").
+
 ## 코드 둘러보기
 
 - 서버 `Neo.Wander.Server/WanderServer.cs` — 게이트웨이(`AddNeoIdentity` · `AddNeoWorldGateway` · 캐릭터 API)와 존 서버(`AddNeoWorld().AddPersistence()`)를 한 프로세스에,

@@ -135,8 +135,9 @@ public static class WanderStatsEndpoints
     /// <summary><c>GET api/wander/stats?seconds=30</c> — 인증 없음 (샘플 · 측정용. 운영에서는 내부망 · 관리자 정책으로).</summary>
     public static IEndpointRouteBuilder MapWanderStats(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet(Route, (double? seconds, WanderStats stats, WorldEntryHost host)
-                => Results.Ok(stats.Snapshot(Math.Clamp(seconds ?? 30, 1, 3600), host.PlayerCount)))
+        // 게이트웨이만인 프로세스(Wander:Role = Gateway)에는 존 서버(WorldEntryHost)가 없다 — 플레이어 0
+        endpoints.MapGet(Route, (double? seconds, WanderStats stats, IServiceProvider services)
+                => Results.Ok(stats.Snapshot(Math.Clamp(seconds ?? 30, 1, 3600), services.GetService<WorldEntryHost>()?.PlayerCount ?? 0)))
             .WithTags("Wander").WithName("GetWanderStats").AllowAnonymous();
         return endpoints;
     }

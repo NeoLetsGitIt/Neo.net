@@ -299,7 +299,13 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
   - 채팅은 서버에 아직 없어 SDK 에도 넣지 않았다 (기존 `NeoRealtimeConnection` 허브로)
   - `AddNeoWorld` 가 TCP 포트와 함께 `urls` 의 http 주소도 Listen (Kestrel 이 코드 Listen 이 있으면 `urls` 를 무시하던 것)
   - 파일 SQLite 는 1,000명이 한꺼번에 나간 직후 다시 들어오는 것을 감당하지 못한다 (퇴장 저장 · 가입이 한 파일 쓰기에 몰림) — 샘플은 WAL 로 열고, 대량 접속은 서버 DB 로 (샘플 README)
-  - 1,000명 서버 두 대 측정은 같은 프로세스의 두 존 서버(메모리 백플레인)로 했다 — 프로세스 · 기계를 나눈 Redis 측정은 아직
+  - 1,000명 서버 두 대 측정은 같은 프로세스의 두 존 서버(메모리 백플레인)로 했다 — 프로세스 · 기계를 나눈 Redis 측정은 아직 → M5 마무리에서 준비만 했다 (아래)
+
+**M5 마무리 — 프로세스를 나눈 Redis 부하 측정: 준비만, 측정은 미룸** (2026-12-17)
+
+- 샘플을 프로세스로 나눌 수 있게 했다: `Wander:Role` = `Gateway`(게스트 로그인 · 캐릭터 · 입장 티켓만) · `Zone`(존 서버만, 맵은 `Wander:Maps`), 기본 `All` 은 그대로
+- 대량 접속용 서버 DB: `Wander:DatabaseProvider = SqlServer` + `ConnectionStrings:Wander` (파일 SQLite 대신 — 여러 프로세스가 한 DB 를 쓴다). 로컬 SQL Server 2022(통합 인증)로 봇 50개 20초: 입장 50/50 · 오류 0 · 틱 p99 6.4ms (한 프로세스 · 메모리 백플레인)
+- **측정하지 않은 것**: 게이트웨이 + 존 서버 두 대를 따로 띄우고 실제 Redis 백플레인으로 봇 1,000개. 개발 PC 에 Redis(Docker · WSL · Memurai)가 없어 미뤘다 — CI(Redis 서비스 컨테이너)나 서버에서 할 일. 절차는 샘플 README "프로세스 나누기"
 
 ## 11. 결정할 것
 
