@@ -52,6 +52,15 @@ public sealed class ZoneDefinition
     /// <summary>존을 만들 때 돌아다니는 NPC 수 (개발 · 부하 측정).</summary>
     public int Npcs { get; set; }
 
+    /// <summary>바닥에 늘 놓여 있는 골드 수 — 플레이어가 <see cref="PickupRadius"/> 안에 들어가면 줍고(<c>GoldPickup</c>), 다른 곳에 새로 생긴다.</summary>
+    public int GoldPickups { get; set; }
+
+    /// <summary>골드 하나의 양.</summary>
+    public int GoldPerPickup { get; set; } = 1;
+
+    /// <summary>줍는 거리 (m).</summary>
+    public float PickupRadius { get; set; } = 1;
+
     /// <summary>출구 (존 이동, §8.4) — 플레이어가 이 사각형에 들어가면 대상 맵으로 옮긴다.</summary>
     public List<ZoneExit> Exits { get; set; } = [];
 
@@ -60,6 +69,11 @@ public sealed class ZoneDefinition
         if (Width is <= 0 or > 65535 || Height is <= 0 or > 65535)
         {
             throw new InvalidOperationException($"존 {MapId}: Width · Height 는 0~65535m 이어야 합니다.");
+        }
+
+        if (GoldPickups < 0 || GoldPerPickup <= 0 || PickupRadius <= 0)
+        {
+            throw new InvalidOperationException($"존 {MapId}: GoldPickups(0 이상) · GoldPerPickup · PickupRadius 를 확인하세요.");
         }
 
         if (TickRate is < 1 or > 120 || ViewRadius <= 0 || MaxSpeed <= 0 || CollisionCellSize <= 0)
@@ -122,6 +136,9 @@ public enum EntityKind : byte
 {
     Player = 1,
     Npc = 2,
+
+    /// <summary>바닥의 골드 (<see cref="ZoneDefinition.GoldPickups"/>).</summary>
+    Gold = 3,
 }
 
 /// <summary>존 입력 큐 항목 (I/O 스레드 → 존 스레드). 값 타입 — 큐에 넣을 때 할당이 없다.</summary>

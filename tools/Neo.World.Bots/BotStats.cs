@@ -1,0 +1,129 @@
+using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Json;
+using Neo.Client.World;
+
+namespace Neo.World.Bots;
+
+/// <summary>샘플 서버 수치 (api/wander/stats).</summary>
+public sealed record ServerStats(
+    int Players,
+    int Ticks,
+    double TickP50Ms,
+    double TickP95Ms,
+    double TickP99Ms,
+    double TickMaxMs,
+    long TickOverruns,
+    long BytesSent,
+    long BytesReceived,
+    double CpuPercent,
+    int Cores,
+    long WorkingSetMb,
+    long GcHeapMb);
+
+/// <summary>봇 수치 (여러 스레드에서 센다).</summary>
+public sealed class BotStats
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    public static readonly JsonSerializerOptions JsonIndented = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    private readonly ConcurrentDictionary<string, int> _errors = new();
+    private readonly ConcurrentQueue<string> _samples = new();
+    private long _entered;
+    private long _moves;
+    private long _gold;
+    private long _pickups;
+
+    public void Entered() => Interlocked.Increment(ref _entered);
+
+    public void Moved() => Interlocked.Increment(ref _moves);
+
+    public void Gold(uint amount)
+    {
+        Interlocked.Increment(ref _pickups);
+        Interlocked.Add(ref _gold, amount);
+    }
+
+    public void Error(string kind, string detail)
+    {
+        // 종류마다 앞의 몇 개만 남긴다
+        if (_errors.AddOrUpdate(kind, 1, (_, n) => n + 1) <= 3)
+        {
+            _samples.Enqueue($"{kind}: {detail}");
+        }
+    }
+
+    public Counters Snapshot() => new(Interlocked.Read(ref _entered), Interlocked.Read(ref _moves), Interlocked.Read(ref _pickups), Interlocked.Read(ref _gold), _errors.Values.Sum());
+
+    public readonly record struct Counters(long Entered, long Moves, long Pickups, long Gold, int Errors);
+
+    /// <summary>5초마다 한 줄.</summary>
+    public static string Line(TimeSpan at, IReadOnlyList<Bot> bots, Counters now, Counters last, double seconds)
+    {
+        var live = bots.Select(b => b.Connection).OfType<WorldConnection>().ToList();
+        var entered = live.Count(c => c.State == WorldConnectionState.Entered);
+        var rtt = live.Where(c => c.RoundTripMilliseconds >= 0).Select(c => c.RoundTripMilliseconds).DefaultIfEmpty(0).Average();
+        return $"[{at:mm\\:ss}] 입장 {entered}/{bots.Count} · 이동 {(now.Moves - last.Moves) / seconds:0}/s · 골드 {now.Pickups} · 존 이동 {live.Sum(c => c.Transfers)} · 재접속 {live.Sum(c => c.Reconnects)} · 오류 {now.Errors} · RTT {rtt:0.0}ms";
+    }
+
+    /// <summary>끝 보고 (사람이 읽는 표 + JSON).</summary>
+    public (string Text, object Json, bool Failed) Report(BotOptions options, IReadOnlyList<Bot> bots, Counters counters, double seconds, ServerStats? server)
+    {
+        var live = bots.Select(b => b.Connection).OfType<WorldConnection>().ToList();
+        var entered = live.Count(c => c.State == WorldConnectionState.Entered);
+        var rtts = live.Where(c => c.RoundTripMilliseconds >= 0).Select(c => c.RoundTripMilliseconds).OrderBy(x => x).ToList();
+        var received = live.Sum(c => c.BytesReceived);
+        var sent = live.Sum(c => c.BytesSent);
+        var sessions = Math.Max(1, live.Count);
+        var elapsed = seconds + options.Ramp.TotalSeconds / 2; // 평균 접속 시간 어림 (올리는 동안 절반)
+        var corrections = live.Sum(c => c.Movement.Corrections);
+        var samples = _samples.ToList();
+
+        var text = new StringBuilder();
+        text.AppendLine("── 결과 ──────────────────────────────");
+        text.AppendLine($"봇            {bots.Count} (입장 {entered}, {(options.WebSocket ? "WebSocket" : "TCP")}, {options.Rate}Hz)");
+        text.AppendLine($"이동 입력     {counters.Moves:N0} (보정 {corrections:N0} = {(counters.Moves == 0 ? 0 : corrections * 100.0 / counters.Moves):0.00}%)");
+        text.AppendLine($"골드 줍기     {counters.Pickups:N0}번 · {counters.Gold:N0} 골드");
+        text.AppendLine($"존 이동       {live.Sum(c => c.Transfers)} · 재접속 {live.Sum(c => c.Reconnects)}");
+        text.AppendLine($"RTT           p50 {Pct(rtts, 0.5):0.0}ms · p99 {Pct(rtts, 0.99):0.0}ms");
+        text.AppendLine($"세션당 받음    {received / (double)sessions / elapsed / 1024:0.00} KB/s · 보냄 {sent / (double)sessions / elapsed / 1024:0.00} KB/s");
+        text.AppendLine($"오류          {counters.Errors} ({string.Join(", ", _errors.Select(e => $"{e.Key} {e.Value}"))})");
+        foreach (var sample in samples)
+        {
+            text.AppendLine("  " + sample);
+        }
+
+        if (server is not null)
+        {
+            text.AppendLine($"서버 틱        p50 {server.TickP50Ms:0.000}ms · p95 {server.TickP95Ms:0.000}ms · p99 {server.TickP99Ms:0.000}ms · 최대 {server.TickMaxMs:0.0}ms ({server.Ticks:N0}틱, 밀림 {server.TickOverruns})");
+            text.AppendLine($"서버 CPU      {server.CpuPercent:0}% (코어 {server.Cores}개 — 100% = 코어 하나) · 메모리 {server.WorkingSetMb}MB (GC 힙 {server.GcHeapMb}MB)");
+            text.AppendLine($"서버 송신      {server.BytesSent / (double)sessions / elapsed / 1024:0.00} KB/s/세션 (전체 {server.BytesSent / 1024.0 / 1024:0.0}MB)");
+        }
+
+        var failed = entered < bots.Count * 0.95;
+        var json = new
+        {
+            options.Bots,
+            options.Rate,
+            DurationSeconds = seconds,
+            Transport = options.WebSocket ? "websocket" : "tcp",
+            Entered = entered,
+            counters.Moves,
+            Corrections = corrections,
+            counters.Pickups,
+            counters.Gold,
+            Transfers = live.Sum(c => c.Transfers),
+            Reconnects = live.Sum(c => c.Reconnects),
+            RttP50Ms = Pct(rtts, 0.5),
+            RttP99Ms = Pct(rtts, 0.99),
+            ReceivedKBpsPerSession = received / (double)sessions / elapsed / 1024,
+            SentKBpsPerSession = sent / (double)sessions / elapsed / 1024,
+            counters.Errors,
+            ErrorSamples = samples,
+            Server = server,
+        };
+        return (text.ToString(), json, failed);
+    }
+
+    private static double Pct(List<double> sorted, double p) => sorted.Count == 0 ? 0 : sorted[Math.Min(sorted.Count - 1, (int)Math.Ceiling(p * sorted.Count) - 1)];
+}

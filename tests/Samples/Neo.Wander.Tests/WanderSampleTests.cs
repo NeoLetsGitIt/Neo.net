@@ -1,0 +1,280 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
+using Neo.Client;
+using Neo.Client.World;
+using Neo.Wander.Server;
+
+namespace Neo.Wander.Tests;
+
+/// <summary>샘플 서버를 실제 포트(TCP · HTTP)와 임시 SQLite 파일로 띄운다. <c>split</c> 이면 맵 2 를 같은 프로세스의 두 번째 존 서버로.</summary>
+public sealed class WanderTestServer : IAsyncDisposable
+{
+    private readonly string _database = Path.Combine(Path.GetTempPath(), $"neo-wander-{Guid.NewGuid():N}.db");
+    private WebApplication? _app;
+
+    public Uri BaseAddress { get; private set; } = null!;
+
+    public static async Task<WanderTestServer> StartAsync(bool split = false, IDictionary<string, string?>? settings = null)
+    {
+        var server = new WanderTestServer();
+        var http = FreePort();
+        var tcp = FreePort();
+        var secondHttp = FreePort();
+        var values = new Dictionary<string, string?>
+        {
+            ["Wander:Database"] = server._database,
+            ["Wander:SplitMaps"] = split ? "true" : "false",
+            ["Wander:SecondTcpPort"] = FreePort().ToString(),
+            ["Wander:SecondHttpUrl"] = $"http://127.0.0.1:{secondHttp}",
+            ["Neo:World:TcpPort"] = tcp.ToString(),
+            ["Neo:World:Entry:PublicHost"] = "127.0.0.1",
+            ["Neo:World:Entry:PublicWebSocketUrl"] = $"ws://127.0.0.1:{http}/world",
+            ["Neo:World:Persistence:GoldFlushInterval"] = "00:00:01",
+            ["Neo:Web:EnableSwagger"] = "false",
+        };
+        foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
+        {
+            values[key] = value;
+        }
+
+        server._app = await WanderServer.BuildAsync(["--urls", $"http://127.0.0.1:{http}", "--contentRoot", AppContext.BaseDirectory],
+            builder => builder.Configuration.AddInMemoryCollection(values));
+        await server._app.StartAsync();
+        server.BaseAddress = new Uri($"http://127.0.0.1:{http}/");
+        return server;
+    }
+
+    /// <summary>새 게스트로 로그인한 플레이어 (기기 자격 · 토큰은 메모리).</summary>
+    public async Task<(NeoClient Client, NeoWorld World)> NewPlayerAsync(bool webSocket = false, IMainThreadDispatcher? dispatcher = null)
+    {
+        var client = new NeoClient(new NeoClientOptions
+        {
+            BaseUrl = BaseAddress,
+            Language = "ko",
+            ClientVersion = "wander-tests/1.0",
+            DeviceCredentialStore = new MemoryDeviceCredentialStore(),
+            TokenStore = new MemoryTokenStore(),
+            Dispatcher = dispatcher ?? new SerialDispatcher(),
+        });
+        var login = await client.Auth.LoginAsGuestAsync();
+        Assert.True(login.IsSuccess, login.Error?.ToString());
+        return (client, new NeoWorld(client, new WorldConnectionOptions { ClientVersion = "wander-tests/1.0", PreferWebSocket = webSocket }));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_app is not null)
+        {
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+        }
+
+        foreach (var file in new[] { _database, _database + "-wal", _database + "-shm" })
+        {
+            try { File.Delete(file); } catch (IOException) { }
+        }
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+}
+
+/// <summary>SDK 콜백을 잠금 안에서 차례로 (테스트의 "메인 스레드").</summary>
+public sealed class SerialDispatcher : IMainThreadDispatcher
+{
+    public object Gate { get; } = new();
+
+    public void Post(Action action)
+    {
+        lock (Gate) action();
+    }
+}
+
+public class WanderSampleTests
+{
+    private static async Task<bool> WaitAsync(Func<bool> condition, double seconds = 10)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < until)
+        {
+            if (condition()) return true;
+            await Task.Delay(50);
+        }
+
+        return condition();
+    }
+
+    /// <summary>(x, z) 까지 6m/s 로 걷는다 (20Hz).</summary>
+    private static async Task<bool> WalkAsync(WorldConnection c, SerialDispatcher gate, float x, float z, Func<bool>? stop = null, double seconds = 20)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < until)
+        {
+            lock (gate.Gate)
+            {
+                if (stop?.Invoke() == true) return true;
+                if (c.State == WorldConnectionState.Entered && c.Zone is not null)
+                {
+                    var dx = x - c.Movement.X;
+                    var dz = z - c.Movement.Z;
+                    var d = MathF.Sqrt(dx * dx + dz * dz);
+                    if (d < 0.05f && stop is null) return true;
+                    if (d >= 0.05f)
+                    {
+                        var step = MathF.Min(0.3f, d);
+                        c.Move(c.Movement.X + dx / d * step, c.Movement.Z + dz / d * step, 0);
+                    }
+                }
+            }
+
+            await Task.Delay(50);
+        }
+
+        return stop?.Invoke() ?? false;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Guest_creates_a_character_enters_and_sees_others_npcs_and_gold(bool webSocket)
+    {
+        await using var server = await WanderTestServer.StartAsync();
+        var gateA = new SerialDispatcher();
+        var (clientA, worldA) = await server.NewPlayerAsync(webSocket, gateA);
+        var (clientB, worldB) = await server.NewPlayerAsync(webSocket);
+        using var _a = clientA;
+        using var _b = clientB;
+
+        Assert.Empty((await worldA.ListCharactersAsync()).Value);
+        var ash = await worldA.CreateCharacterAsync("Ash" + Guid.NewGuid().ToString("N")[..6]);
+        Assert.True(ash.IsSuccess, ash.Error?.ToString());
+        var taken = await worldB.CreateCharacterAsync(ash.Value.Name);
+        Assert.Equal(WorldErrorCodes.NameTaken, taken.Error?.Code);
+        var birch = await worldB.CreateCharacterAsync("Birch" + Guid.NewGuid().ToString("N")[..6]);
+        Assert.True(birch.IsSuccess, birch.Error?.ToString());
+
+        var a = (await worldA.EnterAsync(ash.Value.Id)).Value;
+        var b = (await worldB.EnterAsync(birch.Value.Id)).Value;
+        await using var _ca = a;
+        await using var _cb = b;
+        Assert.Equal(1, a.Zone!.MapId);
+
+        Assert.True(await WaitAsync(() => { lock (gateA.Gate) return a.Entities.TryGet(b.EntityId, out _); }), "A 가 B 를 본다");
+        Assert.True(await WaitAsync(() => { lock (gateA.Gate) return a.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Npc); }), "NPC");
+        Assert.True(await WaitAsync(() => { lock (gateA.Gate) return a.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Gold); }), "골드");
+
+        // A 가 걸으면 B 화면에서 A 가 움직인다
+        float startX;
+        lock (gateA.Gate) startX = a.Movement.X;
+        Assert.True(await WalkAsync(a, gateA, startX + 3, a.Movement.Z));
+        Assert.True(await WaitAsync(() => b.Entities.TryGet(a.EntityId, out var e) && Math.Abs(e.X - startX) > 2.5f), "B 가 A 의 이동을 받는다");
+        Assert.Equal(0, a.Movement.Corrections);
+    }
+
+    [Fact]
+    public async Task Picked_up_gold_reaches_the_ledger_wallet()
+    {
+        // 골드를 촘촘히 깔아 바로 줍게 한다
+        await using var server = await WanderTestServer.StartAsync(settings: new Dictionary<string, string?> { ["Neo:World:Zones:0:GoldPickups"] = "800", ["Neo:World:Zones:0:GoldPerPickup"] = "3" });
+        var gate = new SerialDispatcher();
+        var (client, world) = await server.NewPlayerAsync(dispatcher: gate);
+        using var _ = client;
+        var character = (await world.CreateCharacterAsync("Gold" + Guid.NewGuid().ToString("N")[..6])).Value;
+        var c = (await world.EnterAsync(character.Id)).Value;
+        await using var _c = c;
+
+        long picked = 0;
+        c.GoldPicked += g => Interlocked.Add(ref picked, g.Amount);
+        for (var i = 0; i < 5 && Interlocked.Read(ref picked) == 0; i++)
+        {
+            WorldEntity? gold;
+            lock (gate.Gate)
+            {
+                gold = c.Entities.All.Values.Where(e => e.Kind == WorldEntityKinds.Gold)
+                    .OrderBy(e => MathF.Abs(e.X - c.Movement.X) + MathF.Abs(e.Z - c.Movement.Z)).FirstOrDefault();
+            }
+
+            if (gold is null)
+            {
+                await Task.Delay(200);
+                continue;
+            }
+
+            await WalkAsync(c, gate, gold.X, gold.Z, () => Interlocked.Read(ref picked) > 0, 10);
+        }
+
+        Assert.True(Interlocked.Read(ref picked) > 0, "골드를 줍는다");
+        Assert.Equal(0, Interlocked.Read(ref picked) % 3);
+
+        // 묶어서 원장에 (GoldFlushInterval 1초)
+        long wallet = 0;
+        Assert.True(await WaitAsync(() =>
+        {
+            var w = world.GetWalletAsync(character.Id).GetAwaiter().GetResult();
+            wallet = w.IsSuccess ? w.Value.Currencies.FirstOrDefault(x => x.Code == "gold")?.Amount ?? 0 : 0;
+            return wallet >= Interlocked.Read(ref picked);
+        }, 10), $"지갑 {wallet}, 주움 {picked}");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Walking_through_the_exit_transfers_to_the_second_zone_server(bool webSocket)
+    {
+        // 출구 바로 옆에서 시작
+        await using var server = await WanderTestServer.StartAsync(split: true, settings: new Dictionary<string, string?> { ["Neo:World:Zones:0:SpawnX"] = "184", ["Neo:World:Zones:0:SpawnZ"] = "96" });
+        var gate = new SerialDispatcher();
+        var (client, world) = await server.NewPlayerAsync(webSocket, gate);
+        using var _ = client;
+        var character = (await world.CreateCharacterAsync("Fern" + Guid.NewGuid().ToString("N")[..6])).Value;
+        var c = (await world.EnterAsync(character.Id)).Value;
+        await using var _c = c;
+        Assert.Equal(1, c.Zone!.MapId);
+
+        Assert.True(await WalkAsync(c, gate, 190.5f, 96, () => c.Zone?.MapId == 2, 15), "숲(맵 2)으로");
+        Assert.Equal(1, c.Transfers); // 다른 존 서버로 옮겼다 (같은 서버 안의 맵 이동이면 0)
+        Assert.True(c.Movement.X < 16);
+
+        // 다시 걸을 수 있다 (새 서버에서 이동 확인)
+        float x;
+        lock (gate.Gate) x = c.Movement.X;
+        Assert.True(await WalkAsync(c, gate, x + 2, c.Movement.Z));
+        Assert.Equal(0, c.Movement.Corrections);
+
+        // 나갈 때 맵 2 로 저장 → 다시 들어오면 두 번째 서버로
+        await c.DisposeAsync();
+        Assert.True(await WaitAsync(() => world.ListCharactersAsync().GetAwaiter().GetResult().Value.Single().MapId == 2, 10));
+        var again = (await world.EnterAsync(character.Id)).Value;
+        await using var _again = again;
+        Assert.Equal(2, again.Zone!.MapId);
+    }
+
+    [Fact]
+    public async Task Stats_endpoint_reports_tick_percentiles()
+    {
+        await using var server = await WanderTestServer.StartAsync();
+        using var http = new HttpClient { BaseAddress = server.BaseAddress };
+
+        // 플레이어가 있는 존만 틱 시간을 남긴다 — 한 명 들여보낸다
+        var (client, world) = await server.NewPlayerAsync();
+        using var _ = client;
+        var character = (await world.CreateCharacterAsync("Stat" + Guid.NewGuid().ToString("N")[..6])).Value;
+        var c = (await world.EnterAsync(character.Id)).Value;
+        await using var _c = c;
+        await Task.Delay(1000);
+
+        var stats = await http.GetFromJsonAsync<WanderStatsDto>(WanderStatsEndpoints.Route + "?seconds=5");
+        Assert.NotNull(stats);
+        Assert.Equal(1, stats.Players);
+        Assert.True(stats.Ticks > 0, $"틱 {stats.Ticks}");
+        Assert.True(stats.TickP99Ms >= stats.TickP50Ms);
+        Assert.True(stats.BytesSent > 0);
+    }
+}

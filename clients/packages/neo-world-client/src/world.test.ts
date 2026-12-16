@@ -1,0 +1,354 @@
+/**
+ * 가짜 게이트웨이(HTTP 전송) + 가짜 존 서버(WebSocket 흉내)로 연결의 흐름을 본다:
+ * 입장 · 이동 확인(예측) · 보정, 다른 엔터티 보간, 처리기, 존 이동(Transfer) 자동, 끊긴 뒤 재입장, kick 은 끝, 골드 줍기, 왕복 시간.
+ * 실제 서버는 server.it.test.ts.
+ */
+import { NeoClient, type TransportRequest } from "@neo/game-client";
+import {
+  AoiUpdate,
+  Disconnect,
+  decodeBody,
+  Enter,
+  EnterResult,
+  encodeFrame,
+  FrameDecoder,
+  GoldPickup,
+  Kicked,
+  MoveAck,
+  MoveInput,
+  Ping,
+  Pong,
+  q16,
+  Transfer,
+  type WorldMessageCodec,
+  ZoneInfo,
+} from "@neo/world-protocol";
+import { describe, expect, it } from "vitest";
+import { WorldEntityKinds } from "./entities";
+import {
+  NeoWorld,
+  type WorldConnection,
+  WorldDisconnectReasons,
+  WorldErrorCodes,
+  type WorldSocket,
+} from "./world";
+
+const size = 128;
+const q = (v: number) => q16.encode(v, 0, size);
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+async function until(condition: () => boolean, ms = 2000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!condition()) {
+    if (Date.now() > end) throw new Error("조건이 제때 맞지 않았습니다.");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+class FakeSocket implements WorldSocket {
+  binaryType = "blob";
+  readyState = 0;
+  onopen: ((event: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onclose: ((event: unknown) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  readonly decoder = new FrameDecoder();
+  closed = false;
+
+  constructor(
+    readonly server: FakeZoneServer,
+    readonly url: string,
+  ) {
+    setTimeout(() => {
+      this.readyState = 1;
+      this.onopen?.({});
+    }, 0);
+  }
+
+  send(data: Uint8Array): void {
+    if (this.closed) throw new Error("closed");
+    for (const frame of this.decoder.push(data)) this.server.receive(this, frame.id, frame.body);
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.readyState = 3;
+    setTimeout(() => this.onclose?.({}), 0);
+  }
+
+  /** 서버 → 클라이언트. */
+  push<T>(codec: WorldMessageCodec<T>, message: T): void {
+    const frame = encodeFrame(codec, message);
+    this.onmessage?.({
+      data: frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength),
+    });
+  }
+}
+
+/** 티켓 "{서버}:{사용자}:{n}" 만 받는 존 서버. 엔터티 ID 는 사용자마다 고정 (유예 안 재입장 흉내). */
+class FakeZoneServer {
+  readonly sockets: FakeSocket[] = [];
+  readonly tickets: string[] = [];
+  readonly moves: { seq: number; x: number; z: number }[] = [];
+  tick = 100;
+
+  constructor(
+    readonly name: string,
+    readonly mapId: number,
+    readonly entityIds: Record<string, number> = {},
+  ) {}
+
+  get last(): FakeSocket {
+    const socket = this.sockets[this.sockets.length - 1];
+    if (!socket) throw new Error("연결 없음");
+    return socket;
+  }
+
+  receive(socket: FakeSocket, id: number, body: Uint8Array): void {
+    if (id === Enter.id) {
+      const enter = decodeBody(Enter, body);
+      this.tickets.push(enter.ticket);
+      const [server, user] = enter.ticket.split(":");
+      const ok = server === this.name;
+      socket.push(EnterResult, {
+        ok,
+        code: ok ? 0 : 6,
+        entityId: ok ? (this.entityIds[user ?? ""] ?? 7) : 0,
+        zone: this.mapId,
+        channel: 1,
+        tick: this.tick,
+        spawn: { id: 7, x: q(64), z: q(64), yaw: 0, hpPct: 100, anim: 0, kind: 1 },
+      });
+      if (ok)
+        socket.push(ZoneInfo, {
+          mapId: this.mapId,
+          channel: 1,
+          instance: 0,
+          width: size,
+          height: size,
+          viewRadius: 32,
+          tickRate: 20,
+          maxSpeed: 700,
+        });
+      else socket.close();
+    } else if (id === MoveInput.id) {
+      const move = decodeBody(MoveInput, body);
+      const x = q16.decode(move.x, 0, size);
+      const z = q16.decode(move.z, 0, size);
+      const previous = this.moves[this.moves.length - 1] ?? { x: 64, z: 64 };
+      const corrected = Math.hypot(x - previous.x, z - previous.z) > 2;
+      if (!corrected) this.moves.push({ seq: move.seq, x, z });
+      const at = corrected ? previous : { x, z };
+      socket.push(MoveAck, { seq: move.seq, x: q(at.x), z: q(at.z), corrected });
+    } else if (id === Ping.id) {
+      socket.push(Pong, { clientTime: decodeBody(Ping, body).clientTime, serverTime: 0 });
+    }
+  }
+}
+
+function setup(servers: FakeZoneServer[]) {
+  let issued = 0;
+  const grants: string[] = [];
+  const byUrl = new Map(servers.map((s) => [`ws://${s.name}/world`, s]));
+  const transport = async (request: TransportRequest) => {
+    const json = (status: number, body: unknown) => ({
+      status,
+      header: (name: string) => (name.toLowerCase() === "content-type" ? "application/json" : null),
+      body: body === undefined ? "" : JSON.stringify(body),
+    });
+    if (request.url.endsWith("api/world/characters") && request.method === "POST") {
+      const { name } = JSON.parse(request.body ?? "{}");
+      if (name === "Taken")
+        return json(409, {
+          status: 409,
+          title: "이름이 이미 있습니다.",
+          code: WorldErrorCodes.nameTaken,
+        });
+      return json(201, {
+        id: "c1",
+        name,
+        mapId: 1,
+        level: 1,
+        exp: 0,
+        createdAtUtc: "2026-12-16T00:00:00Z",
+      });
+    }
+    if (request.url.endsWith("api/world/enter")) {
+      const server = servers.find((s) => !s.name.startsWith("-")) ?? servers[0];
+      if (!server) return json(503, { status: 503, title: "서버 없음" });
+      const ticket = `${server.name.startsWith("-") ? "other" : server.name}:me:${++issued}`;
+      grants.push(ticket);
+      return json(200, {
+        host: "",
+        port: 0,
+        wsUrl: `ws://${server.name}/world`,
+        ticket,
+        mapId: server.mapId,
+        channel: 1,
+        instance: 0,
+        expiresInSeconds: 30,
+      });
+    }
+    return json(404, { status: 404, title: "없음" });
+  };
+  const neo = new NeoClient({ baseUrl: "http://gateway/", transport });
+  const sockets: FakeSocket[] = [];
+  const world = new NeoWorld(neo, {
+    pingIntervalMs: 20,
+    reconnectDelaysMs: [0, 10],
+    createSocket: (url) => {
+      const server = byUrl.get(url);
+      if (!server) throw new Error(`no server ${url}`);
+      const socket = new FakeSocket(server, url);
+      server.sockets.push(socket);
+      sockets.push(socket);
+      return socket;
+    },
+  });
+  return { world, grants, sockets };
+}
+
+async function enter(world: NeoWorld): Promise<WorldConnection> {
+  const result = await world.enter("c1");
+  expect(result.isSuccess, result.error?.toString()).toBe(true);
+  return result.value as WorldConnection;
+}
+
+describe("NeoWorld / WorldConnection", () => {
+  it("creates characters and maps gateway errors", async () => {
+    const { world } = setup([new FakeZoneServer("a", 1)]);
+    expect((await world.createCharacter("Alice")).value?.name).toBe("Alice");
+    expect((await world.createCharacter("Taken")).error?.code).toBe(WorldErrorCodes.nameTaken);
+  });
+
+  it("enters, predicts moves, accepts corrections and interpolates others", async () => {
+    const zone = new FakeZoneServer("a", 1);
+    const { world } = setup([zone]);
+    const conn = await enter(world);
+    expect(conn.state).toBe("entered");
+    expect(conn.entityId).toBe(7);
+    expect(conn.zone?.mapId).toBe(1);
+    expect(conn.movement.x).toBeCloseTo(64, 2);
+
+    const seq = conn.move(64.3, 64);
+    expect(conn.movement.x).toBeCloseTo(64.3, 2);
+    await until(() => conn.movement.pending === 0);
+    expect(zone.moves[0]?.seq).toBe(seq);
+
+    conn.move(90, 64); // 너무 멀다 → 서버가 고친다
+    await until(() => conn.movement.corrections === 1);
+    expect(conn.movement.x).toBeCloseTo(64.3, 2);
+
+    // 다른 엔터티: 나타남 → 움직임 → 보간 위치
+    const appeared: number[] = [];
+    conn.entities.onAppeared((e) => appeared.push(e.id));
+    zone.last.push(AoiUpdate, {
+      tick: 101,
+      appear: [
+        { id: 9, x: q(10), z: q(10), yaw: 0, hpPct: 100, anim: 0, kind: WorldEntityKinds.npc },
+      ],
+      disappear: [],
+      updates: [],
+    });
+    zone.last.push(AoiUpdate, {
+      tick: 102,
+      appear: [],
+      disappear: [],
+      updates: [{ id: 9, x: q(12) }],
+    });
+    expect(appeared).toEqual([9]);
+    const npc = conn.entities.get(9);
+    expect(npc?.kind).toBe(WorldEntityKinds.npc);
+    expect(npc?.x).toBeCloseTo(12, 2);
+    expect(npc?.sample(101.5).x).toBeCloseTo(11, 2); // 두 틱 사이 보간
+    expect(npc?.sample(200).x).toBeCloseTo(12, 2); // 마지막 뒤는 마지막 값 (외삽 없음)
+    zone.last.push(AoiUpdate, { tick: 103, appear: [], disappear: [9], updates: [] });
+    expect(conn.entities.get(9)).toBeUndefined();
+
+    // 처리기 · 골드 · 왕복 시간
+    const picked: number[] = [];
+    conn.goldPicked.on((g) => picked.push(g.amount));
+    const acks: number[] = [];
+    const off = conn.on(MoveAck, (m) => acks.push(m.seq));
+    zone.last.push(GoldPickup, { entityId: 33, amount: 5 });
+    expect(picked).toEqual([5]);
+    const s = conn.move(64.5, 64);
+    await until(() => acks.includes(s));
+    off();
+    conn.move(64.7, 64);
+    await until(() => conn.movement.pending === 0);
+    expect(acks).toEqual([s]);
+    await until(() => conn.rttMs >= 0);
+    expect(conn.bytesReceived).toBeGreaterThan(0);
+    conn.close();
+    expect(conn.state).toBe("closed");
+  });
+
+  it("follows a transfer to another server", async () => {
+    const a = new FakeZoneServer("a", 1);
+    const b = new FakeZoneServer("b", 2);
+    const { world } = setup([a, b]);
+    const conn = await enter(world);
+    const zones: number[] = [];
+    conn.zoneChanged.on((z) => zones.push(z.mapId));
+    a.last.push(Transfer, {
+      host: "",
+      port: 0,
+      wsUrl: "ws://b/world",
+      ticket: "b:me:t",
+      mapId: 2,
+      channel: 1,
+      instance: 0,
+    });
+    a.last.push(Disconnect, { reason: WorldDisconnectReasons.transferred, retryAfterMs: 0 });
+    a.last.close();
+    await until(() => zones.includes(2));
+    expect(conn.transfers).toBe(1);
+    expect(conn.state).toBe("entered");
+    expect(b.tickets).toEqual(["b:me:t"]);
+    conn.close();
+  });
+
+  it("reconnects with a new ticket after an unexpected drop", async () => {
+    const zone = new FakeZoneServer("a", 1, { me: 42 });
+    const { world, grants } = setup([zone]);
+    const conn = await enter(world);
+    let reconnecting = 0;
+    conn.reconnecting.on(() => reconnecting++);
+    zone.last.close(); // 말없이 끊김
+    await until(() => conn.reconnects === 1);
+    expect(reconnecting).toBe(1);
+    expect(conn.state).toBe("entered");
+    expect(conn.entityId).toBe(42);
+    expect(grants).toHaveLength(2); // 게이트웨이에서 새 티켓
+    conn.close();
+  });
+
+  it("stops on duplicate kick without reconnecting", async () => {
+    const zone = new FakeZoneServer("a", 1);
+    const { world, grants } = setup([zone]);
+    const conn = await enter(world);
+    const ended: number[] = [];
+    let kicked = "";
+    conn.kicked.on((r) => (kicked = r));
+    conn.disconnected.on((d) => ended.push(d.reason));
+    zone.last.push(Kicked, { reason: "duplicate" });
+    zone.last.push(Disconnect, { reason: WorldDisconnectReasons.duplicate, retryAfterMs: 0 });
+    zone.last.close();
+    await until(() => ended.length === 1);
+    await tick();
+    expect(kicked).toBe("duplicate");
+    expect(ended).toEqual([WorldDisconnectReasons.duplicate]);
+    expect(conn.state).toBe("closed");
+    expect(conn.reconnects).toBe(0);
+    expect(grants).toHaveLength(1);
+  });
+
+  it("reports a rejected entry", async () => {
+    const { world } = setup([new FakeZoneServer("-wrong", 1)]);
+    const result = await world.enter("c1");
+    expect(result.isFailure).toBe(true);
+    expect(result.error?.code).toBe(WorldErrorCodes.enterRejected);
+  });
+});

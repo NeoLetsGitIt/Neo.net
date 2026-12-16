@@ -191,6 +191,9 @@ public sealed class WorldZones : IHostedService, IDisposable
     /// <summary>플레이어가 존 출구에 들어갔다 (존 스레드에서 불린다 — 넘기기만 한다).</summary>
     internal event Action<Zone, long, ZoneExit>? ExitReached;
 
+    /// <summary>플레이어가 골드를 주웠다 (존 틱 스레드): 존, 세션 ID, 양.</summary>
+    internal event Action<Zone, long, int>? GoldPicked;
+
     public Task StartAsync(CancellationToken cancellationToken)
     {
         var count = _options.Workers > 0 ? _options.Workers : Environment.ProcessorCount;
@@ -245,6 +248,7 @@ public sealed class WorldZones : IHostedService, IDisposable
             {
                 Metrics = _metrics,
                 ExitReached = (z, session, exit) => ExitReached?.Invoke(z, session, exit),
+                GoldPicked = (z, session, amount) => GoldPicked?.Invoke(z, session, amount),
             };
             _zones[id] = zone;
             if (_workers.Length > 0)
@@ -252,7 +256,7 @@ public sealed class WorldZones : IHostedService, IDisposable
                 _workers.MinBy(w => w.Load)!.Add(zone);
             }
 
-            _logger.LogInformation("존 {Zone} 시작 ({Rate}Hz, {Width}×{Height}m, NPC {Npcs})", id, definition.TickRate, definition.Width, definition.Height, definition.Npcs);
+            _logger.LogInformation("존 {Zone} 시작 ({Rate}Hz, {Width}×{Height}m, NPC {Npcs}, 골드 {Gold})", id, definition.TickRate, definition.Width, definition.Height, definition.Npcs, definition.GoldPickups);
             return zone;
         }
     }

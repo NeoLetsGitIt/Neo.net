@@ -759,7 +759,15 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
 - **서버가 죽으면**: 마지막 저장 뒤의 진행(최대 `SaveInterval`)과 마지막 반영 뒤의 골드 드롭(최대 `GoldFlushInterval`)만 잃는다. 원장이 정본이라 복사는 생기지 않는다. 세션 잠금 · 디렉터리 임대가 끝나면 다른 서버로 들어간다
 - 설정 `Neo:World:Persistence`: `SaveInterval` 45초 · `SaveQueueCapacity` 1024 · `SaveTimeout` 5초 · `GoldFlushInterval` 10초 · `GoldCode` "gold" · `MaxCharactersPerAccount` 4 · `NameMinLength` 2 · `NameMaxLength` 16
 
-> `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 `ASPNETCORE_URLS` 를 무시한다 (코드로 Listen 한 주소가 있으므로). HTTP · WebSocket 포트는 `Kestrel:Endpoints` 설정으로 함께 연다.
+**M5 — 샘플 · 클라이언트에서 더한 것**
+
+- **줍는 골드**: 존 설정 `GoldPickups`(개수) · `GoldPerPickup` · `PickupRadius` — 존이 바닥에 골드 엔터티(종류 3)를 흩어 두고, 플레이어가 반경 안에 들어오면 그 틱에 줍는다:
+  `GoldPickup`(0x0401) 메시지 → `WorldEntryHost.GoldPicked` 이벤트 · 저장이 켜져 있으면 `IWorldEconomy.AddGold`(원장 묶음 반영) → 그 자리 골드는 없애고 다른 곳에 새로. 게임 고유 드롭은 같은 `AddGold` 를 부른다.
+- **엔터티 종류**: `EntityState.kind`(1 플레이어 · 2 NPC · 3 골드) — 클라이언트가 처음 보는 엔터티를 무엇으로 그릴지 안다.
+- **부하에서 고친 것** (봇 1,000명): 주기 저장이 플레이어 위치를 한 명씩 기다리고 · 재접속 유예가 끝난 플레이어를 한 명씩 내보내(퇴장 저장 대기) 갱신 루프가 몇 분씩 멈추면
+  디렉터리 · 세션 임대(15초 · 30초)가 끝나 새 입장이 `world.no_server`, 남은 세션은 임대를 잃고 kick 되었다 → 위치는 한꺼번에 묻고(존마다 다음 틱 한 번), 유예 만료는 뒤에서 함께 처리한다.
+
+> `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 코드로 Listen 한 주소만 쓰고 `urls` · `ASPNETCORE_URLS` 를 무시한다 — 그래서 `AddNeoWorld` 가 `urls` 의 `http://` 주소(`localhost` · IP · `*`)도 함께 Listen 한다 (`dotnet run --urls` 가 그대로 통한다). HTTPS 등 다른 엔드포인트는 `Kestrel:Endpoints` 설정으로.
 
 ---
 
@@ -969,6 +977,25 @@ var started = await hub.StartAsync();                                           
   - IL2CPP 코드 제거: Unity 는 패키지 안의 `link.xml` 을 스스로 읽지 않으므로 에디터 전용 `NeoLinkXmlProcessor`(`IUnityLinkerProcessor`)가 넘긴다. Managed Stripping **High** 에서는 리플렉션으로 직렬화하는 게임 DTO 가 지워질 수 있다 — 게임의 `Assets/link.xml` 로 보존하거나 소스 생성 컨텍스트를 등록한다 (Unity 6 WebGL 에서 Minimal · High 둘 다 확인).
 - **Godot 4 (.NET 8)** `clients/godot` — NuGet 으로 받고 `addons/neo_client` 의 디스패처(Autoload)·토큰 저장소를 복사한다.
 
+**월드 SDK `Neo.Client.World`** (netstandard2.1;net10.0 — MMORPG 존 서버, §5.7 · docs/MMORPG_SERVER_DESIGN.md §9):
+
+```csharp
+var world = new NeoWorld(neo);                                    // 로그인한 NeoClient 로
+var mine = await world.ListCharactersAsync();                     // GET api/world/characters (만들기 · 지우기 · 지갑도)
+var entered = await world.EnterAsync(mine.Value[0].Id);           // 티켓 → 존 서버 TCP (서버가 WebSocket 주소를 주고 PreferWebSocket 이면 WebSocket)
+var c = entered.Value;
+c.On<AoiUpdate>(u => …);                                          // 생성된 Neo.World.Protocol 형식, Dispatcher 로 메인 스레드
+c.Move(x, z, yaw);                                                // 예측 위치를 보내고 바로 c.Movement 에 반영 (확인 · 보정은 MoveAck)
+c.Entities.TryGetRenderPosition(id, out var rx, out var rz);      // 다른 엔터티 — 2틱 뒤를 보간
+c.ZoneChanged += …; c.Reconnecting += …; c.Kicked += …; c.Disconnected += …; c.GoldPicked += …;
+```
+
+- 존 이동(`Transfer`)은 SDK 가 새 서버로 다시 연결하고 `ZoneChanged` 만 올린다. 끊기면 재접속 유예(`ReconnectWindow` 25초 — 서버 유예 20초보다 조금 길게) 안에서 게이트웨이에 새 티켓을 받아 같은 엔터티로 돌아간다. kick · 제재 · 버전 거절 같은 끝 사유는 다시 붙지 않는다.
+- 상태(엔터티 · 이동 확인 · 이벤트)는 `Dispatcher` 로 메인 스레드에서, 연결 제어(입장 · 이동 · 끊김)와 ping(`RoundTripMilliseconds`, 2초)은 I/O 스레드에서. 보내기는 대기열 하나를 작업 하나가 비운다(작은 메시지를 묶어 보냄).
+- 전송은 `IWorldTransport`(TCP · `ClientWebSocket`) — `TransportFactory` 로 바꾼다. **Unity WebGL 용 jslib 브리지는 아직 없다** (WebGL 에는 `ClientWebSocket` 이 없다 — 실시간 `NeoRealtime.jslib` 처럼 브라우저 WebSocket 을 감싼 `IWorldTransport` 가 다음 할 일).
+- 확인: `Neo.Client.Tests`(`WorldClientTests` — 게이트웨이 + 실제 존 서버로 TCP · WebSocket 입장 · 서로 보기, 서버 간 자동 존 이동, 끊긴 뒤 유예 안 같은 엔터티로 재접속, 중복 로그인 kick 은 재접속 안 함, 골드 줍기),
+  샘플 `samples/World`(Godot 4.7.2 .NET 헤드리스 시나리오 30/30)와 `tools/Neo.World.Bots`(봇 1,000).
+
 > 왜 net10.0 도 대상인가: `Neo.Identity.Contracts` 의 `init` 속성은 netstandard2.1 판에서 폴리필 `IsExternalInit` 를, net10.0 판에서 런타임 형식을 가리킨다. netstandard2.1 판 SDK 를 net10 앱에서 쓰면 net10.0 판 Contracts 와 섞여 `MissingMethodException` 이 난다. 그래서 SDK 도 두 대상을 모두 낸다.
 
 ---
@@ -1021,6 +1048,9 @@ const started = await hub.start();                                              
 
 - **Cocos Creator 3.8+** `clients/cocos` — `createCocosNeoClient`(저장소 `sys.localStorage` · 기기 이름 · 언어)와 로그인 → 실시간 예시 컴포넌트. `cc` 형식 스텁으로 `npm run typecheck:cocos` 만 CI 에서 돈다. 네이티브에 `crypto.getRandomValues` 가 없으면 `randomBytes` 를 넣는다 (README).
 - **Unity WebGL 실시간** — `clients/packages/neo-unity-webgl` 이 브라우저 SignalR 을 감싼 `NeoRealtimeBridge` 를 `NeoRealtimeBridge.jspre` 로 묶고(`pack-unity.ps1`), Unity 의 `NeoRealtime.jslib` + `NeoWebGLRealtimeConnection` 이 부른다. 토큰은 C# 세션에 묻는다(재연결마다). Unity 6 WebGL 빌드(Chrome)에서 실제 서버로 연결 · 푸시 · kick 을 확인했다.
+
+- **월드 SDK `@neo/world-client`** (MMORPG 존 서버, `@neo/world-protocol` 위) — C# `Neo.Client.World` 와 같은 모양: `new NeoWorld(neo).enter(characterId)` → `WorldConnection`(`on(Codec, …)` · `send` · `move` · `entities`(보간) · `movement`(예측) · 시그널 `entered` · `zoneChanged` · `reconnecting` · `kicked` · `disconnected` · `goldPicked`).
+  **WebSocket 만** (브라우저 · Cocos 네이티브 모두 — Node 전용 API 를 쓰지 않는다), 서버가 WebSocket 주소(`Neo:World:Entry:PublicWebSocketUrl`)를 줘야 한다. 테스트는 가짜 소켓 · 가짜 존 서버(입장 · 이동 확인 · 존 이동 · 재접속 · kick · 핑).
 
 통합 테스트 (서버를 띄운 뒤):
 ```powershell
@@ -1303,6 +1333,9 @@ Neo.net 은 NuGet `Neo.*`(37개)·npm `@neoletsgitit/client·i18n·ui·react·re
 **예제 게임 (`samples/Clicker`)**: `Neo.Clicker.Tests` 가 샘플 서버를 띄워 SDK 로 게스트 로그인 · 접속자 목록 · 클릭 묶음 재전송 한 번만 · 멱등 키 필수 구매와 재생 · 잔액 부족 · 지갑 · 실시간 활동 · 같은 기기 재접속 kick, 접속자 목록 · 수 · 다른 플레이어의 접속 · 퇴장 알림을 확인(CI). Godot 4.7.2 .NET 헤드리스 시나리오(29개 항목, 429 · 접속 / 퇴장 포함)는 로컬에서 실제 서버로 통과 — CI 에는 Godot 이 없다. 샘플을 만들며 찾은 SDK 불편한 점은 `samples/Clicker/README.md`.
 
 **예제 게임 (`samples/Drop`, 낙하 블록 퍼즐)**: 서버가 시드와 입력 기록으로 판을 다시 두어 점수를 검증한다 (C# · TS 규칙이 같은지는 `samples/Drop/fixtures/replays.json` 을 양쪽 테스트가 확인). `Neo.Drop.Tests` 가 점수 부풀리기 · 둘 수 없는 기록 · 너무 빠른 제출 거절, 멱등 키 재전송과 보상 한 번, 전체 · 일간 순위, 순위 변경 알림, 요청 제한을 확인(CI). TS 규칙 테스트도 CI 에서 돈다. Cocos Creator 3.8.8 웹 빌드(헤드리스 Chrome 자동 플레이)와 Node 시나리오는 로컬에서 실제 서버로 통과.
+
+**예제 게임 (`samples/World`, MMORPG 존 서버 Neo Wander)**: `Neo.Wander.Tests` 가 샘플 서버(게이트웨이 + 존 서버, 파일 SQLite)를 실제 포트로 띄워 월드 SDK 로 캐릭터 만들기 · 이름 중복 · 입장 · 서로 보기 · NPC · 골드 · 이동(TCP · WebSocket), 골드 줍기 → 원장 지갑, 출구 → 두 번째 존 서버로 존 이동(TCP · WebSocket) · 다시 들어오면 그 서버로, 수치 API 를 확인(CI).
+Godot 4.7.2 .NET 헤드리스 시나리오(30항목)와 봇 1,000 부하 측정(docs/MMORPG_SERVER_DESIGN.md §10 M5)은 로컬에서 실제 서버로.
 
 **예제 게임 (`samples/Chess`)**: `Neo.Chess.Tests` 가 규칙 엔진(직접 구현 — perft 로 시작 국면 깊이 4 · 시험 국면 4개 검증, 체크메이트 · 스테일메이트 · 50수 · 기물 부족 · 캐슬링 · 앙파상 · 승격)과, 샘플 서버를 띄워 SDK 두 개로 방 만들기 · 코드로 들어가기 · 차례 · 불법 수 · 수 번호 검사 · 수 동기화(허브 그룹) · 같은 기기 재접속 kick 과 두던 대국 이어 두기 · 체크메이트 · 빠른 대전 · 기권을 확인(CI). 수는 `ExecuteUpdate … where Ply == 보낸 수 번호` 로 한 번만 반영한다 (서버가 여러 대여도). Godot 4.7.2 .NET 헤드리스 시나리오(두 클라이언트가 바보 메이트까지, 21개 항목)는 로컬에서 실제 서버로 통과. SDK 불편한 점(재연결 뒤 그룹 재구독, 허브 호출의 예외 오류 처리)은 `samples/Chess/README.md`.
 

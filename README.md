@@ -31,7 +31,7 @@
 | `src/Services/<서비스>/` | 실구현 — 프레임워크 위의 서비스·샘플 (Heroes, Sample, AdventureWorks, WideWorldImporters) |
 | `database/` | 공통 DB(CommonDB) — SQL Server(SSDT) · PostgreSQL · MySQL · MariaDB (Atlas + DbUp) |
 | `clients/` | TS 화면 (React 웹 · Expo 앱) 과 npm 패키지(`@neo/game-client` 포함), Unity · Godot · Cocos 어댑터 |
-| `samples/` | 프레임워크를 써 본 예제 — **Neo Clicker** (`samples/Clicker`: 게스트 로그인 · 실시간 · 재화 원장 · 멱등 · 요청 제한을 쓰는 클릭 게임, 서버 + Godot 4 .NET 클라이언트, 헤드리스 검증 시나리오) · **Neo Drop** (`samples/Drop`: 서버가 입력 기록을 다시 두어 점수를 검증하는 낙하 블록 퍼즐 — 전체 / 일간 랭킹 · 플레이 보상 · 접속자 수, 서버 + Cocos Creator 3.8 웹 클라이언트(TS SDK)) · **Neo Chess** (`samples/Chess`: 방 · 빠른 대전 · 서버가 판정하는 실시간 대국 · 재접속 후 이어 두기 · 중복 접속 kick · 접속자 목록, 직접 구현한 규칙 엔진, 서버 + Godot 4 .NET 클라이언트, 두 클라이언트가 메이트까지 두는 헤드리스 시나리오) |
+| `samples/` | 프레임워크를 써 본 예제 — **Neo Clicker** (`samples/Clicker`: 게스트 로그인 · 실시간 · 재화 원장 · 멱등 · 요청 제한을 쓰는 클릭 게임, 서버 + Godot 4 .NET 클라이언트, 헤드리스 검증 시나리오) · **Neo Wander** (`samples/World`: MMORPG 존 서버 — 게스트 로그인 · 캐릭터 · 20Hz 틱 · 시야 · NPC · 골드 줍기(원장) · 출구로 서버 간 존 이동 · 재접속, 서버 + Godot 4 .NET 클라이언트, 봇 · 부하 도구) · **Neo Drop** (`samples/Drop`: 서버가 입력 기록을 다시 두어 점수를 검증하는 낙하 블록 퍼즐 — 전체 / 일간 랭킹 · 플레이 보상 · 접속자 수, 서버 + Cocos Creator 3.8 웹 클라이언트(TS SDK)) · **Neo Chess** (`samples/Chess`: 방 · 빠른 대전 · 서버가 판정하는 실시간 대국 · 재접속 후 이어 두기 · 중복 접속 kick · 접속자 목록, 직접 구현한 규칙 엔진, 서버 + Godot 4 .NET 클라이언트, 두 클라이언트가 메이트까지 두는 헤드리스 시나리오) |
 | `tests/Framework` · `tests/Services` · `tests/Samples` | 프레임워크 테스트 (서비스 미참조) · 서비스별 테스트 · 예제 테스트 |
 | `templates/` · `scripts/` · `deploy/` · `.github/workflows/` | 새 서비스·새 저장소 템플릿 / 생성·패키징 스크립트 / 운영 배포 / CI·릴리스 |
 

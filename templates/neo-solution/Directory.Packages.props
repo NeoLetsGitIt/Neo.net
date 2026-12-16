@@ -21,6 +21,7 @@
     <PackageVersion Include="Neo.Business" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Client" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Client.Realtime" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Client.World" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Config" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Config.Client" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Config.Contracts" Version="$(NeoVersion)" />

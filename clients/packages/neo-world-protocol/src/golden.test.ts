@@ -33,7 +33,7 @@ const state = (
   yaw: number,
   hpPct: number,
   anim: number,
-): EntityState => ({ id, x, z, yaw, hpPct, anim });
+): EntityState => ({ id, x, z, yaw, hpPct, anim, kind: 0 });
 
 // biome-ignore lint/suspicious/noExplicitAny: 코덱마다 타입이 다른 표
 const samples: [string, WorldMessageCodec<any>, unknown][] = [

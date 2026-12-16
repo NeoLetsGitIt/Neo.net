@@ -31,6 +31,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
     private readonly ILogger<WorldEntryHost> _logger;
     private readonly WorldPersistence? _persistence;
     private readonly ConcurrentDictionary<string, WorldPlayer> _players = new();
+    private readonly ConcurrentDictionary<WorldPlayer, byte> _expiring = new();
     private readonly ConcurrentDictionary<long, WorldPlayer> _bySession = new();
     private readonly ConcurrentDictionary<long, byte> _entering = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _acks = new();
@@ -71,6 +72,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         _logger = logger;
         ServerId = string.IsNullOrWhiteSpace(_options.ServerId) ? $"{Environment.MachineName}-{Environment.ProcessId}" : _options.ServerId;
         _zones.ExitReached += (_, sessionId, exit) => _transfers.Writer.TryWrite((sessionId, exit));
+        _zones.GoldPicked += OnGoldPicked;
     }
 
     /// <summary>디렉터리 · 티켓 · 세션 잠금에서 이 서버를 가리키는 ID.</summary>
@@ -98,6 +100,27 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// 플레이어가 골드를 주웠다 (<see cref="Zones.ZoneDefinition.GoldPickups"/>): 사용자 ID, 양. <b>존 틱 스레드에서</b> 불린다 — 오래 걸리는 일은 하지 않는다.
+    /// 저장을 켰으면(<c>AddPersistence</c>) 이 이벤트 전에 캐릭터의 골드로 모아 둔다 (<see cref="IWorldEconomy.AddGold"/> — 원장 반영은 묶어서).
+    /// </summary>
+    public event Action<string, int>? GoldPicked;
+
+    private void OnGoldPicked(Zone zone, long sessionId, int amount)
+    {
+        if (!_bySession.TryGetValue(sessionId, out var player))
+        {
+            return;
+        }
+
+        if (_persistence is not null && player.Character is { } character)
+        {
+            _persistence.Economy.AddGold(character.CharacterId, amount);
+        }
+
+        GoldPicked?.Invoke(player.UserId, amount);
     }
 
     /// <summary>저장 · 원장 (<c>AddPersistence</c> 를 안 했으면 null).</summary>
@@ -685,9 +708,11 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
                     await SaveDirtyAsync().ConfigureAwait(false);
                 }
 
+                // 유예가 끝난 플레이어는 뒤에서 한꺼번에 내보낸다 — 퇴장 저장(DB)을 하나씩 기다리면 많이 몰릴 때(서버 재시작 · 봇 종료)
+                // 이 루프가 몇 분씩 멈춰 디렉터리 · 세션 임대가 끝난다 (새 입장 no_server, 남은 세션은 임대를 잃고 kick)
                 foreach (var expired in _players.Values.Where(p => p.DetachedUntil is { } until && until <= now).ToList())
                 {
-                    await ExpireAsync(expired).ConfigureAwait(false);
+                    ExpireInBackground(expired);
                 }
 
                 if (now - lastRefresh >= _options.RefreshInterval / 2)
@@ -718,23 +743,62 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         }
     }
 
-    /// <summary>주기 저장: 존 틱에서 위치를 읽어 적고, 바뀐 캐릭터만 저장 대기열에 (쓰기는 저장 작업자가 — 틱 밖에서).</summary>
+    /// <summary>
+    /// 주기 저장: 존 틱에서 위치를 읽어 적고, 바뀐 캐릭터만 저장 대기열에 (쓰기는 저장 작업자가 — 틱 밖에서).
+    /// 위치는 모든 플레이어에게 한꺼번에 묻는다 (존마다 다음 틱 한 번에 답한다 — 하나씩 기다리면 1,000명에 틱 1,000번, 그동안 디렉터리 · 임대 갱신이 밀려 임대가 끝난다).
+    /// 답이 늦은 플레이어는 마지막으로 아는 위치로 저장한다 (예외로 갱신 루프를 끊지 않는다).
+    /// </summary>
     private async Task SaveDirtyAsync()
     {
-        foreach (var player in _players.Values)
+        var players = _players.Values.Where(p => p.Character is not null).ToList();
+        var positions = players.Select(p => PositionOrNullAsync(p.Session.Id)).ToList();
+        var results = await Task.WhenAll(positions).ConfigureAwait(false);
+        for (var i = 0; i < players.Count; i++)
         {
-            if (player.Character is not { } character)
-            {
-                continue;
-            }
-
-            if (await _zones.GetPositionAsync(player.Session.Id).WaitAsync(TimeSpan.FromSeconds(2), _time).ConfigureAwait(false) is { } at)
+            var character = players[i].Character!;
+            if (results[i] is { } at)
             {
                 character.SetPosition(at.Zone.MapId, at.X, at.Z);
             }
 
             _persistence!.SaveInBackground(character);
         }
+    }
+
+    private async Task<ZonePosition?> PositionOrNullAsync(long sessionId)
+    {
+        try
+        {
+            return await _zones.GetPositionAsync(sessionId).WaitAsync(TimeSpan.FromSeconds(2), _time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
+    private void ExpireInBackground(WorldPlayer player)
+    {
+        if (!_expiring.TryAdd(player, 0))
+        {
+            return; // 이미 내보내는 중
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await ExpireAsync(player).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "재접속 유예 끝 처리 실패: {UserId}", player.UserId);
+            }
+            finally
+            {
+                _expiring.TryRemove(player, out _);
+            }
+        });
     }
 
     private async Task ExpireAsync(WorldPlayer player)

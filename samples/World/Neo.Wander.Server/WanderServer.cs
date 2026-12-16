@@ -1,0 +1,142 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Neo.Data;
+using Neo.Data.EntityFramework;
+using Neo.Economy;
+using Neo.Identity;
+using Neo.Infrastructure;
+using Neo.Infrastructure.Redis;
+using Neo.Web;
+using Neo.World;
+using Neo.World.Characters;
+using Neo.World.Entry;
+
+namespace Neo.Wander.Server;
+
+/// <summary>회원 · 원장 · 월드 캐릭터를 한 DB 에.</summary>
+public sealed class WanderDbContext(DbContextOptions<WanderDbContext> options) : NeoIdentityDbContext<NeoUser>(options)
+{
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+        builder.AddNeoEconomy();
+        builder.AddNeoWorldCharacters();
+    }
+}
+
+/// <summary>
+/// 샘플 서버 조립. 테스트 · 부하 측정도 이것으로 띄운다 (<paramref name="configure"/> 로 설정을 더한다).
+/// <c>Wander:SplitMaps = true</c> 면 맵 2(숲)를 같은 프로세스의 두 번째 존 서버(TCP 7778)로 띄운다 — 출구가 서버 간 존 이동(Transfer)이 된다 (개발 · 부하 측정용, 실제로는 프로세스 · 기계를 나누고 Redis 백플레인).
+/// </summary>
+public static class WanderServer
+{
+    public static async Task<WebApplication> BuildAsync(string[] args, Action<WebApplicationBuilder>? configure = null)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+        builder.AddNeoWeb();
+        configure?.Invoke(builder);
+
+        var backplane = new InMemoryWorldBackplane();
+        AddGameServices(builder.Services, builder.Configuration, builder.Environment, backplane);
+        builder.Services.AddNeoIdentity<NeoUser, WanderDbContext>(builder.Configuration);
+        builder.Services.AddNeoWorldGateway(builder.Configuration);
+        builder.Services.AddSingleton<WanderStats>();
+
+        var split = builder.Configuration.GetValue<bool>("Wander:SplitMaps");
+        if (split)
+        {
+            // 이 서버는 맵 1 만, 맵 2 는 두 번째 존 서버가
+            builder.Services.PostConfigure<WorldOptions>(o => o.Zones.RemoveAll(z => z.MapId != 1));
+            builder.Services.AddHostedService(sp => new SecondZoneServer(builder.Configuration, builder.Environment, backplane, sp.GetRequiredService<ILogger<SecondZoneServer>>()));
+        }
+
+        var app = builder.Build();
+        await app.Services.InitializeNeoDatabaseAsync<WanderDbContext>(DatabaseInitializeMode.EnsureCreated);
+        await UseWriteAheadLogAsync(app.Services);
+        app.Services.GetRequiredService<WanderStats>().Start();
+
+        app.UseNeoWeb();
+        app.UseNeoWorld();                   // WebSocket /world (원시 TCP 는 Neo:World:TcpPort)
+        app.MapNeoAccountEndpoints();        // 게스트 로그인 · 토큰 갱신 · 내 정보
+        app.MapNeoWorldCharacterEndpoints(); // 캐릭터 목록 · 만들기 · 지우기 · 지갑(원장)
+        app.MapNeoWorldEndpoints();          // 입장 티켓
+        app.MapWanderStats();                // 틱 p50 · p99 · 송신량 · CPU · 메모리 (봇 · 부하 측정)
+        return app;
+    }
+
+    /// <summary>
+    /// SQLite 를 WAL 모드로 (파일에 남는 설정 — 한 번이면 된다): 읽기가 쓰기를 기다리지 않고, 커밋이 가볍다.
+    /// 게스트 가입 · 캐릭터 읽기 · 지연 저장 · 원장 반영이 한꺼번에 몰리는 봇 부하에서 "database is locked" 를 크게 줄인다.
+    /// </summary>
+    private static async Task UseWriteAheadLogAsync(IServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WanderDbContext>();
+        await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+    }
+
+    /// <summary>존 서버에 필요한 것: DB(파일 SQLite) · 원장 · 캐릭터 · 월드(입장 · 저장) · 백플레인.</summary>
+    internal static void AddGameServices(IServiceCollection services, IConfiguration configuration, IHostEnvironment environment, InMemoryWorldBackplane backplane)
+    {
+        var database = configuration["Wander:Database"] ?? "wander.db";
+        if (!Path.IsPathRooted(database))
+        {
+            database = Path.Combine(environment.ContentRootPath, database);
+        }
+
+        // 연결 풀은 끈다 — 같은 행에 동시 쓰기가 몰릴 때의 SQLite 풀 문제 (ARCHITECTURE §5.6)
+        var connection = new SqliteConnectionStringBuilder { DataSource = database, Pooling = false, DefaultTimeout = 30 }.ToString();
+        services.AddNeoDbContext<WanderDbContext>((_, o) => o.UseSqlite(connection));
+        services.AddNeoInfrastructure();
+        services.AddNeoEconomy<WanderDbContext>(configuration);
+        services.AddNeoWorldCharacters<WanderDbContext>();
+        services.AddNeoWorld(configuration).AddPersistence();
+        if (configuration["Neo:Redis:ConnectionString"] is { Length: > 0 })
+        {
+            services.AddNeoRedis(o => configuration.GetSection("Neo:Redis").Bind(o));
+            services.UseRedisWorldBackplane(); // 서버 여러 대 (프로세스 · 기계)
+        }
+        else
+        {
+            services.UseWorldBackplane(backplane); // 같은 프로세스의 존 서버끼리
+        }
+    }
+}
+
+/// <summary>같은 프로세스의 두 번째 존 서버 (맵 2, TCP <c>Wander:SecondTcpPort</c> · WebSocket <c>Wander:SecondHttpUrl</c>).</summary>
+internal sealed class SecondZoneServer(IConfiguration configuration, IHostEnvironment environment, InMemoryWorldBackplane backplane, ILogger<SecondZoneServer> logger) : IHostedService
+{
+    private WebApplication? _app;
+
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        var http = configuration["Wander:SecondHttpUrl"] ?? "http://localhost:5091";
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = environment.EnvironmentName, ContentRootPath = environment.ContentRootPath });
+        builder.Configuration.AddConfiguration(configuration);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["urls"] = http,
+            ["Neo:World:TcpPort"] = configuration["Wander:SecondTcpPort"] ?? "7778",
+            ["Neo:World:Entry:ServerId"] = (configuration["Neo:World:Entry:ServerId"] ?? "zone-1") + "-b",
+            ["Neo:World:Entry:PublicWebSocketUrl"] = http.Replace("http://", "ws://", StringComparison.Ordinal).TrimEnd('/') + "/world",
+        });
+        AddGameServicesFor(builder);
+        builder.Services.PostConfigure<WorldOptions>(o => o.Zones.RemoveAll(z => z.MapId == 1));
+        _app = builder.Build();
+        _app.UseNeoWorld();
+        await _app.StartAsync(cancellationToken);
+        logger.LogInformation("두 번째 존 서버(맵 2) 시작: TCP {Port}, {Http}", configuration["Wander:SecondTcpPort"] ?? "7778", http);
+    }
+
+    private void AddGameServicesFor(WebApplicationBuilder builder)
+        => WanderServer.AddGameServices(builder.Services, builder.Configuration, builder.Environment, backplane);
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (_app is not null)
+        {
+            await _app.StopAsync(cancellationToken);
+            await _app.DisposeAsync();
+        }
+    }
+}

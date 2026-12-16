@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // WebSocket · performance (브라우저 · Cocos · Node 22+ 모두 있다). node 형식은 실제 서버 테스트가 환경 변수를 읽을 때만
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

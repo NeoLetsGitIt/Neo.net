@@ -1,0 +1,83 @@
+# Neo Wander — MMORPG 존 서버 샘플
+
+작은 두 맵(초원 · 숲)을 돌아다니며 바닥의 골드를 줍는 온라인 월드. 다른 플레이어와 NPC 가 움직이는 것을 보고, 맵 끝의 출구로 다른 맵(서버를 나누면 다른 존 서버)으로 옮긴다.
+Neo.net 의 월드 기능(docs/MMORPG_SERVER_DESIGN.md · ARCHITECTURE §5.7)을 한 번에 써 본다:
+
+| 기능 | 프레임워크 | 샘플에서 |
+| --- | --- | --- |
+| 게스트 로그인 | Neo.Identity · SDK `LoginAsGuestAsync` | 처음 실행하면 기기 자격으로 가입, 다음부터 같은 계정 |
+| 캐릭터 | `MapNeoWorldCharacterEndpoints` · SDK `NeoWorld.ListCharactersAsync` · `CreateCharacterAsync` | 계정당 4개, 이름 고유 (`world.name_taken`) |
+| 입장 | 티켓(`api/world/enter`) → 존 서버 TCP 7777 · WebSocket `/world` · SDK `EnterAsync` | 저장된 맵 · 위치로 |
+| 틱 · 시야 | 존 액터 20Hz · 그리드 AOI · 델타 | 가까운 플레이어 · NPC · 골드만 받는다 |
+| 이동 | 클라이언트 예측 + 서버 검증 (`MoveInput` · `MoveAck`) · SDK `MovementPredictor` | 장애물(나무)에 막히면 서버 위치로 되돌림 |
+| 보간 | SDK `WorldEntities.TryGetRenderPosition` (2틱 뒤를 그린다) | 다른 플레이어 · NPC 가 부드럽게 |
+| 골드 줍기 | 존 `GoldPickups` → `GoldPickup` 메시지 → `IWorldEconomy.AddGold` → 원장(Neo.Economy) 10초 묶음 | 지갑 = 원장 잔액 |
+| 존 이동 | 출구 → 같은 서버면 맵만, 다른 서버면 `Transfer` → SDK 가 알아서 다시 연결 | `Wander:SplitMaps = true` 로 두 서버 |
+| 재접속 · kick | 재접속 유예 20초 · 같은 계정의 다른 접속은 앞 연결 kick | SDK `Reconnecting` · `Kicked` 이벤트 |
+| 저장 | 캐릭터 지연 저장(30초) · 퇴장 때 저장 | 다시 들어오면 나간 자리에서 |
+
+```
+samples/World/
+├─ Neo.Wander.Server/   # 게이트웨이 + 존 서버 한 프로세스 (파일 SQLite — 설치 없이 실행), 수치 API api/wander/stats
+└─ godot/               # Godot 4 .NET 클라이언트 (화면 + 헤드리스 검증 시나리오)
+tests/Samples/Neo.Wander.Tests   # CI: 샘플 서버를 실제 포트로 띄워 SDK 로 같은 흐름 (TCP · WebSocket · 서버 두 대)
+tools/Neo.World.Bots             # 봇 · 부하 도구
+```
+
+## 실행
+
+```powershell
+# 1) 서버 — HTTP http://localhost:5090 (Swagger /swagger), 존 TCP 7777, WebSocket ws://localhost:5090/world
+dotnet run --project samples/World/Neo.Wander.Server --urls http://localhost:5090
+
+# 맵 2(숲)를 두 번째 존 서버로 (같은 프로세스, TCP 7778 · http://localhost:5091) — 출구가 서버 간 존 이동이 된다
+$env:Wander__SplitMaps="true"; dotnet run --project samples/World/Neo.Wander.Server --urls http://localhost:5090
+
+# 2) 클라이언트 — Godot 4.7 .NET 편집기에서 samples/World/godot 를 열고 실행 (F5), 또는 (처음 한 번 --import)
+godot --path samples/World/godot --import --headless
+godot --path samples/World/godot -- --server=http://localhost:5090 --profile=player1
+```
+
+캐릭터를 만들고 "들어가기" → 방향키 · WASD 로 걷는다. 노란 점이 골드, 주황이 NPC, 파랑이 다른 플레이어.
+창을 두 개(`--profile=player1`, `--profile=player2`) 띄우면 서로 움직이는 것이 보인다. `--websocket` 을 주면 TCP 대신 WebSocket.
+
+### 헤드리스 검증 시나리오
+
+```powershell
+godot --headless --path samples/World/godot -- --scenario --server=http://localhost:5090            # TCP
+godot --headless --path samples/World/godot -- --scenario --websocket --server=http://localhost:5090 # WebSocket
+```
+
+새 게스트 둘로 아래 30개 항목을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
+게스트 로그인 · 캐릭터 만들기 · 이름 중복 · 짧은 이름 거절 · 목록 · 입장(티켓 → 존 서버) · 맵 · 엔터티 번호 · 서로 보기 · NPC · 골드 ·
+걷기(예측 · 확인) · 다른 플레이어의 이동 수신 · 보간 위치 · 보정 없음 · 왕복 시간 · 골드 줍기 · 원장 반영 · 출구 → 숲 · 도착 위치 ·
+떠난 플레이어가 사라짐 · 같은 기기 자격 = 같은 계정 · 다른 기기 재입장 · 앞 연결 kick · kick 은 재접속 안 함 · 콜백이 메인 스레드에서.
+
+**확인한 환경**: Godot 4.7.2 .NET (Windows, 헤드리스) — 서버 한 대 TCP 30/30, 서버 두 대(`SplitMaps`) TCP 30/30 · WebSocket 30/30.
+
+## 봇 · 부하 측정
+
+```powershell
+# 서버 (Release, 로그 줄이기, 게스트 가입 요청 제한 풀기 — 봇은 한 IP 에서 수천 번 가입한다)
+dotnet build samples/World/Neo.Wander.Server -c Release
+$env:Neo__Web__RateLimit__Policies__app-login__PermitLimit="100000"; $env:Logging__LogLevel__Default="Warning"
+dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll --urls http://localhost:5090
+
+# 봇 1,000개 — 100초에 걸쳐 들여보내고 120초 측정 (--exit-chance 로 출구 · 존 이동, --websocket)
+dotnet run -c Release --project tools/Neo.World.Bots -- --bots 1000 --duration 120 --ramp 100 --exit-chance 0 --out result.json
+```
+
+봇은 게스트 가입 → 캐릭터 → 입장 → 20Hz 로 걷기(보이는 골드 쪽 · 아무 곳 · 가끔 출구)를 하고, 끝에 클라이언트 수치(입장 수 · 이동 · 보정 · 골드 · 존 이동 · 재접속 · RTT · 바이트 · 오류)와
+서버 수치(`GET api/wander/stats?seconds=N` — 틱 p50 · p95 · p99 · 최대 · 밀린 틱 · CPU · 메모리 · 송신량)를 찍는다. 측정 결과는 docs/MMORPG_SERVER_DESIGN.md §10 M5.
+
+> **파일 SQLite 는 한 대 · 개발용이다.** 봇 1,000개가 한꺼번에 나가면(퇴장 저장 1,000건 · 골드 반영) SQLite 한 파일이 쓰기를 차례로 받느라 몇 분 걸리고,
+> 그 사이 바로 다시 1,000개가 들어오면 가입 · 캐릭터 읽기가 밀려 입장 시간 초과가 난다. 많은 접속 · 대량 재접속은 서버 DB(PostgreSQL · SQL Server · MySQL · MariaDB —
+> ARCHITECTURE §3)를 쓴다. 샘플은 WAL 모드로 연다 (읽기가 쓰기를 기다리지 않게).
+
+## 코드 둘러보기
+
+- 서버 `Neo.Wander.Server/WanderServer.cs` — 게이트웨이(`AddNeoIdentity` · `AddNeoWorldGateway` · 캐릭터 API)와 존 서버(`AddNeoWorld().AddPersistence()`)를 한 프로세스에,
+  맵 · NPC · 골드 · 출구는 `appsettings.json` 의 `Neo:World:Zones`. `Neo:Redis:ConnectionString` 을 주면 Redis 백플레인(서버를 프로세스 · 기계로 나눌 때).
+- 서버 `WanderStats.cs` — 월드 미터(`Neo.World`)를 프로세스 안에서 들어 틱 백분위를 낸다 (운영은 OpenTelemetry).
+- 클라이언트 `godot/WanderSession.cs` — SDK 를 감싼 게임 동작 (`SignInAsync` · `CreateAsync` · `EnterAsync` · `StepToward` · `WalletGoldAsync`).
+  `godot/Main.cs` — 화면: 입력 → 20Hz `Move`, 다른 엔터티는 `TryGetRenderPosition`(보간), 내 캐릭터는 `Movement`(예측).

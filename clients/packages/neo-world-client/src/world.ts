@@ -1,0 +1,591 @@
+/**
+ * 월드(MMORPG 존 서버) 클라이언트 — C# Neo.Client.World 와 같은 기능 (WebSocket 전용: 브라우저 · Cocos Creator · Node 22+).
+ * 캐릭터 API(게이트웨이) → 입장(티켓 → 존 서버 WebSocket) → 메시지 처리기 · 보내기 도우미 · 존 이동 자동 처리 · 유예 안 재입장 · 왕복 시간 · 보간 · 이동 예측.
+ */
+import { ApiError, ApiResult, type NeoClient, type WalletDto } from "@neo/game-client";
+import {
+  AoiUpdate,
+  codecsById,
+  Disconnect,
+  decodeBody,
+  Enter,
+  EnterResult,
+  EntitySnapshot,
+  type EntityState,
+  encodeFrame,
+  FrameDecoder,
+  GoldPickup,
+  Kicked,
+  MoveAck,
+  MoveInput,
+  Ping,
+  Pong,
+  q16,
+  SCHEMA_HASH,
+  Transfer,
+  type WorldMessageCodec,
+  ZoneInfo,
+} from "@neo/world-protocol";
+import { MovementPredictor, WorldEntities } from "./entities";
+
+export const WorldRoutes = {
+  characters: "api/world/characters",
+  enter: "api/world/enter",
+  character: (id: string): string => `api/world/characters/${encodeURIComponent(id)}`,
+  wallet: (id: string): string => `api/world/characters/${encodeURIComponent(id)}/wallet`,
+} as const;
+
+/** 캐릭터 · 입장 오류 코드 (ApiError.code). */
+export const WorldErrorCodes = {
+  nameTaken: "world.name_taken",
+  characterLimit: "world.character_limit",
+  characterOnline: "world.character_online",
+  characterNotFound: "world.character_not_found",
+  noServer: "world.no_server",
+  /** 존 서버가 입장을 거절했다 (message 에 EnterResult 코드). */
+  enterRejected: "world.enter_rejected",
+  /** 존 서버에 붙지 못했다. */
+  connectFailed: "world.connect_failed",
+} as const;
+
+/** 서버 Disconnect 사유 (서버 WorldDisconnectReason 과 같은 값). */
+export const WorldDisconnectReasons = {
+  clientClosed: 0,
+  protocolError: 1,
+  frameTooLarge: 2,
+  rateLimited: 3,
+  slowConsumer: 4,
+  serverShutdown: 5,
+  kicked: 6,
+  duplicate: 7,
+  sanctioned: 8,
+  serverError: 9,
+  transferred: 10,
+} as const;
+
+/** 다시 들어가도 소용없는 사유. */
+export const isFinalDisconnect = (reason: number): boolean =>
+  reason === 7 || reason === 8 || reason === 6 || reason === 1 || reason === 2;
+
+/** EnterResult 코드. */
+export const WorldEnterCodes = {
+  ok: 0,
+  invalidTicket: 1,
+  schemaMismatch: 2,
+  zoneFull: 3,
+  unknownZone: 4,
+  alreadyInZone: 5,
+  wrongServer: 6,
+  busy: 7,
+  characterUnavailable: 8,
+} as const;
+
+export interface WorldCharacterDto {
+  id: string;
+  name: string;
+  mapId: number;
+  level: number;
+  exp: number;
+  createdAtUtc: string;
+}
+
+export interface WorldEntryGrantDto {
+  host: string;
+  port: number;
+  wsUrl?: string | null;
+  ticket: string;
+  mapId: number;
+  channel: number;
+  instance: number;
+  expiresInSeconds: number;
+}
+
+/** WebSocket 처럼 동작하는 것 (브라우저 · Cocos · Node 의 WebSocket, 테스트의 가짜). */
+export interface WorldSocket {
+  binaryType: string;
+  readonly readyState: number;
+  onopen: ((event: unknown) => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
+  onclose: ((event: unknown) => void) | null;
+  onerror: ((event: unknown) => void) | null;
+  send(data: Uint8Array): void;
+  close(): void;
+}
+
+export interface WorldConnectionOptions {
+  clientVersion?: string;
+  /** 소켓을 만든다 (기본 globalThis.WebSocket). */
+  createSocket?: (url: string) => WorldSocket;
+  /** 연결 · 입장 응답을 기다리는 시간 (기본 10000ms). */
+  connectTimeoutMs?: number;
+  /** Ping 간격 (기본 2000ms, 0 이면 보내지 않음). */
+  pingIntervalMs?: number;
+  /** 갑자기 끊겼을 때 다시 들어가기를 시도하는 시간 (기본 25000ms, 0 이면 안 함). 서버 재접속 유예(기본 20초) 안이면 같은 캐릭터로 돌아간다. */
+  reconnectWindowMs?: number;
+  /** 재접속 시도 사이 간격 (마지막 값 되풀이). */
+  reconnectDelaysMs?: number[];
+  /** 시계 (ms) — 테스트에서 바꾼다. 기본 performance.now. */
+  now?: () => number;
+}
+
+export type WorldConnectionState =
+  | "connecting"
+  | "entered"
+  | "transferring"
+  | "reconnecting"
+  | "closed";
+
+export interface WorldDisconnectInfo {
+  /** 서버 Disconnect 사유 (말없이 끊겼으면 clientClosed). */
+  reason: number;
+  /** Kicked 를 먼저 받았으면 그 사유. */
+  kickReason?: string;
+  error?: string;
+}
+
+/** 캐릭터 API · 입장. 로그인(neo.auth)은 먼저 해 둔다. */
+export class NeoWorld {
+  constructor(
+    readonly client: NeoClient,
+    readonly options: WorldConnectionOptions = {},
+  ) {}
+
+  listCharacters(): Promise<ApiResult<WorldCharacterDto[]>> {
+    return this.client.get<WorldCharacterDto[]>(WorldRoutes.characters);
+  }
+
+  /** 400(이름 규칙) · 409 world.name_taken · world.character_limit. */
+  createCharacter(name: string): Promise<ApiResult<WorldCharacterDto>> {
+    return this.client.post<WorldCharacterDto>(WorldRoutes.characters, { name });
+  }
+
+  /** 접속 중이면 409 world.character_online. */
+  deleteCharacter(id: string): Promise<ApiResult> {
+    return this.client.delete(WorldRoutes.character(id));
+  }
+
+  /** 캐릭터의 골드 · 아이템 (원장). */
+  getWallet(id: string): Promise<ApiResult<WalletDto>> {
+    return this.client.get<WalletDto>(WorldRoutes.wallet(id));
+  }
+
+  /** 입장권만 (재접속 때도 이것으로 새 티켓을 받는다). */
+  requestEntry(characterId: string): Promise<ApiResult<WorldEntryGrantDto>> {
+    return this.client.post<WorldEntryGrantDto>(WorldRoutes.enter, { characterId });
+  }
+
+  /** 캐릭터로 들어간다: 티켓 → 존 서버 WebSocket → Enter → EnterResult 까지. 존 이동 · 재접속은 연결이 스스로 처리한다. */
+  async enter(characterId: string): Promise<ApiResult<WorldConnection>> {
+    const grant = await this.requestEntry(characterId);
+    if (grant.isFailure) return ApiResult.failure(grant.error);
+    const connection = new WorldConnection(this, characterId);
+    const error = await connection.start(grant.value);
+    if (error) {
+      connection.close();
+      return ApiResult.failure(error);
+    }
+    return ApiResult.success(connection);
+  }
+}
+
+type Listener<T> = (value: T) => void;
+
+/** 이벤트 하나 — on(처리기) 은 떼는 함수를 돌려준다. */
+export class Signal<T> {
+  private readonly listeners = new Set<Listener<T>>();
+  on(listener: Listener<T>): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  emit(value: T): void {
+    for (const listener of [...this.listeners]) listener(value);
+  }
+}
+
+/**
+ * 존 서버 연결 하나 (캐릭터 하나). 받은 메시지로 entities · movement 를 채우고 on(codec) 처리기를 부른다.
+ * Transfer 면 새 서버로, 갑자기 끊기면 게이트웨이에서 새 티켓을 받아 다시 들어간다. duplicate · 제재 · kick 이면 끝난다(onDisconnected).
+ */
+export class WorldConnection {
+  state: WorldConnectionState = "connecting";
+  /** 내 엔터티 ID (존이 바뀌면 바뀐다). */
+  entityId = 0;
+  /** 지금 존. */
+  zone?: ZoneInfo;
+  readonly entities: WorldEntities;
+  readonly movement = new MovementPredictor();
+  /** 왕복 시간 (부드럽게 한 값, ms). 모르면 -1. */
+  rttMs = -1;
+  bytesSent = 0;
+  bytesReceived = 0;
+  transfers = 0;
+  reconnects = 0;
+
+  readonly entered = new Signal<EnterResult>();
+  readonly zoneChanged = new Signal<ZoneInfo>();
+  readonly transferring = new Signal<Transfer>();
+  readonly reconnecting = new Signal<void>();
+  readonly kicked = new Signal<string>();
+  readonly disconnected = new Signal<WorldDisconnectInfo>();
+  readonly goldPicked = new Signal<GoldPickup>();
+
+  private readonly options: Required<Omit<WorldConnectionOptions, "createSocket">> & {
+    createSocket: (url: string) => WorldSocket;
+  };
+  private readonly handlers = new Map<number, Set<(message: unknown) => void>>();
+  private socket?: WorldSocket;
+  private decoder = new FrameDecoder();
+  private pendingTransfer?: Transfer;
+  private lastDisconnect?: number;
+  private lastKick?: string;
+  private spawn?: EntityState;
+  private closing = false;
+  private pingTimer?: ReturnType<typeof setInterval>;
+  private enterWaiter?: (result: EnterResult | undefined) => void;
+
+  constructor(
+    private readonly world: NeoWorld,
+    readonly characterId: string,
+  ) {
+    const o = world.options;
+    this.options = {
+      clientVersion: o.clientVersion ?? "neo-world-client",
+      createSocket:
+        o.createSocket ??
+        ((url) => {
+          const ws = (globalThis as { WebSocket?: new (url: string) => WorldSocket }).WebSocket;
+          if (!ws)
+            throw new Error("WebSocket 이 없는 런타임입니다 — options.createSocket 을 주세요.");
+          return new ws(url);
+        }),
+      connectTimeoutMs: o.connectTimeoutMs ?? 10_000,
+      pingIntervalMs: o.pingIntervalMs ?? 2_000,
+      reconnectWindowMs: o.reconnectWindowMs ?? 25_000,
+      reconnectDelaysMs: o.reconnectDelaysMs ?? [0, 500, 1_000, 2_000],
+      now: o.now ?? (() => performance.now()),
+    };
+    this.entities = new WorldEntities(this.options.now);
+  }
+
+  /** 메시지 처리기. 돌려준 함수로 뗀다. */
+  on<T>(codec: WorldMessageCodec<T>, handler: (message: T) => void): () => void {
+    let set = this.handlers.get(codec.id);
+    if (!set) {
+      set = new Set();
+      this.handlers.set(codec.id, set);
+    }
+    const wrapped = handler as (message: unknown) => void;
+    set.add(wrapped);
+    return () => set.delete(wrapped);
+  }
+
+  /** 메시지 하나를 보낸다. 연결이 없으면(이동 · 재접속 중) false. */
+  send<T>(codec: WorldMessageCodec<T>, message: T): boolean {
+    if (this.state !== "entered" || !this.socket) return false;
+    return this.write(encodeFrame(codec, message));
+  }
+
+  /** 내 캐릭터를 (x, z) 로 — 예측에 바로 반영하고 MoveInput 을 보낸다. 순번을 돌려준다. */
+  move(x: number, z: number, yaw = 0, flags = 0): number {
+    const cx = Math.max(0, Math.min(this.entities.width - 0.01, x));
+    const cz = Math.max(0, Math.min(this.entities.height - 0.01, z));
+    const seq = this.movement.predict(cx, cz);
+    this.send(MoveInput, {
+      seq,
+      x: q16.encode(cx, 0, this.entities.width),
+      z: q16.encode(cz, 0, this.entities.height),
+      yaw,
+      flags,
+    });
+    return seq;
+  }
+
+  /** 연결을 닫는다 (다시 들어가지 않는다). */
+  close(): void {
+    if (this.closing) return;
+    this.closing = true;
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.socket?.close();
+    this.finish({ reason: WorldDisconnectReasons.clientClosed });
+  }
+
+  // ── 연결 · 입장 ────────────────────────────────────
+
+  /** @internal */
+  async start(grant: WorldEntryGrantDto): Promise<ApiError | undefined> {
+    const { result, error } = await this.open(grant.wsUrl, grant.ticket);
+    if (!result?.ok) {
+      this.state = "closed";
+      return error ?? rejected(result);
+    }
+    if (this.options.pingIntervalMs > 0) {
+      this.pingTimer = setInterval(
+        () => this.send(Ping, { clientTime: Math.floor(this.options.now()) >>> 0 }),
+        this.options.pingIntervalMs,
+      );
+    }
+    return undefined;
+  }
+
+  private open(
+    wsUrl: string | null | undefined,
+    ticket: string,
+  ): Promise<{ result?: EnterResult; error?: ApiError }> {
+    if (!wsUrl) {
+      return Promise.resolve({
+        error: new ApiError(
+          WorldErrorCodes.connectFailed,
+          "존 서버가 WebSocket 주소를 주지 않았습니다 (서버 Neo:World:Entry:PublicWebSocketUrl).",
+          0,
+        ),
+      });
+    }
+    return new Promise((resolve) => {
+      let socket: WorldSocket;
+      try {
+        socket = this.options.createSocket(wsUrl);
+      } catch (e) {
+        resolve({ error: new ApiError(WorldErrorCodes.connectFailed, String(e), 0) });
+        return;
+      }
+      socket.binaryType = "arraybuffer";
+      this.socket = socket;
+      this.decoder = new FrameDecoder();
+      this.lastDisconnect = undefined;
+      this.lastKick = undefined;
+      let settled = false;
+      const settle = (value: { result?: EnterResult; error?: ApiError }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.enterWaiter = undefined;
+        if (value.result?.ok) this.state = "entered";
+        else if (this.socket === socket) {
+          this.socket = undefined;
+          socket.onclose = null;
+          socket.close();
+        }
+        resolve(value);
+      };
+      const timer = setTimeout(
+        () =>
+          settle({
+            error: new ApiError(
+              WorldErrorCodes.connectFailed,
+              `존 서버(${wsUrl}) 응답이 없습니다.`,
+              0,
+            ),
+          }),
+        this.options.connectTimeoutMs,
+      );
+      this.enterWaiter = (result) =>
+        settle(
+          result
+            ? { result }
+            : {
+                error: new ApiError(
+                  WorldErrorCodes.connectFailed,
+                  "존 서버가 입장 전에 연결을 닫았습니다.",
+                  0,
+                ),
+              },
+        );
+      socket.onopen = () =>
+        this.write(
+          encodeFrame(Enter, {
+            ticket,
+            schemaHash: SCHEMA_HASH,
+            clientVersion: this.options.clientVersion,
+          }),
+          socket,
+        );
+      socket.onmessage = (event) => this.receive(event.data);
+      socket.onerror = () => {};
+      socket.onclose = () => {
+        if (!settled) {
+          settle({
+            error: new ApiError(
+              WorldErrorCodes.connectFailed,
+              `존 서버(${wsUrl})에 붙지 못했습니다.`,
+              0,
+            ),
+          });
+          return;
+        }
+        if (this.socket === socket) void this.onClosed();
+      };
+    });
+  }
+
+  private write(frame: Uint8Array, socket = this.socket): boolean {
+    if (!socket) return false;
+    try {
+      socket.send(frame);
+      this.bytesSent += frame.length;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** 연결이 닫혔다: 존 이동이면 새 서버로, 갑작스러우면 재접속, 끝이면 disconnected. */
+  private async onClosed(): Promise<void> {
+    this.socket = undefined;
+    if (this.closing) return;
+    const transfer = this.pendingTransfer;
+    this.pendingTransfer = undefined;
+    if (transfer) {
+      this.state = "transferring";
+      this.transfers++;
+      this.transferring.emit(transfer);
+      const { result } = await this.open(transfer.wsUrl, transfer.ticket);
+      if (result?.ok) return;
+    } else {
+      const reason = this.lastDisconnect ?? WorldDisconnectReasons.clientClosed;
+      if (
+        isFinalDisconnect(reason) ||
+        this.lastKick !== undefined ||
+        this.options.reconnectWindowMs <= 0
+      ) {
+        this.finish({ reason, kickReason: this.lastKick });
+        return;
+      }
+    }
+
+    this.state = "reconnecting";
+    this.reconnecting.emit();
+    if (await this.reconnect()) {
+      this.reconnects++;
+      return;
+    }
+    if (!this.closing) {
+      this.finish({
+        reason: this.lastDisconnect ?? WorldDisconnectReasons.clientClosed,
+        kickReason: this.lastKick,
+        error: "다시 들어가지 못했습니다.",
+      });
+    }
+  }
+
+  private async reconnect(): Promise<boolean> {
+    const until = this.options.now() + this.options.reconnectWindowMs;
+    const delays = this.options.reconnectDelaysMs;
+    for (let attempt = 0; this.options.now() < until && !this.closing; attempt++) {
+      const delay = delays[Math.min(attempt, delays.length - 1)] ?? 1_000;
+      if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+      if (this.closing) return false;
+      const grant = await this.world.requestEntry(this.characterId);
+      if (grant.isFailure) {
+        if ([401, 403, 404].includes(grant.error.status)) return false;
+        continue;
+      }
+      const { result } = await this.open(grant.value.wsUrl, grant.value.ticket);
+      if (result?.ok) return true;
+      if (
+        result?.code === WorldEnterCodes.schemaMismatch ||
+        result?.code === WorldEnterCodes.characterUnavailable
+      )
+        return false;
+    }
+    return false;
+  }
+
+  private finish(info: WorldDisconnectInfo): void {
+    if (this.state === "closed") return;
+    this.state = "closed";
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.disconnected.emit(info);
+  }
+
+  // ── 받기 ──────────────────────────────────────────
+
+  private receive(data: unknown): void {
+    const bytes =
+      data instanceof ArrayBuffer
+        ? new Uint8Array(data)
+        : ArrayBuffer.isView(data)
+          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+          : undefined;
+    if (!bytes) return; // 텍스트는 쓰지 않는다
+    this.bytesReceived += bytes.length;
+    for (const frame of this.decoder.push(bytes)) {
+      const codec = codecsById.get(frame.id);
+      if (!codec) continue; // 모르는 메시지 — 새 서버 기능
+      this.handle(frame.id, decodeBody(codec, frame.body));
+    }
+  }
+
+  private handle(id: number, message: unknown): void {
+    switch (id) {
+      case Pong.id: {
+        const pong = message as Pong;
+        const rtt = ((Math.floor(this.options.now()) >>> 0) - pong.clientTime) >>> 0;
+        this.rttMs = this.rttMs < 0 ? rtt : this.rttMs + (rtt - this.rttMs) * 0.2;
+        break;
+      }
+      case Transfer.id:
+        this.pendingTransfer = message as Transfer;
+        break;
+      case Disconnect.id:
+        this.lastDisconnect = (message as Disconnect).reason;
+        break;
+      case Kicked.id:
+        this.lastKick = (message as Kicked).reason;
+        this.kicked.emit(this.lastKick);
+        break;
+      case EnterResult.id: {
+        const result = message as EnterResult;
+        if (result.ok) {
+          this.entityId = result.entityId;
+          this.spawn = result.spawn;
+          this.entities.clear();
+          this.entered.emit(result);
+        }
+        this.enterWaiter?.(result);
+        break;
+      }
+      case ZoneInfo.id: {
+        const info = message as ZoneInfo;
+        this.zone = info;
+        this.entities.reset(info);
+        if (this.spawn)
+          this.movement.reset(
+            this.entities.decodeX(this.spawn.x),
+            this.entities.decodeZ(this.spawn.z),
+          );
+        this.zoneChanged.emit(info);
+        break;
+      }
+      case AoiUpdate.id:
+        this.entities.applyUpdate(message as AoiUpdate);
+        break;
+      case EntitySnapshot.id:
+        this.entities.applySnapshot(message as EntitySnapshot);
+        break;
+      case MoveAck.id: {
+        const ack = message as MoveAck;
+        this.movement.acknowledge(
+          ack.seq,
+          this.entities.decodeX(ack.x),
+          this.entities.decodeZ(ack.z),
+          ack.corrected,
+        );
+        break;
+      }
+      case GoldPickup.id:
+        this.goldPicked.emit(message as GoldPickup);
+        break;
+    }
+    const set = this.handlers.get(id);
+    if (set) for (const handler of [...set]) handler(message);
+  }
+}
+
+const rejected = (result: EnterResult | undefined): ApiError =>
+  new ApiError(
+    WorldErrorCodes.enterRejected,
+    result
+      ? `존 서버가 입장을 거절했습니다 (EnterResult ${result.code}).`
+      : "존 서버가 입장 전에 연결을 닫았습니다.",
+    0,
+  );

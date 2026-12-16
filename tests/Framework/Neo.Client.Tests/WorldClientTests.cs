@@ -1,0 +1,404 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Neo.Client.World;
+using Neo.World;
+using Neo.World.Characters;
+using Neo.World.Entry;
+using Neo.World.Protocol;
+using Neo.World.Zones;
+
+namespace Neo.Client.Tests;
+
+/// <summary>
+/// 월드 SDK(Neo.Client.World)를 실제 게이트웨이 + 존 서버(Kestrel · TCP · WebSocket, 메모리 백플레인)에 붙여 본다:
+/// 캐릭터 API, 입장 · 이동 확인(예측), 다른 플레이어 보간, WebSocket, 서버 간 존 이동 자동 처리, 끊긴 뒤 유예 안 재입장, 중복 접속 kick, 골드 줍기, 왕복 시간.
+/// </summary>
+public sealed class WorldClientTests : IAsyncDisposable
+{
+    private readonly WorldTestHost _host = new();
+
+    public async ValueTask DisposeAsync() => await _host.DisposeAsync();
+
+    [Fact]
+    public async Task Characters_enter_move_and_see_each_other_over_tcp_and_websocket()
+    {
+        await _host.StartZoneAsync("zone-a", [1]);
+        await _host.StartGatewayAsync();
+
+        var (alice, aliceWorld) = await _host.SignInAsync("alice");
+        Assert.Empty((await aliceWorld.ListCharactersAsync()).Value);
+        var created = await aliceWorld.CreateCharacterAsync("Alice");
+        Assert.True(created.IsSuccess, created.Error?.ToString());
+        Assert.Equal(WorldErrorCodes.NameTaken, (await aliceWorld.CreateCharacterAsync("ALICE")).Error?.Code);
+        Assert.Equal(400, (await aliceWorld.CreateCharacterAsync("x")).Error?.Status);
+        var character = Assert.Single((await aliceWorld.ListCharactersAsync()).Value);
+        Assert.Equal("Alice", character.Name);
+
+        var entered = await aliceWorld.EnterAsync(character.Id);
+        Assert.True(entered.IsSuccess, entered.Error?.ToString());
+        await using var a = entered.Value;
+        await _host.WaitUntilAsync(() => a.Zone is not null);
+        Assert.Equal(WorldConnectionState.Entered, a.State);
+        Assert.Equal(1, a.Zone!.MapId);
+        var (sx, sz) = _host.Read(() => (a.Movement.X, a.Movement.Z));
+        Assert.Equal(64, sx, 0.01);
+        Assert.Equal(64, sz, 0.01);
+
+        // 두 번째 플레이어는 WebSocket 으로
+        var (_, bobWorld) = await _host.SignInAsync("bob", o => o.PreferWebSocket = true);
+        var bobCharacter = (await bobWorld.CreateCharacterAsync("Bob")).Value;
+        var bobEntered = await bobWorld.EnterAsync(bobCharacter.Id);
+        Assert.True(bobEntered.IsSuccess, bobEntered.Error?.ToString());
+        await using var b = bobEntered.Value;
+        await _host.WaitUntilAsync(() => b.Zone is not null);
+
+        // 서로 보인다 (종류 = 플레이어)
+        await _host.WaitUntilAsync(() => _host.Read(() => a.Entities.TryGet(b.EntityId, out var e) && e.Kind == WorldEntityKinds.Player));
+        await _host.WaitUntilAsync(() => _host.Read(() => b.Entities.TryGet(a.EntityId, out _)));
+
+        // alice 가 걸어간다 (틱마다 0.3m — 최대 속도 7m/s 안) → 서버 확인, 보정 없음 → bob 화면에서 따라온다
+        for (var i = 1; i <= 10; i++)
+        {
+            _host.Read(() => a.Move(64 + i * 0.3f, 64, yaw: 64));
+            await Task.Delay(50);
+        }
+
+        await _host.WaitUntilAsync(() => _host.Read(() => a.Movement.Pending == 0));
+        Assert.Equal(0, _host.Read(() => a.Movement.Corrections));
+        Assert.Equal(67, _host.Read(() => a.Movement.ConfirmedX), 0.01);
+        await _host.WaitUntilAsync(() => _host.Read(() => b.Entities.TryGet(a.EntityId, out var e) && Math.Abs(e.X - 67) < 0.01));
+        await _host.WaitUntilAsync(() => _host.Read(() => b.Entities.TryGetRenderPosition(a.EntityId, out var x, out _) && Math.Abs(x - 67) < 0.01)); // 보간이 따라잡는다
+
+        // 너무 멀리 뛰면 서버가 고친다 → 예측이 서버 위치로 돌아간다
+        _host.Read(() => a.Move(100, 64));
+        await _host.WaitUntilAsync(() => _host.Read(() => a.Movement.Corrections == 1));
+        Assert.Equal(67, _host.Read(() => a.Movement.X), 0.01);
+
+        // 왕복 시간 · 바이트
+        await _host.WaitUntilAsync(() => a.RoundTripMilliseconds >= 0 && b.RoundTripMilliseconds >= 0);
+        Assert.True(a.BytesReceived > 0 && a.BytesSent > 0);
+
+        // 처리기 (메시지 타입별) — 뗀 뒤에는 불리지 않는다
+        var acks = new List<ushort>();
+        var subscription = a.On<MoveAck>(m => acks.Add(m.Seq));
+        var seq = _host.Read(() => a.Move(67.2f, 64));
+        await _host.WaitUntilAsync(() => _host.Read(() => acks.Contains(seq)));
+        subscription.Dispose();
+        var after = _host.Read(() => a.Move(67.4f, 64));
+        await _host.WaitUntilAsync(() => _host.Read(() => a.Movement.Pending == 0));
+        Assert.DoesNotContain(after, _host.Read(() => acks.ToList()));
+    }
+
+    [Fact]
+    public async Task Exit_transfers_to_another_server_automatically()
+    {
+        var exit = new ZoneExit { X = 64.2f, Z = 60, Width = 4, Height = 8, TargetMapId = 2, TargetX = 10, TargetZ = 20 };
+        await _host.StartZoneAsync("zone-a", [1], exits: [(1, exit)]);
+        await _host.StartZoneAsync("zone-b", [2]);
+        await _host.StartGatewayAsync();
+        var (_, world) = await _host.SignInAsync("finn");
+        var character = (await world.CreateCharacterAsync("Finn")).Value;
+        await using var finn = (await world.EnterAsync(character.Id)).Value;
+        await _host.WaitUntilAsync(() => finn.Zone is not null);
+        var transferring = 0;
+        var zones = new List<int>();
+        finn.Transferring += _ => transferring++;
+        finn.ZoneChanged += z => zones.Add(z.MapId);
+
+        _host.Read(() => finn.Move(64.3f, 64));
+        await _host.WaitUntilAsync(() => _host.Read(() => zones.Contains(2)));
+        Assert.Equal(1, finn.Transfers);
+        Assert.Equal(1, transferring);
+        Assert.Equal(WorldConnectionState.Entered, finn.State);
+        Assert.Equal(10, _host.Read(() => finn.Movement.X), 0.01);
+        Assert.Equal(20, _host.Read(() => finn.Movement.Z), 0.01);
+        Assert.True(_host.Host("zone-b").TryGetPlayer("finn", out _));
+
+        // 새 서버에서도 움직인다
+        _host.Read(() => finn.Move(10.3f, 20));
+        await _host.WaitUntilAsync(() => _host.Read(() => finn.Movement.Pending == 0 && Math.Abs(finn.Movement.ConfirmedX - 10.3f) < 0.01));
+    }
+
+    [Fact]
+    public async Task Dropped_connection_reconnects_within_grace_to_the_same_entity()
+    {
+        await _host.StartZoneAsync("zone-a", [1], grace: TimeSpan.FromSeconds(5));
+        await _host.StartGatewayAsync();
+        var transports = new List<IWorldTransport>();
+        var (_, world) = await _host.SignInAsync("hana", o => o.TransportFactory = _ =>
+        {
+            var t = new TcpWorldTransport();
+            lock (transports)
+            {
+                transports.Add(t);
+            }
+
+            return t;
+        });
+        var character = (await world.CreateCharacterAsync("Hana")).Value;
+        await using var hana = (await world.EnterAsync(character.Id)).Value;
+        await _host.WaitUntilAsync(() => hana.Zone is not null);
+        var entity = hana.EntityId;
+        var reconnecting = 0;
+        hana.Reconnecting += () => reconnecting++;
+
+        lock (transports)
+        {
+            transports[^1].Dispose(); // 네트워크가 끊긴 것처럼
+        }
+
+        await _host.WaitUntilAsync(() => hana.Reconnects == 1 && hana.State == WorldConnectionState.Entered);
+        Assert.Equal(1, reconnecting);
+        Assert.Equal(entity, hana.EntityId); // 유예 안 — 같은 캐릭터 엔터티
+        Assert.Equal(2, transports.Count);
+        _host.Read(() => hana.Move(64.2f, 64));
+        await _host.WaitUntilAsync(() => _host.Read(() => hana.Movement.Pending == 0));
+    }
+
+    [Fact]
+    public async Task Duplicate_login_kicks_the_first_connection_without_reconnecting()
+    {
+        await _host.StartZoneAsync("zone-a", [1]);
+        await _host.StartGatewayAsync();
+        var (_, first) = await _host.SignInAsync("dana");
+        var character = (await first.CreateCharacterAsync("Dana")).Value;
+        await using var one = (await first.EnterAsync(character.Id)).Value;
+        await _host.WaitUntilAsync(() => one.Zone is not null);
+        string? kicked = null;
+        WorldDisconnectInfo? ended = null;
+        one.Kicked += r => kicked = r;
+        one.Disconnected += d => ended = d;
+
+        var (_, second) = await _host.SignInAsync("dana");
+        var entered = await second.EnterAsync(character.Id);
+        Assert.True(entered.IsSuccess, entered.Error?.ToString());
+        await using var two = entered.Value;
+
+        await _host.WaitUntilAsync(() => ended is not null);
+        Assert.Equal("duplicate", kicked);
+        Assert.Equal(WorldDisconnectReasons.Duplicate, ended!.Reason);
+        Assert.False(ended.WillReconnect);
+        Assert.Equal(WorldConnectionState.Closed, one.State);
+        Assert.Equal(0, one.Reconnects);
+        Assert.True(one.Completion.IsCompleted);
+        Assert.Equal(WorldConnectionState.Entered, two.State);
+    }
+
+    [Fact]
+    public async Task Walking_onto_gold_picks_it_up()
+    {
+        await _host.StartZoneAsync("zone-a", [1], configure: z => { z.Width = 32; z.Height = 32; z.GoldPickups = 1; z.GoldPerPickup = 5; z.ViewRadius = 32; });
+        await _host.StartGatewayAsync();
+        var (_, world) = await _host.SignInAsync("gus");
+        var character = (await world.CreateCharacterAsync("Gus")).Value;
+        await using var gus = (await world.EnterAsync(character.Id)).Value;
+        var picked = new List<GoldPickup>();
+        gus.GoldPicked += picked.Add;
+        await _host.WaitUntilAsync(() => _host.Read(() => gus.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Gold)));
+        var gold = _host.Read(() => gus.Entities.All.Values.First(e => e.Kind == WorldEntityKinds.Gold));
+
+        // 틱마다 0.3m 씩 골드 쪽으로
+        for (var i = 0; i < 200 && _host.Read(() => picked.Count) == 0; i++)
+        {
+            _host.Read(() =>
+            {
+                var dx = gold.X - gus.Movement.X;
+                var dz = gold.Z - gus.Movement.Z;
+                var distance = MathF.Sqrt(dx * dx + dz * dz);
+                var step = Math.Min(0.3f, distance);
+                return distance < 0.001f ? 0 : gus.Move(gus.Movement.X + dx / distance * step, gus.Movement.Z + dz / distance * step);
+            });
+            await Task.Delay(50);
+        }
+
+        await _host.WaitUntilAsync(() => _host.Read(() => picked.Count == 1));
+        Assert.Equal(gold.Id, picked[0].EntityId);
+        Assert.Equal(5u, picked[0].Amount);
+        await _host.WaitUntilAsync(() => _host.Read(() => !gus.Entities.TryGet(gold.Id, out _))); // 주운 골드는 사라지고
+        await _host.WaitUntilAsync(() => _host.Read(() => gus.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Gold))); // 다른 곳에 새로
+    }
+}
+
+/// <summary>메시지를 한 번에 하나씩 (잠금 안에서) — 테스트는 같은 잠금으로 읽는다 (게임의 메인 스레드 대신).</summary>
+internal sealed class SerialDispatcher : IMainThreadDispatcher
+{
+    public object Gate { get; } = new();
+
+    public void Post(Action action)
+    {
+        lock (Gate)
+        {
+            action();
+        }
+    }
+}
+
+/// <summary>게이트웨이 + 존 서버들 (Kestrel, 메모리 백플레인 · 캐릭터 저장소 공유). 인증은 <c>Bearer test:{사용자}</c>.</summary>
+internal sealed class WorldTestHost : IAsyncDisposable
+{
+    private readonly InMemoryWorldBackplane _backplane = new();
+    private readonly InMemoryCharacterStore _characters = new();
+    private readonly Dictionary<string, WebApplication> _zones = [];
+    private readonly List<NeoClient> _clients = [];
+    private WebApplication? _gateway;
+
+    public SerialDispatcher Dispatcher { get; } = new();
+
+    public T Read<T>(Func<T> read)
+    {
+        lock (Dispatcher.Gate)
+        {
+            return read();
+        }
+    }
+
+    public WorldEntryHost Host(string serverId) => _zones[serverId].Services.GetRequiredService<WorldEntryHost>();
+
+    private static Dictionary<string, string?> EntrySettings(string? serverId = null) => new()
+    {
+        ["Neo:World:Entry:ServerId"] = serverId,
+        ["Neo:World:Entry:PublicHost"] = "127.0.0.1",
+        ["Neo:World:Entry:RefreshInterval"] = "00:00:00.200",
+        ["Neo:World:Entry:ServerLease"] = "00:00:02",
+        ["Neo:World:Entry:SessionLease"] = "00:00:05",
+        ["Neo:World:Entry:KickTimeout"] = "00:00:05",
+    };
+
+    public async Task StartGatewayAsync()
+    {
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Configuration.AddInMemoryCollection(EntrySettings());
+        builder.Services.AddNeoWorldGateway(builder.Configuration);
+        builder.Services.UseWorldBackplane(_backplane);
+        builder.Services.UseWorldCharacterStore(_characters);
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, BearerTestAuthentication>("test", null);
+        builder.Services.AddAuthorization();
+        var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapNeoWorldCharacterEndpoints();
+        app.MapNeoWorldEndpoints();
+        await app.StartAsync();
+        _gateway = app;
+    }
+
+    public async Task StartZoneAsync(string serverId, ushort[] maps, TimeSpan? grace = null, (ushort Map, ZoneExit Exit)[]? exits = null, Action<ZoneDefinition>? configure = null)
+    {
+        var tcp = FreePort();
+        var http = FreePort();
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls($"http://127.0.0.1:{http}");
+        var settings = EntrySettings(serverId);
+        settings["Neo:World:TcpAddress"] = "127.0.0.1";
+        settings["Neo:World:TcpPort"] = tcp.ToString(CultureInfo.InvariantCulture);
+        settings["Neo:World:WebSocketPath"] = "/world";
+        settings["Neo:World:Entry:PublicWebSocketUrl"] = $"ws://127.0.0.1:{http}/world";
+        settings["Neo:World:Entry:ReconnectGrace"] = (grace ?? TimeSpan.FromSeconds(2)).ToString();
+        settings["Neo:World:Workers"] = "1";
+        for (var i = 0; i < maps.Length; i++)
+        {
+            settings[$"Neo:World:Zones:{i}:MapId"] = maps[i].ToString(CultureInfo.InvariantCulture);
+            settings[$"Neo:World:Zones:{i}:Width"] = "128";
+            settings[$"Neo:World:Zones:{i}:Height"] = "128";
+        }
+
+        builder.Configuration.AddInMemoryCollection(settings);
+        builder.Services.AddNeoWorld(builder.Configuration).AddEntry();
+        builder.Services.PostConfigure<WorldOptions>(o =>
+        {
+            foreach (var zone in o.Zones)
+            {
+                configure?.Invoke(zone);
+            }
+
+            foreach (var (map, exit) in exits ?? [])
+            {
+                o.Zones.First(z => z.MapId == map).Exits.Add(exit);
+            }
+        });
+        builder.Services.UseWorldBackplane(_backplane);
+        var app = builder.Build();
+        app.UseNeoWorld();
+        await app.StartAsync();
+        _zones[serverId] = app;
+    }
+
+    /// <summary>로그인한 클라이언트 (토큰 = test:{사용자}).</summary>
+    public async Task<(NeoClient Client, NeoWorld World)> SignInAsync(string userId, Action<WorldConnectionOptions>? options = null)
+    {
+        var tokens = new MemoryTokenStore();
+        await tokens.SaveAsync(new StoredTokens { AccessToken = "test:" + userId, AccessExpiresAtUtc = DateTime.UtcNow.AddDays(1) });
+        var client = new NeoClient(new NeoClientOptions
+        {
+            BaseUrl = new Uri(_gateway!.Urls.First()),
+            TokenStore = tokens,
+            Dispatcher = Dispatcher,
+            Language = "ko",
+        });
+        _clients.Add(client);
+        Assert.True(await client.Auth.RestoreAsync());
+        var connection = new WorldConnectionOptions { ClientVersion = "world-client-tests", PingInterval = TimeSpan.FromMilliseconds(100) };
+        options?.Invoke(connection);
+        return (client, new NeoWorld(client, connection));
+    }
+
+    public async Task WaitUntilAsync(Func<bool> condition, TimeSpan? timeout = null)
+    {
+        var until = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "조건이 제때 맞지 않았습니다.");
+            await Task.Delay(20);
+        }
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var client in _clients)
+        {
+            client.Dispose();
+        }
+
+        foreach (var app in _zones.Values.Append(_gateway).OfType<WebApplication>())
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    private sealed class BearerTestAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var header = Request.Headers.Authorization.ToString();
+            if (!header.StartsWith("Bearer test:", StringComparison.Ordinal))
+            {
+                return Task.FromResult(AuthenticateResult.NoResult());
+            }
+
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, header["Bearer test:".Length..])], "test");
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), "test")));
+        }
+    }
+}
