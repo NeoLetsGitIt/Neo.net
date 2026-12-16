@@ -1,0 +1,19 @@
+; Neo Chess 샘플 (Godot 4.7 .NET)
+
+config_version=5
+
+[application]
+
+config/name="Neo Chess"
+config/version="1.0.0"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.7", "C#")
+
+[display]
+
+window/size/viewport_width=900
+window/size/viewport_height=600
+
+[dotnet]
+
+project/assembly_name="NeoChess"

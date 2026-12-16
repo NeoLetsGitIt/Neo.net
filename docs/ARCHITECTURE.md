@@ -1203,6 +1203,8 @@ Neo.net 은 NuGet `Neo.*`(37개)·npm `@neoletsgitit/client·i18n·ui·react·re
 
 **예제 게임 (`samples/Clicker`)**: `Neo.Clicker.Tests` 가 샘플 서버를 띄워 SDK 로 게스트 로그인 · 접속자 목록 · 클릭 묶음 재전송 한 번만 · 멱등 키 필수 구매와 재생 · 잔액 부족 · 지갑 · 실시간 활동 · 같은 기기 재접속 kick, 접속자 목록 · 수 · 다른 플레이어의 접속 · 퇴장 알림을 확인(CI). Godot 4.7.2 .NET 헤드리스 시나리오(29개 항목, 429 · 접속 / 퇴장 포함)는 로컬에서 실제 서버로 통과 — CI 에는 Godot 이 없다. 샘플을 만들며 찾은 SDK 불편한 점은 `samples/Clicker/README.md`.
 
+**예제 게임 (`samples/Chess`)**: `Neo.Chess.Tests` 가 규칙 엔진(직접 구현 — perft 로 시작 국면 깊이 4 · 시험 국면 4개 검증, 체크메이트 · 스테일메이트 · 50수 · 기물 부족 · 캐슬링 · 앙파상 · 승격)과, 샘플 서버를 띄워 SDK 두 개로 방 만들기 · 코드로 들어가기 · 차례 · 불법 수 · 수 번호 검사 · 수 동기화(허브 그룹) · 같은 기기 재접속 kick 과 두던 대국 이어 두기 · 체크메이트 · 빠른 대전 · 기권을 확인(CI). 수는 `ExecuteUpdate … where Ply == 보낸 수 번호` 로 한 번만 반영한다 (서버가 여러 대여도). Godot 4.7.2 .NET 헤드리스 시나리오(두 클라이언트가 바보 메이트까지, 21개 항목)는 로컬에서 실제 서버로 통과. SDK 불편한 점(재연결 뒤 그룹 재구독, 허브 호출의 예외 오류 처리)은 `samples/Chess/README.md`.
+
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 
 **공통 DB (`database/`)**: 로컬 PostgreSQL 17 · MySQL 8.4 · MariaDB 11.4 에 `database/scripts/verify.ps1 -Engine All` 로 DbUp 배포(migrations → programmable) + Config 스모크 테스트 통과. SQL Server `CommonDB` 는 VS MSBuild 로 dacpac 빌드까지 확인 (경고 2개: `uspPerfHealth.sql` 의 SQL71562/71502 — 시스템 DB 참조).
