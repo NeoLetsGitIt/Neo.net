@@ -282,16 +282,29 @@ public sealed class WorldZones : IHostedService, IDisposable
     /// <summary>세션이 있는 존 (없으면 null).</summary>
     public Zone? FindZone(long sessionId) => ZoneOf(sessionId);
 
-    /// <summary>존에서 내보낸다. 존 틱이 처리하면 끝난다 (캐릭터 저장 지점 — M4). 존에 없으면 바로 false.</summary>
-    public Task<bool> LeaveAsync(long sessionId)
+    /// <summary>존에서 내보낸다. 존 틱이 처리하면 끝나고 마지막 위치를 준다 (캐릭터 저장용). 존에 없으면 바로 null.</summary>
+    public Task<ZonePosition?> LeaveAsync(long sessionId)
     {
         if (!_sessionZone.TryRemove(sessionId, out var zone))
         {
-            return Task.FromResult(false);
+            return Task.FromResult<ZonePosition?>(null);
         }
 
-        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource<ZonePosition?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Leave, Session = new SessionRef(sessionId), Payload = done });
+        return done.Task;
+    }
+
+    /// <summary>세션 캐릭터의 지금 위치 (존 틱이 읽는다 — 주기 저장용). 존에 없으면 null.</summary>
+    public Task<ZonePosition?> GetPositionAsync(long sessionId)
+    {
+        if (ZoneOf(sessionId) is not { } zone)
+        {
+            return Task.FromResult<ZonePosition?>(null);
+        }
+
+        var done = new TaskCompletionSource<ZonePosition?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Position, Session = new SessionRef(sessionId), Payload = done });
         return done.Task;
     }
 

@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Neo.World.Protocol\Neo.World.Protocol.csproj" />
     <ProjectReference Include="..\..\Integration\Neo.Infrastructure.Redis\Neo.Infrastructure.Redis.csproj" />
+    <ProjectReference Include="..\..\Economy\Neo.Economy\Neo.Economy.csproj" />
   </ItemGroup>
 
   <ItemGroup>

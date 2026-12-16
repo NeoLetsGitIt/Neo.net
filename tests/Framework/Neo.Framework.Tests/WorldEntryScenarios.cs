@@ -31,6 +31,16 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
     /// <summary>디렉터리 · 티켓 · 세션 잠금 · 메시지 저장소를 붙인다 (게이트웨이 · 존 서버 모두 같은 것을 보게).</summary>
     protected abstract void UseBackplane(IServiceCollection services);
 
+    /// <summary>게이트웨이에 더 붙일 것 (캐릭터 저장소 등).</summary>
+    protected virtual void ConfigureGateway(IServiceCollection services)
+    {
+    }
+
+    /// <summary>존 서버에 더 붙일 것 (저장 등).</summary>
+    protected virtual void ConfigureServer(WorldBuilder world)
+    {
+    }
+
     public async ValueTask DisposeAsync()
     {
         foreach (var client in _clients)
@@ -330,6 +340,7 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
 
         UseBackplane(services);
         services.Replace(ServiceDescriptor.Singleton<IWorldCharacterResolver, TestCharacters>());
+        ConfigureGateway(services);
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);
         return provider;
@@ -340,6 +351,10 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
         var port = FreePort();
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         builder.Logging.ClearProviders();
+        if (Environment.GetEnvironmentVariable("NEO_TEST_LOG") is { Length: > 0 } logFile)
+        {
+            builder.Logging.AddProvider(new FileLog(logFile, serverId)); // 디버깅: 서버 로그를 파일로
+        }
         var settings = EntrySettings(serverId);
         settings["Neo:World:TcpAddress"] = "127.0.0.1";
         settings["Neo:World:TcpPort"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -353,7 +368,7 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
         }
 
         builder.Configuration.AddInMemoryCollection(settings);
-        builder.Services.AddNeoWorld(builder.Configuration).AddEntry();
+        var world = builder.Services.AddNeoWorld(builder.Configuration).AddEntry();
         builder.Services.PostConfigure<WorldOptions>(o =>
         {
             entry?.Invoke(o.Entry);
@@ -363,6 +378,7 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
             }
         });
         UseBackplane(builder.Services);
+        ConfigureServer(world);
 
         var app = builder.Build();
         app.UseNeoWorld();
@@ -375,14 +391,14 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
 
     protected static WorldEntryHost Host(WebApplication server) => server.Services.GetRequiredService<WorldEntryHost>();
 
-    private static async Task<WorldEntryGrant> EnterAsync(WorldEntryService entry, string userId, string? characterId = null)
+    protected static async Task<WorldEntryGrant> EnterAsync(WorldEntryService entry, string userId, string? characterId = null)
     {
         var result = await entry.EnterAsync(userId, characterId ?? userId);
         Assert.True(result.Succeeded, result.Error);
         return result.Grant!;
     }
 
-    private async Task<EntryClient> ConnectAsync(int port)
+    protected async Task<EntryClient> ConnectAsync(int port)
     {
         var tcp = new TcpClient { NoDelay = true };
         await tcp.ConnectAsync(IPAddress.Loopback, port);
@@ -406,6 +422,29 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private sealed class FileLog(string path, string name) : ILoggerProvider, ILogger
+    {
+        private static readonly Lock Gate = new();
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (Gate)
+            {
+                File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} [{name}] {logLevel}: {formatter(state, exception)} {exception}\n");
+            }
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     /// <summary>원시 TCP 월드 클라이언트: 받은 메시지를 쌓아 두고 기다린다.</summary>

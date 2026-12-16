@@ -106,6 +106,9 @@ public static class EconomyProblemFields
     public const string Code = "assetCode";
     public const string Required = "required";
     public const string Available = "available";
+
+    /// <summary>모자란 쪽이 작업 소유자가 아닐 때(거래 상대 등)만 — 그 소유자 ID.</summary>
+    public const string Owner = "ownerId";
 }
 
 /// <summary>원장 API 경로 (MapNeoEconomyEndpoints).</summary>

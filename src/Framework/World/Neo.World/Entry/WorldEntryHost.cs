@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Neo.World.Characters;
 using Neo.World.Protocol;
 using Neo.World.Zones;
 
@@ -28,6 +29,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
     private readonly WorldEntryService _entry;
     private readonly TimeProvider _time;
     private readonly ILogger<WorldEntryHost> _logger;
+    private readonly WorldPersistence? _persistence;
     private readonly ConcurrentDictionary<string, WorldPlayer> _players = new();
     private readonly ConcurrentDictionary<long, WorldPlayer> _bySession = new();
     private readonly ConcurrentDictionary<long, byte> _entering = new();
@@ -39,6 +41,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
     private IAsyncDisposable? _subscription;
     private Task? _housekeeping;
     private Task? _transferLoop;
+    private volatile bool _crashed;
 
     public WorldEntryHost(
         IOptions<WorldOptions> options,
@@ -50,8 +53,10 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         WorldPlacement placement,
         WorldEntryService entry,
         TimeProvider time,
-        ILogger<WorldEntryHost> logger)
+        ILogger<WorldEntryHost> logger,
+        WorldPersistence? persistence = null)
     {
+        _persistence = persistence;
         _world = options.Value;
         _options = _world.Entry;
         _options.Validate();
@@ -82,8 +87,37 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         return found;
     }
 
+    /// <summary>이 서버에 있는 사용자의 캐릭터 (저장을 켰을 때 — <c>AddPersistence</c>). 게임 코드는 <see cref="WorldCharacterState.Update"/> 로 바꾼다.</summary>
+    public bool TryGetCharacter(string userId, out WorldCharacterState character)
+    {
+        character = null!;
+        if (_players.TryGetValue(userId, out var player) && player.Character is { } state)
+        {
+            character = state;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>저장 · 원장 (<c>AddPersistence</c> 를 안 했으면 null).</summary>
+    public WorldPersistence? Persistence => _persistence;
+
+    /// <summary>
+    /// <b>테스트 전용</b>: 프로세스가 죽은 것처럼 멈춘다 — 저장 · 골드 반영 · 잠금 해제 · 디렉터리 정리를 하지 않는다 (임대가 끝나야 풀린다).
+    /// </summary>
+    internal void SimulateCrash()
+    {
+        _crashed = true;
+        _persistence?.Abandon();
+        _stopping.Cancel();
+        _transfers.Writer.TryComplete();
+        _ = _subscription?.DisposeAsync().AsTask();
+    }
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        _persistence?.Start(ServerId);
         _subscription = await _bus.SubscribeAsync(ServerId, OnBusMessageAsync, cancellationToken).ConfigureAwait(false);
         await RegisterAsync(cancellationToken).ConfigureAwait(false);
         _housekeeping = Task.Run(() => HousekeepingAsync(_stopping.Token), CancellationToken.None);
@@ -96,9 +130,40 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         await _stopping.CancelAsync().ConfigureAwait(false);
         _transfers.Writer.TryComplete();
         await Task.WhenAll(new[] { _housekeeping, _transferLoop }.Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
+        if (_crashed)
+        {
+            return;
+        }
+
         if (_subscription is not null)
         {
             await _subscription.DisposeAsync().ConfigureAwait(false);
+        }
+
+        // 정상 종료: 모두 저장하고 골드를 반영한 뒤 잠금을 푼다
+        if (_persistence is not null)
+        {
+            foreach (var player in _players.Values)
+            {
+                try
+                {
+                    if (player.Character is { } character)
+                    {
+                        if (await _zones.LeaveAsync(player.Session.Id).WaitAsync(TimeSpan.FromSeconds(2), _time).ConfigureAwait(false) is { } at)
+                        {
+                            character.SetPosition(at.Zone.MapId, at.X, at.Z);
+                        }
+
+                        await _persistence.LeaveAsync(character).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "종료 저장 실패: {UserId}", player.UserId);
+                }
+            }
+
+            await _persistence.StopAsync().ConfigureAwait(false);
         }
 
         try
@@ -212,6 +277,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
 
         var player = new WorldPlayer(ticket.UserId, ticket.CharacterId, Guid.NewGuid().ToString("N"), session, ticket.Zone);
         var lease = player.Lease(ServerId);
+        float? spawnX = ticket.X, spawnZ = ticket.Z;
         var holder = await _sessions.TryAcquireAsync(lease, _options.SessionLease).ConfigureAwait(false);
         if (holder is not null)
         {
@@ -236,7 +302,34 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
             }
         }
 
-        if (!_zones.TryJoin(session, ticket.Zone, ticket.X, ticket.Z))
+        if (_persistence is not null)
+        {
+            // 이전 접속(이 서버 · 다른 서버)이 저장을 마친 뒤라 마지막 저장본을 읽는다
+            WorldCharacterState? character;
+            try
+            {
+                character = await _persistence.LoadAsync(ticket.UserId, ticket.CharacterId).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "캐릭터 읽기 실패: {UserId} {Character}", ticket.UserId, ticket.CharacterId);
+                character = null;
+            }
+
+            if (character is null)
+            {
+                await _sessions.ReleaseAsync(ticket.UserId, ServerId, player.SessionToken).ConfigureAwait(false);
+                return EnterResultCodes.CharacterUnavailable;
+            }
+
+            player.Character = character;
+            if (spawnX is null && character.MapId == ticket.MapId && character.X >= 0 && character.Z >= 0)
+            {
+                (spawnX, spawnZ) = (character.X, character.Z);
+            }
+        }
+
+        if (!_zones.TryJoin(session, ticket.Zone, spawnX, spawnZ))
         {
             await _sessions.ReleaseAsync(ticket.UserId, ServerId, player.SessionToken).ConfigureAwait(false);
             return EnterResultCodes.UnknownZone;
@@ -310,14 +403,38 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         }
     }
 
-    /// <summary>월드에서 내보낸다 (저장 지점 — M4) 그리고 잠금을 푼다. 사용자 잠금 안에서.</summary>
+    /// <summary>월드에서 내보낸다: 존 퇴장 → 저장 · 골드 반영(기다림) → 잠금 해제. 사용자 잠금 안에서.</summary>
     private async Task RemoveAsync(WorldPlayer player)
     {
         _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
         _bySession.TryRemove(player.Session.Id, out _);
-        await _zones.LeaveAsync(player.Session.Id).ConfigureAwait(false);
+        var at = await _zones.LeaveAsync(player.Session.Id).ConfigureAwait(false);
+        await SaveOnLeaveAsync(player, at).ConfigureAwait(false);
         await _sessions.ReleaseAsync(player.UserId, ServerId, player.SessionToken).ConfigureAwait(false);
         Nudge();
+    }
+
+    /// <summary>퇴장 저장 — 잠금을 풀거나 넘기기 전에 (다음 서버가 저장본을 읽는다).</summary>
+    private async Task SaveOnLeaveAsync(WorldPlayer player, ZonePosition? at, int? mapId = null, float? x = null, float? z = null)
+    {
+        if (_persistence is null || player.Character is not { } character)
+        {
+            return;
+        }
+
+        if (mapId is { } map)
+        {
+            character.SetPosition(map, x ?? -1, z ?? -1); // 존 이동: 도착 맵 · 위치로 저장
+        }
+        else if (at is { } position)
+        {
+            character.SetPosition(position.Zone.MapId, position.X, position.Z);
+        }
+
+        if (!await _persistence.LeaveAsync(character).ConfigureAwait(false))
+        {
+            _logger.LogWarning("퇴장 저장 · 골드 반영을 끝내지 못했다: {UserId} {Character}", player.UserId, character.CharacterId);
+        }
     }
 
     // ── kick (중복 접속 · 제재) ──────────────────────────────
@@ -469,6 +586,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
                 }
 
                 player.Zone = target.Zone;
+                player.Character?.SetPosition(target.Zone.MapId, exit.TargetX ?? -1, exit.TargetZ ?? -1);
                 await _sessions.ReplaceAsync(player.Lease(ServerId), ServerId, player.SessionToken, _options.SessionLease).ConfigureAwait(false);
                 Nudge();
                 _logger.LogInformation("존 이동 (같은 서버): {UserId} → {Zone}", player.UserId, target.Zone);
@@ -476,6 +594,13 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
             }
 
             var grant = await _entry.IssueAsync(player.UserId, player.CharacterId, target.Zone, target.Server, exit.TargetX, exit.TargetZ).ConfigureAwait(false);
+
+            // 저장을 마친 뒤 잠금을 넘기고 Transfer 를 보낸다 — 대상 서버는 이 저장본을 읽는다
+            _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
+            _bySession.TryRemove(sessionId, out _);
+            var at = await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
+            await SaveOnLeaveAsync(player, at, target.Zone.MapId, exit.TargetX, exit.TargetZ).ConfigureAwait(false);
+
             var handOver = new WorldSessionLease
             {
                 UserId = player.UserId,
@@ -487,10 +612,6 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
                 Instance = target.Zone.Instance,
             };
             await _sessions.ReplaceAsync(handOver, ServerId, player.SessionToken, _options.SessionLease).ConfigureAwait(false);
-
-            _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
-            _bySession.TryRemove(sessionId, out _);
-            await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
             session.Send(new Transfer
             {
                 Host = grant.Host,
@@ -549,6 +670,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
     private async Task HousekeepingAsync(CancellationToken stopping)
     {
         var lastRefresh = _time.GetUtcNow();
+        var lastSave = lastRefresh;
         while (!stopping.IsCancellationRequested)
         {
             try
@@ -557,6 +679,12 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
                 await RegisterAsync(stopping).ConfigureAwait(false);
 
                 var now = _time.GetUtcNow();
+                if (_persistence is not null && now - lastSave >= _persistence.Options.SaveInterval)
+                {
+                    lastSave = now;
+                    await SaveDirtyAsync().ConfigureAwait(false);
+                }
+
                 foreach (var expired in _players.Values.Where(p => p.DetachedUntil is { } until && until <= now).ToList())
                 {
                     await ExpireAsync(expired).ConfigureAwait(false);
@@ -587,6 +715,25 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
             {
                 _logger.LogWarning(ex, "존 서버 {Server} 디렉터리 · 임대 갱신 실패 — 다음 간격에 다시", ServerId);
             }
+        }
+    }
+
+    /// <summary>주기 저장: 존 틱에서 위치를 읽어 적고, 바뀐 캐릭터만 저장 대기열에 (쓰기는 저장 작업자가 — 틱 밖에서).</summary>
+    private async Task SaveDirtyAsync()
+    {
+        foreach (var player in _players.Values)
+        {
+            if (player.Character is not { } character)
+            {
+                continue;
+            }
+
+            if (await _zones.GetPositionAsync(player.Session.Id).WaitAsync(TimeSpan.FromSeconds(2), _time).ConfigureAwait(false) is { } at)
+            {
+                character.SetPosition(at.Zone.MapId, at.X, at.Z);
+            }
+
+            _persistence!.SaveInBackground(character);
         }
     }
 
@@ -640,6 +787,9 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         public IWorldSession Session { get; set; } = session;
 
         public ZoneId Zone { get; set; } = zone;
+
+        /// <summary>읽어 온 캐릭터 (저장을 켰을 때).</summary>
+        public WorldCharacterState? Character { get; set; }
 
         /// <summary>끊긴 채 유예 중이면 끝나는 시각.</summary>
         public DateTimeOffset? DetachedUntil { get; set; }

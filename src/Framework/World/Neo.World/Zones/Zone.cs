@@ -128,8 +128,12 @@ public sealed class Zone
                     Join(command.Session, command.Payload as ZoneJoinRequest, tick);
                     break;
                 case ZoneCommandKind.Leave:
+                    var left = PositionOf(command.Session.Id);
                     Leave(command.Session.Id, tick);
-                    (command.Payload as TaskCompletionSource<bool>)?.TrySetResult(true);
+                    (command.Payload as TaskCompletionSource<ZonePosition?>)?.TrySetResult(left);
+                    break;
+                case ZoneCommandKind.Position:
+                    ((TaskCompletionSource<ZonePosition?>)command.Payload!).TrySetResult(PositionOf(command.Session.Id));
                     break;
                 case ZoneCommandKind.Reattach:
                     var reattach = (ZoneReattachRequest)command.Payload!;
@@ -257,6 +261,9 @@ public sealed class Zone
         _zoneInfo.MaxSpeed = (ushort)Math.Min(ushort.MaxValue, Definition.MaxSpeed * 100);
         session.Send(_zoneInfo);
     }
+
+    private ZonePosition? PositionOf(long sessionId)
+        => _slotBySession.TryGetValue(sessionId, out var slot) ? new ZonePosition(Id, _store.X[slot], _store.Z[slot]) : null;
 
     private void Leave(long sessionId, uint tick)
     {

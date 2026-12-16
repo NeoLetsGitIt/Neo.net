@@ -1,3 +1,4 @@
+using Neo.World.Characters;
 using Neo.World.Entry;
 using Neo.World.Protocol;
 using Neo.World.Zones;
@@ -57,6 +58,9 @@ public sealed class WorldOptions
 
     /// <summary>입장 · 디렉터리 · 세션 잠금 · 재접속 유예 (M3, <c>Neo:World:Entry</c>).</summary>
     public WorldEntryOptions Entry { get; set; } = new();
+
+    /// <summary>캐릭터 · 지연 저장 · 골드 반영 (M4, <c>Neo:World:Persistence</c>).</summary>
+    public WorldPersistenceOptions Persistence { get; set; } = new();
 
     internal void Validate()
     {
