@@ -1,0 +1,199 @@
+using Neo.World.Zones;
+
+namespace Neo.World.Entry;
+
+/// <summary>
+/// 입장 · 디렉터리 설정 (<c>Neo:World:Entry</c>, docs/MMORPG_SERVER_DESIGN.md §6 · §8.4).
+/// 게이트웨이와 존 서버가 같은 값을 쓴다 (티켓 수명 · 채널 정원 · 임대).
+/// </summary>
+public sealed class WorldEntryOptions
+{
+    /// <summary>이 존 서버의 ID (디렉터리 · 티켓 · 세션 잠금). 비우면 <c>{머신 이름}-{프로세스 ID}</c>.</summary>
+    public string? ServerId { get; set; }
+
+    /// <summary>클라이언트가 붙을 주소 (Transfer · 게이트웨이 응답). 비우면 <c>Neo:World:TcpAddress</c> (0.0.0.0 이면 머신 이름).</summary>
+    public string? PublicHost { get; set; }
+
+    /// <summary>클라이언트가 붙을 TCP 포트. 0 이면 <c>Neo:World:TcpPort</c>.</summary>
+    public int PublicTcpPort { get; set; }
+
+    /// <summary>클라이언트가 붙을 WebSocket 주소 (예: <c>wss://zone-1.example.com/world</c>). 비우면 WebSocket 은 알리지 않는다.</summary>
+    public string? PublicWebSocketUrl { get; set; }
+
+    /// <summary>입장 티켓 수명 (일회용, 기본 30초).</summary>
+    public TimeSpan TicketLifetime { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>디렉터리에 올린 서버 정보의 임대 — 서버가 죽으면 이 시간 뒤 목록에서 빠진다.</summary>
+    public TimeSpan ServerLease { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>서버 정보 · 세션 잠금 갱신 간격 (임대보다 넉넉히 짧게, 3배 이상).</summary>
+    public TimeSpan RefreshInterval { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>월드 세션 잠금(<c>world:session:{userId}</c>)의 임대.</summary>
+    public TimeSpan SessionLease { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>재접속 유예: 연결이 끊겨도 캐릭터를 이 시간 동안 월드에 남긴다. 0 이면 바로 나간다.</summary>
+    public TimeSpan ReconnectGrace { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>중복 접속: 이전 서버에 kick 을 보내고 정리(저장 · 퇴장) 응답을 기다리는 시간. 넘으면 새 입장을 Busy 로 돌려보낸다.</summary>
+    public TimeSpan KickTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>채널 정원 (배치 기준). 다 차면 가장 한가한 서버에 새 채널을 만든다. 존의 <c>MaxPlayers</c> 는 넘을 수 없는 상한.</summary>
+    public int ChannelCapacity { get; set; } = 200;
+
+    /// <summary>기본 캐릭터 해석기가 쓰는 시작 맵.</summary>
+    public ushort DefaultMapId { get; set; } = 1;
+
+    internal void Validate()
+    {
+        if (TicketLifetime <= TimeSpan.Zero || ServerLease <= TimeSpan.Zero || SessionLease <= TimeSpan.Zero || RefreshInterval <= TimeSpan.Zero)
+        {
+            throw new InvalidOperationException("Neo:World:Entry 의 TicketLifetime · ServerLease · SessionLease · RefreshInterval 은 0 보다 커야 합니다.");
+        }
+
+        if (RefreshInterval * 2 > ServerLease || RefreshInterval * 2 > SessionLease)
+        {
+            throw new InvalidOperationException("Neo:World:Entry:RefreshInterval 은 ServerLease · SessionLease 의 절반보다 짧아야 합니다 (갱신 전에 임대가 끝나지 않게).");
+        }
+
+        if (ChannelCapacity < 1)
+        {
+            throw new InvalidOperationException("Neo:World:Entry:ChannelCapacity 는 1 이상이어야 합니다.");
+        }
+    }
+}
+
+/// <summary>디렉터리에 올라간 존 서버 하나 (임대 안에 갱신된 것만 보인다).</summary>
+public sealed record WorldServerInfo
+{
+    public required string ServerId { get; init; }
+
+    public required string Host { get; init; }
+
+    public int TcpPort { get; init; }
+
+    public string? WebSocketUrl { get; init; }
+
+    /// <summary>띄울 수 있는 맵.</summary>
+    public IReadOnlyList<ushort> Maps { get; init; } = [];
+
+    /// <summary>월드 세션 수 (끊긴 채 유예 중인 캐릭터 포함).</summary>
+    public int Sessions { get; init; }
+
+    /// <summary>틱 여유 0~1 (1 = 한가함).</summary>
+    public double TickHeadroom { get; init; } = 1;
+
+    /// <summary>존별 플레이어 수 (키: <see cref="ZoneId.ToString"/>).</summary>
+    public IReadOnlyDictionary<string, int> Zones { get; init; } = new Dictionary<string, int>();
+
+    public int PlayersIn(ZoneId zone) => Zones.TryGetValue(zone.ToString(), out var n) ? n : 0;
+}
+
+/// <summary>일회용 입장 티켓의 내용 (Redis <c>world:ticket:{토큰}</c>, §6).</summary>
+public sealed record WorldTicket
+{
+    public required string UserId { get; init; }
+
+    public required string CharacterId { get; init; }
+
+    public required string ServerId { get; init; }
+
+    public ushort MapId { get; init; }
+
+    public ushort Channel { get; init; }
+
+    public uint Instance { get; init; }
+
+    /// <summary>도착 위치 (존 이동). 비우면 맵의 입장 위치.</summary>
+    public float? X { get; init; }
+
+    public float? Z { get; init; }
+
+    public DateTimeOffset IssuedAt { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ZoneId Zone => new(MapId, Channel, Instance);
+}
+
+/// <summary>게이트웨이 응답 · Transfer 내용: 어디에 무엇을 들고 붙을지.</summary>
+public sealed record WorldEntryGrant(string Host, int Port, string? WsUrl, string Ticket, ushort MapId, ushort Channel, uint Instance, int ExpiresInSeconds);
+
+/// <summary>
+/// 계정 단위 월드 세션 잠금 (<c>world:session:{userId}</c>, §6) — 한 계정은 월드에 한 곳에만 있다.
+/// <see cref="SessionId"/> 가 빈 문자열이면 다른 서버로 옮기는 중 (그 서버의 첫 입장이 가져간다).
+/// </summary>
+public sealed record WorldSessionLease
+{
+    public required string UserId { get; init; }
+
+    public required string ServerId { get; init; }
+
+    public string SessionId { get; init; } = "";
+
+    public string CharacterId { get; init; } = "";
+
+    public ushort MapId { get; init; }
+
+    public ushort Channel { get; init; }
+
+    public uint Instance { get; init; }
+
+    /// <summary>연결이 끊겨 재접속 유예 중 — 게이트웨이는 같은 서버 · 존으로 티켓을 준다.</summary>
+    public bool Detached { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ZoneId Zone => new(MapId, Channel, Instance);
+}
+
+/// <summary>존 서버끼리 주고받는 메시지 (Redis pub/sub).</summary>
+public sealed record WorldBusMessage
+{
+    public required WorldBusMessageKind Kind { get; init; }
+
+    public string UserId { get; init; } = "";
+
+    /// <summary>kick 사유 (<c>duplicate</c> · <c>sanctioned</c>, Neo.Realtime 의 neo.kicked 와 같다).</summary>
+    public string Reason { get; init; } = "";
+
+    public string RequestId { get; init; } = "";
+
+    /// <summary>응답(KickAck)을 받을 서버. 비우면 응답하지 않는다.</summary>
+    public string? ReplyTo { get; init; }
+}
+
+public enum WorldBusMessageKind
+{
+    /// <summary>이 사용자의 월드 세션을 정리(저장 · 퇴장)하고 끊어라.</summary>
+    Kick = 1,
+
+    /// <summary>정리했다 (세션 잠금을 풀었다).</summary>
+    KickAck = 2,
+}
+
+/// <summary>kick 사유 문자열.</summary>
+public static class WorldKickReasons
+{
+    public const string Duplicate = "duplicate";
+
+    public const string Sanctioned = "sanctioned";
+}
+
+/// <summary>입장할 캐릭터 (어느 맵 · 어디에 있는지).</summary>
+public sealed record WorldCharacter(string CharacterId, ushort MapId, float? X = null, float? Z = null);
+
+/// <summary>
+/// 캐릭터 소유 확인 · 위치 (게이트웨이). 캐릭터 엔터티 · 저장은 M4 — 서비스가 자기 캐릭터 테이블로 구현한다.
+/// 기본(<see cref="DefaultWorldCharacterResolver"/>)은 캐릭터 ID 가 사용자 ID 와 같을 때만 시작 맵으로 들인다.
+/// </summary>
+public interface IWorldCharacterResolver
+{
+    /// <summary>이 사용자의 캐릭터면 위치를, 아니면 null.</summary>
+    Task<WorldCharacter?> ResolveAsync(string userId, string characterId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>캐릭터 테이블이 생기기 전의 기본값: 계정 하나 = 캐릭터 하나 (캐릭터 ID = 사용자 ID), 시작 맵 <see cref="WorldEntryOptions.DefaultMapId"/>.</summary>
+public sealed class DefaultWorldCharacterResolver(Microsoft.Extensions.Options.IOptions<WorldOptions> options) : IWorldCharacterResolver
+{
+    public Task<WorldCharacter?> ResolveAsync(string userId, string characterId, CancellationToken cancellationToken = default)
+        => Task.FromResult(characterId == userId ? new WorldCharacter(characterId, options.Value.Entry.DefaultMapId) : null);
+}

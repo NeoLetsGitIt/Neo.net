@@ -53,6 +53,14 @@ public interface IRealtimeConnectionManager
     Task DisconnectUserAsync(string userId, string reason, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// <see cref="IRealtimeConnectionManager"/> 와 같은 계약의 다른 연결 (예: 존 서버의 월드 세션 — Neo.World).
+/// 여러 개를 함께 등록하고(TryAddEnumerable), 사용자를 끊는 쪽(제재)이 실시간 연결과 함께 모두 부른다.
+/// </summary>
+public interface IAdditionalConnectionManager : IRealtimeConnectionManager
+{
+}
+
 /// <summary>실시간 통신을 붙이지 않은 서비스의 기본값 — 끊을 연결이 없다.</summary>
 public sealed class NullRealtimeConnectionManager : IRealtimeConnectionManager
 {

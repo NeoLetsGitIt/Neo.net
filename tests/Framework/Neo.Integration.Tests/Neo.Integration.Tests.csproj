@@ -20,6 +20,12 @@
     <ProjectReference Include="..\..\..\src\Framework\Integration\Neo.Infrastructure.Smtp\Neo.Infrastructure.Smtp.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Testing\Neo.Testing\Neo.Testing.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Economy\Neo.Economy\Neo.Economy.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\World\Neo.World\Neo.World.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 월드 입장 시나리오: 메모리 백플레인(Neo.Framework.Tests)과 같은 파일을 Redis 로 돌린다 -->
+    <Compile Include="..\Neo.Framework.Tests\WorldEntryScenarios.cs" Link="WorldEntryScenarios.cs" />
   </ItemGroup>
 
   <ItemGroup>

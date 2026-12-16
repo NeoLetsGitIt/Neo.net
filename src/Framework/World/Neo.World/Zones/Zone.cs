@@ -13,6 +13,7 @@ public sealed class Zone
 {
     private readonly Channel<ZoneCommand> _input;
     private readonly Dictionary<long, int> _slotBySession = new();
+    private readonly HashSet<long> _leaving = [];
     private readonly EntityStore _store;
     private readonly CollisionGrid _collision;
     private readonly AoiSystem _aoi;
@@ -78,6 +79,20 @@ public sealed class Zone
 
     internal WorldMetrics? Metrics { get; set; }
 
+    /// <summary>마지막 틱에 걸린 시간 (ms) — 틱 워커가 적는다. 서버 여유(디렉터리 배치)에 쓴다.</summary>
+    public double LastTickMilliseconds
+    {
+        get => Volatile.Read(ref _lastTickMilliseconds);
+        internal set => Volatile.Write(ref _lastTickMilliseconds, value);
+    }
+
+    private double _lastTickMilliseconds;
+
+    /// <summary>
+    /// 플레이어가 출구에 들어갔다 (존 스레드에서 불린다 — 오래 걸리는 일은 하지 말고 넘긴다). 그 뒤 이 플레이어의 이동 입력은 무시한다.
+    /// </summary>
+    internal Action<Zone, long, ZoneExit>? ExitReached { get; set; }
+
     private int _entityCount;
     private int _playerCountSnapshot;
 
@@ -110,10 +125,15 @@ public sealed class Zone
             switch (command.Kind)
             {
                 case ZoneCommandKind.Join:
-                    Join(command.Session, tick);
+                    Join(command.Session, command.Payload as ZoneJoinRequest, tick);
                     break;
                 case ZoneCommandKind.Leave:
                     Leave(command.Session.Id, tick);
+                    (command.Payload as TaskCompletionSource<bool>)?.TrySetResult(true);
+                    break;
+                case ZoneCommandKind.Reattach:
+                    var reattach = (ZoneReattachRequest)command.Payload!;
+                    reattach.Done.TrySetResult(Reattach(reattach.OldSessionId, command.Session, tick));
                     break;
                 case ZoneCommandKind.Move:
                     Move(command, tick);
@@ -162,7 +182,7 @@ public sealed class Zone
         Volatile.Write(ref _playerCountSnapshot, _playerCount);
     }
 
-    private void Join(IWorldSession session, uint tick)
+    private void Join(IWorldSession session, ZoneJoinRequest? request, uint tick)
     {
         if (_slotBySession.ContainsKey(session.Id))
         {
@@ -179,6 +199,11 @@ public sealed class Zone
         }
 
         var (sx, sz) = SpawnPoint();
+        if (request is { X: { } rx, Z: { } rz } && rx >= 0 && rz >= 0 && rx < Definition.Width && rz < Definition.Height && !_collision.IsBlocked(rx, rz))
+        {
+            (sx, sz) = (rx, rz);
+        }
+
         var slot = _store.Spawn(EntityKind.Player, sx, sz);
         _store.Session[slot] = session;
         _store.Observer[slot] = new AoiObserver();
@@ -189,7 +214,30 @@ public sealed class Zone
         }
 
         _players[_playerCount++] = slot;
+        SendWelcome(session, slot, tick);
+    }
 
+    /// <summary>캐릭터는 그대로 두고 세션만 바꾼다. 새 세션에는 입장처럼 EnterResult · ZoneInfo 를 보내고 시야를 처음부터 다시 보낸다.</summary>
+    private bool Reattach(long oldSessionId, IWorldSession session, uint tick)
+    {
+        if (!_slotBySession.Remove(oldSessionId, out var slot))
+        {
+            return false;
+        }
+
+        _leaving.Remove(oldSessionId);
+        _slotBySession[session.Id] = slot;
+        _store.Session[slot] = session;
+        _store.Observer[slot] = new AoiObserver();
+        _store.LastSeq[slot] = 0;
+        SendWelcome(session, slot, tick);
+        return true;
+    }
+
+    private void SendWelcome(IWorldSession session, int slot, uint tick)
+    {
+        var sx = _store.X[slot];
+        var sz = _store.Z[slot];
         _enterResult.Ok = true;
         _enterResult.Code = EnterResultCodes.Ok;
         _enterResult.EntityId = _store.Ids[slot];
@@ -212,6 +260,7 @@ public sealed class Zone
 
     private void Leave(long sessionId, uint tick)
     {
+        _leaving.Remove(sessionId);
         if (!_slotBySession.Remove(sessionId, out var slot))
         {
             return;
@@ -233,7 +282,7 @@ public sealed class Zone
     /// </summary>
     private void Move(in ZoneCommand command, uint tick)
     {
-        if (!_slotBySession.TryGetValue(command.Session.Id, out var slot))
+        if (!_slotBySession.TryGetValue(command.Session.Id, out var slot) || _leaving.Contains(command.Session.Id))
         {
             return;
         }
@@ -269,6 +318,17 @@ public sealed class Zone
         _store.Z[slot] = z1;
         _store.Yaw[slot] = command.Yaw;
         _store.Anim[slot] = distance > 0.01f ? (byte)1 : (byte)0;
+
+        var exits = Definition.Exits;
+        for (var i = 0; i < exits.Count; i++)
+        {
+            if (exits[i].Contains(x1, z1) && ExitReached is { } reached)
+            {
+                _leaving.Add(command.Session.Id);
+                reached(this, command.Session.Id, exits[i]);
+                break;
+            }
+        }
     }
 
     private void SpawnNpc()

@@ -209,7 +209,7 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 |---|---|---|
 | **M1 전송 · 프로토콜** ✅ 구현 | `Neo.World` 호스트, Kestrel 연결 처리기(TCP + WebSocket), 프레임, 스키마 → C# · TS 생성 | 에코 · 왕복 테스트, 틱 경로 할당 0, C# · TS 직렬화 결과가 바이트 단위로 같음 |
 | **M2 존 시뮬레이션 · AOI** ✅ 구현 | 틱 워커, 존 액터, 이동 · 서버 권위 검증, 그리드 AOI, 델타 전송 | 결정적 틱 테스트(입력 → 상태), AOI 출입 테스트 |
-| **M3 입장 · 디렉터리 · 존 이동** | 티켓, 월드 세션 잠금, 디렉터리 임대, 채널 생성, 존 이동, 재접속 유예, 제재 kick | TestHost + Redis 통합 테스트 (서버 두 대) |
+| **M3 입장 · 디렉터리 · 존 이동** ✅ 구현 | 티켓, 월드 세션 잠금, 디렉터리 임대, 채널 생성, 존 이동, 재접속 유예, 제재 kick | TestHost + Redis 통합 테스트 (서버 두 대) |
 | **M4 저장 · 원장** | 캐릭터 엔터티 · write-behind, 드롭 묶음 원장 반영, 거래 | 서버 강제 종료 후 복사 없음 · 손실 범위 테스트, 4개 DB |
 | **M5 샘플 · 부하** | `samples/` 에 작은 MMO 샘플 (Godot 또는 Unity 클라이언트), 헤드리스 봇 도구(`tools/Neo.World.Bots`, C# SDK 사용) | 존 서버 1대에 봇 1,000명 · 20Hz 에서 틱 p99 < 25ms, 세션당 송신량 측정 |
 | M6 (선택) | UDP 이동 채널, 심리스 경계 | §11 결정에 따라 |
@@ -239,6 +239,23 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
   - 파티 우선순위는 자리만 있다 (`AoiObserver.Party`) — 파티 기능이 생기면 채운다
   - 입장은 개발용 티켓(`dev:맵:채널`)만 — 진짜 티켓 · 월드 세션 잠금 · 존 이동은 M3. 엔터티 ID 는 존 안에서만 유일 (존 이동 시 새로 받는다)
   - 시야 계산은 3×3 셀 안 전체를 보이는 것으로 친다 (원형 반경으로 자르지 않음) — 반경 밖은 낮은 주기로만 보낸다
+
+**M3 에서 한 것** (2026-12-16)
+
+- `Neo.World.Entry`: 디렉터리 · 티켓 · 세션 잠금 · 서버 간 메시지 계약(`IWorldDirectory` · `IWorldTicketStore` · `IWorldSessionStore` · `IWorldBus`)과 구현 두 가지 — 프로세스 메모리(`InMemoryWorldBackplane`), Redis(`RedisWorldBackplane`: 서버 임대 키 + 집합, 채널 해시 HSETNX, 티켓 GETDEL, 세션 잠금 해시 + Lua 비교 후 변경, pub/sub `bus:{서버}` · `bus:all`)
+- 배치 `WorldPlacement`(채널 정원 → 가장 한가한 서버에 새 채널, 죽은 서버 채널 비우기, 인스턴스 번호), 티켓 발급 `WorldEntryService`(재접속 유예 중이면 같은 서버 · 존으로), 캐릭터 해석 `IWorldCharacterResolver`(기본: 캐릭터 ID = 사용자 ID)
+- 게이트웨이 `AddNeoWorldGateway()` · `MapNeoWorldEndpoints()` (`POST api/world/enter`), 존 서버 `AddNeoWorld().AddEntry()` (`WorldEntryHost`: 디렉터리 등록 · 갱신, 티켓 소비, 잠금 · 중복 접속 kick 과 정리 응답 대기, 제재 kick, 재접속 유예, 존 이동)
+- 제재: `Neo.Infrastructure` 에 `IAdditionalConnectionManager`(IRealtimeConnectionManager 와 같은 계약)를 두고 `SanctionService` 가 실시간 연결과 함께 부른다 — 월드는 `WorldConnectionManager` 가 모든 존 서버에 알린다
+- 프로토콜: `Kicked`(0x0004, 사유 문자열 `duplicate` · `sanctioned`) · `Transfer`(0x0013), `EnterResult` 코드 6 `WrongServer` · 7 `Busy`, 끊김 사유 `Transferred`(10). 존: 출구(`Exits`), 입장 위치, 세션 바꾸기(재접속)
+- 테스트 (메모리 백플레인은 Neo.Framework.Tests, 같은 시나리오 파일을 Redis 로 Neo.Integration.Tests — CI Integration 작업): 실제 Kestrel 존 서버 두 대 + 게이트웨이로 티켓 일회용 · 만료 · 다른 서버, 서버 간 중복 접속 kick(이전 세션이 Kicked · Disconnect 를 받고 잠금이 새 서버로), 제재 kick, 디렉터리 임대 만료 → 서버 제외 · 채널 재배치, 채널 정원 → 다른 서버에 새 채널, 서버 간 존 이동(Transfer → 새 서버 입장 · 도착 위치), 같은 서버 존 이동, 재접속 유예 안(같은 엔터티) · 밖(퇴장 · 잠금 해제). 그 밖에 입장 API(401 · 404 · 503 · 200), 세션 잠금 비교 후 변경 · 만료, 티켓 형식, JSON 왕복, 제재 시 추가 연결 끊기(Identity 테스트), 골든(`Kicked` · `Transfer`)
+- 설계와 다르게 / 더 정한 것:
+  - kick 사유는 새 `Kicked` 메시지(문자열, Neo.Realtime 과 같음) + 기존 `Disconnect.reason` 둘 다 보낸다
+  - 중복 접속에서 이전 서버가 응답하지 않으면 강제로 빼앗지 않고 `Busy` 로 돌려보낸다 (잠금 임대가 끝나면 들어갈 수 있다) — 복사 방지를 우선
+  - 존 이동 시 세션 잠금을 대상 서버 앞으로 넘겨 두고(세션 비움) 대상 서버의 첫 입장이 가져간다. 클라이언트가 오지 않으면 잠금 임대가 끝나며 풀린다
+  - 디렉터리 배치는 존 서버가 올린 인원으로 한다 (입장 · 퇴장 때 바로 다시 올림). 동시에 몰리면 정원을 잠깐 넘을 수 있고, 존의 `MaxPlayers` 가 상한
+  - 캐릭터 저장은 M4 — 지금은 퇴장(kick · 존 이동 · 유예 끝)이 저장 지점 자리다. 캐릭터 해석기의 기본값은 계정 하나 = 캐릭터 하나
+  - 개발용 티켓(`dev:`)은 그대로 (개발 환경만), 세션 잠금 없이 들어간다
+  - 클라이언트 SDK(`Neo.Client.World` · `@neo/world-client` 의 Transfer · 재접속 처리)는 아직 — M5 샘플과 함께
 
 ## 11. 결정할 것
 

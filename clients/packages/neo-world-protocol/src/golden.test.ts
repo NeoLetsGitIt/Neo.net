@@ -12,10 +12,12 @@ import {
   type EntityState,
   encodeFrame,
   FrameDecoder,
+  Kicked,
   MoveAck,
   MoveInput,
   Ping,
   Pong,
+  Transfer,
   type WorldMessageCodec,
   ZoneInfo,
 } from "./index";
@@ -90,6 +92,20 @@ const samples: [string, WorldMessageCodec<any>, unknown][] = [
       disappear: [7, 300],
       // 선택 필드: 하나만 · 여럿 · 하나도 없음
       updates: [{ id: 5, x: 1234 }, { id: 600, yaw: 9, hpPct: 0, anim: 3 }, { id: 1 }],
+    },
+  ],
+  ["Kicked", Kicked, { reason: "duplicate" }],
+  [
+    "Transfer",
+    Transfer,
+    {
+      host: "zone-2.example.com",
+      port: 7777,
+      wsUrl: "wss://zone-2.example.com/world",
+      ticket: "AbC-_123",
+      mapId: 2,
+      channel: 3,
+      instance: 0,
     },
   ],
 ];
