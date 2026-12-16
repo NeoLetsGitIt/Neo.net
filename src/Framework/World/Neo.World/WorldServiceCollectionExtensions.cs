@@ -1,0 +1,100 @@
+using System.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Neo.World;
+
+// 등록 확장은 받는 쪽에서 using 없이 보이도록 Microsoft.Extensions.DependencyInjection 에 둔다 (다른 Neo 모듈과 같음)
+namespace Microsoft.Extensions.DependencyInjection;
+
+/// <summary>존 서버 등록 (docs/MMORPG_SERVER_DESIGN.md §4.2).</summary>
+public static class WorldServiceCollectionExtensions
+{
+    /// <summary>
+    /// 존 서버를 등록한다. 설정 <c>Neo:World</c> (<see cref="WorldOptions"/>).
+    /// <c>TcpPort</c> 가 있으면 Kestrel 에 원시 TCP 포트를 연다. WebSocket 은 <see cref="UseNeoWorld"/> 가 연다.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddNeoWorld(builder.Configuration).UseHandler&lt;MyZoneInput&gt;();
+    /// var app = builder.Build();
+    /// app.UseNeoWorld();   // WebSocket /world
+    /// </code>
+    /// </example>
+    public static WorldBuilder AddNeoWorld(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<WorldOptions>().Bind(configuration.GetSection(WorldOptions.SectionName));
+        services.AddMetrics();
+        services.TryAddSingleton<WorldMetrics>();
+        services.TryAddSingleton<WorldServer>();
+        services.TryAddSingleton<IWorldMessageHandler, NullWorldMessageHandler>();
+
+        // Nagle 끔 — 배치로 모아 한 번에 쓰므로 지연만 생긴다 (Kestrel 기본도 true 지만 명시)
+        services.Configure<SocketTransportOptions>(o => o.NoDelay = true);
+        services.AddSingleton<IConfigureOptions<KestrelServerOptions>, WorldKestrelSetup>();
+        return new WorldBuilder(services);
+    }
+
+    /// <summary>WebSocket 경로(<c>Neo:World:WebSocketPath</c>)를 연다. <c>UseWebSockets</c> 도 함께 켠다.</summary>
+    public static WebApplication UseNeoWorld(this WebApplication app)
+    {
+        var options = app.Services.GetRequiredService<IOptions<WorldOptions>>().Value;
+        if (!string.IsNullOrEmpty(options.WebSocketPath))
+        {
+            app.UseWebSockets();
+            var server = app.Services.GetRequiredService<WorldServer>();
+            app.Map(options.WebSocketPath, server.RunWebSocketAsync);
+        }
+
+        return app;
+    }
+
+    /// <summary>코드에서 원시 TCP 포트를 연다 (설정 대신 · 테스트).</summary>
+    public static ListenOptions UseNeoWorld(this ListenOptions listen)
+    {
+        listen.UseConnectionHandler<WorldConnectionHandler>();
+        return listen;
+    }
+}
+
+/// <summary><see cref="WorldOptions.TcpPort"/> 가 있으면 Kestrel 에 원시 TCP 포트를 연다 (TLS 인증서가 있으면 TLS).</summary>
+internal sealed class WorldKestrelSetup(IOptions<WorldOptions> options) : IConfigureOptions<KestrelServerOptions>
+{
+    public void Configure(KestrelServerOptions kestrel)
+    {
+        var o = options.Value;
+        if (o.TcpPort <= 0)
+        {
+            return;
+        }
+
+        kestrel.Listen(IPAddress.Parse(o.TcpAddress), o.TcpPort, listen =>
+        {
+            if (!string.IsNullOrEmpty(o.TlsCertificatePath))
+            {
+                listen.UseHttps(o.TlsCertificatePath, o.TlsCertificatePassword);
+            }
+
+            listen.UseNeoWorld();
+        });
+    }
+}
+
+/// <summary><see cref="WorldServiceCollectionExtensions.AddNeoWorld"/> 이어 쓰기.</summary>
+public sealed class WorldBuilder(IServiceCollection services)
+{
+    public IServiceCollection Services { get; } = services;
+
+    /// <summary>받은 메시지를 처리할 게임 코드 (싱글턴).</summary>
+    public WorldBuilder UseHandler<THandler>() where THandler : class, IWorldMessageHandler
+    {
+        Services.Replace(ServiceDescriptor.Singleton<IWorldMessageHandler, THandler>());
+        return this;
+    }
+}

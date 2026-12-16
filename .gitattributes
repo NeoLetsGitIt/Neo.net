@@ -73,6 +73,8 @@
 *.png binary
 *.jpg binary
 *.ico binary
+# 월드 프로토콜 골든 바이트 (C# · TS 테스트가 함께 읽는다)
+*.bin binary
 # UTF-16 (SSDT 가 만든 스키마) — 줄바꿈 변환하지 않는다
 database/CommonDB.SQLServer/Model/xsd_Schema.xsd -text
 

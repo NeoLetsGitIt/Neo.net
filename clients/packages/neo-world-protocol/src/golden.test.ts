@@ -1,0 +1,82 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  Chat,
+  codecsById,
+  Disconnect,
+  decodeBody,
+  Enter,
+  EnterResult,
+  EntitySnapshot,
+  type EntityState,
+  encodeFrame,
+  FrameDecoder,
+  MoveInput,
+  Ping,
+  Pong,
+  type WorldMessageCodec,
+} from "./index";
+
+// C# 와 같은 바이트를 만드는지 — model/world/golden/*.bin 은 C# 테스트(WorldProtocolTests)가 만들고 둘 다 확인한다.
+// 값은 WorldProtocolTests.Samples 와 같다. 바꾸면 둘 다 바꾼다.
+const goldenDir = new URL("../../../../model/world/golden/", import.meta.url);
+
+const state = (
+  id: number,
+  x: number,
+  z: number,
+  yaw: number,
+  hpPct: number,
+  anim: number,
+): EntityState => ({ id, x, z, yaw, hpPct, anim });
+
+// biome-ignore lint/suspicious/noExplicitAny: 코덱마다 타입이 다른 표
+const samples: [string, WorldMessageCodec<any>, unknown][] = [
+  ["Ping", Ping, { clientTime: 123456789 }],
+  ["Pong", Pong, { clientTime: 123456789, serverTime: 4000000000 }],
+  ["Disconnect", Disconnect, { reason: 3, retryAfterMs: -1 }],
+  ["Enter", Enter, { ticket: "tkt-ABC_123", schemaHash: 0xdeadbeef, clientVersion: "1.2.3-한글" }],
+  [
+    "EnterResult",
+    EnterResult,
+    {
+      ok: true,
+      code: 0,
+      entityId: 300,
+      zone: 12,
+      channel: 2,
+      tick: 77,
+      spawn: state(300, 32768, 65535, 128, 100, 1),
+    },
+  ],
+  ["MoveInput", MoveInput, { seq: 65535, x: 1, z: 2, yaw: 255, flags: 5 }],
+  [
+    "EntitySnapshot",
+    EntitySnapshot,
+    {
+      tick: 1000,
+      entities: [
+        state(1, 0, 0, 0, 100, 0),
+        state(16384, 32768, 12345, 64, 50, 2),
+        state(4294967295, 65535, 65535, 255, 0, 255),
+      ],
+    },
+  ],
+  ["Chat", Chat, { speaker: 127, text: "안녕 👋 world", mentions: [0, 128, 2097152] }],
+];
+
+describe("골든 바이트 (C# 와 같음)", () => {
+  for (const [name, codec, value] of samples) {
+    it(name, () => {
+      const golden = new Uint8Array(readFileSync(new URL(`${name}.bin`, goldenDir)));
+      expect(Buffer.from(encodeFrame(codec, value)).toString("hex")).toBe(
+        Buffer.from(golden).toString("hex"),
+      );
+
+      const [frame] = new FrameDecoder().push(golden);
+      expect(frame?.id).toBe(codec.id);
+      expect(codecsById.get(codec.id)).toBe(codec);
+      expect(decodeBody(codec, frame?.body ?? new Uint8Array())).toEqual(value);
+    });
+  }
+});

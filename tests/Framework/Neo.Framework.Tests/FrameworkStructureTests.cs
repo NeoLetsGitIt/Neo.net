@@ -22,6 +22,9 @@ public sealed partial class FrameworkStructureTests
         ["Economy"] = ["Core", "Data", "Integration", "Presentation", "Economy"],
         ["Testing"] = ["Core", "Data", "Business", "Testing"],
 
+        // 존 서버 (MMORPG 월드) — 기능 모듈. 입장 · 원장 연결(M3 · M4)을 위해 Identity · Economy 까지 허용
+        ["World"] = ["Core", "Data", "Integration", "Presentation", "Identity", "Economy", "World"],
+
         // 게임·앱 클라이언트 SDK (netstandard2.1 — Unity). 서버 그룹(net10)은 참조할 수 없다 — Contracts 만 (아래 규칙)
         ["Client"] = ["Client"],
     };
@@ -61,8 +64,9 @@ public sealed partial class FrameworkStructureTests
                     continue;
                 }
 
-                // *.Contracts 는 의존성이 없는 DTO 묶음이라 어느 그룹에서든 참조할 수 있다 (예: Neo.App → Neo.Identity.Contracts)
-                if (target.IsContracts || AllowedGroups[p.Group].Contains(target.Group))
+                // *.Contracts · *.Protocol 은 의존성이 없는 공유 묶음이라 어느 그룹에서든 참조할 수 있다
+                // (예: Neo.App → Neo.Identity.Contracts, 앞으로 Neo.Client.World → Neo.World.Protocol)
+                if (target.IsShared || AllowedGroups[p.Group].Contains(target.Group))
                 {
                     continue;
                 }
@@ -77,7 +81,7 @@ public sealed partial class FrameworkStructureTests
     [Fact]
     public void Contracts_projects_have_no_project_references()
     {
-        foreach (var p in LoadProjects().Values.Where(p => p.IsContracts))
+        foreach (var p in LoadProjects().Values.Where(p => p.IsShared))
         {
             Assert.True(p.References.Count == 0, $"{p.Name} 은 앱·서버가 함께 쓰므로 다른 프로젝트를 참조하지 않아야 합니다.");
         }
@@ -118,6 +122,9 @@ public sealed partial class FrameworkStructureTests
     private sealed record ProjectInfo(string Name, string Group, IReadOnlyList<string> References, bool IsPackable, IReadOnlyList<string> TargetFrameworks)
     {
         public bool IsContracts => Name.EndsWith(".Contracts", StringComparison.Ordinal);
+
+        /// <summary>*.Contracts(DTO) · *.Protocol(패킷) — 서버와 클라이언트 SDK 가 함께 쓰는, 의존성 없는 묶음.</summary>
+        public bool IsShared => IsContracts || Name.EndsWith(".Protocol", StringComparison.Ordinal);
     }
 
     private static Dictionary<string, ProjectInfo> LoadProjects() =>

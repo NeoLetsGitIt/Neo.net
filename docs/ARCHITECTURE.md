@@ -75,6 +75,9 @@ Neo.net/
 │  │  │  ├─ Neo.Config.Contracts   # 설정 API DTO · 요청 · 경로 (서버·앱 공유, 의존성 없음)
 │  │  │  ├─ Neo.Config             # 저장 프로시저 기반 Repository · Service (ASP.NET 없이 워커에서도 사용)
 │  │  │  └─ Neo.Config.Web         # 설정 REST API (Minimal API) · 권한 정책
+│  │  ├─ World/                    # 존 서버 (MMORPG 월드) — §5.7, docs/MMORPG_SERVER_DESIGN.md
+│  │  │  ├─ Neo.World.Protocol     # 패킷 프레임 · 할당 없는 읽기/쓰기 · model/world/protocol.json 에서 생성한 메시지 (서버·SDK 공유, 의존성 없음 — netstandard2.1;net10.0)
+│  │  │  └─ Neo.World              # Kestrel 연결 처리기(원시 TCP) + WebSocket 세션, 배치 송신, 송신 대기 상한, 패킷 속도 제한
 │  │  ├─ Client/                   # 게임·앱 클라이언트 SDK — netstandard2.1(Unity·Godot) + net10.0 (§6.5)
 │  │  │  ├─ Neo.Client             # HTTP API(ApiResult·ProblemDetails→ApiError), 회원 세션(리프레시 토큰 자동 갱신), 토큰 저장소·메인 스레드 추상화
 │  │  │  └─ Neo.Client.Realtime    # Neo.Realtime 허브 연결 (SignalR 클라이언트 · 자동 재연결 · neo.kicked)
@@ -106,7 +109,7 @@ Neo.net/
 │
 ├─ clients/                       # ── TS 클라이언트 (npm 워크스페이스 + Turborepo + Biome) ── §6.4
 │  ├─ openapi/                     # 서비스별 API 계약(OpenAPI) — 서버 테스트가 만들고 검사한다
-│  ├─ packages/                    # @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
+│  ├─ packages/                    # @neo/world-protocol(월드 패킷 — neo-codegen protocol 생성), @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
 │  │                               #   @neo/game-client(게임·앱 TS SDK, §6.6) · @neo/unity-webgl(Unity WebGL 실시간 브리지 JS)
 │  ├─ apps/                        # heroes-web(React, 서버 /app 에서 제공), heroes-mobile(Expo) …
 │  ├─ unity/com.neoletsgitit.client/ # Unity UPM 패키지: 메인 스레드 디스패처 · PlayerPrefs 토큰 저장소 · WebGL HTTP 처리기 · WebGL 실시간 (§6.5)
@@ -165,9 +168,13 @@ flowchart BT
     Economy --> Data
     Economy --> Integration
     Config --> Data
+    World[World<br/>기능 모듈] --> Presentation
+    World -.->|M3 · M4| Identity
+    World -.->|M3 · M4| Economy
     Testing[Testing] --> Business
     Client[Client<br/>netstandard2.1] -.->|Contracts 만| Identity
     Client -.->|Contracts 만| Economy
+    Client -.->|Protocol 만| World
 ```
 
 | 그룹 | 역할 | 참조해도 되는 그룹 |
@@ -180,12 +187,13 @@ flowchart BT
 | **Identity** | 회원 기능 전체 (DB·외부 연결·화면을 묶는 수직 모듈) | Core, Data, Integration, Presentation |
 | **Economy** | 재화 · 아이템 원장과 트랜잭션 아웃박스 (EF · 이벤트 버스 · API 를 묶는 수직 모듈) | Core, Data, Integration, Presentation |
 | **Config** | 서버 설정 기능 (엔티티 XML 에서 생성한 저장 프로시저 · Repository · API) | Core, Data, Presentation |
+| **World** | 존 서버 (MMORPG 월드: 전송 · 패킷 프로토콜 → 시뮬레이션 · AOI · 입장 · 원장 연결, §5.7) | Core, Data, Integration, Presentation, Identity, Economy |
 | **Testing** | 서비스 테스트 도우미 | Core, Data, Business |
-| **Client** | 게임·앱 클라이언트 SDK (Unity·Godot·.NET 앱) | (자기 그룹만) + `*.Contracts` — 대상은 `netstandard2.1;net10.0`, 참조 대상도 netstandard2.1 을 포함해야 함 (테스트가 검사) |
+| **Client** | 게임·앱 클라이언트 SDK (Unity·Godot·.NET 앱) | (자기 그룹만) + `*.Contracts` · `*.Protocol` — 대상은 `netstandard2.1;net10.0`, 참조 대상도 netstandard2.1 을 포함해야 함 (테스트가 검사) |
 
 추가 규칙:
 
-- `*.Contracts` 프로젝트(예: `Neo.Identity.Contracts`)는 **다른 프로젝트를 참조하지 않는** DTO 묶음이라 어느 그룹에서든 참조할 수 있습니다 (`Neo.App` → `Neo.Identity.Contracts`).
+- `*.Contracts` 프로젝트(예: `Neo.Identity.Contracts`)는 **다른 프로젝트를 참조하지 않는** DTO 묶음이라 어느 그룹에서든 참조할 수 있습니다 (`Neo.App` → `Neo.Identity.Contracts`). `*.Protocol`(`Neo.World.Protocol` — 패킷 코덱)도 같은 규칙입니다.
 - 프레임워크는 `src/Services`, `tests` 를 절대 참조하지 않습니다 (테스트가 검사).
 - 한 그룹 안에서는 **추상화 프로젝트 1개 + 구현 프로젝트 여러 개** 모양을 따릅니다: `Neo.Data` ← `Neo.Data.SqlServer` …, `Neo.Infrastructure` ← `Neo.Infrastructure.Redis` …, `Neo.Data.Files` ← `Neo.Data.Files.S3` …. 서비스는 추상화에만 의존하고, 구현은 설정(§7)으로 고릅니다.
 
@@ -661,6 +669,28 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 - Heroes 가 원장 · 아웃박스 · API 를 켜 둔 예다 (마이그레이션 `AddEconomyLedgerAndOutbox` 4종)
 - 계약 `Neo.Economy.Contracts` (netstandard2.1 — SDK 와 공유): `WalletDto` · `LedgerEntryDto` · `LedgerPageDto` · `LedgerReceiptDto` · `AssetChange` · `LedgerOperationRequest` · `EconomyRoutes` · `EconomyErrorCodes` · `EconomyProblemFields`
 - SDK: C# `neo.Economy.GetWalletAsync()` · `GetLedgerAsync()`, `ApiError.IsInsufficientBalance` · `Shortfall`. TS `neo.economy.getWallet()` · `getLedger()`, `error.isInsufficientBalance` · `error.details.shortfall`
+
+## 5.7 존 서버 (Neo.World) — MMORPG 월드
+
+설계 전체(게이트웨이 + 존 서버, 입장 티켓, 원장 연결, 틱 · AOI, 단계 계획)는 [MMORPG_SERVER_DESIGN.md](MMORPG_SERVER_DESIGN.md). 지금 구현된 것은 **M1 전송 · 프로토콜**이다.
+
+- **IOCP**: 직접 다루지 않는다. Kestrel 소켓 전송이 Windows 에서 IOCP, Linux 에서 epoll 을 쓰고, `Neo.World` 는 그 위의 연결 처리기(`ConnectionHandler` · `PipeReader`/`PipeWriter`)로 원시 TCP 를 받는다. WebSocket(`/world`, 브라우저 · Unity WebGL · Cocos 웹)도 같은 `IWorldSession` 으로 감싸 이후 처리는 똑같다
+- **프레임**: `[u16 길이][u16 메시지 ID][본문]`, **리틀 엔디언**, 길이 = ID + 본문(최대 65535). WebSocket 은 바이너리 메시지 하나에 프레임 하나 이상
+- **스키마 → 코드**: `model/world/protocol.json` → `dotnet run --project tools/Neo.CodeGen -- protocol model/world/protocol.json` → C# `Neo.World.Protocol/Generated` · TS `@neo/world-protocol/src/generated`. 타입 `u8 bool u16 q16 u32 i32 varint string list<T>` + 구조체. 생성 결과가 커밋본과 다르면 CodeGen 테스트가 실패한다. C# · TS 가 같은 바이트를 만드는지는 골든 파일(`model/world/golden/*.bin`)을 두 테스트가 함께 확인한다
+- **할당 없음**: 메시지 객체를 재사용해 읽고(`Read(ref WorldReader)` — 목록 용량 재사용), 세션 송신 버퍼(ArrayPool 이중 버퍼)에 바로 쓴다. 받기 → 처리 → 보내기 경로의 할당 0 을 테스트로 확인한다 (`GC.GetAllocatedBytesForCurrentThread`). 문자열 필드는 읽을 때 할당한다
+- **보내기**: `session.Send(msg)` 는 버퍼에 붙이기만 하고, 받은 배치를 처리한 뒤 세션마다 한 번 flush (존 틱이 생기면 틱 끝에 한 번). Nagle 끔. 송신 대기가 `MaxPendingOutboundBytes`(256KB)를 넘으면 느린 클라이언트로 보고 끊는다
+- **보호**: 받는 프레임 길이 상한(`MaxInboundFrameLength`, 기본 4KB — 넘으면 본문이 오기 전에 끊는다), 세션당 메시지 · 바이트 토큰 버킷(넘으면 버리고, 위반이 쌓이면 끊는다). 끊을 때는 사유(`Disconnect.reason`)를 먼저 보낸다
+- **TLS**(§11-D): `Neo:World:TlsCertificatePath` 를 주면 원시 TCP 에 TLS (Kestrel `UseHttps`)
+- `Ping` 은 서버가 바로 `Pong` 으로 답한다. 나머지 메시지는 `IWorldMessageHandler.OnMessage` 로 — **I/O 스레드에서** 불리므로 파싱해서 존 입력 큐에 넣는 정도만 한다 (존 틱 · 큐는 M2)
+- 지표: 미터 `Neo.World` (세션 수 · 송수신 바이트 · 메시지 수 · 속도 제한 · 끊김 사유)
+
+```csharp
+builder.Services.AddNeoWorld(builder.Configuration).UseHandler<MyZoneInput>();   // Neo:World (TcpPort, WebSocketPath, 상한 · 속도 제한)
+var app = builder.Build();
+app.UseNeoWorld();                                                               // WebSocket /world
+```
+
+> `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 `ASPNETCORE_URLS` 를 무시한다 (코드로 Listen 한 주소가 있으므로). HTTP · WebSocket 포트는 `Kestrel:Endpoints` 설정으로 함께 연다.
 
 ---
 

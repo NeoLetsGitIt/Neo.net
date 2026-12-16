@@ -12,6 +12,7 @@ const string Usage = """
       neo-codegen validate <모델폴더> [--allow-drop] [--quiet]          검사만
       neo-codegen generate <모델폴더> [--allow-drop] [--quiet] [--check] 검사 → 생성 → model.lock.json 갱신
       neo-codegen lock     <모델폴더> [--allow-drop]                     검사 후 model.lock.json 만 갱신
+      neo-codegen protocol <스키마.json> [--check]                      월드 패킷 스키마 → C# · TS 직렬화 코드 (docs/MMORPG_SERVER_DESIGN.md §5)
 
       --allow-drop   엔티티 · 필드 삭제(데이터 손실)를 허용한다
       --check        파일을 쓰지 않고, 생성 결과가 디스크와 다르면 실패한다 (CI 용)
@@ -25,6 +26,18 @@ if (args.Length < 2 || args[0] is "-h" or "--help")
 }
 
 var command = args[0];
+if (command == "protocol")
+{
+    var rest = args.Skip(2).ToList();
+    if (rest.Any(a => a != "--check"))
+    {
+        Console.Error.WriteLine($"알 수 없는 옵션: {string.Join(", ", rest.Where(a => a != "--check"))}");
+        return 2;
+    }
+
+    return Neo.CodeGen.Protocol.ProtocolGenerator.Run(Path.GetFullPath(args[1]), check: rest.Contains("--check"));
+}
+
 var modelDirectory = Path.GetFullPath(args[1]);
 var options = args.Skip(2).ToHashSet(StringComparer.Ordinal);
 var unknown = options.Except(["--allow-drop", "--quiet", "--check"]).ToList();

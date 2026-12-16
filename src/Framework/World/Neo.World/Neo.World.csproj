@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    존 서버 (docs/MMORPG_SERVER_DESIGN.md). M1: 전송 — Kestrel 연결 처리기(원시 TCP) + WebSocket(/world) 을 같은 IWorldSession 으로,
+    세션별 송신 버퍼(배치마다 한 번 flush), 송신 대기 상한, 패킷 속도 제한(토큰 버킷).
+    소켓 I/O 는 Kestrel 이 Windows 에서 IOCP, Linux 에서 epoll 로 처리한다 — IOCP 를 직접 다루지 않는다.
+  -->
+  <PropertyGroup>
+    <Description>Neo.net 존 서버 (MMORPG 월드): Kestrel 연결 처리기 기반 원시 TCP · WebSocket 세션, 바이너리 프레임, 배치 송신, 송신 대기 상한, 패킷 속도 제한</Description>
+    <PackageTags>$(PackageTags);game;mmorpg;server</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.World.Protocol\Neo.World.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Neo.Framework.Tests" />
+  </ItemGroup>
+
+</Project>

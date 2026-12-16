@@ -1,0 +1,91 @@
+{
+  "$comment": "월드(존 서버) 패킷 스키마 — docs/MMORPG_SERVER_DESIGN.md §5. 생성: dotnet run --project tools/Neo.CodeGen -- protocol model/world/protocol.json",
+  "csharp": {
+    "namespace": "Neo.World.Protocol",
+    "output": "../../src/Framework/World/Neo.World.Protocol/Generated/WorldMessages.g.cs"
+  },
+  "typescript": {
+    "output": "../../clients/packages/neo-world-protocol/src/generated/protocol.g.ts"
+  },
+  "structs": {
+    "EntityState": {
+      "doc": "스냅샷에 실리는 엔터티 하나의 상태",
+      "fields": {
+        "id": "varint",
+        "x": { "type": "q16", "doc": "존 범위로 양자화한 X" },
+        "z": { "type": "q16", "doc": "존 범위로 양자화한 Z" },
+        "yaw": { "type": "u8", "doc": "방향 (360도 / 256)" },
+        "hpPct": { "type": "u8", "doc": "HP 백분율 0~100" },
+        "anim": "u8"
+      }
+    }
+  },
+  "messages": {
+    "Ping": {
+      "id": "0x0001",
+      "dir": "c2s",
+      "doc": "왕복 시간 측정 · 연결 유지. 서버(Neo.World)가 바로 Pong 으로 답한다",
+      "fields": { "clientTime": { "type": "u32", "doc": "클라이언트 시각 (ms, 되돌려 받아 RTT 계산)" } }
+    },
+    "Pong": {
+      "id": "0x0002",
+      "dir": "s2c",
+      "doc": "Ping 응답",
+      "fields": {
+        "clientTime": "u32",
+        "serverTime": { "type": "u32", "doc": "서버 시각 (ms, 서버 시작 기준)" }
+      }
+    },
+    "Disconnect": {
+      "id": "0x0003",
+      "dir": "s2c",
+      "doc": "서버가 연결을 끊기 직전에 보내는 사유 (WorldDisconnectReason)",
+      "fields": {
+        "reason": "u8",
+        "retryAfterMs": { "type": "i32", "doc": "다시 접속해도 되는 시간 (ms). -1 이면 다시 접속하지 않는다" }
+      }
+    },
+    "Enter": {
+      "id": "0x0010",
+      "dir": "c2s",
+      "doc": "연결 후 첫 패킷 — 게이트웨이에서 받은 일회용 입장 티켓 (§6, M3 에서 검증)",
+      "fields": {
+        "ticket": "string",
+        "schemaHash": { "type": "u32", "doc": "클라이언트가 쓰는 스키마 해시 (WorldProtocolInfo.SchemaHash)" },
+        "clientVersion": "string"
+      }
+    },
+    "EnterResult": {
+      "id": "0x0011",
+      "dir": "s2c",
+      "doc": "입장 결과",
+      "fields": {
+        "ok": "bool",
+        "code": { "type": "u8", "doc": "실패 사유 (0 = 성공)" },
+        "entityId": "varint",
+        "zone": "u16",
+        "channel": "u16",
+        "tick": "u32",
+        "spawn": "EntityState"
+      }
+    },
+    "MoveInput": {
+      "id": "0x0101",
+      "dir": "c2s",
+      "doc": "이동 입력 (서버 권위 — 서버가 속도 · 충돌을 검증한다)",
+      "fields": { "seq": "u16", "x": "q16", "z": "q16", "yaw": "u8", "flags": "u8" }
+    },
+    "EntitySnapshot": {
+      "id": "0x0201",
+      "dir": "s2c",
+      "doc": "틱마다 관찰자별로 보내는 주변 엔터티 상태",
+      "fields": { "tick": "u32", "entities": "list<EntityState>" }
+    },
+    "Chat": {
+      "id": "0x0301",
+      "dir": "both",
+      "doc": "주변 채팅 (AOI 범위)",
+      "fields": { "speaker": "varint", "text": "string", "mentions": "list<varint>" }
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 엔티티 정의 XML → DB 객체 · C# 코드 생성기. 설계는 [docs/ENTITY_CODEGEN.md](../../docs/ENTITY_CODEGEN.md).
 
-> 현재: **단계 7** — 모델 읽기 · 검사 · 잠금 파일, SQL Server 출력(테이블 · CRUD SP · `.sqlproj` 등록), PostgreSQL · MySQL · MariaDB 출력(테이블 · CRUD 함수 / 프로시저), C# 출력(package 레이아웃: Contracts · Repository · Service · 엔드포인트 / service 레이아웃: 4계층, §11.4), 손으로 쓴 SP 연결, OpenAPI 계약 테스트 → TS SDK (`@neo/config-api`), 이름 변경 기록(.refactorlog · rename 마이그레이션) · 스키마 버전 검사, `rowversion` → ETag.
+> 현재: **단계 7** (+ 월드 패킷 프로토콜 생성 — 아래 protocol) — 모델 읽기 · 검사 · 잠금 파일, SQL Server 출력(테이블 · CRUD SP · `.sqlproj` 등록), PostgreSQL · MySQL · MariaDB 출력(테이블 · CRUD 함수 / 프로시저), C# 출력(package 레이아웃: Contracts · Repository · Service · 엔드포인트 / service 레이아웃: 4계층, §11.4), 손으로 쓴 SP 연결, OpenAPI 계약 테스트 → TS SDK (`@neo/config-api`), 이름 변경 기록(.refactorlog · rename 마이그레이션) · 스키마 버전 검사, `rowversion` → ETag.
 
 ## 배포
 
@@ -133,3 +133,21 @@ dotnet test tests/Tools/Neo.CodeGen.Tests
 ```
 
 저장소의 `model/CommonDB/Config` 가 경고 없이 통과하고 `model.lock.json` 과 일치하는지도 테스트한다 — 모델을 바꾸고 `lock` 을 잊으면 실패한다.
+
+## 월드 패킷 프로토콜 (protocol)
+
+존 서버(Neo.World) 패킷 스키마 → C# · TS 직렬화 코드. 설계는 [docs/MMORPG_SERVER_DESIGN.md](../../docs/MMORPG_SERVER_DESIGN.md) §5.
+
+```powershell
+# 생성 (스키마의 csharp.output · typescript.output 에 쓴다)
+dotnet run --project tools/Neo.CodeGen -- protocol model/world/protocol.json
+
+# CI: 쓰지 않고, 생성 결과가 커밋본과 다르면 종료 코드 1 (Neo.CodeGen.Tests 도 같은 검사를 한다)
+dotnet run --project tools/Neo.CodeGen -- protocol model/world/protocol.json --check
+```
+
+- 타입: `u8` `bool` `u16` `q16` `u32` `i32` `varint`(LEB128 u32) `string`(varint 길이 + UTF-8) `list<T>` + `structs` 의 구조체 이름. 필드는 `"u16"` 또는 `{ "type": "u16", "doc": "…" }`
+- 필드 순서 = 바이트 순서, 리틀 엔디언. 메시지는 `id`(1~0xFFFF, 겹치면 오류) · `dir`(`c2s` · `s2c` · `both`)
+- C#: 메시지는 재사용하는 `sealed partial class`(목록 용량 재사용 — 할당 없음), 구조체는 값 타입. TS: `interface` + 같은 이름의 코덱 상수, `codecsById`
+- 스키마 해시(FNV-1a, 문서 문구는 빠진다)를 `WorldProtocolInfo.SchemaHash` · `SCHEMA_HASH` 로 낸다 — 입장 때 호환 확인
+- C# · TS 가 같은 바이트를 만드는지: `model/world/golden/*.bin` (C# `WorldProtocolTests` 가 만들고 TS `golden.test.ts` 와 함께 확인. 값을 바꾸면 `NEO_UPDATE_GOLDEN=1`)
