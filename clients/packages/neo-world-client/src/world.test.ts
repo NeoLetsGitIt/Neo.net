@@ -6,6 +6,9 @@
 import { NeoClient, type TransportRequest } from "@neo/game-client";
 import {
   AoiUpdate,
+  ChatMessage,
+  ChatResult,
+  ChatSend,
   Disconnect,
   decodeBody,
   Enter,
@@ -27,6 +30,8 @@ import { describe, expect, it } from "vitest";
 import { WorldEntityKinds } from "./entities";
 import {
   NeoWorld,
+  WorldChatChannels,
+  WorldChatResultCodes,
   type WorldConnection,
   WorldDisconnectReasons,
   WorldErrorCodes,
@@ -141,6 +146,19 @@ class FakeZoneServer {
       if (!corrected) this.moves.push({ seq: move.seq, x, z });
       const at = corrected ? previous : { x, z };
       socket.push(MoveAck, { seq: move.seq, x: q(at.x), z: q(at.z), corrected });
+    } else if (id === ChatSend.id) {
+      // 파티는 거절, 나머지는 보낸 사람에게 돌려준다
+      const send = decodeBody(ChatSend, body);
+      if (send.channel === WorldChatChannels.party)
+        socket.push(ChatResult, { channel: send.channel, code: WorldChatResultCodes.unsupported });
+      else
+        socket.push(ChatMessage, {
+          channel: send.channel,
+          speakerId: 7,
+          from: "나",
+          to: send.target,
+          text: send.text,
+        });
     } else if (id === Ping.id) {
       socket.push(Pong, { clientTime: decodeBody(Ping, body).clientTime, serverTime: 0 });
     }
@@ -273,6 +291,19 @@ describe("NeoWorld / WorldConnection", () => {
     const off = conn.on(MoveAck, (m) => acks.push(m.seq));
     zone.last.push(GoldPickup, { entityId: 33, amount: 5 });
     expect(picked).toEqual([5]);
+
+    // 채팅 — 보내기 도우미 · 받은 채팅 · 거절
+    const chats: string[] = [];
+    const rejected: number[] = [];
+    conn.chatReceived.on((m) => chats.push(`${m.channel}:${m.to}:${m.text}`));
+    conn.chatRejected.on((r) => rejected.push(r.code));
+    expect(conn.say("안녕")).toBe(true);
+    conn.sayToZone("모두");
+    conn.whisper("Bob", "귓");
+    conn.chat(WorldChatChannels.party, "파티");
+    await until(() => chats.length === 3 && rejected.length === 1);
+    expect(chats).toEqual(["1::안녕", "2::모두", "3:Bob:귓"]);
+    expect(rejected).toEqual([WorldChatResultCodes.unsupported]);
     const s = conn.move(64.5, 64);
     await until(() => acks.includes(s));
     off();

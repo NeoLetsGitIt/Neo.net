@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0xBA24B052;
+export const SCHEMA_HASH = 0xDE02357C;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -29,7 +29,9 @@ export const MessageIds = {
   MoveAck: 0x0102,
   EntitySnapshot: 0x0201,
   AoiUpdate: 0x0202,
-  Chat: 0x0301,
+  ChatSend: 0x0301,
+  ChatMessage: 0x0302,
+  ChatResult: 0x0303,
   GoldPickup: 0x0401,
 } as const;
 
@@ -473,34 +475,94 @@ export const AoiUpdate: WorldMessageCodec<AoiUpdate> = {
   }),
 };
 
-/** 주변 채팅 (AOI 범위) (0x0301 · both) */
-export interface Chat {
-  speaker: number;
+/** 채팅 보내기 — 서버가 길이 · 속도 제한 · 필터(IChatFilter)를 거쳐 받을 사람을 정한다. 거절하면 ChatResult (0x0301 · c2s) */
+export interface ChatSend {
+  /** ChatChannels: 1 주변(say, 시야 범위) · 2 존 전체 · 3 귓속말 · 4 파티(아직 없음) */
+  channel: number;
+  /** 귓속말 받을 캐릭터 이름 (다른 채널은 비운다) */
+  target: string;
   text: string;
-  mentions: number[];
 }
 
-export const Chat: WorldMessageCodec<Chat> = {
+export const ChatSend: WorldMessageCodec<ChatSend> = {
   id: 0x0301,
-  name: "Chat",
+  name: "ChatSend",
   size: (m) => {
-    let size = 0;
-    size += varUIntSize(m.speaker);
+    let size = 1;
+    size += stringSize(m.target);
     size += stringSize(m.text);
-    size += varUIntSize(m.mentions.length);
-    for (const item of m.mentions) size += varUIntSize(item);
     return size;
   },
   write: (w, m) => {
-    w.writeVarUInt(m.speaker);
+    w.writeU8(m.channel);
+    w.writeString(m.target);
     w.writeString(m.text);
-    w.writeVarUInt(m.mentions.length);
-    for (const item of m.mentions) w.writeVarUInt(item);
   },
   read: (r) => ({
-    speaker: r.readVarUInt(),
+    channel: r.readU8(),
+    target: r.readString(),
     text: r.readString(),
-    mentions: r.readList(() => r.readVarUInt()),
+  }),
+};
+
+/** 받은 채팅 (보낸 사람에게도 같은 것이 간다 — 귓속말은 서버가 받은 사람을 찾은 뒤) (0x0302 · s2c) */
+export interface ChatMessage {
+  channel: number;
+  /** 말한 엔터티 (주변 · 존). 귓속말은 다른 존 서버일 수 있어 0 */
+  speakerId: number;
+  /** 말한 캐릭터 이름 */
+  from: string;
+  /** 귓속말 받는 캐릭터 이름 (다른 채널은 빈 문자열) */
+  to: string;
+  /** 필터를 거친 본문 */
+  text: string;
+}
+
+export const ChatMessage: WorldMessageCodec<ChatMessage> = {
+  id: 0x0302,
+  name: "ChatMessage",
+  size: (m) => {
+    let size = 1;
+    size += varUIntSize(m.speakerId);
+    size += stringSize(m.from);
+    size += stringSize(m.to);
+    size += stringSize(m.text);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU8(m.channel);
+    w.writeVarUInt(m.speakerId);
+    w.writeString(m.from);
+    w.writeString(m.to);
+    w.writeString(m.text);
+  },
+  read: (r) => ({
+    channel: r.readU8(),
+    speakerId: r.readVarUInt(),
+    from: r.readString(),
+    to: r.readString(),
+    text: r.readString(),
+  }),
+};
+
+/** 보낸 채팅을 거절했다 (성공은 보내지 않는다 — ChatMessage 가 돌아온다) (0x0303 · s2c) */
+export interface ChatResult {
+  channel: number;
+  /** ChatResultCodes: 1 빈 본문 · 2 너무 김 · 3 너무 자주 · 4 필터가 막음 · 5 받는 사람 없음(접속 안 함) · 6 지원 안 하는 채널 · 7 존에 없음 */
+  code: number;
+}
+
+export const ChatResult: WorldMessageCodec<ChatResult> = {
+  id: 0x0303,
+  name: "ChatResult",
+  size: () => 2,
+  write: (w, m) => {
+    w.writeU8(m.channel);
+    w.writeU8(m.code);
+  },
+  read: (r) => ({
+    channel: r.readU8(),
+    code: r.readU8(),
   }),
 };
 
@@ -544,6 +606,8 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0102, MoveAck as WorldMessageCodec<unknown>],
   [0x0201, EntitySnapshot as WorldMessageCodec<unknown>],
   [0x0202, AoiUpdate as WorldMessageCodec<unknown>],
-  [0x0301, Chat as WorldMessageCodec<unknown>],
+  [0x0301, ChatSend as WorldMessageCodec<unknown>],
+  [0x0302, ChatMessage as WorldMessageCodec<unknown>],
+  [0x0303, ChatResult as WorldMessageCodec<unknown>],
   [0x0401, GoldPickup as WorldMessageCodec<unknown>],
 ]);

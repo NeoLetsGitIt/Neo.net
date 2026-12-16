@@ -296,6 +296,34 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Say_reaches_players_within_view_radius_and_zone_chat_reaches_everyone()
+    {
+        var zone = NewZone(Map(width: 256, view: 32, wall: false));
+        var speaker = Join(zone, 100, 100);
+        var near = Join(zone, 110, 100);    // 10m
+        var outside = Join(zone, 140, 100); // 이웃 셀이지만 40m — 시야 밖
+        var far = Join(zone, 220, 220);
+        var everyone = new[] { speaker, near, outside, far };
+
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Chat, Session = speaker, Payload = new ZoneChat(Neo.World.Chat.ChatChannels.Say, "말하는이", "안녕") });
+        zone.RunTick();
+        var said = speaker.Single<ChatMessage>();
+        Assert.Equal(("말하는이", "안녕", Neo.World.Chat.ChatChannels.Say, EntityId(zone, speaker)), (said.From, said.Text, said.Channel, said.SpeakerId));
+        Assert.Equal("안녕", near.Single<ChatMessage>().Text);
+        Assert.Empty(outside.Of<ChatMessage>());
+        Assert.Empty(far.Of<ChatMessage>());
+
+        foreach (var s in everyone)
+        {
+            s.Clear();
+        }
+
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Chat, Session = far, Payload = new ZoneChat(Neo.World.Chat.ChatChannels.Zone, "멀리", "모두 안녕") });
+        zone.RunTick();
+        Assert.All(everyone, s => Assert.Equal("모두 안녕", s.Single<ChatMessage>().Text));
+    }
+
+    [Fact]
     public void Steady_state_tick_does_not_allocate()
     {
         // NPC 가 모두 시야 안에서 돌아다닌다 (구성원은 그대로, 델타는 계속)
@@ -469,6 +497,7 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
                     AoiUpdate.TypeId => new AoiUpdate(),
                     EnterResult.TypeId => new EnterResult(),
                     ZoneInfo.TypeId => new ZoneInfo(),
+                    ChatMessage.TypeId => new ChatMessage(),
                     _ => throw new InvalidOperationException($"모르는 메시지 0x{message.MessageId:X4}"),
                 };
                 var reader = new WorldReader(body);

@@ -47,6 +47,9 @@ public sealed class WorldEntryTests : WorldEntryScenarios
     public Task Same_server_transfer() => Exit_to_a_map_on_the_same_server_moves_in_memory();
 
     [Fact]
+    public Task Cross_server_whisper() => Whisper_reaches_a_character_on_another_server();
+
+    [Fact]
     public Task Reconnect_grace() => Reconnect_within_grace_reattaches_and_after_grace_the_character_leaves();
 
     [Fact]

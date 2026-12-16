@@ -35,6 +35,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
     private readonly ConcurrentDictionary<long, WorldPlayer> _bySession = new();
     private readonly ConcurrentDictionary<long, byte> _entering = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _acks = new();
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _whispers = new();
     private readonly SemaphoreSlim[] _gates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
     private readonly SemaphoreSlim _nudge = new(0, 1);
     private readonly Channel<(long SessionId, ZoneExit Exit)> _transfers = Channel.CreateUnbounded<(long, ZoneExit)>(new UnboundedChannelOptions { SingleReader = true });
@@ -298,7 +299,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
             await KickLocalAsync(existing, WorldKickReasons.Duplicate).ConfigureAwait(false);
         }
 
-        var player = new WorldPlayer(ticket.UserId, ticket.CharacterId, Guid.NewGuid().ToString("N"), session, ticket.Zone);
+        var player = new WorldPlayer(ticket.UserId, ticket.CharacterId, Guid.NewGuid().ToString("N"), session, ticket.Zone) { Name = ticket.CharacterName };
         var lease = player.Lease(ServerId);
         float? spawnX = ticket.X, spawnZ = ticket.Z;
         var holder = await _sessions.TryAcquireAsync(lease, _options.SessionLease).ConfigureAwait(false);
@@ -497,12 +498,78 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         }
     }
 
+    // ── 채팅 ──────────────────────────────────────────────────
+
+    /// <summary>이 세션 캐릭터의 채팅 이름 (캐릭터 이름, 저장을 끄면 캐릭터 ID). 입장 티켓으로 들어온 세션이 아니면 null.</summary>
+    public string? ChatNameOf(long sessionId) => _bySession.TryGetValue(sessionId, out var player) ? player.ChatName : null;
+
+    /// <summary>
+    /// 귓속말: 이 서버에 있으면 바로 전하고, 없으면 모든 존 서버에 묻는다 (백플레인 메시지 — 받은 서버가 전하고 WhisperAck).
+    /// 받은 사람의 정확한 이름을, 아무도 없으면(접속 안 함 · 재접속 유예 중 · 시간 초과) null 을 돌려준다.
+    /// </summary>
+    public async Task<string?> WhisperAsync(string from, string to, string text, TimeSpan timeout)
+    {
+        if (DeliverWhisper(from, to, text) is { } local)
+        {
+            return local;
+        }
+
+        var requestId = Guid.NewGuid().ToString("N");
+        var reply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _whispers[requestId] = reply;
+        try
+        {
+            await _bus.PublishAsync(null, new WorldBusMessage { Kind = WorldBusMessageKind.Whisper, RequestId = requestId, ReplyTo = ServerId, From = from, To = to, Text = text }).ConfigureAwait(false);
+            return await reply.Task.WaitAsync(timeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        finally
+        {
+            _whispers.TryRemove(requestId, out _);
+        }
+    }
+
+    /// <summary>이 서버에 접속해 있는(유예 중이 아닌) 그 이름의 캐릭터에게 전한다. 이름은 대소문자를 가리지 않는다 (드문 일이라 목록을 훑는다).</summary>
+    private string? DeliverWhisper(string from, string to, string text)
+    {
+        foreach (var player in _players.Values)
+        {
+            if (player.DetachedUntil is null && string.Equals(player.ChatName, to, StringComparison.OrdinalIgnoreCase))
+            {
+                Neo.World.Chat.WorldChat.Deliver(player.Session, Neo.World.Chat.ChatChannels.Whisper, 0, from, player.ChatName, text);
+                return player.ChatName;
+            }
+        }
+
+        return null;
+    }
+
     private async Task OnBusMessageAsync(WorldBusMessage message)
     {
         try
         {
             switch (message.Kind)
             {
+                case WorldBusMessageKind.Whisper:
+                    // 보낸 서버는 이미 자기 목록을 봤다
+                    if (message.ReplyTo != ServerId && DeliverWhisper(message.From, message.To, message.Text) is { } to && !string.IsNullOrEmpty(message.ReplyTo))
+                    {
+                        await _bus.PublishAsync(message.ReplyTo, new WorldBusMessage { Kind = WorldBusMessageKind.WhisperAck, RequestId = message.RequestId, To = to }).ConfigureAwait(false);
+                    }
+
+                    break;
+
+                case WorldBusMessageKind.WhisperAck:
+                    if (_whispers.TryGetValue(message.RequestId, out var whisper))
+                    {
+                        whisper.TrySetResult(message.To);
+                    }
+
+                    break;
+
                 case WorldBusMessageKind.KickAck:
                     if (_acks.TryGetValue(message.RequestId, out var ack))
                     {
@@ -616,7 +683,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
                 return;
             }
 
-            var grant = await _entry.IssueAsync(player.UserId, player.CharacterId, target.Zone, target.Server, exit.TargetX, exit.TargetZ).ConfigureAwait(false);
+            var grant = await _entry.IssueAsync(player.UserId, player.CharacterId, target.Zone, target.Server, exit.TargetX, exit.TargetZ, characterName: player.ChatName).ConfigureAwait(false);
 
             // 저장을 마친 뒤 잠금을 넘기고 Transfer 를 보낸다 — 대상 서버는 이 저장본을 읽는다
             _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
@@ -854,6 +921,12 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
 
         /// <summary>읽어 온 캐릭터 (저장을 켰을 때).</summary>
         public WorldCharacterState? Character { get; set; }
+
+        /// <summary>티켓에 실려 온 캐릭터 이름.</summary>
+        public string? Name { get; init; }
+
+        /// <summary>채팅에 쓰는 이름 — 읽어 온 캐릭터 · 티켓의 이름, 둘 다 없으면 캐릭터 ID.</summary>
+        public string ChatName => Character?.Name ?? Name ?? CharacterId;
 
         /// <summary>끊긴 채 유예 중이면 끝나는 시각.</summary>
         public DateTimeOffset? DetachedUntil { get; set; }

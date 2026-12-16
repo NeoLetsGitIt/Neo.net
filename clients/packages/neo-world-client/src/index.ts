@@ -5,6 +5,8 @@ export {
   NeoWorld,
   Signal,
   type WorldCharacterDto,
+  WorldChatChannels,
+  WorldChatResultCodes,
   WorldConnection,
   type WorldConnectionOptions,
   type WorldConnectionState,

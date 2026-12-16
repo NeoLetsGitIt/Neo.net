@@ -55,9 +55,8 @@ public sealed class WorldServerTests
 
         var chat = WorldProtocolTests.Samples.Chat();
         await client.SendAsync(WorldProtocolTests.Encode(chat));
-        var echoed = await client.ReadAsync<Chat>();
-        Assert.Equal(chat.Text, echoed.Text);
-        Assert.Equal(chat.Mentions, echoed.Mentions);
+        var echoed = await client.ReadAsync<ChatMessage>();
+        Assert.Equal((chat.Text, chat.From, chat.SpeakerId), (echoed.Text, echoed.From, echoed.SpeakerId));
         Assert.Equal(1, host.Server.SessionCount);
         Assert.Equal("tcp", Assert.Single(host.Server.Sessions).Transport);
     }

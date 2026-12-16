@@ -78,6 +78,14 @@ public sealed class Scenario
 
         // 3) 서로 보기 · NPC · 골드
         Check("A 가 B 를 본다", await WaitAsync(() => ca.Entities.TryGet(cb.EntityId, out _), 5));
+
+        // 3.5) 채팅 — 주변 채팅은 시야 안의 B 에게, 샘플 필터가 가린다
+        var chatB = new System.Collections.Generic.List<Neo.World.Protocol.ChatMessage>();
+        var chatA = new System.Collections.Generic.List<Neo.World.Protocol.ChatMessage>();
+        cb.ChatReceived += chatB.Add;
+        ca.ChatReceived += chatA.Add;
+        ca.Say("안녕 바보야");
+        Check("주변 채팅이 B 에게 (필터가 가림)", await WaitAsync(() => chatB.Any(m => m.Text == "안녕 **야" && m.From == "Ash" + run), 5), string.Join(" | ", chatB.Select(Main.ChatLine)));
         Check("NPC 가 보인다", await WaitAsync(() => ca.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Npc), 5));
         // 골드는 맵에 흩어져 있다 — 시야에 없으면 맵 가운데 쪽 여기저기로 걸어 본다
         bool GoldInView() => ca.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Gold);
@@ -125,6 +133,8 @@ public sealed class Scenario
         Check("동쪽 출구로 가면 숲(맵 2)으로", await WaitAsync(() => ca.Zone?.MapId == 2, 5), $"맵 {ca.Zone?.MapId}");
         Check("숲에서 출구 쪽 (서쪽) 에 선다", ca.Movement.X < 16, $"x {ca.Movement.X:0.0}");
         Check("A 가 떠나자 B 화면에서 사라짐", await WaitAsync(() => !cb.Entities.TryGet(ca.EntityId, out _), 5));
+        cb.Whisper("ash" + run, "숲은 어때?");
+        Check("숲의 A 에게 귓속말 (서버를 나눴으면 다른 존 서버)", await WaitAsync(() => chatA.Any(m => m.Channel == WorldChatChannels.Whisper && m.Text == "숲은 어때?" && m.From == "Birch" + run), 5));
 
         // 7) 같은 계정이 다른 기기로 들어오면 앞 연결이 끊긴다
         var kicked = false;

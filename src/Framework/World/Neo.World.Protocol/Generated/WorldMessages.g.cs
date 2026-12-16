@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0xBA24B052;
+    public const uint SchemaHash = 0xDE02357C;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -29,7 +29,9 @@ public static partial class WorldMessageIds
     public const ushort MoveAck = 0x0102;
     public const ushort EntitySnapshot = 0x0201;
     public const ushort AoiUpdate = 0x0202;
-    public const ushort Chat = 0x0301;
+    public const ushort ChatSend = 0x0301;
+    public const ushort ChatMessage = 0x0302;
+    public const ushort ChatResult = 0x0303;
     public const ushort GoldPickup = 0x0401;
 }
 
@@ -751,58 +753,134 @@ public sealed partial class AoiUpdate : IWorldMessage
     }
 }
 
-/// <summary>주변 채팅 (AOI 범위) (0x0301 · both)</summary>
-public sealed partial class Chat : IWorldMessage
+/// <summary>채팅 보내기 — 서버가 길이 · 속도 제한 · 필터(IChatFilter)를 거쳐 받을 사람을 정한다. 거절하면 ChatResult (0x0301 · c2s)</summary>
+public sealed partial class ChatSend : IWorldMessage
 {
     public const ushort TypeId = 0x0301;
 
     /// <inheritdoc />
     public ushort MessageId => TypeId;
 
-    public uint Speaker { get; set; }
+    /// <summary>ChatChannels: 1 주변(say, 시야 범위) · 2 존 전체 · 3 귓속말 · 4 파티(아직 없음)</summary>
+    public byte Channel { get; set; }
+
+    /// <summary>귓속말 받을 캐릭터 이름 (다른 채널은 비운다)</summary>
+    public string Target { get; set; } = string.Empty;
 
     public string Text { get; set; } = string.Empty;
-
-    public List<uint> Mentions { get; } = new List<uint>();
 
     /// <inheritdoc />
     public int GetSize()
     {
-        var size = 0;
-        size += WorldEncoding.VarUIntSize(Speaker);
+        var size = 1;
+        size += WorldEncoding.StringSize(Target);
         size += WorldEncoding.StringSize(Text);
-        size += WorldEncoding.VarUIntSize((uint)Mentions.Count);
-        for (var i = 0; i < Mentions.Count; i++)
-        {
-            size += WorldEncoding.VarUIntSize(Mentions[i]);
-        }
         return size;
     }
 
     /// <inheritdoc />
     public void Write(ref WorldWriter writer)
     {
-        writer.WriteVarUInt(Speaker);
+        writer.WriteU8(Channel);
+        writer.WriteString(Target);
         writer.WriteString(Text);
-        writer.WriteVarUInt((uint)Mentions.Count);
-        for (var i = 0; i < Mentions.Count; i++)
-        {
-            writer.WriteVarUInt(Mentions[i]);
-        }
     }
 
     /// <inheritdoc />
     public void Read(ref WorldReader reader)
     {
-        Speaker = reader.ReadVarUInt();
+        Channel = reader.ReadU8();
+        Target = reader.ReadString();
         Text = reader.ReadString();
-        Mentions.Clear();
-        var mentionsCount = reader.ReadCount();
-        if (Mentions.Capacity < mentionsCount) Mentions.Capacity = mentionsCount;
-        for (var i = 0; i < mentionsCount; i++)
-        {
-            Mentions.Add(reader.ReadVarUInt());
-        }
+    }
+}
+
+/// <summary>받은 채팅 (보낸 사람에게도 같은 것이 간다 — 귓속말은 서버가 받은 사람을 찾은 뒤) (0x0302 · s2c)</summary>
+public sealed partial class ChatMessage : IWorldMessage
+{
+    public const ushort TypeId = 0x0302;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public byte Channel { get; set; }
+
+    /// <summary>말한 엔터티 (주변 · 존). 귓속말은 다른 존 서버일 수 있어 0</summary>
+    public uint SpeakerId { get; set; }
+
+    /// <summary>말한 캐릭터 이름</summary>
+    public string From { get; set; } = string.Empty;
+
+    /// <summary>귓속말 받는 캐릭터 이름 (다른 채널은 빈 문자열)</summary>
+    public string To { get; set; } = string.Empty;
+
+    /// <summary>필터를 거친 본문</summary>
+    public string Text { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 1;
+        size += WorldEncoding.VarUIntSize(SpeakerId);
+        size += WorldEncoding.StringSize(From);
+        size += WorldEncoding.StringSize(To);
+        size += WorldEncoding.StringSize(Text);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Channel);
+        writer.WriteVarUInt(SpeakerId);
+        writer.WriteString(From);
+        writer.WriteString(To);
+        writer.WriteString(Text);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Channel = reader.ReadU8();
+        SpeakerId = reader.ReadVarUInt();
+        From = reader.ReadString();
+        To = reader.ReadString();
+        Text = reader.ReadString();
+    }
+}
+
+/// <summary>보낸 채팅을 거절했다 (성공은 보내지 않는다 — ChatMessage 가 돌아온다) (0x0303 · s2c)</summary>
+public sealed partial class ChatResult : IWorldMessage
+{
+    public const ushort TypeId = 0x0303;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public byte Channel { get; set; }
+
+    /// <summary>ChatResultCodes: 1 빈 본문 · 2 너무 김 · 3 너무 자주 · 4 필터가 막음 · 5 받는 사람 없음(접속 안 함) · 6 지원 안 하는 채널 · 7 존에 없음</summary>
+    public byte Code { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Channel);
+        writer.WriteU8(Code);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Channel = reader.ReadU8();
+        Code = reader.ReadU8();
     }
 }
 

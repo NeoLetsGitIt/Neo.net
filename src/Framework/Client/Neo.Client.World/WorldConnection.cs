@@ -156,7 +156,8 @@ public sealed class WorldConnection : IAsyncDisposable
         Register<MoveAck>();
         Register<EntitySnapshot>();
         Register<AoiUpdate>();
-        Register<Chat>();
+        Register<ChatMessage>();
+        Register<ChatResult>();
         Register<GoldPickup>();
     }
 
@@ -211,6 +212,12 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>골드를 주웠다 (메인 스레드). 지갑(원장)에는 서버가 묶어서 반영한 뒤에 보인다.</summary>
     public event Action<GoldPickup>? GoldPicked;
+
+    /// <summary>채팅을 받았다 (내가 보낸 것도 서버를 거쳐 돌아온다, 메인 스레드). 채널은 <see cref="WorldChatChannels"/>.</summary>
+    public event Action<ChatMessage>? ChatReceived;
+
+    /// <summary>보낸 채팅을 서버가 거절했다 (메인 스레드). 사유는 <see cref="WorldChatResultCodes"/>.</summary>
+    public event Action<ChatResult>? ChatRejected;
 
     /// <summary>닫히면 끝나는 작업.</summary>
     public Task Completion => _closed.Task;
@@ -280,6 +287,18 @@ public sealed class WorldConnection : IAsyncDisposable
         Send(new MoveInput { Seq = seq, X = Q16.Encode(x, 0, Entities.Width), Z = Q16.Encode(z, 0, Entities.Height), Yaw = yaw, Flags = flags });
         return seq;
     }
+
+    /// <summary>채팅을 보낸다. 서버가 받아들이면 <see cref="ChatReceived"/> 로, 거절하면 <see cref="ChatRejected"/> 로 돌아온다.</summary>
+    public bool Chat(byte channel, string text, string target = "") => Send(new ChatSend { Channel = channel, Target = target, Text = text });
+
+    /// <summary>주변(시야 반경 안)에 말한다.</summary>
+    public bool Say(string text) => Chat(WorldChatChannels.Say, text);
+
+    /// <summary>지금 존 전체에 말한다.</summary>
+    public bool SayToZone(string text) => Chat(WorldChatChannels.Zone, text);
+
+    /// <summary>캐릭터 이름으로 귓속말 (다른 존 서버에 있어도).</summary>
+    public bool Whisper(string characterName, string text) => Chat(WorldChatChannels.Whisper, text, characterName);
 
     private void Enqueue(byte[] frame)
     {
@@ -667,6 +686,12 @@ public sealed class WorldConnection : IAsyncDisposable
                 break;
             case GoldPickup pickup:
                 GoldPicked?.Invoke(pickup);
+                break;
+            case ChatMessage chat:
+                ChatReceived?.Invoke(chat);
+                break;
+            case ChatResult rejected:
+                ChatRejected?.Invoke(rejected);
                 break;
         }
 

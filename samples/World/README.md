@@ -15,6 +15,7 @@ Neo.net 의 월드 기능(docs/MMORPG_SERVER_DESIGN.md · ARCHITECTURE §5.7)을
 | 존 이동 | 출구 → 같은 서버면 맵만, 다른 서버면 `Transfer` → SDK 가 알아서 다시 연결 | `Wander:SplitMaps = true` 로 두 서버 |
 | 재접속 · kick | 재접속 유예 20초 · 같은 계정의 다른 접속은 앞 연결 kick | SDK `Reconnecting` · `Kicked` 이벤트 |
 | 저장 | 캐릭터 지연 저장(30초) · 퇴장 때 저장 | 다시 들어오면 나간 자리에서 |
+| 채팅 | `ChatSend` → 주변(시야 반경) · 존 전체 · 귓속말(다른 존 서버도) · SDK `Say` · `SayToZone` · `Whisper` | 샘플 필터 `WanderChatFilter` — `Wander:Chat` 의 가릴 낱말은 별표, 막을 낱말은 거절 |
 
 ```
 samples/World/
@@ -40,6 +41,7 @@ godot --path samples/World/godot -- --server=http://localhost:5090 --profile=pla
 
 캐릭터를 만들고 "들어가기" → 방향키 · WASD 로 걷는다. 노란 점이 골드, 주황이 NPC, 파랑이 다른 플레이어.
 창을 두 개(`--profile=player1`, `--profile=player2`) 띄우면 서로 움직이는 것이 보인다. `--websocket` 을 주면 TCP 대신 WebSocket.
+왼쪽 아래 채팅 칸: 그냥 쓰면 주변, `/z 내용` 은 존 전체, `/w 이름 내용` 은 귓속말 (서버를 나눴으면 숲에 있는 사람에게도).
 
 ### 헤드리스 검증 시나리오
 
@@ -48,12 +50,17 @@ godot --headless --path samples/World/godot -- --scenario --server=http://localh
 godot --headless --path samples/World/godot -- --scenario --websocket --server=http://localhost:5090 # WebSocket
 ```
 
-새 게스트 둘로 아래 30개 항목을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
+새 게스트 둘로 아래 32개 항목을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
 게스트 로그인 · 캐릭터 만들기 · 이름 중복 · 짧은 이름 거절 · 목록 · 입장(티켓 → 존 서버) · 맵 · 엔터티 번호 · 서로 보기 · NPC · 골드 ·
 걷기(예측 · 확인) · 다른 플레이어의 이동 수신 · 보간 위치 · 보정 없음 · 왕복 시간 · 골드 줍기 · 원장 반영 · 출구 → 숲 · 도착 위치 ·
-떠난 플레이어가 사라짐 · 같은 기기 자격 = 같은 계정 · 다른 기기 재입장 · 앞 연결 kick · kick 은 재접속 안 함 · 콜백이 메인 스레드에서.
+떠난 플레이어가 사라짐 · 주변 채팅(필터가 가림) · 숲의 플레이어에게 귓속말 · 같은 기기 자격 = 같은 계정 · 다른 기기 재입장 · 앞 연결 kick · kick 은 재접속 안 함 · 콜백이 메인 스레드에서.
 
 **확인한 환경**: Godot 4.7.2 .NET (Windows, 헤드리스) — 서버 한 대 TCP 30/30, 서버 두 대(`SplitMaps`) TCP 30/30 · WebSocket 30/30.
+채팅을 더한 뒤 (32항목): 서버 두 대에서 TCP 4번 · WebSocket 12번 돌렸다. 9번은 32/32 였고, 7번은 실패했다.
+- 실패 내역: WebSocket 존 이동 5번, 다른 기기 재입장 1번, 떠난 플레이어가 사라짐 1번.
+- 존 이동 실패는 서버 로그로 보면, 클라이언트가 두 번째 서버에 붙은 뒤 입장 응답 없이 끊고 게이트웨이로 다시 들어오려다 실패한 경우다.
+- 채팅 항목은 존 이동이 된 경우 모두 통과했다.
+- 채팅 전 코드에서도 6번 중 1번 같은 종류로 실패했다 (설계 문서 §10 "M5 마무리").
 
 ## 봇 · 부하 측정
 
