@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo Chess 샘플의 API 계약과 체스 규칙 — 서버와 게임 클라이언트(Godot · .NET)가 함께 참조한다</Description>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+  </PropertyGroup>
+
+</Project>
