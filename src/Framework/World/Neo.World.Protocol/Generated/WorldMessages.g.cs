@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0x9CC73788;
+    public const uint SchemaHash = 0xBBB28A5A;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -22,8 +22,11 @@ public static partial class WorldMessageIds
     public const ushort Disconnect = 0x0003;
     public const ushort Enter = 0x0010;
     public const ushort EnterResult = 0x0011;
+    public const ushort ZoneInfo = 0x0012;
     public const ushort MoveInput = 0x0101;
+    public const ushort MoveAck = 0x0102;
     public const ushort EntitySnapshot = 0x0201;
+    public const ushort AoiUpdate = 0x0202;
     public const ushort Chat = 0x0301;
 }
 
@@ -77,6 +80,84 @@ public partial struct EntityState : IWorldMessage
         Yaw = reader.ReadU8();
         HpPct = reader.ReadU8();
         Anim = reader.ReadU8();
+    }
+}
+
+/// <summary>관찰자에게 지난번 보낸 값에서 바뀐 필드만 (존재 마스크 — 없는 필드는 그대로)</summary>
+public partial struct EntityDelta : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    public uint Id { get; set; }
+
+    public ushort? X { get; set; }
+
+    public ushort? Z { get; set; }
+
+    public byte? Yaw { get; set; }
+
+    public byte? HpPct { get; set; }
+
+    public byte? Anim { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 1;
+        size += WorldEncoding.VarUIntSize(Id);
+        if (X.HasValue) size += 2;
+        if (Z.HasValue) size += 2;
+        if (Yaw.HasValue) size += 1;
+        if (HpPct.HasValue) size += 1;
+        if (Anim.HasValue) size += 1;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt(Id);
+        byte mask = 0;
+        if (X.HasValue) mask |= 0x01;
+        if (Z.HasValue) mask |= 0x02;
+        if (Yaw.HasValue) mask |= 0x04;
+        if (HpPct.HasValue) mask |= 0x08;
+        if (Anim.HasValue) mask |= 0x10;
+        writer.WriteU8(mask);
+        if (X.HasValue)
+        {
+            writer.WriteQ16(X.Value);
+        }
+        if (Z.HasValue)
+        {
+            writer.WriteQ16(Z.Value);
+        }
+        if (Yaw.HasValue)
+        {
+            writer.WriteU8(Yaw.Value);
+        }
+        if (HpPct.HasValue)
+        {
+            writer.WriteU8(HpPct.Value);
+        }
+        if (Anim.HasValue)
+        {
+            writer.WriteU8(Anim.Value);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadVarUInt();
+        var mask = reader.ReadU8();
+        if ((mask & ~0x1F) != 0) throw new WorldProtocolException("EntityDelta: 알 수 없는 선택 필드 비트");
+        X = (mask & 0x01) != 0 ? reader.ReadQ16() : (ushort?)null;
+        Z = (mask & 0x02) != 0 ? reader.ReadQ16() : (ushort?)null;
+        Yaw = (mask & 0x04) != 0 ? reader.ReadU8() : (byte?)null;
+        HpPct = (mask & 0x08) != 0 ? reader.ReadU8() : (byte?)null;
+        Anim = (mask & 0x10) != 0 ? reader.ReadU8() : (byte?)null;
     }
 }
 
@@ -281,6 +362,69 @@ public sealed partial class EnterResult : IWorldMessage
     }
 }
 
+/// <summary>입장 직후 존 정보 — q16 좌표는 [0, width] · [0, height] 범위 (0x0012 · s2c)</summary>
+public sealed partial class ZoneInfo : IWorldMessage
+{
+    public const ushort TypeId = 0x0012;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort MapId { get; set; }
+
+    public ushort Channel { get; set; }
+
+    public uint Instance { get; set; }
+
+    /// <summary>존 너비 (m)</summary>
+    public ushort Width { get; set; }
+
+    /// <summary>존 높이 (m)</summary>
+    public ushort Height { get; set; }
+
+    /// <summary>시야 반경 (m) = AOI 셀 크기</summary>
+    public ushort ViewRadius { get; set; }
+
+    /// <summary>초당 틱</summary>
+    public byte TickRate { get; set; }
+
+    /// <summary>최대 이동 속도 (cm/s)</summary>
+    public ushort MaxSpeed { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 17;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(MapId);
+        writer.WriteU16(Channel);
+        writer.WriteU32(Instance);
+        writer.WriteU16(Width);
+        writer.WriteU16(Height);
+        writer.WriteU16(ViewRadius);
+        writer.WriteU8(TickRate);
+        writer.WriteU16(MaxSpeed);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MapId = reader.ReadU16();
+        Channel = reader.ReadU16();
+        Instance = reader.ReadU32();
+        Width = reader.ReadU16();
+        Height = reader.ReadU16();
+        ViewRadius = reader.ReadU16();
+        TickRate = reader.ReadU8();
+        MaxSpeed = reader.ReadU16();
+    }
+}
+
 /// <summary>이동 입력 (서버 권위 — 서버가 속도 · 충돌을 검증한다) (0x0101 · c2s)</summary>
 public sealed partial class MoveInput : IWorldMessage
 {
@@ -324,6 +468,48 @@ public sealed partial class MoveInput : IWorldMessage
         Z = reader.ReadQ16();
         Yaw = reader.ReadU8();
         Flags = reader.ReadU8();
+    }
+}
+
+/// <summary>이동 입력 확인 — 클라이언트 예측 보정용. corrected 면 서버 위치로 되돌린다 (속도 · 경계 · 충돌 위반) (0x0102 · s2c)</summary>
+public sealed partial class MoveAck : IWorldMessage
+{
+    public const ushort TypeId = 0x0102;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort Seq { get; set; }
+
+    public ushort X { get; set; }
+
+    public ushort Z { get; set; }
+
+    public bool Corrected { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 7;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Seq);
+        writer.WriteQ16(X);
+        writer.WriteQ16(Z);
+        writer.WriteBool(Corrected);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Seq = reader.ReadU16();
+        X = reader.ReadQ16();
+        Z = reader.ReadQ16();
+        Corrected = reader.ReadBool();
     }
 }
 
@@ -374,6 +560,97 @@ public sealed partial class EntitySnapshot : IWorldMessage
             var item = default(EntityState);
             item.Read(ref reader);
             Entities.Add(item);
+        }
+    }
+}
+
+/// <summary>관찰자별 시야 변화 (틱마다 한 번, 송신 예산 안에서): 들어온 엔터티 전체 상태, 나간 엔터티, 바뀐 필드만 (0x0202 · s2c)</summary>
+public sealed partial class AoiUpdate : IWorldMessage
+{
+    public const ushort TypeId = 0x0202;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint Tick { get; set; }
+
+    public List<EntityState> Appear { get; } = new List<EntityState>();
+
+    public List<uint> Disappear { get; } = new List<uint>();
+
+    public List<EntityDelta> Updates { get; } = new List<EntityDelta>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize((uint)Appear.Count);
+        for (var i = 0; i < Appear.Count; i++)
+        {
+            size += Appear[i].GetSize();
+        }
+        size += WorldEncoding.VarUIntSize((uint)Disappear.Count);
+        for (var i = 0; i < Disappear.Count; i++)
+        {
+            size += WorldEncoding.VarUIntSize(Disappear[i]);
+        }
+        size += WorldEncoding.VarUIntSize((uint)Updates.Count);
+        for (var i = 0; i < Updates.Count; i++)
+        {
+            size += Updates[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU32(Tick);
+        writer.WriteVarUInt((uint)Appear.Count);
+        for (var i = 0; i < Appear.Count; i++)
+        {
+            Appear[i].Write(ref writer);
+        }
+        writer.WriteVarUInt((uint)Disappear.Count);
+        for (var i = 0; i < Disappear.Count; i++)
+        {
+            writer.WriteVarUInt(Disappear[i]);
+        }
+        writer.WriteVarUInt((uint)Updates.Count);
+        for (var i = 0; i < Updates.Count; i++)
+        {
+            Updates[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Tick = reader.ReadU32();
+        Appear.Clear();
+        var appearCount = reader.ReadCount();
+        if (Appear.Capacity < appearCount) Appear.Capacity = appearCount;
+        for (var i = 0; i < appearCount; i++)
+        {
+            var item = default(EntityState);
+            item.Read(ref reader);
+            Appear.Add(item);
+        }
+        Disappear.Clear();
+        var disappearCount = reader.ReadCount();
+        if (Disappear.Capacity < disappearCount) Disappear.Capacity = disappearCount;
+        for (var i = 0; i < disappearCount; i++)
+        {
+            Disappear.Add(reader.ReadVarUInt());
+        }
+        Updates.Clear();
+        var updatesCount = reader.ReadCount();
+        if (Updates.Capacity < updatesCount) Updates.Capacity = updatesCount;
+        for (var i = 0; i < updatesCount; i++)
+        {
+            var item = default(EntityDelta);
+            item.Read(ref reader);
+            Updates.Add(item);
         }
     }
 }

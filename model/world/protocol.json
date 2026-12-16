@@ -18,6 +18,17 @@
         "hpPct": { "type": "u8", "doc": "HP 백분율 0~100" },
         "anim": "u8"
       }
+    },
+    "EntityDelta": {
+      "doc": "관찰자에게 지난번 보낸 값에서 바뀐 필드만 (존재 마스크 — 없는 필드는 그대로)",
+      "fields": {
+        "id": "varint",
+        "x": { "type": "q16", "optional": true },
+        "z": { "type": "q16", "optional": true },
+        "yaw": { "type": "u8", "optional": true },
+        "hpPct": { "type": "u8", "optional": true },
+        "anim": { "type": "u8", "optional": true }
+      }
     }
   },
   "messages": {
@@ -69,17 +80,49 @@
         "spawn": "EntityState"
       }
     },
+    "ZoneInfo": {
+      "id": "0x0012",
+      "dir": "s2c",
+      "doc": "입장 직후 존 정보 — q16 좌표는 [0, width] · [0, height] 범위",
+      "fields": {
+        "mapId": "u16",
+        "channel": "u16",
+        "instance": "u32",
+        "width": { "type": "u16", "doc": "존 너비 (m)" },
+        "height": { "type": "u16", "doc": "존 높이 (m)" },
+        "viewRadius": { "type": "u16", "doc": "시야 반경 (m) = AOI 셀 크기" },
+        "tickRate": { "type": "u8", "doc": "초당 틱" },
+        "maxSpeed": { "type": "u16", "doc": "최대 이동 속도 (cm/s)" }
+      }
+    },
     "MoveInput": {
       "id": "0x0101",
       "dir": "c2s",
       "doc": "이동 입력 (서버 권위 — 서버가 속도 · 충돌을 검증한다)",
       "fields": { "seq": "u16", "x": "q16", "z": "q16", "yaw": "u8", "flags": "u8" }
     },
+    "MoveAck": {
+      "id": "0x0102",
+      "dir": "s2c",
+      "doc": "이동 입력 확인 — 클라이언트 예측 보정용. corrected 면 서버 위치로 되돌린다 (속도 · 경계 · 충돌 위반)",
+      "fields": { "seq": "u16", "x": "q16", "z": "q16", "corrected": "bool" }
+    },
     "EntitySnapshot": {
       "id": "0x0201",
       "dir": "s2c",
       "doc": "틱마다 관찰자별로 보내는 주변 엔터티 상태",
       "fields": { "tick": "u32", "entities": "list<EntityState>" }
+    },
+    "AoiUpdate": {
+      "id": "0x0202",
+      "dir": "s2c",
+      "doc": "관찰자별 시야 변화 (틱마다 한 번, 송신 예산 안에서): 들어온 엔터티 전체 상태, 나간 엔터티, 바뀐 필드만",
+      "fields": {
+        "tick": "u32",
+        "appear": "list<EntityState>",
+        "disappear": "list<varint>",
+        "updates": "list<EntityDelta>"
+      }
     },
     "Chat": {
       "id": "0x0301",

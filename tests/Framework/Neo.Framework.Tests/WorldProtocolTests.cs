@@ -59,6 +59,28 @@ public sealed class WorldProtocolTests
     }
 
     [Fact]
+    public void Optional_fields_round_trip_and_unknown_mask_bits_are_rejected()
+    {
+        var delta = new EntityDelta { Id = 9, Z = 77, Anim = 2 };
+        var buffer = new byte[delta.GetSize()];
+        var writer = new WorldWriter(buffer);
+        delta.Write(ref writer);
+        Assert.Equal([0x09, 0x12, 77, 0, 2], buffer); // 마스크 0b10010 = z, anim
+
+        var reader = new WorldReader(buffer);
+        var decoded = default(EntityDelta);
+        decoded.Read(ref reader);
+        Assert.Equal(delta, decoded);
+        Assert.Null(decoded.X);
+
+        Assert.Throws<WorldProtocolException>(() =>
+        {
+            var bad = new WorldReader([0x09, 0x20]); // 6번째 비트 — 선택 필드는 5개
+            default(EntityDelta).Read(ref bad);
+        });
+    }
+
+    [Fact]
     public void Reader_rejects_truncated_and_invalid_bodies()
     {
         Assert.Throws<WorldProtocolException>(() => new WorldReader([1, 2]).ReadU32());
@@ -303,6 +325,21 @@ public sealed class WorldProtocolTests
             yield return ("MoveInput", new MoveInput { Seq = 65535, X = 1, Z = 2, Yaw = 255, Flags = 5 }, () => new MoveInput());
             yield return ("EntitySnapshot", EntitySnapshot(), () => new EntitySnapshot());
             yield return ("Chat", Chat(), () => new Chat());
+            yield return ("ZoneInfo", new ZoneInfo { MapId = 7, Channel = 3, Instance = 70000, Width = 512, Height = 256, ViewRadius = 32, TickRate = 20, MaxSpeed = 700 }, () => new ZoneInfo());
+            yield return ("MoveAck", new MoveAck { Seq = 513, X = 40000, Z = 7, Corrected = true }, () => new MoveAck());
+            yield return ("AoiUpdate", AoiUpdate(), () => new AoiUpdate());
+        }
+
+        /// <summary>선택 필드: 하나만 · 여럿 · 하나도 없음.</summary>
+        public static AoiUpdate AoiUpdate()
+        {
+            var update = new AoiUpdate { Tick = 4000 };
+            update.Appear.Add(State(5, 100, 200, 10, 90, 1));
+            update.Disappear.AddRange([7u, 300u]);
+            update.Updates.Add(new EntityDelta { Id = 5, X = 1234 });
+            update.Updates.Add(new EntityDelta { Id = 600, Yaw = 9, HpPct = 0, Anim = 3 });
+            update.Updates.Add(new EntityDelta { Id = 1 });
+            return update;
         }
     }
 }

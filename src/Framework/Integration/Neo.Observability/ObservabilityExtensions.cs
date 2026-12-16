@@ -38,6 +38,9 @@ public sealed class ObservabilityOptions
 
     /// <summary>추가로 수집할 ActivitySource 이름 (서비스 자체 계측).</summary>
     public string[] AdditionalSources { get; set; } = Array.Empty<string>();
+
+    /// <summary>추가로 수집할 Meter 이름 (서비스 자체 지표). Neo.* 는 기본으로 수집한다.</summary>
+    public string[] AdditionalMeters { get; set; } = Array.Empty<string>();
 }
 
 public static class ObservabilityExtensions
@@ -117,7 +120,10 @@ public static class ObservabilityExtensions
             metrics
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
-                .AddRuntimeInstrumentation();
+                .AddRuntimeInstrumentation()
+                // Neo 프레임워크 미터 (예: Neo.World — 존 틱 시간 · 초과 · 존별 인원 · 송신 바이트) + 서비스가 더한 미터
+                .AddMeter("Neo.*")
+                .AddMeter(options.AdditionalMeters);
 
             if (!string.IsNullOrWhiteSpace(options.OtlpEndpoint)) metrics.AddOtlpExporter(o => ConfigureOtlp(o, options));
             if (options.ConsoleExporter) metrics.AddConsoleExporter();

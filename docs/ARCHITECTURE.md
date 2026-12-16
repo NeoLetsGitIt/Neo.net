@@ -672,7 +672,7 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 
 ## 5.7 존 서버 (Neo.World) — MMORPG 월드
 
-설계 전체(게이트웨이 + 존 서버, 입장 티켓, 원장 연결, 틱 · AOI, 단계 계획)는 [MMORPG_SERVER_DESIGN.md](MMORPG_SERVER_DESIGN.md). 지금 구현된 것은 **M1 전송 · 프로토콜**이다.
+설계 전체(게이트웨이 + 존 서버, 입장 티켓, 원장 연결, 틱 · AOI, 단계 계획)는 [MMORPG_SERVER_DESIGN.md](MMORPG_SERVER_DESIGN.md). 지금 구현된 것은 **M1 전송 · 프로토콜**과 **M2 존 시뮬레이션 · AOI**다.
 
 - **IOCP**: 직접 다루지 않는다. Kestrel 소켓 전송이 Windows 에서 IOCP, Linux 에서 epoll 을 쓰고, `Neo.World` 는 그 위의 연결 처리기(`ConnectionHandler` · `PipeReader`/`PipeWriter`)로 원시 TCP 를 받는다. WebSocket(`/world`, 브라우저 · Unity WebGL · Cocos 웹)도 같은 `IWorldSession` 으로 감싸 이후 처리는 똑같다
 - **프레임**: `[u16 길이][u16 메시지 ID][본문]`, **리틀 엔디언**, 길이 = ID + 본문(최대 65535). WebSocket 은 바이너리 메시지 하나에 프레임 하나 이상
@@ -682,12 +682,28 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 - **보호**: 받는 프레임 길이 상한(`MaxInboundFrameLength`, 기본 4KB — 넘으면 본문이 오기 전에 끊는다), 세션당 메시지 · 바이트 토큰 버킷(넘으면 버리고, 위반이 쌓이면 끊는다). 끊을 때는 사유(`Disconnect.reason`)를 먼저 보낸다
 - **TLS**(§11-D): `Neo:World:TlsCertificatePath` 를 주면 원시 TCP 에 TLS (Kestrel `UseHttps`)
 - `Ping` 은 서버가 바로 `Pong` 으로 답한다. 나머지 메시지는 `IWorldMessageHandler.OnMessage` 로 — **I/O 스레드에서** 불리므로 파싱해서 존 입력 큐에 넣는 정도만 한다 (존 틱 · 큐는 M2)
-- 지표: 미터 `Neo.World` (세션 수 · 송수신 바이트 · 메시지 수 · 속도 제한 · 끊김 사유)
+- 지표: 미터 `Neo.World` (세션 수 · 송수신 바이트 · 메시지 수 · 속도 제한 · 끊김 사유 · 틱 시간 · 틱 초과 · 존별 송신 바이트 · 존별 엔터티 · 플레이어 수). `AddNeoObservability` 가 `Neo.*` 미터를 모두 OpenTelemetry 로 내보낸다 (다른 미터는 `Observability:AdditionalMeters`)
 
 ```csharp
 builder.Services.AddNeoWorld(builder.Configuration).UseHandler<MyZoneInput>();   // Neo:World (TcpPort, WebSocketPath, 상한 · 속도 제한)
 var app = builder.Build();
 app.UseNeoWorld();                                                               // WebSocket /world
+```
+
+**존 · 틱 · AOI (M2)** — `AddNeoWorld(...).AddZones()` 가 `WorldZones`(호스티드 서비스)와 존 처리기(`Enter` · `MoveInput`)를 붙인다.
+
+- **존 = 액터**: 존 하나는 한 스레드에서만 돈다 (안에 잠금 없음). I/O 스레드는 파싱해서 존의 입력 큐(단일 소비자 `Channel`, `ZoneInputCapacity` 8192 — 가득 차면 버리고 센다)에 넣기만 한다
+- **틱 워커**: `Neo:World:Workers`(기본 = 코어 수)개의 전용 스레드가 존 여러 개를 고정 주기(존마다 `TickRate`, 기본 20Hz)로 돌린다. 다음 틱 시각을 주기만큼 더해 드리프트를 없애고, 한 주기 넘게 밀리면 초과(`neo.world.tick.overruns`)로 세고 다시 맞춘다. 새 존은 가장 덜 바쁜 워커에
+- **존 정의**: `Neo:World:Zones` — `MapId` · 크기 · `ViewRadius` · `MaxSpeed` · 장애물 사각형(`Obstacles`, 충돌 격자) · 시작 위치 · `MaxPlayers` · `Npcs`(배회 NPC, 시험 · 부하용). 존 ID 는 `(맵, 채널, 인스턴스)`
+- **엔터티**: 구조체 배열(SoA) 저장소 — ID · 위치 · 방향 · HP · 애니메이션 · 셀 · 세션. 엔터티 ID 는 존 안에서만 유일
+- **서버 권위 이동**: `MoveInput` 은 입력 번호 + 클라이언트가 예측한 위치. 서버는 오래된 번호를 버리고, 이동 예산(최대 속도 × 경과 시간, 쌓아도 0.5초분까지)을 넘거나 벽을 지나는 이동은 거절한다. 틱마다 한 번 `MoveAck{seq, 서버 위치, corrected}` — 클라이언트는 이걸로 예측을 되맞춘다
+- **AOI**: 균등 격자, 셀 크기 = 시야 반경, 내 셀 주변 3×3. 이웃 셀 구성원이 바뀐 틱에만 보이는 집합을 다시 계산한다. 관찰자마다 마지막으로 보낸 값을 기억해 `AoiUpdate{appear, disappear, updates}` 를 보내고, `updates` 는 **바뀐 필드만** (선택 필드 + 존재 마스크). 거리별 주기 — 시야 반경 절반 안은 매 틱, 반경 안은 `MidInterval`(2), 그 밖은 `FarInterval`(4)
+- **송신 예산**: 세션마다 틱당 `Neo:World:Aoi:TickBudgetBytes`(4KB). 우선순위(파티원 → 가까운 순)로 채우고, 못 보낸 입장 · 퇴장은 다음 틱으로 미룬다
+- **할당 0**: 정상 상태 틱(입력 처리 · NPC · AOI · 직렬화 · 송신)이 할당하지 않는 것을 테스트로 확인한다
+- **개발용 입장**: `Neo:World:AllowDevTickets=true` 이면 `Enter.ticket = "dev:{맵}:{채널}[:{인스턴스}]"` 로 바로 들어간다 (Production 환경에서 켜면 시작 시 예외). 진짜 티켓 · 세션 잠금은 M3
+
+```csharp
+builder.Services.AddNeoWorld(builder.Configuration).AddZones();   // Neo:World:Zones, Workers, Aoi, AllowDevTickets(개발만)
 ```
 
 > `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 `ASPNETCORE_URLS` 를 무시한다 (코드로 Listen 한 주소가 있으므로). HTTP · WebSocket 포트는 `Kestrel:Endpoints` 설정으로 함께 연다.

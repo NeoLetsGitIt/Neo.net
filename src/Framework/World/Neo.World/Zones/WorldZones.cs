@@ -1,0 +1,363 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Neo.World.Protocol;
+
+namespace Neo.World.Zones;
+
+/// <summary>
+/// 틱 워커 (§8.1): 전용 스레드 하나가 존 여러 개를 고정 간격으로 돌린다.
+/// 다음 틱 시각을 "지난 예정 시각 + 간격"으로 잡아 오차가 쌓이지 않게 하고(드리프트 보정),
+/// 남은 시간이 길면 잠들고 짧으면 양보 · 스핀으로 기다린다. 한 간격 이상 밀리면 따라잡지 않고 초과로 센다.
+/// </summary>
+internal sealed class TickWorker
+{
+    private readonly ConcurrentQueue<Zone> _incoming = new();
+    private readonly List<Scheduled> _zones = [];
+    private readonly Thread _thread;
+    private readonly WorldMetrics _metrics;
+    private readonly ILogger _logger;
+    private volatile bool _stopping;
+
+    public TickWorker(int index, WorldMetrics metrics, ILogger logger)
+    {
+        Index = index;
+        _metrics = metrics;
+        _logger = logger;
+        _thread = new Thread(Run) { IsBackground = true, Name = $"neo-world-tick-{index}", Priority = ThreadPriority.AboveNormal };
+    }
+
+    public int Index { get; }
+
+    /// <summary>맡은 존 수 (배치용).</summary>
+    public int Load => Volatile.Read(ref _load);
+
+    private int _load;
+
+    public void Start() => _thread.Start();
+
+    public void Add(Zone zone)
+    {
+        Interlocked.Increment(ref _load);
+        _incoming.Enqueue(zone);
+    }
+
+    public void Stop()
+    {
+        _stopping = true;
+        _thread.Join(TimeSpan.FromSeconds(5));
+    }
+
+    private void Run()
+    {
+        var frequency = Stopwatch.Frequency;
+        while (!_stopping)
+        {
+            while (_incoming.TryDequeue(out var added))
+            {
+                _zones.Add(new Scheduled(added, frequency / added.Definition.TickRate, Stopwatch.GetTimestamp()));
+            }
+
+            if (_zones.Count == 0)
+            {
+                Thread.Sleep(5);
+                continue;
+            }
+
+            // 가장 이른 예정 시각까지 기다린다
+            var due = long.MaxValue;
+            foreach (var z in _zones)
+            {
+                due = Math.Min(due, z.NextDue);
+            }
+
+            Wait(due);
+
+            var now = Stopwatch.GetTimestamp();
+            for (var i = 0; i < _zones.Count; i++)
+            {
+                var z = _zones[i];
+                if (now < z.NextDue)
+                {
+                    continue;
+                }
+
+                var started = Stopwatch.GetTimestamp();
+                try
+                {
+                    z.Zone.RunTick();
+                }
+                catch (Exception ex)
+                {
+                    // 존 하나의 예외로 워커(다른 존)가 멈추지 않게 한다
+                    _logger.LogError(ex, "존 {Zone} 틱 {Tick} 처리 중 예외", z.Zone.Id, z.Zone.Tick);
+                }
+
+                var finished = Stopwatch.GetTimestamp();
+                _metrics.TickDuration(z.Zone, (finished - started) * 1000.0 / frequency);
+
+                z.NextDue += z.Period;
+                if (finished - z.NextDue > z.Period)
+                {
+                    // 한 간격 넘게 밀렸다 — 따라잡기(연속 틱)로 부하를 키우지 않고 지금부터 다시 맞춘다
+                    _metrics.TickOverrun(z.Zone);
+                    z.NextDue = finished + z.Period;
+                }
+
+                _zones[i] = z;
+            }
+        }
+    }
+
+    /// <summary>고해상도 대기: 2ms 넘게 남으면 잠들고(1ms), 그 아래는 양보, 마지막 0.2ms 는 스핀.</summary>
+    private static void Wait(long due)
+    {
+        var frequency = Stopwatch.Frequency;
+        var spinner = new SpinWait();
+        while (true)
+        {
+            var remaining = due - Stopwatch.GetTimestamp();
+            if (remaining <= 0)
+            {
+                return;
+            }
+
+            if (remaining > frequency / 500)
+            {
+                Thread.Sleep(1);
+            }
+            else if (remaining > frequency / 5000)
+            {
+                Thread.Yield();
+            }
+            else
+            {
+                spinner.SpinOnce(sleep1Threshold: -1);
+            }
+        }
+    }
+
+    private record struct Scheduled(Zone Zone, long Period, long NextDue);
+}
+
+/// <summary>
+/// 존 관리: 틱 워커(<c>Neo:World:Workers</c>, 기본 = 코어 수)를 띄우고, 존 · 채널 · 인스턴스를 만들어 가장 한가한 워커에 붙인다.
+/// 어느 존이 어느 서버에 있는지(디렉터리)는 M3 — 지금은 이 프로세스 안에서만.
+/// </summary>
+public sealed class WorldZones : IHostedService, IDisposable
+{
+    private readonly ConcurrentDictionary<ZoneId, Zone> _zones = new();
+    private readonly ConcurrentDictionary<long, Zone> _sessionZone = new();
+    private readonly Lock _create = new();
+    private readonly WorldOptions _options;
+    private readonly WorldMetrics _metrics;
+    private readonly ILogger<WorldZones> _logger;
+    private TickWorker[] _workers = [];
+
+    public WorldZones(IOptions<WorldOptions> options, WorldMetrics metrics, ILogger<WorldZones> logger, IHostEnvironment environment)
+    {
+        _options = options.Value;
+        _metrics = metrics;
+        _logger = logger;
+        if (_options.AllowDevTickets && environment.IsProduction())
+        {
+            throw new InvalidOperationException("Neo:World:AllowDevTickets 는 개발 · 테스트 전용입니다 — Production 환경에서는 켤 수 없습니다.");
+        }
+
+        foreach (var d in _options.Zones)
+        {
+            d.Validate();
+        }
+
+        metrics.ObserveZones(this);
+    }
+
+    public IEnumerable<Zone> Zones => _zones.Values;
+
+    public int WorkerCount => _workers.Length;
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        var count = _options.Workers > 0 ? _options.Workers : Environment.ProcessorCount;
+        _workers = Enumerable.Range(0, count).Select(i => new TickWorker(i, _metrics, _logger)).ToArray();
+        foreach (var w in _workers)
+        {
+            w.Start();
+        }
+
+        if (_options.AllowDevTickets)
+        {
+            _logger.LogWarning("Neo:World:AllowDevTickets 가 켜져 있습니다 — 'dev:' 티켓으로 누구나 입장할 수 있습니다. 운영에서는 끄세요.");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        foreach (var w in _workers)
+        {
+            w.Stop();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public bool TryGet(ZoneId id, out Zone? zone) => _zones.TryGetValue(id, out zone);
+
+    /// <summary>존을 찾거나 만든다 (맵 정의는 <c>Neo:World:Zones</c>). 정의가 없으면 null.</summary>
+    public Zone? GetOrCreate(ZoneId id)
+    {
+        if (_zones.TryGetValue(id, out var existing))
+        {
+            return existing;
+        }
+
+        var definition = _options.Zones.FirstOrDefault(z => z.MapId == id.MapId);
+        if (definition is null)
+        {
+            return null;
+        }
+
+        lock (_create)
+        {
+            if (_zones.TryGetValue(id, out existing))
+            {
+                return existing;
+            }
+
+            var zone = new Zone(id, definition, _options, seed: HashCode.Combine(id.MapId, id.Channel, id.Instance)) { Metrics = _metrics };
+            _zones[id] = zone;
+            if (_workers.Length > 0)
+            {
+                _workers.MinBy(w => w.Load)!.Add(zone);
+            }
+
+            _logger.LogInformation("존 {Zone} 시작 ({Rate}Hz, {Width}×{Height}m, NPC {Npcs})", id, definition.TickRate, definition.Width, definition.Height, definition.Npcs);
+            return zone;
+        }
+    }
+
+    /// <summary>세션을 존에 넣는다 (I/O 스레드). 실제 입장은 존 틱에서 — 결과는 EnterResult · ZoneInfo 로 간다.</summary>
+    public bool TryJoin(IWorldSession session, ZoneId id)
+    {
+        var zone = GetOrCreate(id);
+        if (zone is null || !_sessionZone.TryAdd(session.Id, zone))
+        {
+            return false;
+        }
+
+        return zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Join, Session = session });
+    }
+
+    internal Zone? ZoneOf(long sessionId) => _sessionZone.TryGetValue(sessionId, out var zone) ? zone : null;
+
+    internal void Leave(IWorldSession session)
+    {
+        if (_sessionZone.TryRemove(session.Id, out var zone))
+        {
+            // 큐가 가득 차도 나가기는 빠뜨리면 안 된다 — 잠깐 기다려 넣는다
+            var spinner = new SpinWait();
+            while (!zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Leave, Session = session }) && spinner.Count < 200)
+            {
+                spinner.SpinOnce();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var w in _workers)
+        {
+            w.Stop();
+        }
+    }
+}
+
+/// <summary>
+/// 존 메시지 처리기 (<c>AddNeoWorld(...).AddZones()</c>): I/O 스레드에서 파싱해 존 입력 큐에 넣기만 한다.
+/// <c>Enter</c> 는 지금 개발용 티켓(<c>dev:{맵}:{채널}</c>, <c>AllowDevTickets</c>)만 받는다 — 게이트웨이 티켓 검증은 M3.
+/// </summary>
+public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> options) : IWorldMessageHandler
+{
+    private readonly WorldOptions _options = options.Value;
+
+    // I/O 스레드는 세션마다 하나씩 동시에 돈다 → 파싱용 객체는 스레드마다
+    [ThreadStatic]
+    private static MoveInput? t_move;
+
+    public void OnMessage(IWorldSession session, ushort messageId, ref WorldReader body)
+    {
+        switch (messageId)
+        {
+            case WorldMessageIds.MoveInput:
+                var move = t_move ??= new MoveInput();
+                move.Read(ref body);
+                zones.ZoneOf(session.Id)?.TryEnqueue(ZoneCommand.Move(session, move));
+                break;
+
+            case WorldMessageIds.Enter:
+                var enter = new Enter();
+                enter.Read(ref body);
+                OnEnter(session, enter);
+                break;
+        }
+    }
+
+    public void OnDisconnected(IWorldSession session, WorldDisconnectReason reason) => zones.Leave(session);
+
+    private void OnEnter(IWorldSession session, Enter enter)
+    {
+        if (enter.SchemaHash != WorldProtocolInfo.SchemaHash)
+        {
+            Reject(session, EnterResultCodes.SchemaMismatch);
+            return;
+        }
+
+        if (zones.ZoneOf(session.Id) is not null)
+        {
+            Reject(session, EnterResultCodes.AlreadyInZone);
+            return;
+        }
+
+        if (!_options.AllowDevTickets || !TryParseDevTicket(enter.Ticket, out var id))
+        {
+            Reject(session, EnterResultCodes.InvalidTicket);
+            return;
+        }
+
+        if (!zones.TryJoin(session, id))
+        {
+            Reject(session, EnterResultCodes.UnknownZone);
+        }
+    }
+
+    /// <summary><c>dev:{맵}:{채널}</c> 또는 <c>dev:{맵}:{채널}:{인스턴스}</c>.</summary>
+    internal static bool TryParseDevTicket(string ticket, out ZoneId id)
+    {
+        id = default;
+        var parts = ticket.Split(':');
+        if (parts.Length is < 3 or > 4 || parts[0] != "dev"
+            || !ushort.TryParse(parts[1], out var map) || !ushort.TryParse(parts[2], out var channel))
+        {
+            return false;
+        }
+
+        uint instance = 0;
+        if (parts.Length == 4 && !uint.TryParse(parts[3], out instance))
+        {
+            return false;
+        }
+
+        id = new ZoneId(map, channel, instance);
+        return true;
+    }
+
+    private static void Reject(IWorldSession session, byte code)
+    {
+        session.Send(new EnterResult { Ok = false, Code = code });
+        session.Flush();
+    }
+}

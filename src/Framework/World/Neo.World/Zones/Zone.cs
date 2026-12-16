@@ -1,0 +1,347 @@
+using System.Diagnostics;
+using System.Threading.Channels;
+using Neo.World.Protocol;
+
+namespace Neo.World.Zones;
+
+/// <summary>
+/// 존 하나 = 액터 (§8.1): <b>한 스레드(틱 워커)에서만</b> 돈다 — 존 안의 게임 로직에는 잠금이 없다.
+/// I/O 스레드는 <see cref="TryEnqueue"/> 로 입력 큐(단일 소비자)에 넣기만 하고, 틱이 큐를 비운다.
+/// 틱 순서: 입력 → 이동(NPC) → AOI 셀 갱신 → 관찰자별 송신 → 세션 flush.
+/// </summary>
+public sealed class Zone
+{
+    private readonly Channel<ZoneCommand> _input;
+    private readonly Dictionary<long, int> _slotBySession = new();
+    private readonly EntityStore _store;
+    private readonly CollisionGrid _collision;
+    private readonly AoiSystem _aoi;
+    private readonly Random _random;
+    private readonly float _dt;
+    private readonly float _budgetPerTick;
+    private readonly float _budgetCap;
+    private readonly EnterResult _enterResult = new();
+    private readonly ZoneInfo _zoneInfo = new();
+    private int[] _players = new int[64];
+    private int _playerCount;
+    private int _droppedInputs;
+
+    internal Zone(ZoneId id, ZoneDefinition definition, WorldOptions options, int seed = 1)
+    {
+        definition.Validate();
+        Id = id;
+        Definition = definition;
+        _store = new EntityStore(definition.MaxPlayers + definition.Npcs + 16);
+        _collision = new CollisionGrid(definition);
+        Grid = new AoiGrid(definition.Width, definition.Height, definition.ViewRadius);
+        _aoi = new AoiSystem(definition, options.Aoi);
+        _random = new Random(seed);
+        _dt = 1f / definition.TickRate;
+
+        // 이동 예산: 틱마다 최대 속도 × dt (+15% — 네트워크 지터), 최대 0.5초분까지 모아 둔다
+        _budgetPerTick = definition.MaxSpeed * _dt * 1.15f;
+        _budgetCap = definition.MaxSpeed * 0.5f;
+        _input = Channel.CreateBounded<ZoneCommand>(new BoundedChannelOptions(options.ZoneInputCapacity)
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.Wait, // TryWrite 가 false → 버린 입력으로 센다
+        });
+
+        for (var i = 0; i < definition.Npcs; i++)
+        {
+            SpawnNpc();
+        }
+    }
+
+    public ZoneId Id { get; }
+
+    public ZoneDefinition Definition { get; }
+
+    /// <summary>지금까지 돈 틱 수.</summary>
+    public uint Tick { get; private set; }
+
+    /// <summary>엔터티 수 (지표용 — 다른 스레드에서 읽으면 근삿값).</summary>
+    public int EntityCount => Volatile.Read(ref _entityCount);
+
+    public int PlayerCount => Volatile.Read(ref _playerCountSnapshot);
+
+    /// <summary>입력 큐가 가득 차 버린 입력 수.</summary>
+    public int DroppedInputs => Volatile.Read(ref _droppedInputs);
+
+    /// <summary>마지막 틱에 보낸 바이트.</summary>
+    public long LastTickBytes { get; private set; }
+
+    internal AoiGrid Grid { get; }
+
+    internal EntityStore Store => _store;
+
+    internal WorldMetrics? Metrics { get; set; }
+
+    private int _entityCount;
+    private int _playerCountSnapshot;
+
+    /// <summary>I/O 스레드에서: 입력을 큐에 넣는다 (할당 없음). 가득 차면 버리고 false.</summary>
+    internal bool TryEnqueue(in ZoneCommand command)
+    {
+        if (_input.Writer.TryWrite(command))
+        {
+            return true;
+        }
+
+        Interlocked.Increment(ref _droppedInputs);
+        return false;
+    }
+
+    /// <summary>틱 하나 (존 스레드 — 틱 워커 또는 테스트).</summary>
+    internal void RunTick()
+    {
+        var tick = ++Tick;
+
+        // 1) 입력
+        for (var i = 0; i < _playerCount; i++)
+        {
+            var slot = _players[i];
+            _store.MoveBudget[slot] = MathF.Min(_budgetCap, _store.MoveBudget[slot] + _budgetPerTick);
+        }
+
+        while (_input.Reader.TryRead(out var command))
+        {
+            switch (command.Kind)
+            {
+                case ZoneCommandKind.Join:
+                    Join(command.Session, tick);
+                    break;
+                case ZoneCommandKind.Leave:
+                    Leave(command.Session.Id, tick);
+                    break;
+                case ZoneCommandKind.Move:
+                    Move(command, tick);
+                    break;
+            }
+        }
+
+        // 2) 시뮬레이션 (NPC 배회) + 3) AOI 셀 갱신
+        for (var slot = 0; slot < _store.High; slot++)
+        {
+            if (!_store.Alive[slot])
+            {
+                continue;
+            }
+
+            if (_store.Kind[slot] == EntityKind.Npc)
+            {
+                MoveNpc(slot);
+            }
+
+            var cell = Grid.CellOf(_store.X[slot], _store.Z[slot]);
+            if (cell != _store.Cell[slot])
+            {
+                if (_store.Cell[slot] >= 0)
+                {
+                    Grid.Remove(slot, _store.Cell[slot], tick);
+                }
+
+                Grid.Add(slot, cell, tick);
+                _store.Cell[slot] = cell;
+            }
+        }
+
+        // 4) 관찰자별 송신 + 5) flush (세션마다 틱당 한 번)
+        long bytes = 0;
+        for (var i = 0; i < _playerCount; i++)
+        {
+            var slot = _players[i];
+            bytes += _aoi.Update(slot, _store, Grid, tick);
+            _store.Session[slot]!.Flush();
+        }
+
+        LastTickBytes = bytes;
+        Metrics?.ZoneSent(this, bytes);
+        Volatile.Write(ref _entityCount, _store.Count);
+        Volatile.Write(ref _playerCountSnapshot, _playerCount);
+    }
+
+    private void Join(IWorldSession session, uint tick)
+    {
+        if (_slotBySession.ContainsKey(session.Id))
+        {
+            return;
+        }
+
+        if (_playerCount >= Definition.MaxPlayers)
+        {
+            _enterResult.Ok = false;
+            _enterResult.Code = EnterResultCodes.ZoneFull;
+            session.Send(_enterResult);
+            session.Flush();
+            return;
+        }
+
+        var (sx, sz) = SpawnPoint();
+        var slot = _store.Spawn(EntityKind.Player, sx, sz);
+        _store.Session[slot] = session;
+        _store.Observer[slot] = new AoiObserver();
+        _slotBySession[session.Id] = slot;
+        if (_playerCount == _players.Length)
+        {
+            Array.Resize(ref _players, _players.Length * 2);
+        }
+
+        _players[_playerCount++] = slot;
+
+        _enterResult.Ok = true;
+        _enterResult.Code = EnterResultCodes.Ok;
+        _enterResult.EntityId = _store.Ids[slot];
+        _enterResult.Zone = Id.MapId;
+        _enterResult.Channel = Id.Channel;
+        _enterResult.Tick = tick;
+        _enterResult.Spawn = new EntityState { Id = _store.Ids[slot], X = _aoi.QX(sx), Z = _aoi.QZ(sz), HpPct = 100 };
+        session.Send(_enterResult);
+
+        _zoneInfo.MapId = Id.MapId;
+        _zoneInfo.Channel = Id.Channel;
+        _zoneInfo.Instance = Id.Instance;
+        _zoneInfo.Width = (ushort)Definition.Width;
+        _zoneInfo.Height = (ushort)Definition.Height;
+        _zoneInfo.ViewRadius = (ushort)Definition.ViewRadius;
+        _zoneInfo.TickRate = (byte)Definition.TickRate;
+        _zoneInfo.MaxSpeed = (ushort)Math.Min(ushort.MaxValue, Definition.MaxSpeed * 100);
+        session.Send(_zoneInfo);
+    }
+
+    private void Leave(long sessionId, uint tick)
+    {
+        if (!_slotBySession.Remove(sessionId, out var slot))
+        {
+            return;
+        }
+
+        if (_store.Cell[slot] >= 0)
+        {
+            Grid.Remove(slot, _store.Cell[slot], tick);
+        }
+
+        _store.Despawn(slot);
+        var index = Array.IndexOf(_players, slot, 0, _playerCount);
+        _players[index] = _players[--_playerCount];
+    }
+
+    /// <summary>
+    /// 서버 권위 이동 (§8.2): 클라이언트가 보낸 위치를 그대로 믿지 않는다.
+    /// 오래된 입력 번호 · 이동 예산(최대 속도) 초과 · 막힌 길이면 거절하고, 틱 끝에 서버 위치로 MoveAck(corrected) 를 보낸다.
+    /// </summary>
+    private void Move(in ZoneCommand command, uint tick)
+    {
+        if (!_slotBySession.TryGetValue(command.Session.Id, out var slot))
+        {
+            return;
+        }
+
+        var observer = _store.Observer[slot]!;
+        if ((short)(command.Seq - _store.LastSeq[slot]) <= 0 && _store.LastSeq[slot] != 0)
+        {
+            return; // 오래된 · 중복 입력
+        }
+
+        _store.LastSeq[slot] = command.Seq;
+        observer.AckPending = true;
+        observer.AckSeq = command.Seq;
+
+        var x0 = _store.X[slot];
+        var z0 = _store.Z[slot];
+        var x1 = Q16.Decode(command.X, 0, Definition.Width);
+        var z1 = Q16.Decode(command.Z, 0, Definition.Height);
+        var dx = x1 - x0;
+        var dz = z1 - z0;
+        var distance = MathF.Sqrt(dx * dx + dz * dz);
+
+        // 양자화 오차(반 칸)는 봐준다
+        var slack = MathF.Max(Definition.Width, Definition.Height) / ushort.MaxValue;
+        if (distance > _store.MoveBudget[slot] + slack || _collision.IsPathBlocked(x0, z0, x1, z1))
+        {
+            observer.AckCorrected = true;
+            return;
+        }
+
+        _store.MoveBudget[slot] = MathF.Max(0, _store.MoveBudget[slot] - distance);
+        _store.X[slot] = x1;
+        _store.Z[slot] = z1;
+        _store.Yaw[slot] = command.Yaw;
+        _store.Anim[slot] = distance > 0.01f ? (byte)1 : (byte)0;
+    }
+
+    private void SpawnNpc()
+    {
+        float x, z;
+        do
+        {
+            x = (float)_random.NextDouble() * Definition.Width;
+            z = (float)_random.NextDouble() * Definition.Height;
+        }
+        while (_collision.IsBlocked(x, z));
+
+        var slot = _store.Spawn(EntityKind.Npc, x, z);
+        PickDirection(slot);
+    }
+
+    private void MoveNpc(int slot)
+    {
+        if (_random.Next(60) == 0)
+        {
+            PickDirection(slot); // 평균 3초마다 방향을 바꾼다
+        }
+
+        var x = _store.X[slot] + _store.VX[slot] * _dt;
+        var z = _store.Z[slot] + _store.VZ[slot] * _dt;
+        if (x < 0 || z < 0 || x >= Definition.Width || z >= Definition.Height || _collision.IsBlocked(x, z))
+        {
+            _store.VX[slot] = -_store.VX[slot];
+            _store.VZ[slot] = -_store.VZ[slot];
+            return;
+        }
+
+        _store.X[slot] = x;
+        _store.Z[slot] = z;
+    }
+
+    private void PickDirection(int slot)
+    {
+        var angle = (float)(_random.NextDouble() * Math.PI * 2);
+        var speed = 2f + (float)_random.NextDouble() * 2f;
+        _store.VX[slot] = MathF.Cos(angle) * speed;
+        _store.VZ[slot] = MathF.Sin(angle) * speed;
+        _store.Yaw[slot] = (byte)(angle / (Math.PI * 2) * 256);
+        _store.Anim[slot] = 1;
+    }
+
+    private (float X, float Z) SpawnPoint()
+    {
+        var x = Definition.SpawnX ?? Definition.Width / 2;
+        var z = Definition.SpawnZ ?? Definition.Height / 2;
+
+        // 막혀 있으면 나선형으로 가까운 빈칸
+        for (var r = 0f; r < MathF.Max(Definition.Width, Definition.Height) && _collision.IsBlocked(x, z); r += Definition.CollisionCellSize)
+        {
+            for (var a = 0; a < 16 && _collision.IsBlocked(x, z); a++)
+            {
+                x = Math.Clamp((Definition.SpawnX ?? Definition.Width / 2) + r * MathF.Cos(a * MathF.PI / 8), 0, Definition.Width - 0.01f);
+                z = Math.Clamp((Definition.SpawnZ ?? Definition.Height / 2) + r * MathF.Sin(a * MathF.PI / 8), 0, Definition.Height - 0.01f);
+            }
+        }
+
+        return (x, z);
+    }
+
+    /// <summary>테스트 · 도구: 플레이어 위치를 서버에서 바로 정한다.</summary>
+    internal void Teleport(long sessionId, float x, float z)
+    {
+        var slot = _slotBySession[sessionId];
+        _store.X[slot] = x;
+        _store.Z[slot] = z;
+    }
+
+    internal bool TryGetPlayer(long sessionId, out int slot) => _slotBySession.TryGetValue(sessionId, out slot);
+
+    internal static long Now() => Stopwatch.GetTimestamp();
+}

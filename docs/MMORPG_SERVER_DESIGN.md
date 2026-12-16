@@ -208,7 +208,7 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 | 단계 | 내용 | 완료 기준 |
 |---|---|---|
 | **M1 전송 · 프로토콜** ✅ 구현 | `Neo.World` 호스트, Kestrel 연결 처리기(TCP + WebSocket), 프레임, 스키마 → C# · TS 생성 | 에코 · 왕복 테스트, 틱 경로 할당 0, C# · TS 직렬화 결과가 바이트 단위로 같음 |
-| **M2 존 시뮬레이션 · AOI** | 틱 워커, 존 액터, 이동 · 서버 권위 검증, 그리드 AOI, 델타 전송 | 결정적 틱 테스트(입력 → 상태), AOI 출입 테스트 |
+| **M2 존 시뮬레이션 · AOI** ✅ 구현 | 틱 워커, 존 액터, 이동 · 서버 권위 검증, 그리드 AOI, 델타 전송 | 결정적 틱 테스트(입력 → 상태), AOI 출입 테스트 |
 | **M3 입장 · 디렉터리 · 존 이동** | 티켓, 월드 세션 잠금, 디렉터리 임대, 채널 생성, 존 이동, 재접속 유예, 제재 kick | TestHost + Redis 통합 테스트 (서버 두 대) |
 | **M4 저장 · 원장** | 캐릭터 엔터티 · write-behind, 드롭 묶음 원장 반영, 거래 | 서버 강제 종료 후 복사 없음 · 손실 범위 테스트, 4개 DB |
 | **M5 샘플 · 부하** | `samples/` 에 작은 MMO 샘플 (Godot 또는 Unity 클라이언트), 헤드리스 봇 도구(`tools/Neo.World.Bots`, C# SDK 사용) | 존 서버 1대에 봇 1,000명 · 20Hz 에서 틱 p99 < 25ms, 세션당 송신량 측정 |
@@ -224,6 +224,21 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 - `clients/packages/neo-world-protocol` (`@neo/world-protocol`): 같은 프레임 · 읽기/쓰기 런타임 + 생성 코덱 + `FrameDecoder`
 - 테스트: 실제 Kestrel 에 TCP · WebSocket · TLS 로 에코 · Ping 왕복, 1바이트씩 조각난 프레임 · 한 번에 붙은 프레임, 크기 초과 · 잘못된 프레임 · WebSocket 텍스트 → 끊기, 속도 제한 → 끊기, 송신 대기 상한, 서버 받기 → 처리 → 보내기 경로 할당 0, 인코딩 · 디코딩 할당 0, C# · TS 골든 바이트(`model/world/golden/*.bin`), CodeGen 스키마 검사 · 생성 결과 최신 여부
 - 아직 없는 것 (다음 단계): 존 틱 · 입력 큐(M2), 입장 티켓 검증 · `Enter` 처리(M3 — 지금은 처리기로 넘긴다), C# 클라이언트 SDK `Neo.Client.World` · TS `@neo/world-client`(소켓 연결 · 재접속, M3 와 함께)
+
+**M2 에서 한 것** (2026-12-16)
+
+- `Neo.World.Zones`: `WorldZones`(호스티드 서비스 — 틱 워커 `Neo:World:Workers` 개, 존을 가장 덜 바쁜 워커에), `Zone`(액터: 입력 큐 → 이동 검증 → NPC → AOI 셀 → 관찰자별 송신 → 세션 flush), `EntityStore`(구조체 배열), `CollisionGrid`, `AoiGrid` · `AoiSystem`, `ZoneMessageHandler`(`Enter` · `MoveInput`), `AddZones()`
+- 프로토콜: `ZoneInfo`(0x0012) · `MoveAck`(0x0102) · `AoiUpdate`(0x0202) · 구조체 `EntityDelta` 추가. 스키마에 **선택 필드**(`"optional": true`, 첫 선택 필드 앞에 존재 마스크 u8, 타입당 8개까지, 모르는 비트는 거절)를 더하고 C# · TS 생성기를 고쳤다
+- 지표: `neo.world.tick.duration`(ms 히스토그램) · `neo.world.tick.overruns` · `neo.world.zone.sent` · `neo.world.zone.entities` · `neo.world.zone.players` (존 태그). `AddNeoObservability` 가 `Neo.*` 미터를 모두 내보내도록 바꿨다
+- 테스트: 결정적 틱(같은 입력 → 같은 상태), 정상 이동 확인, 속도 핵 거절 · 서버 위치로 되돌림, 쌓인 예산 상한, 벽 통과 거절, 오래된 입력 번호 무시, AOI 셀 경계를 넘을 때 입장 · 퇴장(양쪽), 나간 플레이어 퇴장, 바뀐 필드만 담긴 델타 · 안 바뀌면 보내지 않음, 거리별 주기(가까움 매 틱 · 반경 밖 4틱), 예산 초과 시 가까운 순으로 보내고 나머지 다음 틱, 파티원 우선, 정상 상태 틱 할당 0(플레이어 20 + NPC 100), 우선순위 정렬, 개발용 티켓 파싱 · Production 차단, 실제 Kestrel 에 TCP 둘 + WebSocket 하나가 서로 보이고 움직임 · 퇴장을 받음, 입장 거절 코드, C# · TS 골든(`ZoneInfo` · `MoveAck` · `AoiUpdate` — 선택 필드 포함), CodeGen 선택 필드 생성 · 검사
+- 부하 측정 (CI 기준 아님, `Category=Benchmark`): 존 하나 512m × 512m, NPC 400 + 플레이어 100(엔터티 500), Release, 개발 PC 한 스레드 — 틱 p50 **1.1–2.0ms**, p99 **2.4–4.1ms** (20Hz 예산 50ms), 틱당 송신 약 6.6KB(플레이어당 약 65B). 세 번 실행
+- 설계와 다르게 / 더 정한 것:
+  - `MoveInput` 은 이동 방향이 아니라 **클라이언트가 예측한 위치**를 보내고, 서버는 이동 예산(최대 속도 × 경과 시간 × 1.15, 쌓아도 0.5초분)으로 검증한다. 확인(`MoveAck`)은 틱마다 마지막 입력 하나에만
+  - 보이는 집합은 매 틱이 아니라 **이웃 셀 구성원이 바뀐 틱에만** 다시 계산한다 (셀마다 바뀐 틱 기록). 그 사이에는 이미 보이는 엔터티의 바뀐 필드만 본다
+  - 델타 필드를 줄이려고 스키마에 선택 필드(존재 마스크)를 새로 넣었다 (§5.2 에 없던 것)
+  - 파티 우선순위는 자리만 있다 (`AoiObserver.Party`) — 파티 기능이 생기면 채운다
+  - 입장은 개발용 티켓(`dev:맵:채널`)만 — 진짜 티켓 · 월드 세션 잠금 · 존 이동은 M3. 엔터티 ID 는 존 안에서만 유일 (존 이동 시 새로 받는다)
+  - 시야 계산은 3×3 셀 안 전체를 보이는 것으로 친다 (원형 반경으로 자르지 않음) — 반경 밖은 낮은 주기로만 보낸다
 
 ## 11. 결정할 것
 

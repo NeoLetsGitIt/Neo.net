@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Neo.World.Protocol;
+using Neo.World.Zones;
 
 namespace Neo.World;
 
@@ -159,6 +160,44 @@ public sealed class WorldMetrics : IDisposable
     internal void Sent(int bytes) => _bytesSent.Add(bytes);
 
     internal void Dropped() => _dropped.Add(1);
+
+    // ── 존 (M2) ── 태그는 존마다 한 번 만든 것을 재사용한다 (기록할 때 할당 없음)
+    private Histogram<double>? _tickDuration;
+    private Counter<long>? _tickOverruns;
+    private Counter<long>? _zoneSent;
+
+    internal void TickDuration(Zone zone, double milliseconds)
+    {
+        _tickDuration ??= _meter.CreateHistogram<double>("neo.world.tick.duration", "ms", "존 틱 처리 시간");
+        _tickDuration.Record(milliseconds, ZoneTag(zone));
+    }
+
+    internal void TickOverrun(Zone zone)
+    {
+        _tickOverruns ??= _meter.CreateCounter<long>("neo.world.tick.overruns", description: "예정 시각보다 한 간격 넘게 밀린 틱");
+        _tickOverruns.Add(1, ZoneTag(zone));
+    }
+
+    internal void ZoneSent(Zone zone, long bytes)
+    {
+        _zoneSent ??= _meter.CreateCounter<long>("neo.world.zone.sent", "By", "존이 틱마다 보낸 바이트 (AOI · 이동 확인)");
+        if (bytes > 0)
+        {
+            _zoneSent.Add(bytes, ZoneTag(zone));
+        }
+    }
+
+    /// <summary>존별 엔터티 · 플레이어 수 (수집할 때만 계산).</summary>
+    internal void ObserveZones(WorldZones zones)
+    {
+        _meter.CreateObservableGauge("neo.world.zone.entities", () => zones.Zones.Select(z => new Measurement<int>(z.EntityCount, ZoneTag(z))), description: "존별 엔터티 수");
+        _meter.CreateObservableGauge("neo.world.zone.players", () => zones.Zones.Select(z => new Measurement<int>(z.PlayerCount, ZoneTag(z))), description: "존별 플레이어 수");
+    }
+
+    private readonly ConcurrentDictionary<ZoneId, KeyValuePair<string, object?>> _zoneTags = new();
+
+    private KeyValuePair<string, object?> ZoneTag(Zone zone) =>
+        _zoneTags.TryGetValue(zone.Id, out var tag) ? tag : _zoneTags.GetOrAdd(zone.Id, id => new("zone", id.ToString()));
 
     public void Dispose() => _meter.Dispose();
 }

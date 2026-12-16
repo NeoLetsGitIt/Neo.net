@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  AoiUpdate,
   Chat,
   codecsById,
   Disconnect,
@@ -11,10 +12,12 @@ import {
   type EntityState,
   encodeFrame,
   FrameDecoder,
+  MoveAck,
   MoveInput,
   Ping,
   Pong,
   type WorldMessageCodec,
+  ZoneInfo,
 } from "./index";
 
 // C# 와 같은 바이트를 만드는지 — model/world/golden/*.bin 은 C# 테스트(WorldProtocolTests)가 만들고 둘 다 확인한다.
@@ -63,6 +66,32 @@ const samples: [string, WorldMessageCodec<any>, unknown][] = [
     },
   ],
   ["Chat", Chat, { speaker: 127, text: "안녕 👋 world", mentions: [0, 128, 2097152] }],
+  [
+    "ZoneInfo",
+    ZoneInfo,
+    {
+      mapId: 7,
+      channel: 3,
+      instance: 70000,
+      width: 512,
+      height: 256,
+      viewRadius: 32,
+      tickRate: 20,
+      maxSpeed: 700,
+    },
+  ],
+  ["MoveAck", MoveAck, { seq: 513, x: 40000, z: 7, corrected: true }],
+  [
+    "AoiUpdate",
+    AoiUpdate,
+    {
+      tick: 4000,
+      appear: [state(5, 100, 200, 10, 90, 1)],
+      disappear: [7, 300],
+      // 선택 필드: 하나만 · 여럿 · 하나도 없음
+      updates: [{ id: 5, x: 1234 }, { id: 600, yaw: 9, hpPct: 0, anim: 3 }, { id: 1 }],
+    },
+  ],
 ];
 
 describe("골든 바이트 (C# 와 같음)", () => {

@@ -71,6 +71,12 @@ internal static class ProtocolCSharpEmitter
             }
 
             var property = Pascal(f.Name);
+            if (f.Optional)
+            {
+                b.Line($"public {CsType(f.Type)}? {property} {{ get; set; }}");
+                continue;
+            }
+
             b.Line(f.Type switch
             {
                 { IsList: true } => $"public List<{CsType(f.Type.Element!)}> {property} {{ get; }} = new List<{CsType(f.Type.Element!)}>();",
@@ -83,12 +89,17 @@ internal static class ProtocolCSharpEmitter
         b.Line();
         b.Line("/// <inheritdoc />");
         b.Open($"public {(type.IsStruct ? "readonly " : "")}int GetSize()");
-        var fixedSize = type.Fields.Where(f => FixedSize(f.Type) > 0).Sum(f => FixedSize(f.Type));
+        var fixedSize = type.Fields.Where(f => !f.Optional && FixedSize(f.Type) > 0).Sum(f => FixedSize(f.Type)) + (type.HasOptional ? 1 : 0);
         b.Line($"var size = {fixedSize};");
-        foreach (var f in type.Fields.Where(f => FixedSize(f.Type) == 0))
+        foreach (var f in type.Fields.Where(f => f.Optional || FixedSize(f.Type) == 0))
         {
             var p = Pascal(f.Name);
-            if (f.Type.IsList)
+            if (f.Optional)
+            {
+                var amount = FixedSize(f.Type) > 0 ? FixedSize(f.Type).ToString(CultureInfo.InvariantCulture) : SizeExpression(f.Type, OptionalValue(f));
+                b.Line($"if ({Present(f)}) size += {amount};");
+            }
+            else if (f.Type.IsList)
             {
                 var e = f.Type.Element!;
                 b.Line($"size += WorldEncoding.VarUIntSize((uint){p}.Count);");
@@ -116,10 +127,29 @@ internal static class ProtocolCSharpEmitter
         b.Line();
         b.Line("/// <inheritdoc />");
         b.Open($"public {(type.IsStruct ? "readonly " : "")}void Write(ref WorldWriter writer)");
+        var firstOptional = type.Fields.FirstOrDefault(f => f.Optional);
         foreach (var f in type.Fields)
         {
             var p = Pascal(f.Name);
-            if (f.Type.IsList)
+            if (f == firstOptional)
+            {
+                b.Line("byte mask = 0;");
+                var bit = 0;
+                foreach (var o in type.OptionalFields)
+                {
+                    b.Line($"if ({Present(o)}) mask |= 0x{1 << bit++:X2};");
+                }
+
+                b.Line("writer.WriteU8(mask);");
+            }
+
+            if (f.Optional)
+            {
+                b.Open($"if ({Present(f)})");
+                WriteValue(b, f.Type, OptionalValue(f));
+                b.Close();
+            }
+            else if (f.Type.IsList)
             {
                 b.Line($"writer.WriteVarUInt((uint){p}.Count);");
                 b.Open($"for (var i = 0; i < {p}.Count; i++)");
@@ -138,10 +168,37 @@ internal static class ProtocolCSharpEmitter
         b.Line();
         b.Line("/// <inheritdoc />");
         b.Open("public void Read(ref WorldReader reader)");
+        var optionalBit = 0;
         foreach (var f in type.Fields)
         {
             var p = Pascal(f.Name);
-            if (f.Type.IsList)
+            if (f == firstOptional)
+            {
+                var valid = (1 << type.OptionalFields.Count) - 1;
+                b.Line("var mask = reader.ReadU8();");
+                b.Line($"if ((mask & ~0x{valid:X2}) != 0) throw new WorldProtocolException(\"{type.Name}: 알 수 없는 선택 필드 비트\");");
+            }
+
+            if (f.Optional)
+            {
+                var bit = $"0x{1 << optionalBit++:X2}";
+                if (f.Type.Struct is not null)
+                {
+                    b.Open($"if ((mask & {bit}) != 0)");
+                    b.Line($"var {f.Name}Value = default({f.Type.Struct});");
+                    b.Line($"{f.Name}Value.Read(ref reader);");
+                    b.Line($"{p} = {f.Name}Value;");
+                    b.Close();
+                    b.Open("else");
+                    b.Line($"{p} = null;");
+                    b.Close();
+                }
+                else
+                {
+                    b.Line($"{p} = (mask & {bit}) != 0 ? {ReadExpression(f.Type)} : ({CsType(f.Type)}?)null;");
+                }
+            }
+            else if (f.Type.IsList)
             {
                 var e = f.Type.Element!;
                 b.Line($"{p}.Clear();");
@@ -176,6 +233,10 @@ internal static class ProtocolCSharpEmitter
         b.Close();
         b.Close();
     }
+
+    private static string Present(ProtocolField f) => f.Type.Primitive == "string" ? $"{Pascal(f.Name)} is not null" : $"{Pascal(f.Name)}.HasValue";
+
+    private static string OptionalValue(ProtocolField f) => f.Type.Primitive == "string" ? Pascal(f.Name) : $"{Pascal(f.Name)}.Value";
 
     private static void WriteValue(CodeBuilder b, FieldType type, string expression)
     {
@@ -263,6 +324,7 @@ internal static class ProtocolTypeScriptEmitter
         b.Line("import {");
         b.Line("  stringSize,");
         b.Line("  varUIntSize,");
+        b.Line("  WorldProtocolError,");
         b.Line("  type WorldMessageCodec,");
         b.Line("  type WorldReader,");
         b.Line("  type WorldStructCodec,");
@@ -310,7 +372,7 @@ internal static class ProtocolTypeScriptEmitter
                 b.Line($"  /** {f.Doc} */");
             }
 
-            b.Line($"  {f.Name}: {TsType(f.Type)};");
+            b.Line($"  {f.Name}{(f.Optional ? "?" : "")}: {TsType(f.Type)};");
         }
 
         b.Line("}");
@@ -325,8 +387,8 @@ internal static class ProtocolTypeScriptEmitter
         }
 
         // size
-        var fixedSize = type.Fields.Sum(f => ProtocolCSharpEmitter.FixedSize(f.Type));
-        var variable = type.Fields.Where(f => ProtocolCSharpEmitter.FixedSize(f.Type) == 0).ToList();
+        var fixedSize = type.Fields.Where(f => !f.Optional).Sum(f => ProtocolCSharpEmitter.FixedSize(f.Type)) + (type.HasOptional ? 1 : 0);
+        var variable = type.Fields.Where(f => f.Optional || ProtocolCSharpEmitter.FixedSize(f.Type) == 0).ToList();
         if (variable.Count == 0)
         {
             b.Line($"  size: () => {fixedSize},");
@@ -338,7 +400,14 @@ internal static class ProtocolTypeScriptEmitter
             foreach (var f in variable)
             {
                 var v = $"m.{f.Name}";
-                if (f.Type.IsList)
+                if (f.Optional)
+                {
+                    var amount = ProtocolCSharpEmitter.FixedSize(f.Type) > 0
+                        ? ProtocolCSharpEmitter.FixedSize(f.Type).ToString(CultureInfo.InvariantCulture)
+                        : SizeExpression(f.Type, v);
+                    b.Line($"    if ({v} !== undefined) size += {amount};");
+                }
+                else if (f.Type.IsList)
                 {
                     var e = f.Type.Element!;
                     b.Line($"    size += varUIntSize({v}.length);");
@@ -365,10 +434,21 @@ internal static class ProtocolTypeScriptEmitter
         b.Line(type.Fields.Count == 0 ? "  write: () => {}," : "  write: (w, m) => {");
         if (type.Fields.Count > 0)
         {
+            var firstOptional = type.Fields.FirstOrDefault(f => f.Optional);
             foreach (var f in type.Fields)
             {
                 var v = $"m.{f.Name}";
-                if (f.Type.IsList)
+                if (f == firstOptional)
+                {
+                    var bits = type.OptionalFields.Select((o, i) => $"(m.{o.Name} !== undefined ? 0x{1 << i:X2} : 0)");
+                    b.Line($"    w.writeU8({string.Join(" | ", bits)});");
+                }
+
+                if (f.Optional)
+                {
+                    b.Line($"    if ({v} !== undefined) {WriteStatement(f.Type, v)}");
+                }
+                else if (f.Type.IsList)
                 {
                     b.Line($"    w.writeVarUInt({v}.length);");
                     b.Line($"    for (const item of {v}) {WriteStatement(f.Type.Element!, "item")}");
@@ -383,6 +463,39 @@ internal static class ProtocolTypeScriptEmitter
         }
 
         // read — 객체 리터럴의 속성은 적은 순서대로 평가된다 (= 바이트 순서)
+        if (type.HasOptional)
+        {
+            // 선택 필드가 있으면 문장으로 (마스크를 먼저 읽어야 한다). 없는 필드는 속성 자체가 없다
+            b.Line("  read: (r) => {");
+            b.Line($"    const m = {{}} as {type.Name};");
+            var bit = 0;
+            foreach (var f in type.Fields)
+            {
+                if (f == type.Fields.First(x => x.Optional))
+                {
+                    var valid = (1 << type.OptionalFields.Count) - 1;
+                    b.Line("    const mask = r.readU8();");
+                    b.Line($"    if (mask & ~0x{valid:X2}) throw new WorldProtocolError(\"{type.Name}: 알 수 없는 선택 필드 비트\");");
+                }
+
+                if (f.Optional)
+                {
+                    b.Line($"    if (mask & 0x{1 << bit++:X2}) m.{f.Name} = {ReadExpression(f.Type)};");
+                }
+                else
+                {
+                    b.Line(f.Type.IsList
+                        ? $"    m.{f.Name} = r.readList(() => {ReadExpression(f.Type.Element!)});"
+                        : $"    m.{f.Name} = {ReadExpression(f.Type)};");
+                }
+            }
+
+            b.Line("    return m;");
+            b.Line("  },");
+            b.Line("};");
+            return;
+        }
+
         b.Line(type.Fields.Count == 0 ? "  read: () => ({})," : "  read: (r) => ({");
         if (type.Fields.Count > 0)
         {
