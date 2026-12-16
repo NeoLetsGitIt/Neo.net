@@ -158,6 +158,9 @@ internal enum ZoneCommandKind : byte
 
     /// <summary>캐릭터를 그대로 두고 세션만 바꾼다 (재접속 유예 · 끊김 → 자리 표시 세션).</summary>
     Reattach,
+
+    /// <summary>위치를 읽는다 (저장용). 덧붙임: TaskCompletionSource&lt;ZonePosition?&gt;.</summary>
+    Position,
 }
 
 /// <summary>Join 덧붙임: 입장 위치 (존 이동 · 티켓).</summary>
@@ -181,4 +184,10 @@ public static class EnterResultCodes
 
     /// <summary>같은 계정의 이전 접속을 정리하는 중 (이전 서버가 응답하지 않음) — 잠시 뒤 게이트웨이에서 다시.</summary>
     public const byte Busy = 7;
+
+    /// <summary>캐릭터를 읽지 못했다 (없거나 이 계정의 것이 아니다, 또는 DB 장애).</summary>
+    public const byte CharacterUnavailable = 8;
 }
+
+/// <summary>존 안의 위치 (저장용 — 존 틱이 읽어 준다).</summary>
+public readonly record struct ZonePosition(ZoneId Zone, float X, float Z);

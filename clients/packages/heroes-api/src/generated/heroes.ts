@@ -43,6 +43,15 @@ export interface ChangePasswordRequest {
   newPassword: string;
 }
 
+export interface CharacterDto {
+  id: string;
+  name: string;
+  mapId: number;
+  level: number;
+  exp: number;
+  createdAtUtc: string;
+}
+
 export interface ComicDto {
   id: number;
   name: string;
@@ -51,6 +60,10 @@ export interface ComicDto {
 export interface ConfirmEmailRequest {
   userId: string;
   code: string;
+}
+
+export interface CreateCharacterRequest {
+  name: string;
 }
 
 export interface EmailRequest {
@@ -260,6 +273,22 @@ export interface WalletDto {
   ownerId: string;
   currencies: BalanceDto[];
   items: BalanceDto[];
+}
+
+export interface WorldEnterRequest {
+  characterId: string;
+}
+
+export interface WorldEntryGrant {
+  host: string;
+  port: number;
+  /** @nullable */
+  wsUrl?: string | null;
+  ticket: string;
+  mapId: number;
+  channel: number;
+  instance: number;
+  expiresInSeconds: number;
 }
 
 export type GetMyLedgerParams = {
@@ -2992,3 +3021,389 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getDeleteHeroMutationOptions(options), queryClient);
     }
+
+export const getEnterWorldUrl = () => {
+
+
+
+
+  return `/api/world/enter`
+}
+
+export const enterWorld = async (worldEnterRequest: WorldEnterRequest, options?: Parameters<typeof heroesFetch>[1]): Promise<WorldEntryGrant> => {
+
+  return heroesFetch<WorldEntryGrant>(getEnterWorldUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(worldEnterRequest)
+  }
+);}
+
+
+
+
+
+export const getEnterWorldMutationKey = () => ['enterWorld'] as const;
+
+export const getEnterWorldMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enterWorld>>, TError,EnterWorldMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof enterWorld>>, TError,EnterWorldMutationVariables, TContext> => {
+
+const mutationKey = getEnterWorldMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof enterWorld>>, EnterWorldMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  enterWorld(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EnterWorldMutationResult = NonNullable<Awaited<ReturnType<typeof enterWorld>>>
+    export type EnterWorldMutationBody = WorldEnterRequest
+    export type EnterWorldMutationError = ErrorType<ProblemDetails>
+    export type EnterWorldMutationVariables = {data: WorldEnterRequest}
+
+    export const useEnterWorld = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enterWorld>>, TError,EnterWorldMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof enterWorld>>,
+        TError,
+        EnterWorldMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEnterWorldMutationOptions(options), queryClient);
+    }
+
+export const getListWorldCharactersUrl = () => {
+
+
+
+
+  return `/api/world/characters`
+}
+
+export const listWorldCharacters = async ( options?: Parameters<typeof heroesFetch>[1]): Promise<CharacterDto[]> => {
+
+  return heroesFetch<CharacterDto[]>(getListWorldCharactersUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWorldCharactersQueryKey = () => {
+    return [
+    `/api/world/characters`
+    ] as const;
+    }
+
+
+export const getListWorldCharactersQueryOptions = <TData = Awaited<ReturnType<typeof listWorldCharacters>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorldCharacters>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorldCharactersQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorldCharacters>>> = ({ signal }) => listWorldCharacters({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorldCharacters>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListWorldCharactersQueryResult = NonNullable<Awaited<ReturnType<typeof listWorldCharacters>>>
+export type ListWorldCharactersQueryError = ErrorType<unknown>
+
+
+export function useListWorldCharacters<TData = Awaited<ReturnType<typeof listWorldCharacters>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorldCharacters>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorldCharacters>>,
+          TError,
+          Awaited<ReturnType<typeof listWorldCharacters>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWorldCharacters<TData = Awaited<ReturnType<typeof listWorldCharacters>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorldCharacters>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorldCharacters>>,
+          TError,
+          Awaited<ReturnType<typeof listWorldCharacters>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWorldCharacters<TData = Awaited<ReturnType<typeof listWorldCharacters>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorldCharacters>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWorldCharacters<TData = Awaited<ReturnType<typeof listWorldCharacters>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorldCharacters>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorldCharactersQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateWorldCharacterUrl = () => {
+
+
+
+
+  return `/api/world/characters`
+}
+
+export const createWorldCharacter = async (createCharacterRequest: CreateCharacterRequest, options?: Parameters<typeof heroesFetch>[1]): Promise<CharacterDto> => {
+
+  return heroesFetch<CharacterDto>(getCreateWorldCharacterUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createCharacterRequest)
+  }
+);}
+
+
+
+
+
+export const getCreateWorldCharacterMutationKey = () => ['createWorldCharacter'] as const;
+
+export const getCreateWorldCharacterMutationOptions = <TError = ErrorType<HttpValidationProblemDetails | ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWorldCharacter>>, TError,CreateWorldCharacterMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createWorldCharacter>>, TError,CreateWorldCharacterMutationVariables, TContext> => {
+
+const mutationKey = getCreateWorldCharacterMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createWorldCharacter>>, CreateWorldCharacterMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createWorldCharacter(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateWorldCharacterMutationResult = NonNullable<Awaited<ReturnType<typeof createWorldCharacter>>>
+    export type CreateWorldCharacterMutationBody = CreateCharacterRequest
+    export type CreateWorldCharacterMutationError = ErrorType<HttpValidationProblemDetails | ProblemDetails>
+    export type CreateWorldCharacterMutationVariables = {data: CreateCharacterRequest}
+
+    export const useCreateWorldCharacter = <TError = ErrorType<HttpValidationProblemDetails | ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWorldCharacter>>, TError,CreateWorldCharacterMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createWorldCharacter>>,
+        TError,
+        CreateWorldCharacterMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateWorldCharacterMutationOptions(options), queryClient);
+    }
+
+export const getDeleteWorldCharacterUrl = (characterId: string,) => {
+
+
+
+
+  return `/api/world/characters/${characterId}`
+}
+
+export const deleteWorldCharacter = async (characterId: string, options?: Parameters<typeof heroesFetch>[1]): Promise<void> => {
+
+  return heroesFetch<void>(getDeleteWorldCharacterUrl(characterId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteWorldCharacterMutationKey = () => ['deleteWorldCharacter'] as const;
+
+export const getDeleteWorldCharacterMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteWorldCharacter>>, TError,DeleteWorldCharacterMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteWorldCharacter>>, TError,DeleteWorldCharacterMutationVariables, TContext> => {
+
+const mutationKey = getDeleteWorldCharacterMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteWorldCharacter>>, DeleteWorldCharacterMutationVariables> = (props) => {
+          const {characterId} = props ?? {};
+
+          return  deleteWorldCharacter(characterId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteWorldCharacterMutationResult = NonNullable<Awaited<ReturnType<typeof deleteWorldCharacter>>>
+
+    export type DeleteWorldCharacterMutationError = ErrorType<ProblemDetails>
+    export type DeleteWorldCharacterMutationVariables = {characterId: string}
+
+    export const useDeleteWorldCharacter = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteWorldCharacter>>, TError,DeleteWorldCharacterMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteWorldCharacter>>,
+        TError,
+        DeleteWorldCharacterMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteWorldCharacterMutationOptions(options), queryClient);
+    }
+
+export const getGetWorldCharacterWalletUrl = (characterId: string,) => {
+
+
+
+
+  return `/api/world/characters/${characterId}/wallet`
+}
+
+export const getWorldCharacterWallet = async (characterId: string, options?: Parameters<typeof heroesFetch>[1]): Promise<WalletDto> => {
+
+  return heroesFetch<WalletDto>(getGetWorldCharacterWalletUrl(characterId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWorldCharacterWalletQueryKey = (characterId: string,) => {
+    return [
+    `/api/world/characters/${characterId}/wallet`
+    ] as const;
+    }
+
+
+export const getGetWorldCharacterWalletQueryOptions = <TData = Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError = ErrorType<ProblemDetails>>(characterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorldCharacterWalletQueryKey(characterId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorldCharacterWallet>>> = ({ signal }) => getWorldCharacterWallet(characterId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: characterId !== null && characterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWorldCharacterWalletQueryResult = NonNullable<Awaited<ReturnType<typeof getWorldCharacterWallet>>>
+export type GetWorldCharacterWalletQueryError = ErrorType<ProblemDetails>
+
+
+export function useGetWorldCharacterWallet<TData = Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError = ErrorType<ProblemDetails>>(
+ characterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorldCharacterWallet>>,
+          TError,
+          Awaited<ReturnType<typeof getWorldCharacterWallet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorldCharacterWallet<TData = Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError = ErrorType<ProblemDetails>>(
+ characterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorldCharacterWallet>>,
+          TError,
+          Awaited<ReturnType<typeof getWorldCharacterWallet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorldCharacterWallet<TData = Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError = ErrorType<ProblemDetails>>(
+ characterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorldCharacterWallet<TData = Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError = ErrorType<ProblemDetails>>(
+ characterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorldCharacterWallet>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorldCharacterWalletQueryOptions(characterId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

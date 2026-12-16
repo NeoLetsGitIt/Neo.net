@@ -26,6 +26,7 @@
   <ItemGroup>
     <!-- 월드 입장 시나리오: 메모리 백플레인(Neo.Framework.Tests)과 같은 파일을 Redis 로 돌린다 -->
     <Compile Include="..\Neo.Framework.Tests\WorldEntryScenarios.cs" Link="WorldEntryScenarios.cs" />
+    <Compile Include="..\Neo.Framework.Tests\WorldDatabaseChecks.cs" Link="WorldDatabaseChecks.cs" />
   </ItemGroup>
 
   <ItemGroup>

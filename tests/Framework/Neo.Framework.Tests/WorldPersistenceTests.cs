@@ -1,0 +1,443 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Neo.Data.EntityFramework;
+using Neo.Economy;
+using Neo.Economy.Contracts;
+using Neo.World;
+using Neo.World.Characters;
+using Neo.World.Entry;
+using Neo.World.Protocol;
+using Neo.World.Tests;
+using Neo.World.Zones;
+
+namespace Neo.Framework.Tests;
+
+/// <summary>
+/// 월드 저장 · 원장 (M4) — SQLite 파일 DB 하나를 게이트웨이 · 존 서버들이 같이 쓴다 (실제 Kestrel · TCP).
+/// 입장 때 읽기, 주기 · 퇴장 · 존 이동 · kick · 유예 끝 · 정상 종료 저장, 크래시(저장 없이 죽음) 뒤 손실 범위와 골드 복사 없음.
+/// </summary>
+public sealed class WorldPersistenceTests : WorldEntryScenarios
+{
+    private readonly InMemoryWorldBackplane _backplane = new();
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"neo-world-{Guid.NewGuid():N}.db");
+    private TimeSpan _saveInterval = TimeSpan.FromMilliseconds(300);
+    private TimeSpan _goldInterval = TimeSpan.FromMilliseconds(200);
+    private bool _created;
+
+    private string Connection => new SqliteConnectionStringBuilder { DataSource = _path, DefaultTimeout = 60, Pooling = false }.ToString();
+
+    protected override void UseBackplane(IServiceCollection services) => services.UseWorldBackplane(_backplane);
+
+    protected override void ConfigureGateway(IServiceCollection services)
+    {
+        AddDatabase(services);
+        services.AddNeoWorldCharacters<WorldDbTestContext>();
+    }
+
+    protected override void ConfigureServer(WorldBuilder world)
+    {
+        AddDatabase(world.Services);
+        world.Services.AddNeoWorldCharacters<WorldDbTestContext>();
+        world.AddPersistence();
+        var save = _saveInterval;
+        var gold = _goldInterval;
+        world.Services.PostConfigure<WorldOptions>(o =>
+        {
+            o.Persistence.SaveInterval = save;
+            o.Persistence.GoldFlushInterval = gold;
+        });
+    }
+
+    private void AddDatabase(IServiceCollection services)
+    {
+        var connection = Connection;
+        services.AddNeoDbContext<WorldDbTestContext>((_, o) => o.UseSqlite(connection));
+        services.AddNeoEconomy<WorldDbTestContext>(configure: o => o.MaxConcurrencyRetries = 200);
+        if (!_created)
+        {
+            _created = true;
+            var setup = new ServiceCollection();
+            setup.AddLogging();
+            setup.AddNeoDbContext<WorldDbTestContext>((_, o) => o.UseSqlite(connection));
+            using var sp = setup.BuildServiceProvider();
+            using var scope = sp.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<WorldDbTestContext>();
+            db.Database.EnsureCreated();
+            db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
+        }
+    }
+
+    [Fact]
+    public async Task Database_checks_on_sqlite_file()
+    {
+        AddDatabase(new ServiceCollection()); // 파일 DB 만들기
+        var services = new ServiceCollection();
+        services.AddLogging();
+        AddDatabase(services);
+        await using var sp = services.BuildServiceProvider();
+        await WorldDatabaseChecks.RunAsync(sp);
+    }
+
+    [Fact]
+    public async Task Enter_loads_the_last_saved_position_and_leaving_saves_it()
+    {
+        var a = await StartServerAsync("zone-a", [1], o => o.ReconnectGrace = TimeSpan.Zero);
+        var gateway = Gateway();
+        var hero = await CreateAsync(gateway, "ana", "Ana");
+
+        var grant = await EnterAsync(gateway.GetRequiredService<WorldEntryService>(), "ana", hero.CharacterId);
+        var client = await ConnectAsync(grant.Port);
+        var entered = await client.EnterAsync(grant.Ticket);
+        Assert.True(entered.Ok);
+        Assert.True(Host(a).TryGetCharacter("ana", out var state));
+        Assert.Equal("Ana", state.Name);
+
+        await client.SendAsync(new MoveInput { Seq = 1, X = Q16.Encode(Q16.Decode(entered.Spawn.X, 0, 128) + 0.3f, 0, 128), Z = entered.Spawn.Z });
+        await client.WaitForAsync<MoveAck>();
+        client.Dispose(); // 유예 0 — 바로 퇴장 · 저장
+
+        await WaitUntilAsync(async () => (await Store(gateway).GetAsync(hero.Id))!.Version > hero.Version);
+        var saved = (await Store(gateway).GetAsync(hero.Id))!;
+        Assert.Equal(1, saved.MapId);
+        Assert.Equal(Q16.Decode(entered.Spawn.X, 0, 128) + 0.3f, saved.X, 0.01f);
+
+        // 다시 들어가면 저장한 곳에서
+        var again = await EnterAsync(gateway.GetRequiredService<WorldEntryService>(), "ana", hero.CharacterId);
+        var second = await ConnectAsync(again.Port);
+        var back = await second.EnterAsync(again.Ticket);
+        Assert.Equal(Q16.Encode(saved.X, 0, 128), back.Spawn.X);
+        Assert.Equal(Q16.Encode(saved.Z, 0, 128), back.Spawn.Z);
+
+        // 남의 캐릭터 · 없는 캐릭터는 게이트웨이가 거절한다
+        Assert.Equal(WorldEntryErrors.CharacterNotFound, (await gateway.GetRequiredService<WorldEntryService>().EnterAsync("someone", hero.CharacterId)).Error);
+        Assert.Equal(WorldEntryErrors.CharacterNotFound, (await gateway.GetRequiredService<WorldEntryService>().EnterAsync("ana", Guid.NewGuid().ToString("N"))).Error);
+    }
+
+    [Fact]
+    public async Task Periodic_save_writes_only_changed_characters()
+    {
+        var a = await StartServerAsync("zone-a", [1]);
+        var gateway = Gateway();
+        var hero = await CreateAsync(gateway, "bo", "Bo");
+        var client = await EnterWorldAsync(gateway, "bo", hero.CharacterId);
+
+        Assert.True(Host(a).TryGetCharacter("bo", out var state));
+        state.Update(c =>
+        {
+            c.Level = 5;
+            c.Exp = 900;
+            c.Progress.Quests["intro"] = 3;
+            c.Progress.Bound["potion.small"] = 2;
+        });
+        await WaitUntilAsync(async () => (await Store(gateway).GetAsync(hero.Id))!.Level == 5);
+        var saved = (await Store(gateway).GetAsync(hero.Id))!;
+        Assert.Equal(900, saved.Exp);
+        Assert.Equal(3, CharacterProgress.FromJson(saved.Progress).Quests["intro"]);
+        Assert.False(state.IsDirty);
+
+        // 바뀐 것이 없으면 쓰지 않는다
+        var writes = Host(a).Persistence!.SaveCount;
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        Assert.Equal(writes, Host(a).Persistence!.SaveCount);
+        GC.KeepAlive(client);
+    }
+
+    [Fact]
+    public async Task Transfer_to_another_server_saves_before_the_handover()
+    {
+        _saveInterval = TimeSpan.FromHours(1); // 주기 저장 없이 — 이동 저장만
+        var exit = new ZoneExit { X = 64.2f, Z = 60, Width = 4, Height = 8, TargetMapId = 2, TargetX = 10, TargetZ = 20 };
+        var a = await StartServerAsync("zone-a", [1], exits: [(1, exit)]);
+        var b = await StartServerAsync("zone-b", [2]);
+        var gateway = Gateway();
+        var hero = await CreateAsync(gateway, "cy", "Cy");
+
+        var grant = await EnterAsync(gateway.GetRequiredService<WorldEntryService>(), "cy", hero.CharacterId);
+        var client = await ConnectAsync(grant.Port);
+        var entered = await client.EnterAsync(grant.Ticket);
+        Assert.True(Host(a).TryGetCharacter("cy", out var state));
+        state.Update(c => c.Level = 9);
+        Host(a).Persistence!.Economy.AddGold(hero.CharacterId, 25);
+
+        await client.SendAsync(new MoveInput { Seq = 1, X = Q16.Encode(64.3f, 0, 128), Z = entered.Spawn.Z });
+        var transfer = await client.WaitForAsync<Transfer>();
+
+        // Transfer 를 받았을 때는 이미 저장 · 골드 반영이 끝났다 (도착 맵 · 위치로)
+        var saved = (await Store(gateway).GetAsync(hero.Id))!;
+        Assert.Equal((2, 10f, 20f, 9), (saved.MapId, saved.X, saved.Z, saved.Level));
+        Assert.Equal(25, await Ledger(gateway).GetBalanceAsync(hero.CharacterId, AssetKinds.Currency, "gold"));
+
+        var moved = await ConnectAsync(transfer.Port);
+        Assert.True((await moved.EnterAsync(transfer.Ticket)).Ok);
+        Assert.True(Host(b).TryGetCharacter("cy", out var arrived));
+        Assert.Equal(9, arrived.Level);
+        Assert.Equal(saved.Version, arrived.Version);
+    }
+
+    [Fact]
+    public async Task Duplicate_login_kick_saves_before_the_new_server_loads()
+    {
+        _saveInterval = TimeSpan.FromHours(1);
+        var a = await StartServerAsync("zone-a", [1]);
+        var b = await StartServerAsync("zone-b", [2]);
+        var gateway = Gateway();
+        var first = await CreateAsync(gateway, "di", "Di");
+        var other = (await gateway.GetRequiredService<ICharacterStore>().CreateAsync("di", "DiAlt", 2, -1, -1, 4)).Value!;
+
+        var onA = await EnterWorldAsync(gateway, "di", first.CharacterId);
+        Assert.True(Host(a).TryGetCharacter("di", out var state));
+        state.Update(c => c.Level = 7);
+        Host(a).Persistence!.Economy.AddGold(first.CharacterId, 3);
+
+        // 같은 계정이 다른 캐릭터로 서버 B 에 — A 가 저장 · 골드 반영 · 잠금 해제를 마친 뒤 들어간다
+        var onB = await EnterWorldAsync(gateway, "di", other.CharacterId);
+        Assert.Equal(WorldKickReasons.Duplicate, (await onA.WaitForAsync<Kicked>()).Reason);
+        Assert.Equal(7, (await Store(gateway).GetAsync(first.Id))!.Level);
+        Assert.Equal(3, await Ledger(gateway).GetBalanceAsync(first.CharacterId, AssetKinds.Currency, "gold"));
+        Assert.True(Host(b).TryGetCharacter("di", out var now));
+        Assert.Equal(other.Id, now.Id);
+
+        // 다시 첫 캐릭터로 (B 를 kick) — 저장한 진행을 읽는다
+        var back = await EnterWorldAsync(gateway, "di", first.CharacterId);
+        Assert.True(Host(a).TryGetCharacter("di", out var reloaded));
+        Assert.Equal(7, reloaded.Level);
+        GC.KeepAlive(onB);
+        GC.KeepAlive(back);
+    }
+
+    [Fact]
+    public async Task Crash_loses_at_most_the_last_interval_and_never_duplicates_gold()
+    {
+        var a = await StartServerAsync("zone-a", [1], o =>
+        {
+            o.ServerLease = TimeSpan.FromSeconds(1);
+            o.SessionLease = TimeSpan.FromSeconds(1);
+        });
+        var gateway = Gateway();
+        var hero = await CreateAsync(gateway, "eo", "Eo");
+        var client = await EnterWorldAsync(gateway, "eo", hero.CharacterId);
+        Assert.True(Host(a).TryGetCharacter("eo", out var state));
+
+        // 저장 · 반영된 진행
+        state.Update(c => c.Level = 3);
+        Host(a).Persistence!.Economy.AddGold(hero.CharacterId, 10);
+        await WaitUntilAsync(async () => (await Store(gateway).GetAsync(hero.Id))!.Level == 3
+            && await Ledger(gateway).GetBalanceAsync(hero.CharacterId, AssetKinds.Currency, "gold") == 10);
+
+        // 마지막 간격의 진행 — 저장 · 반영 전에 서버가 죽는다
+        state.Update(c => c.Level = 4);
+        Host(a).Persistence!.Economy.AddGold(hero.CharacterId, 5);
+        Host(a).SimulateCrash();
+        client.Dispose();
+
+        // 임대가 끝나면 다른 서버로 들어간다 — 마지막 저장본 (레벨 3) · 원장(골드 10, 5 는 잃고 복사는 없다)
+        var b = await StartServerAsync("zone-b", [1]);
+        await WaitUntilAsync(async () => await _backplane.GetAsync("eo") is null
+            && !(await _backplane.GetServersAsync()).Any(s => s.ServerId == "zone-a"));
+        var onB = await EnterWorldAsync(gateway, "eo", hero.CharacterId);
+        Assert.True(Host(b).TryGetCharacter("eo", out var recovered));
+        Assert.Equal(3, recovered.Level);
+        Assert.Equal(10, await Ledger(gateway).GetBalanceAsync(hero.CharacterId, AssetKinds.Currency, "gold"));
+
+        // 새 서버에서 더 얻고 나가면 그대로 쌓인다
+        Host(b).Persistence!.Economy.AddGold(hero.CharacterId, 1);
+        await WaitUntilAsync(async () => await Ledger(gateway).GetBalanceAsync(hero.CharacterId, AssetKinds.Currency, "gold") == 11);
+        Assert.All((await Ledger(gateway).GetLedgerAsync(hero.CharacterId)).Entries, e => Assert.Equal(WorldLedgerReasons.Loot, e.Reason));
+        GC.KeepAlive(onB);
+    }
+
+    [Fact]
+    public async Task Graceful_shutdown_and_grace_expiry_save()
+    {
+        _saveInterval = TimeSpan.FromHours(1);
+        _goldInterval = TimeSpan.FromHours(1);
+        var a = await StartServerAsync("zone-a", [1], o => o.ReconnectGrace = TimeSpan.FromMilliseconds(500));
+        var gateway = Gateway();
+        var hero = await CreateAsync(gateway, "fy", "Fy");
+        var other = await CreateAsync(gateway, "gu", "Gu");
+
+        // 재접속 유예가 끝나 퇴장 — 저장
+        var leaving = await EnterWorldAsync(gateway, "fy", hero.CharacterId);
+        Assert.True(Host(a).TryGetCharacter("fy", out var state));
+        state.Update(c => c.Level = 2);
+        leaving.Dispose();
+        await WaitUntilAsync(async () => await _backplane.GetAsync("fy") is null);
+        Assert.Equal(2, (await Store(gateway).GetAsync(hero.Id))!.Level);
+
+        // 정상 종료 — 접속 중인 캐릭터 저장 · 골드 반영 · 잠금 해제
+        var staying = await EnterWorldAsync(gateway, "gu", other.CharacterId);
+        Assert.True(Host(a).TryGetCharacter("gu", out var guState));
+        guState.Update(c => c.Level = 6);
+        Host(a).Persistence!.Economy.AddGold(other.CharacterId, 4);
+        await a.StopAsync();
+        Assert.Equal(6, (await Store(gateway).GetAsync(other.Id))!.Level);
+        Assert.Equal(4, await Ledger(gateway).GetBalanceAsync(other.CharacterId, AssetKinds.Currency, "gold"));
+        Assert.Null(await _backplane.GetAsync("gu"));
+        GC.KeepAlive(staying);
+    }
+
+    [Fact]
+    public async Task Version_conflict_is_logged_and_not_overwritten()
+    {
+        var a = await StartServerAsync("zone-a", [1]);
+        var gateway = Gateway();
+        var hero = await CreateAsync(gateway, "ha", "Ha");
+        var client = await EnterWorldAsync(gateway, "ha", hero.CharacterId);
+        Assert.True(Host(a).TryGetCharacter("ha", out var state));
+
+        // 다른 곳(운영 도구 등)이 먼저 저장했다
+        var current = (await Store(gateway).GetAsync(hero.Id))!;
+        Assert.Equal(CharacterSaveStatus.Saved, (await Store(gateway).SaveAsync(new CharacterSnapshot(hero.Id, current.Version, 1, 1, 1, 50, 0, "{}"))).Status);
+
+        state.Update(c => c.Level = 2);
+        await WaitUntilAsync(() => Task.FromResult(state.Conflicted));
+        Assert.Equal(50, (await Store(gateway).GetAsync(hero.Id))!.Level);
+        GC.KeepAlive(client);
+    }
+
+    /// <summary>게이트웨이 캐릭터 API: 목록 · 만들기(이름 규칙 · 고유 · 상한) · 지우기(접속 중이면 409) · 지갑.</summary>
+    [Fact]
+    public async Task Character_endpoints()
+    {
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddNeoWorldGateway(builder.Configuration);
+        builder.Services.PostConfigure<WorldOptions>(o => o.Persistence.MaxCharactersPerAccount = 2);
+        builder.Services.UseWorldBackplane(_backplane);
+        AddDatabase(builder.Services);
+        builder.Services.AddNeoWorldCharacters<WorldDbTestContext>();
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, HeaderAuthentication>("test", null);
+        builder.Services.AddAuthorization();
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapNeoWorldCharacterEndpoints();
+        await app.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+        var route = "/" + WorldCharacterRoutes.Characters;
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync(route)).StatusCode);
+        http.DefaultRequestHeaders.Add("X-User", "ivy");
+
+        var created = await http.PostAsJsonAsync(route, new CreateCharacterRequest("Ivy"));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var ivy = (await created.Content.ReadFromJsonAsync<CharacterDto>())!;
+        Assert.Equal(("Ivy", 1, 1), (ivy.Name, ivy.MapId, ivy.Level));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.PostAsJsonAsync(route, new CreateCharacterRequest("a"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.PostAsJsonAsync(route, new CreateCharacterRequest("no spaces"))).StatusCode);
+        await AssertProblemAsync(await http.PostAsJsonAsync(route, new CreateCharacterRequest("IVY")), HttpStatusCode.Conflict, WorldCharacterErrors.NameTaken);
+        Assert.Equal(HttpStatusCode.Created, (await http.PostAsJsonAsync(route, new CreateCharacterRequest("Ivy2"))).StatusCode);
+        await AssertProblemAsync(await http.PostAsJsonAsync(route, new CreateCharacterRequest("Ivy3")), HttpStatusCode.Conflict, WorldCharacterErrors.Limit);
+
+        var list = (await http.GetFromJsonAsync<List<CharacterDto>>(route))!;
+        Assert.Equal(["Ivy", "Ivy2"], list.Select(c => c.Name));
+
+        // 지갑 (원장 — 소유자 = 캐릭터 ID)
+        await app.Services.GetRequiredService<ILedgerService>().ApplyAsync(new LedgerOperation(ivy.Id, "test.grant", "w1", [AssetChange.Currency("gold", 12)]));
+        var wallet = (await http.GetFromJsonAsync<WalletDto>("/" + WorldCharacterRoutes.WalletOf(ivy.Id)))!;
+        Assert.Equal(12, Assert.Single(wallet.Currencies).Amount);
+
+        // 접속 중(세션 잠금)이면 지울 수 없다
+        await _backplane.TryAcquireAsync(new WorldSessionLease { UserId = "ivy", ServerId = "z", SessionId = "s", CharacterId = ivy.Id }, TimeSpan.FromMinutes(1));
+        await AssertProblemAsync(await http.DeleteAsync("/" + WorldCharacterRoutes.Of(ivy.Id)), HttpStatusCode.Conflict, WorldCharacterErrors.Online);
+        await _backplane.ReleaseAsync("ivy", "z", null);
+        Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync("/" + WorldCharacterRoutes.Of(ivy.Id))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.DeleteAsync("/" + WorldCharacterRoutes.Of(ivy.Id))).StatusCode);
+
+        // 남의 캐릭터 지갑은 404
+        http.DefaultRequestHeaders.Remove("X-User");
+        http.DefaultRequestHeaders.Add("X-User", "mallory");
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/" + WorldCharacterRoutes.WalletOf(list[1].Id))).StatusCode);
+        await app.StopAsync();
+    }
+
+    // ── 도우미 ───────────────────────────────────────────────
+
+    private static ICharacterStore Store(ServiceProvider gateway) => gateway.GetRequiredService<ICharacterStore>();
+
+    private static ILedgerService Ledger(ServiceProvider gateway) => gateway.GetRequiredService<ILedgerService>();
+
+    private static async Task<CharacterRecord> CreateAsync(ServiceProvider gateway, string userId, string name)
+    {
+        var result = await gateway.GetRequiredService<WorldCharacterService>().CreateAsync(userId, name);
+        Assert.True(result.IsSuccess, result.Error.Code);
+        return result.Value!;
+    }
+
+    private async Task<EntryClient> EnterWorldAsync(ServiceProvider gateway, string userId, string characterId)
+    {
+        var grant = await EnterAsync(gateway.GetRequiredService<WorldEntryService>(), userId, characterId);
+        var client = await ConnectAsync(grant.Port);
+        var result = await client.EnterAsync(grant.Ticket);
+        Assert.True(result.Ok, $"입장 실패 코드 {result.Code}");
+        return client;
+    }
+
+    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal(code, JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString());
+    }
+
+    private sealed class HeaderAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            if (!Request.Headers.TryGetValue("X-User", out var user))
+            {
+                return Task.FromResult(AuthenticateResult.NoResult());
+            }
+
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, user.ToString())], "test");
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), "test")));
+        }
+    }
+}
+
+/// <summary>저장 작업자 단독: 주기 저장(기다리지 않음) · 퇴장 저장(기다림) · 바뀐 것만 · 충돌이면 멈춤.</summary>
+public sealed class WorldCharacterSaverTests
+{
+    [Fact]
+    public async Task Saver_writes_only_changed_characters_and_stops_on_conflict()
+    {
+        var store = new InMemoryCharacterStore();
+        var record = (await store.CreateAsync("u", "Probe", 1, -1, -1, 4)).Value!;
+        var state = new WorldCharacterState(record);
+        var saver = new WorldCharacterSaver(store, new WorldPersistenceOptions(), Microsoft.Extensions.Logging.Abstractions.NullLogger<WorldCharacterSaver>.Instance);
+        saver.Start();
+        state.Update(c => c.Level = 4);
+        Assert.True(saver.TryEnqueue(state));
+        for (var i = 0; i < 200 && saver.SaveCount == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(4, (await store.GetAsync(record.Id))!.Level);
+        Assert.False(state.IsDirty);
+        Assert.Equal(2, state.Version);
+
+        Assert.True(await saver.SaveAsync(state, TimeSpan.FromSeconds(2))); // 바뀐 것 없음 — 쓰지 않는다
+        Assert.Equal(1, saver.SaveCount);
+
+        await store.SaveAsync(new CharacterSnapshot(record.Id, 2, 1, 0, 0, 77, 0, "{}")); // 다른 곳이 먼저
+        state.Update(c => c.Level = 5);
+        Assert.False(await saver.SaveAsync(state, TimeSpan.FromSeconds(2)));
+        Assert.True(state.Conflicted);
+        Assert.Equal(77, (await store.GetAsync(record.Id))!.Level);
+        await saver.StopAsync();
+    }
+}

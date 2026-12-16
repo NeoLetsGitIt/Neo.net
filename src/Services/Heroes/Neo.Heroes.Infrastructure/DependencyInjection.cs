@@ -67,8 +67,15 @@ public static class DependencyInjection
         services.AddNeoEconomy<HeroesDbContext>(configuration);   // Neo:Economy — 재화 · 아이템 원장
         services.AddNeoOutbox<HeroesDbContext>(configuration);    // Neo:Outbox — 아웃박스 → IEventBus
 
+        // 월드 게이트웨이 (Neo:World) — 캐릭터 목록 · 만들기 · 지우기, 입장 티켓. 존 서버가 여러 대면 Redis 백플레인
+        services.AddNeoWorldGateway(configuration);
+        services.AddNeoWorldCharacters<HeroesDbContext>();
+
         if (configuration.GetSection(RedisOptions.SectionName).Exists())
+        {
             services.AddNeoRedis(o => configuration.GetSection(RedisOptions.SectionName).Bind(o));
+            services.UseRedisWorldBackplane();
+        }
 
         if (configuration.GetSection(RabbitMqOptions.SectionName).Exists())
             services.AddNeoRabbitMq(o => configuration.GetSection(RabbitMqOptions.SectionName).Bind(o), handlers);

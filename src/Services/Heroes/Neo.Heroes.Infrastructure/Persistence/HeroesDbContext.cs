@@ -3,10 +3,11 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Neo.Economy;
 using Neo.Heroes.Domain;
 using Neo.Identity;
+using Neo.World.Characters;
 
 namespace Neo.Heroes.Infrastructure.Persistence;
 
-/// <summary>회원(AspNet* 테이블) + 히어로 데이터 + 재화 · 아이템 원장 + 아웃박스를 한 DB 에 둔다.</summary>
+/// <summary>회원(AspNet* 테이블) + 히어로 데이터 + 재화 · 아이템 원장 + 아웃박스 + 월드 캐릭터를 한 DB 에 둔다.</summary>
 public sealed class HeroesDbContext : NeoIdentityDbContext<NeoUser>
 {
     public HeroesDbContext(DbContextOptions<HeroesDbContext> options) : base(options)
@@ -22,6 +23,7 @@ public sealed class HeroesDbContext : NeoIdentityDbContext<NeoUser>
         base.OnModelCreating(builder);
         builder.AddNeoEconomy();   // 재화 · 아이템 원장 (Neo.Economy)
         builder.AddNeoOutbox();    // 트랜잭션 아웃박스 — 원장 · 히어로 변경과 같은 저장으로 이벤트를 넣는다
+        builder.AddNeoWorldCharacters();   // 월드 캐릭터 (Neo.World — MMORPG 게이트웨이 · 존 서버)
     }
 }
 

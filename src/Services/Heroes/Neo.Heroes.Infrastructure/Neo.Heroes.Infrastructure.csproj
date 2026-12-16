@@ -8,6 +8,7 @@
     <ProjectReference Include="..\Neo.Heroes.Application\Neo.Heroes.Application.csproj" />
     <ProjectReference Include="..\..\..\Framework\Identity\Neo.Identity\Neo.Identity.csproj" />
     <ProjectReference Include="..\..\..\Framework\Economy\Neo.Economy\Neo.Economy.csproj" />
+    <ProjectReference Include="..\..\..\Framework\World\Neo.World\Neo.World.csproj" />
     <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.SqlServer\Neo.Data.SqlServer.csproj" />
     <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.MariaDB\Neo.Data.MariaDB.csproj" />
     <ProjectReference Include="..\..\..\Framework\Data\Neo.Data.PostgreSql\Neo.Data.PostgreSql.csproj" />

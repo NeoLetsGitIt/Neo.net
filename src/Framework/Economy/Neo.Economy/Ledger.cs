@@ -188,6 +188,12 @@ public sealed class LedgerOperation
 
     public IReadOnlyList<AssetChange> Changes { get; }
 
+    /// <summary>
+    /// 같은 작업으로 함께 바꿀 다른 소유자의 자산 (예: 플레이어 간 거래의 상대편 차감 · 지급). <see cref="Changes"/> 와 모두 함께 반영되거나 하나도 반영되지 않는다.
+    /// 멱등 키는 그대로 작업 소유자(<see cref="OwnerId"/>) · 사유 · 참조 ID 이고, 원장 줄은 소유자마다 같은 사유 · 참조 ID 로 남는다.
+    /// </summary>
+    public IList<OwnedAssetChange> OtherOwnerChanges { get; } = new List<OwnedAssetChange>();
+
     public string? Note { get; init; }
 
     public string? ActorId { get; init; }
@@ -200,6 +206,9 @@ public sealed class LedgerOperation
     /// </summary>
     public Func<DbContext, CancellationToken, Task>? AlsoSave { get; init; }
 }
+
+/// <summary>다른 소유자의 자산 변화 (<see cref="LedgerOperation.OtherOwnerChanges"/>).</summary>
+public sealed record OwnedAssetChange(string OwnerId, AssetChange Change);
 
 /// <summary>재화 · 아이템 원장 (DbContext 하나 위에서 — <c>AddNeoEconomy&lt;TContext&gt;()</c>).</summary>
 public interface ILedgerService
@@ -254,7 +263,7 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
     {
         ArgumentNullException.ThrowIfNull(operation);
         if (Validate(operation) is { } invalid) return invalid;
-        var fingerprint = Fingerprint(operation.Changes);
+        var fingerprint = Fingerprint(operation);
 
         for (var attempt = 0; ; attempt++)
         {
@@ -284,11 +293,15 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
         var now = _clock.GetUtcNow().UtcDateTime;
         var owner = operation.OwnerId;
         var balances = db.Set<NeoAssetBalance>();
-        var keys = operation.Changes.Select(c => c.Kind + "\n" + c.Code).ToHashSet(StringComparer.Ordinal);
-        var codes = operation.Changes.Select(c => c.Code).Distinct().ToList();
-        var current = (await balances.Where(b => b.OwnerId == owner && codes.Contains(b.Code)).ToListAsync(cancellationToken).ConfigureAwait(false))
-            .Where(b => keys.Contains(b.Kind + "\n" + b.Code))
-            .ToDictionary(b => b.Kind + "\n" + b.Code, StringComparer.Ordinal);
+        var all = AllChanges(operation);
+        var keys = all.Select(c => c.OwnerId + "\n" + c.Change.Kind + "\n" + c.Change.Code).ToHashSet(StringComparer.Ordinal);
+        var codes = all.Select(c => c.Change.Code).Distinct().ToList();
+        var owners = all.Select(c => c.OwnerId).Distinct().ToList();
+        var current = (await (owners.Count == 1
+                ? balances.Where(b => b.OwnerId == owner && codes.Contains(b.Code))
+                : balances.Where(b => owners.Contains(b.OwnerId) && codes.Contains(b.Code))).ToListAsync(cancellationToken).ConfigureAwait(false))
+            .Where(b => keys.Contains(b.OwnerId + "\n" + b.Kind + "\n" + b.Code))
+            .ToDictionary(b => b.OwnerId + "\n" + b.Kind + "\n" + b.Code, StringComparer.Ordinal);
 
         var record = new NeoLedgerOperation
         {
@@ -303,10 +316,10 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
         };
         db.Set<NeoLedgerOperation>().Add(record);
 
-        var entries = new List<NeoLedgerEntry>(operation.Changes.Count);
-        foreach (var change in operation.Changes)
+        var entries = new List<NeoLedgerEntry>(all.Count);
+        foreach (var (changeOwner, change) in all)
         {
-            var key = change.Kind + "\n" + change.Code;
+            var key = changeOwner + "\n" + change.Kind + "\n" + change.Code;
             current.TryGetValue(key, out var balance);
             var before = balance?.Amount ?? 0;
             long after;
@@ -318,11 +331,11 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
             {
                 return Error.Validation(NeoText.Get("economy.overflow", change.Code)) with { Code = EconomyErrorCodes.Overflow };
             }
-            if (after < 0) return Insufficient(change, before);
+            if (after < 0) return Insufficient(change, before, changeOwner == owner ? null : changeOwner);
 
             if (balance is null)
             {
-                balances.Add(new NeoAssetBalance { OwnerId = owner, Kind = change.Kind, Code = change.Code, Amount = after, Version = 1, UpdatedAtUtc = now });
+                balances.Add(new NeoAssetBalance { OwnerId = changeOwner, Kind = change.Kind, Code = change.Code, Amount = after, Version = 1, UpdatedAtUtc = now });
             }
             else
             {
@@ -333,7 +346,7 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
             entries.Add(new NeoLedgerEntry
             {
                 OperationId = record.Id,
-                OwnerId = owner,
+                OwnerId = changeOwner,
                 Kind = change.Kind,
                 Code = change.Code,
                 Delta = change.Delta,
@@ -355,7 +368,7 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
                 OwnerId = owner,
                 Reason = operation.Reason,
                 ReferenceId = operation.ReferenceId,
-                Changes = entries.Select(e => new LedgerOperationApplied.BalanceChange(e.Kind, e.Code, e.Delta, e.BalanceAfter)).ToList(),
+                Changes = entries.Where(e => e.OwnerId == owner).Select(e => new LedgerOperationApplied.BalanceChange(e.Kind, e.Code, e.Delta, e.BalanceAfter)).ToList(),
                 OccurredAtUtc = now,
             }, now);
         }
@@ -452,6 +465,11 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
             for (var i = 0; i < operation.Changes.Count; i++)
             {
                 var change = operation.Changes[i];
+                if (change is not null && !seen.Add(operation.OwnerId + "\n" + change.Kind + "\n" + change.Code))
+                {
+                    Add($"changes[{i}]", NeoText.Get("economy.change_duplicate", change.Kind + ":" + change.Code));
+                    continue;
+                }
                 if (change is null)
                     Add($"changes[{i}]", NeoText.Get("economy.code_invalid"));
                 else if (!AssetKinds.IsValid(change.Kind))
@@ -460,8 +478,26 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
                     Add($"changes[{i}].code", NeoText.Get("economy.code_invalid"));
                 else if (change.Delta == 0)
                     Add($"changes[{i}].delta", NeoText.Get("economy.delta_invalid"));
-                else if (!seen.Add(change.Kind + "\n" + change.Code))
-                    Add($"changes[{i}]", NeoText.Get("economy.change_duplicate", change.Kind + ":" + change.Code));
+            }
+
+            if (operation.Changes.Count + operation.OtherOwnerChanges.Count > _options.MaxChangesPerOperation)
+                Add("otherOwnerChanges", NeoText.Get("economy.changes_required", _options.MaxChangesPerOperation));
+            for (var i = 0; i < operation.OtherOwnerChanges.Count; i++)
+            {
+                var other = operation.OtherOwnerChanges[i];
+                var change = other?.Change;
+                if (other is null || change is null)
+                    Add($"otherOwnerChanges[{i}]", NeoText.Get("economy.code_invalid"));
+                else if (string.IsNullOrWhiteSpace(other.OwnerId) || other.OwnerId.Length > EconomyModel.OwnerMaxLength)
+                    Add($"otherOwnerChanges[{i}].ownerId", NeoText.Get("economy.owner_required"));
+                else if (!AssetKinds.IsValid(change.Kind))
+                    Add($"otherOwnerChanges[{i}].kind", NeoText.Get("economy.kind_invalid"));
+                else if (!IsCode(change.Code, EconomyModel.CodeMaxLength))
+                    Add($"otherOwnerChanges[{i}].code", NeoText.Get("economy.code_invalid"));
+                else if (change.Delta == 0)
+                    Add($"otherOwnerChanges[{i}].delta", NeoText.Get("economy.delta_invalid"));
+                else if (!seen.Add(other.OwnerId + "\n" + change.Kind + "\n" + change.Code))
+                    Add($"otherOwnerChanges[{i}]", NeoText.Get("economy.change_duplicate", other.OwnerId + ":" + change.Kind + ":" + change.Code));
             }
         }
         return errors.Count == 0 ? null : Error.Validation(NeoText.Get("neo.error.validation"), errors);
@@ -479,6 +515,19 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 
+    /// <summary>작업 소유자만 바꾸면 예전과 같은 값 (이미 저장된 작업과 비교), 다른 소유자가 있으면 그 변화도 넣는다.</summary>
+    internal static string Fingerprint(LedgerOperation operation)
+    {
+        if (operation.OtherOwnerChanges.Count == 0) return Fingerprint(operation.Changes);
+        var text = string.Join("\n", operation.Changes.Select(c => $"{c.Kind}|{c.Code}|{c.Delta}")
+            .Concat(operation.OtherOwnerChanges.Select(o => $"@{o.OwnerId}|{o.Change.Kind}|{o.Change.Code}|{o.Change.Delta}"))
+            .Order(StringComparer.Ordinal));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
+
+    private static List<(string OwnerId, AssetChange Change)> AllChanges(LedgerOperation operation)
+        => operation.Changes.Select(c => (operation.OwnerId, c)).Concat(operation.OtherOwnerChanges.Select(o => (o.OwnerId, o.Change))).ToList();
+
     /// <summary>CHECK 제약 위반 → 잔액 부족 오류 (추적 중인 잔액 가운데 음수가 된 첫 행으로).</summary>
     private Error NegativeBalance(TContext db)
     {
@@ -492,20 +541,22 @@ internal sealed partial class LedgerService<TContext> : ILedgerService where TCo
         var available = negative.State == EntityState.Added ? 0 : negative.Property(b => b.Amount).OriginalValue;
         var balance = negative.Entity;
         _logger.LogWarning("원장 저장이 잔액 CHECK 제약에 걸렸습니다: {Owner} {Kind}/{Code} {Before} → {After}", balance.OwnerId, balance.Kind, balance.Code, available, balance.Amount);
-        return Insufficient(new AssetChange(balance.Kind, balance.Code, balance.Amount - available), available);
+        return Insufficient(new AssetChange(balance.Kind, balance.Code, balance.Amount - available), available, null);
     }
 
-    private static Error Insufficient(AssetChange change, long available) => new(
-        EconomyErrorCodes.InsufficientBalance,
-        NeoText.Get("economy.insufficient_balance", change.Code, -change.Delta, available),
-        ErrorType.Conflict)
+    private static Error Insufficient(AssetChange change, long available, string? otherOwner)
     {
-        Extensions = new Dictionary<string, object?>
+        var extensions = new Dictionary<string, object?>
         {
             [EconomyProblemFields.Kind] = change.Kind,
             [EconomyProblemFields.Code] = change.Code,
             [EconomyProblemFields.Required] = -change.Delta,
             [EconomyProblemFields.Available] = available,
-        },
-    };
+        };
+        if (otherOwner is not null) extensions[EconomyProblemFields.Owner] = otherOwner;
+        return new Error(EconomyErrorCodes.InsufficientBalance, NeoText.Get("economy.insufficient_balance", change.Code, -change.Delta, available), ErrorType.Conflict)
+        {
+            Extensions = extensions,
+        };
+    }
 }

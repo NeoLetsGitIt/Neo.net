@@ -636,6 +636,7 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 - **한 번만 반영 (멱등)**: 작업은 (소유자, 사유, 참조 ID) 가 고유하다 (`NeoLedgerOperations` 고유 인덱스). 같은 작업이 다시 오면 처음 결과를 돌려주고 `Replayed: true`, 같은 참조 ID 에 다른 변화면 409 `economy.reference_conflict`. 참조 ID 로 주문 번호 · 영수증 번호 · 퀘스트 완료 ID, 또는 요청의 `Idempotency-Key`(§5.5)를 쓴다 — HTTP 멱등 키는 응답을 되돌려 주고(서버 메모리 · Redis, TTL), 원장은 DB 에서 영구히 막는다
 - 사유 · 코드: 1~64자 `[A-Za-z0-9._:-]`, 참조 ID 1~128자, 소유자 ID 최대 128자 (회원 ID 외에 길드 등도 된다), 한 작업 최대 `MaxChangesPerOperation`(50) 개, 같은 자산을 두 번 넣을 수 없다
 - **원장 줄(`NeoLedgerEntries`)** 은 지우거나 고치지 않는다: 작업 ID · 변화량 · 변화 뒤 잔액 · 사유 · 참조 ID · 시각. 잔액을 바로잡을 때도 반대 방향 작업을 넣는다 (예: `admin.correction`)
+- **여러 소유자 한 작업**: `OtherOwnerChanges` 에 다른 소유자의 변화(`OwnedAssetChange`)를 넣으면 작업 소유자의 `Changes` 와 모두 함께 반영되거나 하나도 반영되지 않는다 — 플레이어 간 거래(양쪽 차감 · 지급). 멱등 키는 작업 소유자 · 사유 · 참조 ID, 원장 줄은 소유자마다 같은 사유 · 참조 ID 로 남는다. 상대가 모자라면 409 잔액 부족에 확장 멤버 `ownerId`
 - `AlsoSave`: 같은 저장에 더할 게임 데이터 (재시도하면 새 DbContext 로 다시 불린다). `Events`: 같은 저장으로 아웃박스에 넣을 통합 이벤트. `PublishOperationEvents` 를 켜면 작업마다 `LedgerOperationApplied`(`neo.economy.operation_applied`) 도 넣는다 — 실시간 잔액 알림 · 다른 서비스 연동용
 - 조회: `GetWalletAsync`(0 이 아닌 잔액), `GetBalanceAsync`, `GetLedgerAsync(before, take)`(최근 것부터, `NextBefore` 로 다음 쪽)
 
@@ -672,7 +673,7 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 
 ## 5.7 존 서버 (Neo.World) — MMORPG 월드
 
-설계 전체(게이트웨이 + 존 서버, 입장 티켓, 원장 연결, 틱 · AOI, 단계 계획)는 [MMORPG_SERVER_DESIGN.md](MMORPG_SERVER_DESIGN.md). 지금 구현된 것은 **M1 전송 · 프로토콜**, **M2 존 시뮬레이션 · AOI**, **M3 입장 · 디렉터리 · 존 이동**이다.
+설계 전체(게이트웨이 + 존 서버, 입장 티켓, 원장 연결, 틱 · AOI, 단계 계획)는 [MMORPG_SERVER_DESIGN.md](MMORPG_SERVER_DESIGN.md). 지금 구현된 것은 **M1 전송 · 프로토콜**, **M2 존 시뮬레이션 · AOI**, **M3 입장 · 디렉터리 · 존 이동**, **M4 저장 · 원장**이다.
 
 - **IOCP**: 직접 다루지 않는다. Kestrel 소켓 전송이 Windows 에서 IOCP, Linux 에서 epoll 을 쓰고, `Neo.World` 는 그 위의 연결 처리기(`ConnectionHandler` · `PipeReader`/`PipeWriter`)로 원시 TCP 를 받는다. WebSocket(`/world`, 브라우저 · Unity WebGL · Cocos 웹)도 같은 `IWorldSession` 으로 감싸 이후 처리는 똑같다
 - **프레임**: `[u16 길이][u16 메시지 ID][본문]`, **리틀 엔디언**, 길이 = ID + 본문(최대 65535). WebSocket 은 바이너리 메시지 하나에 프레임 하나 이상
@@ -727,7 +728,36 @@ builder.Services.UseRedisWorldBackplane();
 - **제재**: `SanctionService` 가 실시간 연결(`IRealtimeConnectionManager`)과 함께 `IAdditionalConnectionManager` 들도 부른다 — 게이트웨이의 `WorldConnectionManager` 가 모든 존 서버에 kick 을 알려 `Kicked{"sanctioned"}` → `Disconnect(Sanctioned)`
 - **재접속 유예**: 연결이 끊겨도 캐릭터는 `ReconnectGrace`(20초) 동안 월드에 남는다 (잠금에 유예 표시). 그 안에 게이트웨이로 다시 들어오면 같은 서버 · 존의 티켓을 받아 **같은 엔터티**에 다시 붙는다. 유예가 끝나면 퇴장 · 잠금 해제
 - **존 이동**: 존 정의의 출구(`Exits`: 사각형 → 대상 맵 · 도착 위치)에 들어가면 대상 맵을 배치해, 같은 서버면 메모리 이동(같은 연결로 새 EnterResult · ZoneInfo), 다른 서버면 티켓을 발급하고 잠금을 그 서버로 넘긴 뒤 `Transfer{host, port, wsUrl, ticket}` → `Disconnect(Transferred, retryAfter 0)`. 클라이언트는 그 서버에 다시 붙어 `Enter{ticket}`
-- 백플레인: 기본은 프로세스 메모리(`InMemoryWorldBackplane` — 서버 1대 · 개발 · 테스트), 여러 대는 `UseRedisWorldBackplane()` (Lua 로 쥔 쪽을 확인하고 바꾼다). 캐릭터 저장(존 이동 · kick 의 저장 지점)은 M4
+- 백플레인: 기본은 프로세스 메모리(`InMemoryWorldBackplane` — 서버 1대 · 개발 · 테스트), 여러 대는 `UseRedisWorldBackplane()` (Lua 로 쥔 쪽을 확인하고 바꾼다). 캐릭터 저장은 아래 M4
+
+**저장 · 원장 (M4)** — 캐릭터 진행은 존 서버 메모리 → DB (지연 저장), 골드 · 거래 가능한 아이템은 `Neo.Economy` 원장 (소유자 = 캐릭터 ID).
+
+```csharp
+// DbContext (서비스 하나에 — Heroes 가 예: 마이그레이션 AddWorldCharacters 4종)
+builder.AddNeoWorldCharacters();   // NeoWorldCharacters
+builder.AddNeoEconomy();
+
+// 게이트웨이
+services.AddNeoWorldGateway(configuration);
+services.AddNeoWorldCharacters<GameDbContext>();   // 캐릭터 저장소 + 소유 확인(M3 기본 해석기 대신)
+app.MapNeoWorldCharacterEndpoints();               // GET · POST api/world/characters, DELETE …/{id}, GET …/{id}/wallet
+app.MapNeoWorldEndpoints();
+
+// 존 서버
+services.AddNeoEconomy<GameDbContext>(configuration);
+services.AddNeoWorldCharacters<GameDbContext>();
+services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저장 (Neo:World:Persistence)
+```
+
+- **캐릭터** (`NeoWorldCharacters`): 소유 계정 · 이름(대소문자 무시 고유 — `NormalizedName` 고유 인덱스) · 맵 · 위치 · 레벨 · 경험치 · 진행(`CharacterProgress` JSON 열 하나: 퀘스트 단계 · 스킬 · 장비 칸 · 귀속 아이템 수량) · `Version`(낙관적 동시성). 진행은 자주 함께 읽고 쓰므로 자식 테이블 대신 JSON 열이다
+- **캐릭터 API**: 이름은 글자 · 숫자 · '_' `NameMinLength`~`NameMaxLength`(2~16), 계정당 `MaxCharactersPerAccount`(4) — 409 `world.name_taken` · `world.character_limit`. 월드에 접속해 있는(세션 잠금) 캐릭터는 지울 수 없다 (409 `world.character_online`). 지갑은 원장(`WalletDto`)
+- **입장 때 읽기**: 존 서버가 세션 잠금을 잡은 뒤(이전 접속이 저장을 마친 뒤) 캐릭터를 읽는다. 없거나 남의 것이면 `EnterResult` 코드 8 `CharacterUnavailable`. 위치는 티켓 위치(존 이동) → 저장된 위치(같은 맵) → 맵 입장 위치
+- **지연 저장 (write-behind)**: 게임 코드는 `WorldEntryHost.TryGetCharacter(userId, out state)` → `state.Update(c => …)` 로 바꾼다 (바뀐 표시). `SaveInterval`(45초)마다 존 틱에서 위치를 읽어 적고(`ZoneCommandKind.Position`) 바뀐 캐릭터만 **저장 대기열**(`SaveQueueCapacity` 1024, 가득 차면 다음 간격)에 넣는다. 틱 밖의 저장 작업자 하나가 `UPDATE … WHERE Id = @id AND Version = @읽은버전` (한 문장)으로 쓰고 버전을 올린다. 버전이 다르면(다른 곳이 먼저 씀) 경고 로그를 남기고 그 캐릭터는 더 쓰지 않는다 (덮어쓰지 않음)
+- **퇴장 저장 (기다림, 최대 `SaveTimeout` 5초)**: 로그아웃(유예 0) · 재접속 유예 끝 · kick(중복 접속 · 제재 — **kick 응답 전에**) · 존 이동(**Transfer · 잠금 넘기기 전에**, 도착 맵 · 위치로) · 정상 종료. 저장 뒤 잠금을 푼다 — 다음 서버는 이 저장본을 읽는다
+- **골드 드롭**: `IWorldEconomy.AddGold`(틱에서 불러도 됨)로 캐릭터별로 모아 `GoldFlushInterval`(10초)마다 · 퇴장 때 원장 작업 하나(`world.loot`). 참조 ID `{서버}:{캐릭터}:{실행}.{번호}` — 원장 응답을 못 받았으면 같은 참조 ID 로 다시 보내 한 번만 반영한다 (실행 ID 는 프로세스마다 새로 — 같은 서버 ID 로 다시 시작해도 겹치지 않게)
+- **아이템 · 거래**: `IWorldEconomy.ChangeAsync`(지급 · 회수, 바로 · 원자적 · 참조 ID 멱등), `TradeAsync(WorldTrade)` — 양쪽 골드 · 아이템을 합쳐 **원장 작업 하나**(여러 소유자)로. 한쪽이라도 모자라면 아무것도 바뀌지 않는다
+- **서버가 죽으면**: 마지막 저장 뒤의 진행(최대 `SaveInterval`)과 마지막 반영 뒤의 골드 드롭(최대 `GoldFlushInterval`)만 잃는다. 원장이 정본이라 복사는 생기지 않는다. 세션 잠금 · 디렉터리 임대가 끝나면 다른 서버로 들어간다
+- 설정 `Neo:World:Persistence`: `SaveInterval` 45초 · `SaveQueueCapacity` 1024 · `SaveTimeout` 5초 · `GoldFlushInterval` 10초 · `GoldCode` "gold" · `MaxCharactersPerAccount` 4 · `NameMinLength` 2 · `NameMaxLength` 16
 
 > `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 `ASPNETCORE_URLS` 를 무시한다 (코드로 Listen 한 주소가 있으므로). HTTP · WebSocket 포트는 `Kestrel:Endpoints` 설정으로 함께 연다.
 
