@@ -1205,6 +1205,8 @@ Neo.net 은 NuGet `Neo.*`(37개)·npm `@neoletsgitit/client·i18n·ui·react·re
 
 **예제 게임 (`samples/Drop`, 낙하 블록 퍼즐)**: 서버가 시드와 입력 기록으로 판을 다시 두어 점수를 검증한다 (C# · TS 규칙이 같은지는 `samples/Drop/fixtures/replays.json` 을 양쪽 테스트가 확인). `Neo.Drop.Tests` 가 점수 부풀리기 · 둘 수 없는 기록 · 너무 빠른 제출 거절, 멱등 키 재전송과 보상 한 번, 전체 · 일간 순위, 순위 변경 알림, 요청 제한을 확인(CI). TS 규칙 테스트도 CI 에서 돈다. Cocos Creator 3.8.8 웹 빌드(헤드리스 Chrome 자동 플레이)와 Node 시나리오는 로컬에서 실제 서버로 통과.
 
+**예제 게임 (`samples/Chess`)**: `Neo.Chess.Tests` 가 규칙 엔진(직접 구현 — perft 로 시작 국면 깊이 4 · 시험 국면 4개 검증, 체크메이트 · 스테일메이트 · 50수 · 기물 부족 · 캐슬링 · 앙파상 · 승격)과, 샘플 서버를 띄워 SDK 두 개로 방 만들기 · 코드로 들어가기 · 차례 · 불법 수 · 수 번호 검사 · 수 동기화(허브 그룹) · 같은 기기 재접속 kick 과 두던 대국 이어 두기 · 체크메이트 · 빠른 대전 · 기권을 확인(CI). 수는 `ExecuteUpdate … where Ply == 보낸 수 번호` 로 한 번만 반영한다 (서버가 여러 대여도). Godot 4.7.2 .NET 헤드리스 시나리오(두 클라이언트가 바보 메이트까지, 21개 항목)는 로컬에서 실제 서버로 통과. SDK 불편한 점(재연결 뒤 그룹 재구독, 허브 호출의 예외 오류 처리)은 `samples/Chess/README.md`.
+
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 
 **공통 DB (`database/`)**: 로컬 PostgreSQL 17 · MySQL 8.4 · MariaDB 11.4 에 `database/scripts/verify.ps1 -Engine All` 로 DbUp 배포(migrations → programmable) + Config 스모크 테스트 통과. SQL Server `CommonDB` 는 VS MSBuild 로 dacpac 빌드까지 확인 (경고 2개: `uspPerfHealth.sql` 의 SQL71562/71502 — 시스템 DB 참조).
