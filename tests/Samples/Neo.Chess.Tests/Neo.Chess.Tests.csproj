@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Neo Chess 샘플(samples/Chess)이 계속 동작하는지 CI 에서 확인한다: 체스 규칙(수 생성 수 · 체크메이트 · 스테일메이트 · 특수 수)과
+    샘플 서버를 띄워 게임 클라이언트 SDK(Neo.Client · Neo.Client.Realtime) 두 개로 방 · 대국 · 재접속 복구 · kick 을 돈다.
+    Godot 엔진 안의 실행은 samples/Chess/README.md 의 헤드리스 시나리오.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\samples\Chess\Neo.Chess.Server\Neo.Chess.Server.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+</Project>
