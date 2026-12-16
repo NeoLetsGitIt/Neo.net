@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
-  "dependencies": {
+  "peerDependencies": {
     "@neo/game-client": "*",
     "@neo/world-protocol": "*"
   },

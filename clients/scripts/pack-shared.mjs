@@ -1,4 +1,4 @@
-// 공용 TS 패키지(@neo/client, @neo/game-client, @neo/world-protocol, @neo/i18n, @neo/ui, @neo/react, @neo/react-native)를 다른 저장소에서 받을 수 있는 npm 패키지로 만든다.
+// 공용 TS 패키지(@neo/client, @neo/game-client, @neo/world-protocol, @neo/world-client, @neo/i18n, @neo/ui, @neo/react, @neo/react-native)를 다른 저장소에서 받을 수 있는 npm 패키지로 만든다.
 //
 //   node scripts/pack-shared.mjs --version 1.2.0                 → artifacts/npm/*.tgz
 //   (올리기는 .github/workflows/publish-framework.yml 이 이 묶음으로 한다 — scripts/pack-framework.ps1 참고)
@@ -49,6 +49,8 @@ const packages = [
   { dir: "neo-game-client", name: "game-client", node: true },
   // 존 서버 패킷 프레임 · 생성 코덱 (의존성 없음, Cocos 웹 · 네이티브 · Node 봇)
   { dir: "neo-world-protocol", name: "world-protocol", node: true },
+  // 존 서버 클라이언트 (WebSocket — 입장 · 존 이동 · 재접속 · 보간 · 예측). game-client · world-protocol 을 peer 로
+  { dir: "neo-world-client", name: "world-client" }, // peer(game-client · world-protocol)는 워크스페이스에서 TS 소스라 Node 로 불러 보지 않는다 (Cocos · 번들러가 쓴다)
   { dir: "neo-i18n", name: "i18n", node: true },
   { dir: "ui", name: "ui" },
   { dir: "neo-react", name: "react" }, // client·i18n·ui 를 peer 로 쓴다
