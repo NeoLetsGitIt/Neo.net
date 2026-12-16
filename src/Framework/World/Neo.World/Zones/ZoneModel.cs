@@ -4,7 +4,7 @@ namespace Neo.World.Zones;
 
 /// <summary>
 /// 존 식별: 맵 · 채널 · 인스턴스 (docs/MMORPG_SERVER_DESIGN.md §8.4).
-/// 채널 = 같은 맵의 복사본, 인스턴스 = 파티 · 던전 전용 일회성 존 (0 이면 채널 존). 배치(디렉터리)는 M3.
+/// 채널 = 같은 맵의 복사본, 인스턴스 = 파티 · 던전 전용 일회성 존 (0 이면 채널 존). 어느 서버에 있는지는 디렉터리(<c>IWorldDirectory</c>).
 /// </summary>
 public readonly record struct ZoneId(ushort MapId, ushort Channel, uint Instance = 0)
 {
@@ -52,6 +52,9 @@ public sealed class ZoneDefinition
     /// <summary>존을 만들 때 돌아다니는 NPC 수 (개발 · 부하 측정).</summary>
     public int Npcs { get; set; }
 
+    /// <summary>출구 (존 이동, §8.4) — 플레이어가 이 사각형에 들어가면 대상 맵으로 옮긴다.</summary>
+    public List<ZoneExit> Exits { get; set; } = [];
+
     internal void Validate()
     {
         if (Width is <= 0 or > 65535 || Height is <= 0 or > 65535)
@@ -64,6 +67,27 @@ public sealed class ZoneDefinition
             throw new InvalidOperationException($"존 {MapId}: TickRate(1~120) · ViewRadius · MaxSpeed · CollisionCellSize 를 확인하세요.");
         }
     }
+}
+
+/// <summary>존 출구: 이 사각형에 들어가면 <see cref="TargetMapId"/> 로 옮긴다 (같은 서버면 메모리 이동, 다른 서버면 Transfer).</summary>
+public sealed class ZoneExit
+{
+    public float X { get; set; }
+
+    public float Z { get; set; }
+
+    public float Width { get; set; }
+
+    public float Height { get; set; }
+
+    public ushort TargetMapId { get; set; }
+
+    /// <summary>대상 맵의 도착 위치 (비우면 그 맵의 입장 위치).</summary>
+    public float? TargetX { get; set; }
+
+    public float? TargetZ { get; set; }
+
+    internal bool Contains(float x, float z) => x >= X && x < X + Width && z >= Z && z < Z + Height;
 }
 
 public sealed class ZoneRect
@@ -117,6 +141,9 @@ internal readonly struct ZoneCommand
 
     public byte Flags { get; init; }
 
+    /// <summary>드문 명령의 덧붙임 (입장 위치 · 완료 알림 · 이전 세션) — 이동 입력에는 쓰지 않는다 (할당 없음).</summary>
+    public object? Payload { get; init; }
+
     public static ZoneCommand Move(IWorldSession session, MoveInput input) => new()
     {
         Kind = ZoneCommandKind.Move, Session = session, Seq = input.Seq, X = input.X, Z = input.Z, Yaw = input.Yaw, Flags = input.Flags,
@@ -128,7 +155,16 @@ internal enum ZoneCommandKind : byte
     Join,
     Leave,
     Move,
+
+    /// <summary>캐릭터를 그대로 두고 세션만 바꾼다 (재접속 유예 · 끊김 → 자리 표시 세션).</summary>
+    Reattach,
 }
+
+/// <summary>Join 덧붙임: 입장 위치 (존 이동 · 티켓).</summary>
+internal sealed record ZoneJoinRequest(float? X, float? Z);
+
+/// <summary>Reattach 덧붙임.</summary>
+internal sealed record ZoneReattachRequest(long OldSessionId, TaskCompletionSource<bool> Done);
 
 /// <summary>입장 결과 코드 (<c>EnterResult.code</c>).</summary>
 public static class EnterResultCodes
@@ -139,4 +175,10 @@ public static class EnterResultCodes
     public const byte ZoneFull = 3;
     public const byte UnknownZone = 4;
     public const byte AlreadyInZone = 5;
+
+    /// <summary>티켓이 다른 존 서버용이다.</summary>
+    public const byte WrongServer = 6;
+
+    /// <summary>같은 계정의 이전 접속을 정리하는 중 (이전 서버가 응답하지 않음) — 잠시 뒤 게이트웨이에서 다시.</summary>
+    public const byte Busy = 7;
 }

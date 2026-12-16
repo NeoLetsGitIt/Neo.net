@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Neo.Core.Abstractions;
 using Neo.Identity.Contracts;
 using Neo.Identity.TestHost;
+using Neo.Infrastructure.Realtime;
 
 namespace Neo.Identity.Tests;
 
@@ -19,11 +20,29 @@ public sealed class SanctionFactory : WebApplicationFactory<Program>
 {
     public AdjustableClock Clock { get; } = new();
 
+    /// <summary>실시간 연결 말고 다른 연결(존 서버 월드 세션 등)도 끊으라는 호출.</summary>
+    public RecordingConnections OtherConnections { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("Neo:Database:DatabaseName", "neo-sanction-" + Guid.NewGuid().ToString("N"));
         builder.UseSetting("Neo:Identity:Sanctions:Enabled", "true");
-        builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<IClock>(Clock)));
+        builder.ConfigureTestServices(services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IClock>(Clock));
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IAdditionalConnectionManager>(OtherConnections));
+        });
+    }
+}
+
+public sealed class RecordingConnections : IAdditionalConnectionManager
+{
+    public System.Collections.Concurrent.ConcurrentQueue<(string UserId, string Reason)> Calls { get; } = new();
+
+    public Task DisconnectUserAsync(string userId, string reason, CancellationToken cancellationToken = default)
+    {
+        Calls.Enqueue((userId, reason));
+        return Task.CompletedTask;
     }
 }
 
@@ -84,6 +103,7 @@ public class SanctionTests : IClassFixture<SanctionFactory>
         Assert.True(sanction.IsActive);
         Assert.Null(sanction.EndsAtUtc);
         Assert.Equal("cheating", sanction.Reason);
+        Assert.Contains((token.User.Id, "sanctioned"), _factory.OtherConnections.Calls); // 존 서버 월드 세션 등 다른 연결도 끊는다
 
         // 이미 받은 액세스 토큰으로도 막힌다 (인증 직후 가드)
         var api = await ProblemAsync(await player.GetAsync(TestHostRoutes.SecureApi), HttpStatusCode.Forbidden, SanctionProblemFields.Code);

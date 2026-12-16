@@ -96,7 +96,9 @@ internal sealed class TickWorker
                 }
 
                 var finished = Stopwatch.GetTimestamp();
-                _metrics.TickDuration(z.Zone, (finished - started) * 1000.0 / frequency);
+                var milliseconds = (finished - started) * 1000.0 / frequency;
+                z.Zone.LastTickMilliseconds = milliseconds;
+                _metrics.TickDuration(z.Zone, milliseconds);
 
                 z.NextDue += z.Period;
                 if (finished - z.NextDue > z.Period)
@@ -144,7 +146,7 @@ internal sealed class TickWorker
 
 /// <summary>
 /// 존 관리: 틱 워커(<c>Neo:World:Workers</c>, 기본 = 코어 수)를 띄우고, 존 · 채널 · 인스턴스를 만들어 가장 한가한 워커에 붙인다.
-/// 어느 존이 어느 서버에 있는지(디렉터리)는 M3 — 지금은 이 프로세스 안에서만.
+/// 어느 존이 어느 서버에 있는지는 디렉터리(<c>IWorldDirectory</c>) — 입장 · 존 이동은 <c>WorldEntryHost</c> 가 맡는다.
 /// </summary>
 public sealed class WorldZones : IHostedService, IDisposable
 {
@@ -177,6 +179,17 @@ public sealed class WorldZones : IHostedService, IDisposable
     public IEnumerable<Zone> Zones => _zones.Values;
 
     public int WorkerCount => _workers.Length;
+
+    /// <summary>이 서버가 띄울 수 있는 맵 (<c>Neo:World:Zones</c>).</summary>
+    public IReadOnlyList<ushort> Maps => _options.Zones.Select(z => z.MapId).Distinct().ToList();
+
+    /// <summary>
+    /// 틱 여유 (0~1): 1 - 가장 바쁜 존의 (마지막 틱 시간 / 틱 간격). 디렉터리가 새 채널 · 인스턴스를 놓을 서버를 고를 때 쓴다.
+    /// </summary>
+    public double TickHeadroom => _zones.IsEmpty ? 1 : Math.Clamp(1 - _zones.Values.Max(z => z.LastTickMilliseconds * z.Definition.TickRate / 1000.0), 0, 1);
+
+    /// <summary>플레이어가 존 출구에 들어갔다 (존 스레드에서 불린다 — 넘기기만 한다).</summary>
+    internal event Action<Zone, long, ZoneExit>? ExitReached;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -228,7 +241,11 @@ public sealed class WorldZones : IHostedService, IDisposable
                 return existing;
             }
 
-            var zone = new Zone(id, definition, _options, seed: HashCode.Combine(id.MapId, id.Channel, id.Instance)) { Metrics = _metrics };
+            var zone = new Zone(id, definition, _options, seed: HashCode.Combine(id.MapId, id.Channel, id.Instance))
+            {
+                Metrics = _metrics,
+                ExitReached = (z, session, exit) => ExitReached?.Invoke(z, session, exit),
+            };
             _zones[id] = zone;
             if (_workers.Length > 0)
             {
@@ -241,7 +258,10 @@ public sealed class WorldZones : IHostedService, IDisposable
     }
 
     /// <summary>세션을 존에 넣는다 (I/O 스레드). 실제 입장은 존 틱에서 — 결과는 EnterResult · ZoneInfo 로 간다.</summary>
-    public bool TryJoin(IWorldSession session, ZoneId id)
+    public bool TryJoin(IWorldSession session, ZoneId id) => TryJoin(session, id, null, null);
+
+    /// <summary>입장 위치를 정해 넣는다 (존 이동 · 티켓). 위치가 막혔거나 범위 밖이면 맵의 입장 위치.</summary>
+    public bool TryJoin(IWorldSession session, ZoneId id, float? x, float? z)
     {
         var zone = GetOrCreate(id);
         if (zone is null || !_sessionZone.TryAdd(session.Id, zone))
@@ -249,7 +269,54 @@ public sealed class WorldZones : IHostedService, IDisposable
             return false;
         }
 
-        return zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Join, Session = session });
+        var request = x is null && z is null ? null : new ZoneJoinRequest(x, z);
+        if (!zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Join, Session = session, Payload = request }))
+        {
+            _sessionZone.TryRemove(session.Id, out _);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>세션이 있는 존 (없으면 null).</summary>
+    public Zone? FindZone(long sessionId) => ZoneOf(sessionId);
+
+    /// <summary>존에서 내보낸다. 존 틱이 처리하면 끝난다 (캐릭터 저장 지점 — M4). 존에 없으면 바로 false.</summary>
+    public Task<bool> LeaveAsync(long sessionId)
+    {
+        if (!_sessionZone.TryRemove(sessionId, out var zone))
+        {
+            return Task.FromResult(false);
+        }
+
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Leave, Session = new SessionRef(sessionId), Payload = done });
+        return done.Task;
+    }
+
+    /// <summary>캐릭터는 그대로 두고 세션만 바꾼다 (끊김 → 자리 표시 세션, 재접속 → 새 세션). 새 세션은 입장처럼 EnterResult · ZoneInfo 를 받는다.</summary>
+    public Task<bool> ReattachAsync(long oldSessionId, IWorldSession session)
+    {
+        if (!_sessionZone.TryRemove(oldSessionId, out var zone))
+        {
+            return Task.FromResult(false);
+        }
+
+        _sessionZone[session.Id] = zone;
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Reattach, Session = session, Payload = new ZoneReattachRequest(oldSessionId, done) });
+        return done.Task;
+    }
+
+    /// <summary>나가기 · 바꾸기는 빠뜨리면 안 된다 — 큐가 가득 차면 잠깐 기다려 넣는다.</summary>
+    private static void Enqueue(Zone zone, ZoneCommand command)
+    {
+        var spinner = new SpinWait();
+        while (!zone.TryEnqueue(command) && spinner.Count < 1000)
+        {
+            spinner.SpinOnce();
+        }
     }
 
     internal Zone? ZoneOf(long sessionId) => _sessionZone.TryGetValue(sessionId, out var zone) ? zone : null;
@@ -276,13 +343,47 @@ public sealed class WorldZones : IHostedService, IDisposable
     }
 }
 
+/// <summary>세션 번호만 가진 자리 표시 — 나가기처럼 세션 객체 없이 번호로 존 명령을 보낼 때, 그리고 끊긴 플레이어(재접속 유예)의 세션.</summary>
+internal sealed class SessionRef(long id) : IWorldSession
+{
+    private static long s_next = long.MinValue / 2;
+
+    /// <summary>끊긴 플레이어용 새 번호 (실제 세션 번호와 겹치지 않는 음수 범위).</summary>
+    public static SessionRef NewDetached() => new(Interlocked.Increment(ref s_next));
+
+    public long Id { get; } = id;
+
+    public string Transport => "detached";
+
+    public System.Net.EndPoint? RemoteEndPoint => null;
+
+    public bool IsConnected => false;
+
+    public int PendingOutboundBytes => 0;
+
+    public object? State { get; set; }
+
+    public bool Send<T>(T message) where T : IWorldMessage => false;
+
+    public bool SendRaw(ushort messageId, ReadOnlySpan<byte> body) => false;
+
+    public void Flush()
+    {
+    }
+
+    public void Close(WorldDisconnectReason reason)
+    {
+    }
+}
+
 /// <summary>
 /// 존 메시지 처리기 (<c>AddNeoWorld(...).AddZones()</c>): I/O 스레드에서 파싱해 존 입력 큐에 넣기만 한다.
 /// <c>Enter</c> 는 지금 개발용 티켓(<c>dev:{맵}:{채널}</c>, <c>AllowDevTickets</c>)만 받는다 — 게이트웨이 티켓 검증은 M3.
 /// </summary>
-public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> options) : IWorldMessageHandler
+public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> options, IServiceProvider services) : IWorldMessageHandler
 {
     private readonly WorldOptions _options = options.Value;
+    private readonly Lazy<Neo.World.Entry.WorldEntryHost?> _entry = new(() => (Neo.World.Entry.WorldEntryHost?)services.GetService(typeof(Neo.World.Entry.WorldEntryHost)));
 
     // I/O 스레드는 세션마다 하나씩 동시에 돈다 → 파싱용 객체는 스레드마다
     [ThreadStatic]
@@ -306,7 +407,14 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
         }
     }
 
-    public void OnDisconnected(IWorldSession session, WorldDisconnectReason reason) => zones.Leave(session);
+    public void OnDisconnected(IWorldSession session, WorldDisconnectReason reason)
+    {
+        // 입장(M3)으로 들어온 세션은 재접속 유예 — 캐릭터를 남긴다. 개발용 티켓 세션은 바로 나간다
+        if (_entry.Value?.OnDisconnected(session) != true)
+        {
+            zones.Leave(session);
+        }
+    }
 
     private void OnEnter(IWorldSession session, Enter enter)
     {
@@ -319,6 +427,12 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
         if (zones.ZoneOf(session.Id) is not null)
         {
             Reject(session, EnterResultCodes.AlreadyInZone);
+            return;
+        }
+
+        if (!enter.Ticket.StartsWith("dev:", StringComparison.Ordinal) && _entry.Value is { } entry)
+        {
+            _ = entry.EnterAsync(session, enter.Ticket); // 티켓 소비 · 세션 잠금은 Redis — I/O 스레드를 막지 않는다
             return;
         }
 

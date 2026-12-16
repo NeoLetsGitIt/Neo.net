@@ -13,16 +13,18 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0xBBB28A5A;
+export const SCHEMA_HASH = 0xB0A02433;
 
 /** 메시지 ID. */
 export const MessageIds = {
   Ping: 0x0001,
   Pong: 0x0002,
   Disconnect: 0x0003,
+  Kicked: 0x0004,
   Enter: 0x0010,
   EnterResult: 0x0011,
   ZoneInfo: 0x0012,
+  Transfer: 0x0013,
   MoveInput: 0x0101,
   MoveAck: 0x0102,
   EntitySnapshot: 0x0201,
@@ -172,7 +174,28 @@ export const Disconnect: WorldMessageCodec<Disconnect> = {
   }),
 };
 
-/** 연결 후 첫 패킷 — 게이트웨이에서 받은 일회용 입장 티켓 (§6, M3 에서 검증) (0x0010 · c2s) */
+/** 서버가 내보낸다 (Disconnect 바로 앞). 사유 문자열은 Neo.Realtime 의 neo.kicked 와 같다 — duplicate(같은 계정이 다른 곳에서 입장) · sanctioned(제재) (0x0004 · s2c) */
+export interface Kicked {
+  reason: string;
+}
+
+export const Kicked: WorldMessageCodec<Kicked> = {
+  id: 0x0004,
+  name: "Kicked",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.reason);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.reason);
+  },
+  read: (r) => ({
+    reason: r.readString(),
+  }),
+};
+
+/** 연결 후 첫 패킷 — 게이트웨이(POST api/world/enter) · Transfer 에서 받은 일회용 입장 티켓 (§6) (0x0010 · c2s) */
 export interface Enter {
   ticket: string;
   /** 클라이언트가 쓰는 스키마 해시 (WorldProtocolInfo.SchemaHash) */
@@ -204,7 +227,7 @@ export const Enter: WorldMessageCodec<Enter> = {
 /** 입장 결과 (0x0011 · s2c) */
 export interface EnterResult {
   ok: boolean;
-  /** 실패 사유 (0 = 성공) */
+  /** 실패 사유 (0 = 성공, EnterResultCodes: 1 티켓 무효 · 만료 · 사용됨, 2 스키마 불일치, 3 존 정원, 4 존 없음, 5 이미 입장, 6 다른 서버의 티켓, 7 이전 접속 정리 중 — 잠시 뒤 다시) */
   code: number;
   entityId: number;
   zone: number;
@@ -282,6 +305,47 @@ export const ZoneInfo: WorldMessageCodec<ZoneInfo> = {
     viewRadius: r.readU16(),
     tickRate: r.readU8(),
     maxSpeed: r.readU16(),
+  }),
+};
+
+/** 다른 존 서버로 옮긴다 (존 이동, §8.4) — 이 연결을 닫고 host:port(TCP) 또는 wsUrl 로 다시 붙어 Enter{ticket} 을 보낸다 (0x0013 · s2c) */
+export interface Transfer {
+  host: string;
+  port: number;
+  wsUrl: string;
+  ticket: string;
+  mapId: number;
+  channel: number;
+  instance: number;
+}
+
+export const Transfer: WorldMessageCodec<Transfer> = {
+  id: 0x0013,
+  name: "Transfer",
+  size: (m) => {
+    let size = 10;
+    size += stringSize(m.host);
+    size += stringSize(m.wsUrl);
+    size += stringSize(m.ticket);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.host);
+    w.writeU16(m.port);
+    w.writeString(m.wsUrl);
+    w.writeString(m.ticket);
+    w.writeU16(m.mapId);
+    w.writeU16(m.channel);
+    w.writeU32(m.instance);
+  },
+  read: (r) => ({
+    host: r.readString(),
+    port: r.readU16(),
+    wsUrl: r.readString(),
+    ticket: r.readString(),
+    mapId: r.readU16(),
+    channel: r.readU16(),
+    instance: r.readU32(),
   }),
 };
 
@@ -440,9 +504,11 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0001, Ping as WorldMessageCodec<unknown>],
   [0x0002, Pong as WorldMessageCodec<unknown>],
   [0x0003, Disconnect as WorldMessageCodec<unknown>],
+  [0x0004, Kicked as WorldMessageCodec<unknown>],
   [0x0010, Enter as WorldMessageCodec<unknown>],
   [0x0011, EnterResult as WorldMessageCodec<unknown>],
   [0x0012, ZoneInfo as WorldMessageCodec<unknown>],
+  [0x0013, Transfer as WorldMessageCodec<unknown>],
   [0x0101, MoveInput as WorldMessageCodec<unknown>],
   [0x0102, MoveAck as WorldMessageCodec<unknown>],
   [0x0201, EntitySnapshot as WorldMessageCodec<unknown>],

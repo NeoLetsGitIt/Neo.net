@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0xBBB28A5A;
+    public const uint SchemaHash = 0xB0A02433;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -20,9 +20,11 @@ public static partial class WorldMessageIds
     public const ushort Ping = 0x0001;
     public const ushort Pong = 0x0002;
     public const ushort Disconnect = 0x0003;
+    public const ushort Kicked = 0x0004;
     public const ushort Enter = 0x0010;
     public const ushort EnterResult = 0x0011;
     public const ushort ZoneInfo = 0x0012;
+    public const ushort Transfer = 0x0013;
     public const ushort MoveInput = 0x0101;
     public const ushort MoveAck = 0x0102;
     public const ushort EntitySnapshot = 0x0201;
@@ -262,7 +264,38 @@ public sealed partial class Disconnect : IWorldMessage
     }
 }
 
-/// <summary>연결 후 첫 패킷 — 게이트웨이에서 받은 일회용 입장 티켓 (§6, M3 에서 검증) (0x0010 · c2s)</summary>
+/// <summary>서버가 내보낸다 (Disconnect 바로 앞). 사유 문자열은 Neo.Realtime 의 neo.kicked 와 같다 — duplicate(같은 계정이 다른 곳에서 입장) · sanctioned(제재) (0x0004 · s2c)</summary>
+public sealed partial class Kicked : IWorldMessage
+{
+    public const ushort TypeId = 0x0004;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string Reason { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(Reason);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Reason);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Reason = reader.ReadString();
+    }
+}
+
+/// <summary>연결 후 첫 패킷 — 게이트웨이(POST api/world/enter) · Transfer 에서 받은 일회용 입장 티켓 (§6) (0x0010 · c2s)</summary>
 public sealed partial class Enter : IWorldMessage
 {
     public const ushort TypeId = 0x0010;
@@ -313,7 +346,7 @@ public sealed partial class EnterResult : IWorldMessage
 
     public bool Ok { get; set; }
 
-    /// <summary>실패 사유 (0 = 성공)</summary>
+    /// <summary>실패 사유 (0 = 성공, EnterResultCodes: 1 티켓 무효 · 만료 · 사용됨, 2 스키마 불일치, 3 존 정원, 4 존 없음, 5 이미 입장, 6 다른 서버의 티켓, 7 이전 접속 정리 중 — 잠시 뒤 다시)</summary>
     public byte Code { get; set; }
 
     public uint EntityId { get; set; }
@@ -422,6 +455,63 @@ public sealed partial class ZoneInfo : IWorldMessage
         ViewRadius = reader.ReadU16();
         TickRate = reader.ReadU8();
         MaxSpeed = reader.ReadU16();
+    }
+}
+
+/// <summary>다른 존 서버로 옮긴다 (존 이동, §8.4) — 이 연결을 닫고 host:port(TCP) 또는 wsUrl 로 다시 붙어 Enter{ticket} 을 보낸다 (0x0013 · s2c)</summary>
+public sealed partial class Transfer : IWorldMessage
+{
+    public const ushort TypeId = 0x0013;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string Host { get; set; } = string.Empty;
+
+    public ushort Port { get; set; }
+
+    public string WsUrl { get; set; } = string.Empty;
+
+    public string Ticket { get; set; } = string.Empty;
+
+    public ushort MapId { get; set; }
+
+    public ushort Channel { get; set; }
+
+    public uint Instance { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 10;
+        size += WorldEncoding.StringSize(Host);
+        size += WorldEncoding.StringSize(WsUrl);
+        size += WorldEncoding.StringSize(Ticket);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Host);
+        writer.WriteU16(Port);
+        writer.WriteString(WsUrl);
+        writer.WriteString(Ticket);
+        writer.WriteU16(MapId);
+        writer.WriteU16(Channel);
+        writer.WriteU32(Instance);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Host = reader.ReadString();
+        Port = reader.ReadU16();
+        WsUrl = reader.ReadString();
+        Ticket = reader.ReadString();
+        MapId = reader.ReadU16();
+        Channel = reader.ReadU16();
+        Instance = reader.ReadU32();
     }
 }
 

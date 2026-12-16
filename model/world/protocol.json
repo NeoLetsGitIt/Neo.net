@@ -56,10 +56,18 @@
         "retryAfterMs": { "type": "i32", "doc": "다시 접속해도 되는 시간 (ms). -1 이면 다시 접속하지 않는다" }
       }
     },
+    "Kicked": {
+      "id": "0x0004",
+      "dir": "s2c",
+      "doc": "서버가 내보낸다 (Disconnect 바로 앞). 사유 문자열은 Neo.Realtime 의 neo.kicked 와 같다 — duplicate(같은 계정이 다른 곳에서 입장) · sanctioned(제재)",
+      "fields": {
+        "reason": "string"
+      }
+    },
     "Enter": {
       "id": "0x0010",
       "dir": "c2s",
-      "doc": "연결 후 첫 패킷 — 게이트웨이에서 받은 일회용 입장 티켓 (§6, M3 에서 검증)",
+      "doc": "연결 후 첫 패킷 — 게이트웨이(POST api/world/enter) · Transfer 에서 받은 일회용 입장 티켓 (§6)",
       "fields": {
         "ticket": "string",
         "schemaHash": { "type": "u32", "doc": "클라이언트가 쓰는 스키마 해시 (WorldProtocolInfo.SchemaHash)" },
@@ -72,7 +80,7 @@
       "doc": "입장 결과",
       "fields": {
         "ok": "bool",
-        "code": { "type": "u8", "doc": "실패 사유 (0 = 성공)" },
+        "code": { "type": "u8", "doc": "실패 사유 (0 = 성공, EnterResultCodes: 1 티켓 무효 · 만료 · 사용됨, 2 스키마 불일치, 3 존 정원, 4 존 없음, 5 이미 입장, 6 다른 서버의 티켓, 7 이전 접속 정리 중 — 잠시 뒤 다시)" },
         "entityId": "varint",
         "zone": "u16",
         "channel": "u16",
@@ -93,6 +101,20 @@
         "viewRadius": { "type": "u16", "doc": "시야 반경 (m) = AOI 셀 크기" },
         "tickRate": { "type": "u8", "doc": "초당 틱" },
         "maxSpeed": { "type": "u16", "doc": "최대 이동 속도 (cm/s)" }
+      }
+    },
+    "Transfer": {
+      "id": "0x0013",
+      "dir": "s2c",
+      "doc": "다른 존 서버로 옮긴다 (존 이동, §8.4) — 이 연결을 닫고 host:port(TCP) 또는 wsUrl 로 다시 붙어 Enter{ticket} 을 보낸다",
+      "fields": {
+        "host": "string",
+        "port": "u16",
+        "wsUrl": "string",
+        "ticket": "string",
+        "mapId": "u16",
+        "channel": "u16",
+        "instance": "u32"
       }
     },
     "MoveInput": {

@@ -97,7 +97,7 @@ internal abstract class WorldSession : IWorldSession, IDisposable
         if (reason is not (WorldDisconnectReason.ClientClosed or WorldDisconnectReason.SlowConsumer))
         {
             // 사유를 알려 준다 (버퍼가 꽉 찼으면 생략)
-            _outbound.TryWrite(new Disconnect { Reason = (byte)reason, RetryAfterMs = reason is WorldDisconnectReason.ServerShutdown ? 5000 : -1 });
+            _outbound.TryWrite(new Disconnect { Reason = (byte)reason, RetryAfterMs = reason switch { WorldDisconnectReason.ServerShutdown => 5000, WorldDisconnectReason.Transferred => 0, _ => -1 } });
             Flush();
         }
 

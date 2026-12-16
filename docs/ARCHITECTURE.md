@@ -672,7 +672,7 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 
 ## 5.7 존 서버 (Neo.World) — MMORPG 월드
 
-설계 전체(게이트웨이 + 존 서버, 입장 티켓, 원장 연결, 틱 · AOI, 단계 계획)는 [MMORPG_SERVER_DESIGN.md](MMORPG_SERVER_DESIGN.md). 지금 구현된 것은 **M1 전송 · 프로토콜**과 **M2 존 시뮬레이션 · AOI**다.
+설계 전체(게이트웨이 + 존 서버, 입장 티켓, 원장 연결, 틱 · AOI, 단계 계획)는 [MMORPG_SERVER_DESIGN.md](MMORPG_SERVER_DESIGN.md). 지금 구현된 것은 **M1 전송 · 프로토콜**, **M2 존 시뮬레이션 · AOI**, **M3 입장 · 디렉터리 · 존 이동**이다.
 
 - **IOCP**: 직접 다루지 않는다. Kestrel 소켓 전송이 Windows 에서 IOCP, Linux 에서 epoll 을 쓰고, `Neo.World` 는 그 위의 연결 처리기(`ConnectionHandler` · `PipeReader`/`PipeWriter`)로 원시 TCP 를 받는다. WebSocket(`/world`, 브라우저 · Unity WebGL · Cocos 웹)도 같은 `IWorldSession` 으로 감싸 이후 처리는 똑같다
 - **프레임**: `[u16 길이][u16 메시지 ID][본문]`, **리틀 엔디언**, 길이 = ID + 본문(최대 65535). WebSocket 은 바이너리 메시지 하나에 프레임 하나 이상
@@ -705,6 +705,29 @@ app.UseNeoWorld();                                                              
 ```csharp
 builder.Services.AddNeoWorld(builder.Configuration).AddZones();   // Neo:World:Zones, Workers, Aoi, AllowDevTickets(개발만)
 ```
+
+**입장 · 디렉터리 · 존 이동 (M3)** — 게이트웨이(로그인 · API 서비스)가 티켓을 주고, 존 서버가 티켓을 받아 들인다. 존 서버는 JWT 키를 갖지 않는다.
+
+```csharp
+// 게이트웨이
+builder.Services.AddNeoRedis(o => ...);                          // 존 서버가 여러 대면
+builder.Services.AddNeoWorldGateway(builder.Configuration).UseRedisWorldBackplane();
+builder.Services.AddSingleton<IWorldCharacterResolver, MyCharacters>();   // 캐릭터 소유 · 위치 (기본: 캐릭터 ID = 사용자 ID, 맵 Neo:World:Entry:DefaultMapId)
+app.MapNeoWorldEndpoints("enter");                               // POST api/world/enter { characterId } (로그인 필요, 요청 제한 정책 이름)
+
+// 존 서버
+builder.Services.AddNeoRedis(o => ...);
+builder.Services.AddNeoWorld(builder.Configuration).AddEntry();  // 존 + 입장 (Neo:World:Entry)
+builder.Services.UseRedisWorldBackplane();
+```
+
+- **입장**: `POST api/world/enter` → 캐릭터 확인 → 디렉터리에서 존 · 채널 · 서버 배치 → 일회용 티켓(32바이트 난수, `world:ticket:{토큰}` EX 30초) → `{ host, port, wsUrl, ticket, mapId, channel, instance, expiresInSeconds }`. 제재 · 최소 버전은 `UseNeoWeb` 미들웨어가 그대로 막는다. 클라이언트는 존 서버에 붙어 `Enter{ticket}` — 존 서버가 GETDEL 로 한 번만 소비하고, 다른 서버의 티켓이면 `WrongServer`(6)
+- **디렉터리**: 존 서버가 `world:server:{id}`(주소 · 맵 · 세션 수 · 틱 여유 · 존별 인원)를 임대(`ServerLease` 15초)로 올리고 `RefreshInterval`(3초)마다 · 입장 · 퇴장 때 고친다. 채널은 `world:channels:{맵}` (채널 → 서버). 배치: 정원(`ChannelCapacity` 200)이 남은 가장 낮은 채널, 다 찼으면 그 맵을 띄우는 가장 한가한 서버(세션 수 → 틱 여유)에 새 채널. 임대가 끝난 서버의 채널은 비워 다시 배치한다. 인스턴스는 `PlaceInstanceAsync` (번호 INCR)
+- **월드 세션 잠금**: 계정 단위 `world:session:{userId}` (서버 · 세션 · 존 · 유예 여부, 임대 `SessionLease` 30초 갱신). 다른 서버가 쥐고 있으면 그 서버에 kick(pub/sub)을 보내고 **저장 · 퇴장 · 잠금 해제 응답**을 기다린 뒤 들인다 (`KickTimeout` 5초 — 응답이 없으면 `Busy`(7), 이전 서버가 죽었으면 임대가 끝난 뒤 들어온다). 이전 세션은 `Kicked{"duplicate"}` → `Disconnect(Duplicate)`
+- **제재**: `SanctionService` 가 실시간 연결(`IRealtimeConnectionManager`)과 함께 `IAdditionalConnectionManager` 들도 부른다 — 게이트웨이의 `WorldConnectionManager` 가 모든 존 서버에 kick 을 알려 `Kicked{"sanctioned"}` → `Disconnect(Sanctioned)`
+- **재접속 유예**: 연결이 끊겨도 캐릭터는 `ReconnectGrace`(20초) 동안 월드에 남는다 (잠금에 유예 표시). 그 안에 게이트웨이로 다시 들어오면 같은 서버 · 존의 티켓을 받아 **같은 엔터티**에 다시 붙는다. 유예가 끝나면 퇴장 · 잠금 해제
+- **존 이동**: 존 정의의 출구(`Exits`: 사각형 → 대상 맵 · 도착 위치)에 들어가면 대상 맵을 배치해, 같은 서버면 메모리 이동(같은 연결로 새 EnterResult · ZoneInfo), 다른 서버면 티켓을 발급하고 잠금을 그 서버로 넘긴 뒤 `Transfer{host, port, wsUrl, ticket}` → `Disconnect(Transferred, retryAfter 0)`. 클라이언트는 그 서버에 다시 붙어 `Enter{ticket}`
+- 백플레인: 기본은 프로세스 메모리(`InMemoryWorldBackplane` — 서버 1대 · 개발 · 테스트), 여러 대는 `UseRedisWorldBackplane()` (Lua 로 쥔 쪽을 확인하고 바꾼다). 캐릭터 저장(존 이동 · kick 의 저장 지점)은 M4
 
 > `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 `ASPNETCORE_URLS` 를 무시한다 (코드로 Listen 한 주소가 있으므로). HTTP · WebSocket 포트는 `Kestrel:Endpoints` 설정으로 함께 연다.
 

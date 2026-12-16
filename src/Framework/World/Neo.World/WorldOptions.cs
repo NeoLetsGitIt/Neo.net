@@ -1,3 +1,4 @@
+using Neo.World.Entry;
 using Neo.World.Protocol;
 using Neo.World.Zones;
 
@@ -50,9 +51,12 @@ public sealed class WorldOptions
 
     /// <summary>
     /// <b>개발 · 테스트 전용</b>: <c>Enter.ticket = "dev:{맵}:{채널}"</c> 로 티켓 검증 없이 입장한다 (봇 · 테스트).
-    /// Production 환경에서 켜면 시작하지 않는다. 게이트웨이 티켓 검증은 M3.
+    /// Production 환경에서 켜면 시작하지 않는다. 운영 입장은 게이트웨이 티켓 (<c>AddEntry</c>).
     /// </summary>
     public bool AllowDevTickets { get; set; }
+
+    /// <summary>입장 · 디렉터리 · 세션 잠금 · 재접속 유예 (M3, <c>Neo:World:Entry</c>).</summary>
+    public WorldEntryOptions Entry { get; set; } = new();
 
     internal void Validate()
     {

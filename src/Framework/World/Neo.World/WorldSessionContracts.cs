@@ -75,6 +75,9 @@ public enum WorldDisconnectReason : byte
 
     /// <summary>서버 내부 오류 (메시지 처리기 예외).</summary>
     ServerError = 9,
+
+    /// <summary>다른 존 서버로 옮긴다 — 바로 앞의 <c>Transfer</c> 로 다시 붙는다 (§8.4, M3).</summary>
+    Transferred = 10,
 }
 
 /// <summary>

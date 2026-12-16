@@ -178,6 +178,7 @@ public sealed class SanctionService<TUser> : ISanctionService where TUser : NeoU
     private readonly Microsoft.AspNetCore.Identity.UserManager<TUser> _users;
     private readonly ICacheService _cache;
     private readonly IRealtimeConnectionManager _connections;
+    private readonly IEnumerable<IAdditionalConnectionManager> _additionalConnections;
     private readonly IClock _clock;
     private readonly SanctionOptions _options;
     private readonly ILogger<SanctionService<TUser>> _logger;
@@ -189,12 +190,14 @@ public sealed class SanctionService<TUser> : ISanctionService where TUser : NeoU
         IRealtimeConnectionManager connections,
         IClock clock,
         NeoIdentityOptions options,
-        ILogger<SanctionService<TUser>> logger)
+        ILogger<SanctionService<TUser>> logger,
+        IEnumerable<IAdditionalConnectionManager>? additionalConnections = null)
     {
         _store = store;
         _users = users;
         _cache = cache;
         _connections = connections;
+        _additionalConnections = additionalConnections ?? [];
         _clock = clock;
         _options = options.Sanctions;
         _logger = logger;
@@ -258,14 +261,18 @@ public sealed class SanctionService<TUser> : ISanctionService where TUser : NeoU
         await _cache.RemoveAsync(CacheKey(userId), cancellationToken).ConfigureAwait(false);
         _logger.LogWarning("회원 제재: {UserId} 사유 {Reason} 종료 {EndsAtUtc} (적용 {ActorId})", userId, reason, ends?.ToString("O") ?? "영구", actorId);
 
-        try
+        // 실시간 연결 + 다른 연결(존 서버 월드 세션 등)
+        foreach (var connections in _additionalConnections.Prepend(_connections))
         {
-            await _connections.DisconnectUserAsync(userId, "sanctioned", cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // 제재는 저장됐다 — 연결은 다음 요청 · 재접속 때 가드가 막는다
-            _logger.LogError(ex, "제재한 회원의 실시간 연결을 끊지 못했다: {UserId}", userId);
+            try
+            {
+                await connections.DisconnectUserAsync(userId, "sanctioned", cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // 제재는 저장됐다 — 연결은 다음 요청 · 재접속 때 가드가 막는다
+                _logger.LogError(ex, "제재한 회원의 연결을 끊지 못했다 ({Manager}): {UserId}", connections.GetType().Name, userId);
+            }
         }
 
         return Result.Success(sanction.ToDto(now));
