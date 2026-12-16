@@ -390,6 +390,7 @@ export class NeoClient {
             available: problem.available,
           },
         }),
+      ...extensionsOf(problem),
     };
     const error = new ApiError(
       code,
@@ -417,4 +418,33 @@ export function retryAfterMs(value: string | null, nowMs: number): number | unde
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** ProblemDetails 의 표준 · SDK 가 따로 읽는 멤버를 뺀 나머지 (게임 API 의 확장 값). */
+const knownProblemMembers = new Set([
+  "type",
+  "title",
+  "status",
+  "detail",
+  "instance",
+  "code",
+  "traceId",
+  "errors",
+  "retryAfterSeconds",
+  "minimumVersion",
+  "updateUrl",
+  "sanctionReason",
+  "sanctionEndsAtUtc",
+  "assetKind",
+  "assetCode",
+  "required",
+  "available",
+]);
+
+function extensionsOf(problem: ProblemDetails | undefined): {
+  extensions?: Record<string, unknown>;
+} {
+  if (!problem) return {};
+  const extra = Object.entries(problem).filter(([key]) => !knownProblemMembers.has(key));
+  return extra.length > 0 ? { extensions: Object.fromEntries(extra) } : {};
 }

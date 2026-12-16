@@ -86,6 +86,11 @@ jobs:
       - name: Cocos Creator 어댑터 형식 검사 (cc 스텁, 엔진 없이)
         run: npm run typecheck:cocos
 
+      - name: 샘플 Neo Drop — 규칙 · 봇 · 세션 형식 검사와 규칙 테스트 (엔진 없이, C# 규칙과 같은 fixture)
+        run: |
+          npx tsc -p ../samples/Drop/cocos/tsconfig.check.json
+          npx vitest run --config ../samples/Drop/cocos/vitest.config.mjs
+
       - name: Expo bundle (web)
         run: npx expo export --platform web --output-dir dist
         working-directory: clients/apps/heroes-mobile

@@ -1,0 +1,15 @@
+{
+  // CI 용 형식 검사 (엔진 없이): cc 에 의존하지 않는 규칙 · 봇 · API · 세션과 테스트만. 화면(DropMain.ts)은 Cocos 빌드가 검사한다.
+  //   cd clients; npx tsc -p ../samples/Drop/cocos/tsconfig.check.json
+  "extends": "../../../clients/tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "noEmit": true,
+    "types": [],
+    "paths": {
+      "@neo/game-client": ["../../../clients/packages/neo-game-client/src/index.ts"],
+      "@neo/game-client/realtime": ["../../../clients/packages/neo-game-client/src/realtime.ts"]
+    }
+  },
+  "include": ["assets/scripts/game", "assets/scripts/DropApi.ts", "assets/scripts/DropSession.ts"]
+}

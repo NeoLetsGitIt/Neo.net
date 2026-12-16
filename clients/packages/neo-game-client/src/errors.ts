@@ -58,6 +58,8 @@ export interface ApiErrorDetails {
   sanctionEndsAtUtc?: string;
   /** 409 economy.insufficient_balance: 모자란 자산. */
   shortfall?: BalanceShortfall;
+  /** 서버가 ProblemDetails 에 덧붙인 그 밖의 값 (게임 API 의 Error.Extensions — 예: 서버가 계산한 점수). 위 항목으로 읽는 값은 빠진다. */
+  extensions?: Readonly<Record<string, unknown>>;
 }
 
 /** 서버 ProblemDetails (Neo.Web.Errors.ProblemDetailsMapper). */

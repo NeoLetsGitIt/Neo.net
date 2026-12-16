@@ -854,7 +854,7 @@ var started = await hub.StartAsync();                                           
 
 | 구성 | 내용 |
 |---|---|
-| `ApiResult` / `ApiResult<T>` | 예외 대신 결과 — `IsSuccess`, `Value`, `Error`, `ETag`/`Version`. 서버 ProblemDetails(`code`·`detail`·`errors`·`traceId`)를 `ApiError` 로 (`Field("email")`, `IsUnauthorized`, `IsVersionMismatch`). 네트워크 오류는 `network_error`, 시간 초과는 `timeout`(Status 0). 호출자 취소만 예외 |
+| `ApiResult` / `ApiResult<T>` | 예외 대신 결과 — `IsSuccess`, `Value`, `Error`, `ETag`/`Version`. 서버 ProblemDetails(`code`·`detail`·`errors`·`traceId`)를 `ApiError` 로 (`Field("email")`, `IsUnauthorized`, `IsVersionMismatch`). 게임 API 가 `Error.Extensions` 로 덧붙인 값은 `Extensions`(`JsonElement`, 예: 서버가 계산한 점수). 네트워크 오류는 `network_error`, 시간 초과는 `timeout`(Status 0). 호출자 취소만 예외 |
 | `NeoAuthSession` (`neo.Auth`) | 로그인(2단계·복구 코드)·가입·Me·로그아웃(서버 폐기)·저장 세션 복원. 만료 `RefreshBeforeExpiry`(60초) 전 또는 401 을 받으면 **한 번만** 갱신(동시 요청은 같은 갱신을 기다림) 후 재시도. 갱신이 거부되면 세션을 지우고 `SessionEnded(Expired)`, 네트워크 오류면 세션 유지 |
 | `ITokenStore` | 토큰 저장 (기본 메모리). Unity `PlayerPrefsTokenStore`, Godot `FileTokenStore` — 둘 다 암호화되지 않음(README 의 보안 한계) |
 | 게스트 · ID 토큰 (§5.4) | `neo.Auth.LoginAsGuestAsync()` — 기기 자격 증명(`DeviceCredential`: Guid 기기 ID + 32바이트 비밀값)을 `IDeviceCredentialStore` 에서 읽고, 없으면 만들어 **먼저 저장한 뒤** 보낸다 (응답을 잃어도 같은 계정). 로그아웃해도 남는다. `UpgradeGuestAsync(email, pw)` · `LinkIdTokenAsync(provider, idToken, nonce)` 가 승격되면 지운다. `LoginWithIdTokenAsync(provider, idToken, nonce, displayName, twoFactorCode)`. 저장소: Unity `PlayerPrefsDeviceCredentialStore`, Godot `FileDeviceCredentialStore` |
@@ -908,7 +908,7 @@ const started = await hub.start();                                              
 | 구성 | 내용 |
 |---|---|
 | `ApiResult` | `ApiSuccess<T> \| ApiFailure` 판별 공용체 — `isSuccess` 로 좁히면 `value` / `error`. `status` · `etag` · `version`. 네트워크 오류 `network_error`, 시간 초과 `timeout`(`timeoutMs`, 기본 30초). 호출자 `signal` 취소만 예외(AbortError) |
-| `ApiError` | 서버 ProblemDetails → `code` · `message`(요청 언어) · `status` · `fieldErrors` · `traceId`, `field("email")`(대소문자 무시), `isUnauthorized` · `isVersionMismatch` · `isNetworkError` |
+| `ApiError` | 서버 ProblemDetails → `code` · `message`(요청 언어) · `status` · `fieldErrors` · `traceId`, `field("email")`(대소문자 무시), `isUnauthorized` · `isVersionMismatch` · `isNetworkError`, 게임 API 가 덧붙인 확장 값 `details.extensions` |
 | `neo.auth` (`NeoAuthSession`) | 로그인(2단계 · 복구 코드) · 가입 · `me` · 로그아웃(서버 폐기) · `restore`. 만료 `refreshBeforeExpiryMs`(60초) 전 · 401 때 **한 번만** 갱신(동시 요청은 같은 갱신을 기다림). 거절되면 세션을 지우고 `onSessionEnded("expired")`, 네트워크 오류면 유지 |
 | 게스트 · ID 토큰 (§5.4) | `loginAsGuest()` — 기기 자격 증명(16바이트 ID + 32바이트 비밀값, `crypto.getRandomValues` 또는 `randomBytes` 옵션)을 **먼저 저장한 뒤** 보낸다. `upgradeGuest(email, pw)` · `linkIdToken("Apple" \| "Google", idToken)` 가 승격되면 지운다. `loginWithIdToken(provider, idToken, { nonce, displayName })` |
 | 저장소 | `TokenStore` · `DeviceCredentialStore` (동기 · 비동기 모두). `MemoryTokenStore`(기본) · `StorageTokenStore(localStorage)`, Cocos 는 `sys.localStorage` (`clients/cocos`) |
@@ -1202,6 +1202,8 @@ Neo.net 은 NuGet `Neo.*`(37개)·npm `@neoletsgitit/client·i18n·ui·react·re
 아직 확인하지 않음: RabbitMQ 로 아웃박스 발행.
 
 **예제 게임 (`samples/Clicker`)**: `Neo.Clicker.Tests` 가 샘플 서버를 띄워 SDK 로 게스트 로그인 · 접속자 목록 · 클릭 묶음 재전송 한 번만 · 멱등 키 필수 구매와 재생 · 잔액 부족 · 지갑 · 실시간 활동 · 같은 기기 재접속 kick, 접속자 목록 · 수 · 다른 플레이어의 접속 · 퇴장 알림을 확인(CI). Godot 4.7.2 .NET 헤드리스 시나리오(29개 항목, 429 · 접속 / 퇴장 포함)는 로컬에서 실제 서버로 통과 — CI 에는 Godot 이 없다. 샘플을 만들며 찾은 SDK 불편한 점은 `samples/Clicker/README.md`.
+
+**예제 게임 (`samples/Drop`, 낙하 블록 퍼즐)**: 서버가 시드와 입력 기록으로 판을 다시 두어 점수를 검증한다 (C# · TS 규칙이 같은지는 `samples/Drop/fixtures/replays.json` 을 양쪽 테스트가 확인). `Neo.Drop.Tests` 가 점수 부풀리기 · 둘 수 없는 기록 · 너무 빠른 제출 거절, 멱등 키 재전송과 보상 한 번, 전체 · 일간 순위, 순위 변경 알림, 요청 제한을 확인(CI). TS 규칙 테스트도 CI 에서 돈다. Cocos Creator 3.8.8 웹 빌드(헤드리스 Chrome 자동 플레이)와 Node 시나리오는 로컬에서 실제 서버로 통과.
 
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 
