@@ -8,6 +8,8 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 export default {
   root: here("."),
+  // cocos/tsconfig.json 은 Cocos 가 만드는 temp/tsconfig.cocos.json 을 extends 한다 — 에디터를 연 적 없는 곳(CI)에는 없으니 읽지 않는다
+  oxc: { tsconfig: false },
   resolve: {
     alias: {
       "@neo/game-client/realtime": here(
