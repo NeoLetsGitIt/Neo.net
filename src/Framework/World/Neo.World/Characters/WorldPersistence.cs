@@ -73,13 +73,12 @@ public sealed class WorldPersistence
     }
 
     /// <summary>주기 저장 (대기열이 가득 차면 다음 간격에).</summary>
-    internal void SaveInBackground(WorldCharacterState state)
-    {
-        if (state.IsDirty && !state.Conflicted && !_saver.TryEnqueue(state))
-        {
-            _logger.LogWarning("저장 대기열이 가득 찼다 — 캐릭터 {Character} 는 다음 간격에 저장", state.CharacterId);
-        }
-    }
+    /// <summary>주기 저장 대기열에 넣는다. 대기열이 가득 차 이번엔 못 넣었으면 false (다음 간격에 다시 — 경고는 부르는 쪽이 한 번에).</summary>
+    internal bool SaveInBackground(WorldCharacterState state)
+        => !state.IsDirty || state.Conflicted || state.Closed || _saver.TryEnqueue(state);
+
+    internal void LogSkipped(int skipped, int total)
+        => _logger.LogWarning("저장 대기열이 가득 찼다 — 캐릭터 {Skipped}/{Total} 명은 다음 간격에 저장 (Neo:World:Persistence:SaveQueueCapacity · DB 쓰기 속도)", skipped, total);
 
     /// <summary>퇴장 · 존 이동 · kick: 진행을 저장하고 모은 골드를 원장에 반영한다 (저장을 기다린다 — 최대 <see cref="WorldPersistenceOptions.SaveTimeout"/>).</summary>
     internal async Task<bool> LeaveAsync(WorldCharacterState state)

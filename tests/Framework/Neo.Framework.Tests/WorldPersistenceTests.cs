@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Neo.Core.Results;
 using Neo.Data.EntityFramework;
 using Neo.Economy;
 using Neo.Economy.Contracts;
@@ -410,9 +411,81 @@ public sealed class WorldPersistenceTests : WorldEntryScenarios
     }
 }
 
+/// <summary>쓰기마다 늦는 저장소 (느린 DB).</summary>
+internal sealed class SlowCharacterStore(ICharacterStore inner, TimeSpan delay) : ICharacterStore
+{
+    public Task<IReadOnlyList<CharacterRecord>> ListAsync(string userId, CancellationToken cancellationToken = default) => inner.ListAsync(userId, cancellationToken);
+
+    public Task<CharacterRecord?> GetAsync(Guid id, CancellationToken cancellationToken = default) => inner.GetAsync(id, cancellationToken);
+
+    public Task<Result<CharacterRecord>> CreateAsync(string userId, string name, int mapId, float x, float z, int maxPerAccount, CancellationToken cancellationToken = default)
+        => inner.CreateAsync(userId, name, mapId, x, z, maxPerAccount, cancellationToken);
+
+    public Task<bool> DeleteAsync(string userId, Guid id, CancellationToken cancellationToken = default) => inner.DeleteAsync(userId, id, cancellationToken);
+
+    public async Task<CharacterSaveResult> SaveAsync(CharacterSnapshot snapshot, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(delay, cancellationToken);
+        return await inner.SaveAsync(snapshot, cancellationToken);
+    }
+}
+
 /// <summary>저장 작업자 단독: 주기 저장(기다리지 않음) · 퇴장 저장(기다림) · 바뀐 것만 · 충돌이면 멈춤.</summary>
 public sealed class WorldCharacterSaverTests
 {
+    [Fact]
+    public async Task Leave_save_jumps_ahead_of_a_full_periodic_queue()
+    {
+        // 플레이어가 많아 주기 저장이 밀려 있어도 퇴장 저장은 바로 쓴다 (기다리면 시간을 넘겨 잠금이 저장 전에 넘어간다)
+        var store = new SlowCharacterStore(new InMemoryCharacterStore(), TimeSpan.FromMilliseconds(20));
+        var saver = new WorldCharacterSaver(store, new WorldPersistenceOptions(), Microsoft.Extensions.Logging.Abstractions.NullLogger<WorldCharacterSaver>.Instance);
+        var crowd = new List<WorldCharacterState>();
+        for (var i = 0; i < 100; i++)
+        {
+            var state = new WorldCharacterState((await store.CreateAsync("u" + i, "Crowd" + i, 1, -1, -1, 4)).Value!);
+            state.Update(c => c.Level = 2);
+            crowd.Add(state);
+        }
+
+        var leaver = new WorldCharacterState((await store.CreateAsync("leaver", "Leaver", 1, -1, -1, 4)).Value!);
+        saver.Start();
+        Assert.All(crowd, c => Assert.True(saver.TryEnqueue(c)));   // 100 × 20ms = 2초어치가 밀려 있다
+        Assert.True(saver.TryEnqueue(leaver));                       // 퇴장하는 캐릭터의 주기 저장도 줄에 있다
+
+        leaver.Update(c => c.Level = 9);
+        leaver.Close(2, 8, 96);
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        Assert.True(await saver.SaveAsync(leaver, TimeSpan.FromSeconds(1)));
+        Assert.True(started.Elapsed < TimeSpan.FromSeconds(1), $"{started.Elapsed}");
+
+        await saver.StopAsync();
+        var saved = (await store.GetAsync(leaver.Id))!;
+        Assert.Equal((2, 9, 2L), (saved.MapId, saved.Level, saved.Version)); // 줄에 있던 주기 저장은 퇴장 뒤라 버렸다 (한 번만 썼다)
+        Assert.All(crowd, c => Assert.Equal(2, c.Version));
+    }
+
+    [Fact]
+    public async Task Closed_character_ignores_periodic_positions_and_saves_where_it_left()
+    {
+        // 주기 저장이 위치를 묻는 동안 존 이동(퇴장 저장 · 잠금 넘김)이 끼어들면, 늦게 온 옛 위치가 도착 맵을 덮어쓰고 한 번 더 써서는 안 된다
+        var store = new InMemoryCharacterStore();
+        var record = (await store.CreateAsync("u", "Mover", 1, 10, 10, 4)).Value!;
+        var state = new WorldCharacterState(record);
+        var saver = new WorldCharacterSaver(store, new WorldPersistenceOptions(), Microsoft.Extensions.Logging.Abstractions.NullLogger<WorldCharacterSaver>.Instance);
+        saver.Start();
+
+        Assert.True(state.TrySetPosition(1, 50, 60));     // 평소 주기 저장
+        state.Close(2, 8, 96);                              // 존 이동: 도착 맵으로 닫는다
+        Assert.True(await saver.SaveAsync(state, TimeSpan.FromSeconds(2)));
+        Assert.False(state.TrySetPosition(1, 188, 96));   // 늦게 온 출발 맵 위치 — 무시
+        Assert.True(state.Closed);
+        Assert.False(state.IsDirty);                        // 주기 저장(SaveInBackground)이 다시 쓸 것이 없다
+
+        var saved = (await store.GetAsync(record.Id))!;
+        Assert.Equal((2, 8f, 96f, 2L), (saved.MapId, saved.X, saved.Z, saved.Version));
+        await saver.StopAsync();
+    }
+
     [Fact]
     public async Task Saver_writes_only_changed_characters_and_stops_on_conflict()
     {

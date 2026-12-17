@@ -77,20 +77,68 @@ public sealed class WorldCharacterState
         }
     }
 
+    /// <summary>퇴장 · 존 이동 · 종료 저장을 시작했다 — 이 서버에서는 더 바꾸지 · 주기 저장하지 않는다 (잠금을 넘긴 뒤 옛 위치로 덮어쓰지 않게).</summary>
+    internal bool Closed
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _closed;
+            }
+        }
+    }
+
+    private bool _closed;
+
+    /// <summary>마지막 위치를 적고 닫는다 (퇴장 저장 직전). 위치가 없으면 지금 위치 그대로.</summary>
+    internal void Close(int? mapId = null, float x = -1, float z = -1)
+    {
+        lock (_gate)
+        {
+            if (mapId is { } map)
+            {
+                Move(map, x, z);
+            }
+
+            _closed = true;
+        }
+    }
+
+    /// <summary>주기 저장의 위치 — 닫혔으면 무시한다 (false).</summary>
+    internal bool TrySetPosition(int mapId, float x, float z)
+    {
+        lock (_gate)
+        {
+            if (_closed)
+            {
+                return false;
+            }
+
+            Move(mapId, x, z);
+            return true;
+        }
+    }
+
     internal void SetPosition(int mapId, float x, float z)
     {
         lock (_gate)
         {
-            if (mapId == MapId && x == X && z == Z)
-            {
-                return;
-            }
-
-            MapId = mapId;
-            X = x;
-            Z = z;
-            _changes++;
+            Move(mapId, x, z);
         }
+    }
+
+    private void Move(int mapId, float x, float z)
+    {
+        if (mapId == MapId && x == X && z == Z)
+        {
+            return;
+        }
+
+        MapId = mapId;
+        X = x;
+        Z = z;
+        _changes++;
     }
 
     internal (CharacterSnapshot Snapshot, long Changes) Snapshot()

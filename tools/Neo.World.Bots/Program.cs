@@ -70,12 +70,23 @@ var reporter = Task.Run(async () =>
     }
 });
 
+var dropDue = options.DropAt is { } dropAt ? options.Ramp + dropAt : (TimeSpan?)null;
 using (var timer = new PeriodicTimer(TimeSpan.FromSeconds(1.0 / options.Rate)))
 {
     try
     {
         while (await timer.WaitForNextTickAsync(stop.Token))
         {
+            if (dropDue is { } due && clock.Elapsed >= due)
+            {
+                // 재접속 물결: 들어와 있는 봇 일부를 한꺼번에 끊는다
+                dropDue = null;
+                var random = new Random(42);
+                var dropped = bots.Where(_ => random.NextDouble() < options.DropFraction).Count(b => b.Drop());
+                stats.Dropped(dropped);
+                Console.WriteLine($"[{clock.Elapsed:mm\\:ss}] 재접속 물결: {dropped}개 끊음");
+            }
+
             foreach (var bot in bots)
             {
                 bot.Tick();
@@ -91,19 +102,25 @@ await reporter;
 var measured = options.Duration.TotalSeconds;
 var final = stats.Snapshot();
 
-// 3) 서버 수치 (샘플 서버 api/wander/stats — 올린 뒤 측정 구간)
-ServerStats? server = null;
-try
+// 3) 서버 수치 (샘플 서버 api/wander/stats — 올린 뒤 측정 구간, 프로세스마다)
+var servers = new List<(Uri, ServerStats)>();
+foreach (var url in options.Stats.Count > 0 ? options.Stats : [options.Server])
 {
-    using var http = new HttpClient { BaseAddress = options.Server, Timeout = TimeSpan.FromSeconds(10) };
-    server = await http.GetFromJsonAsync<ServerStats>($"api/wander/stats?seconds={measured.ToString(CultureInfo.InvariantCulture)}", BotStats.Json);
-}
-catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
-{
-    Console.WriteLine($"서버 수치를 읽지 못했습니다 ({ex.Message}) — 샘플 서버(api/wander/stats)가 아니면 건너뛴다.");
+    try
+    {
+        using var http = new HttpClient { BaseAddress = url, Timeout = TimeSpan.FromSeconds(10) };
+        if (await http.GetFromJsonAsync<ServerStats>($"api/wander/stats?seconds={measured.ToString(CultureInfo.InvariantCulture)}", BotStats.Json) is { } s)
+        {
+            servers.Add((url, s));
+        }
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+    {
+        Console.WriteLine($"서버 수치를 읽지 못했습니다 ({url}: {ex.Message}) — 샘플 서버(api/wander/stats)가 아니면 건너뛴다.");
+    }
 }
 
-var report = stats.Report(options, bots, final, measured, server);
+var report = stats.Report(options, bots, final, measured, servers);
 Console.WriteLine();
 Console.WriteLine(report.Text);
 if (options.Output is { } output)

@@ -57,6 +57,7 @@ internal sealed class LedgerWorldEconomy(ILedgerService ledger, WorldPersistence
     private readonly CancellationTokenSource _stopping = new();
     private Task? _loop;
     private volatile bool _abandoned;
+    private long _sequence; // 참조 ID 번호 — 프로세스 전체에서 하나씩 (계정은 퇴장 때 내려가므로 계정마다 세면 다시 들어온 캐릭터가 같은 번호를 쓴다)
 
     public string ServerId { get; set; } = "world";
 
@@ -135,7 +136,7 @@ internal sealed class LedgerWorldEconomy(ILedgerService ledger, WorldPersistence
                     // 이번에 보낼 양과 참조 ID 를 정해 둔다 — 실패하면 같은 것으로 다시
                     account.InFlight = account.Pending;
                     account.Pending = 0;
-                    account.InFlightReference = $"{ServerId}:{characterId}:{_run}.{++account.Sequence}";
+                    account.InFlightReference = $"{ServerId}:{characterId}:{_run}.{Interlocked.Increment(ref _sequence)}";
                 }
 
                 amount = account.InFlight;
@@ -299,7 +300,6 @@ internal sealed class LedgerWorldEconomy(ILedgerService ledger, WorldPersistence
         public long Pending;
         public long InFlight;
         public string? InFlightReference;
-        public long Sequence;
         public bool Leaving;
         public readonly SemaphoreSlim Flushing = new(1, 1);
     }

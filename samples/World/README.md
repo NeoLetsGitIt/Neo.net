@@ -94,8 +94,15 @@ dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll
 dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=2 --urls http://localhost:5092 --Neo:World:TcpPort=7778 --Neo:World:Entry:ServerId=zone-2 --Neo:World:Entry:PublicWebSocketUrl=ws://localhost:5092/world
 ```
 
-봇은 게이트웨이(`--server http://localhost:5090`)로 붙는다. 서버 수치(`api/wander/stats`)는 프로세스마다 따로 읽는다 (존 서버 5091 · 5092).
-아직 이 구성으로 1,000명을 재지 않았다 (설계 문서 §10 "M5 마무리").
+봇은 게이트웨이로 붙고, 서버 수치는 프로세스마다 읽는다 (`--stats` 여러 번). 재접속 물결(`--drop-at`)은 들여보낸 뒤 그 시각에 봇 일부의 연결을 갑자기 끊는다.
+
+```powershell
+$env:Neo__Web__RateLimit__Policies__app-login__PermitLimit = '100000'   # 게이트웨이를 띄우기 전에 (봇 게스트 로그인)
+dotnet tools/Neo.World.Bots/bin/Release/net10.0/neo-world-bots.dll --server http://localhost:5090 --bots 1000 --ramp 60 --duration 120 --exit-chance 1 --drop-at 60 --drop-fraction 0.3 --stats http://localhost:5090 --stats http://localhost:5091 --stats http://localhost:5092
+```
+
+요청 제한도 Redis 로 나누려면 `--Neo:Web:RateLimit:Store=Redis`. 다른 데이터와 섞지 않으려면 Redis DB 번호를 따로 (`localhost:6379,defaultDatabase=15`).
+1,000명 · 2,000명 측정 결과는 설계 문서 §10 "프로세스를 나눈 Redis 부하 측정".
 
 ## 코드 둘러보기
 

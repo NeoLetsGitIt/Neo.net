@@ -175,7 +175,11 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
                     {
                         if (await _zones.LeaveAsync(player.Session.Id).WaitAsync(TimeSpan.FromSeconds(2), _time).ConfigureAwait(false) is { } at)
                         {
-                            character.SetPosition(at.Zone.MapId, at.X, at.Z);
+                            character.Close(at.Zone.MapId, at.X, at.Z);
+                        }
+                        else
+                        {
+                            character.Close();
                         }
 
                         await _persistence.LeaveAsync(character).ConfigureAwait(false);
@@ -446,13 +450,19 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
             return;
         }
 
+        // 닫는다: 이 뒤로 주기 저장(SaveDirtyAsync — 위치를 묻는 동안 이 퇴장이 끼어들 수 있다)이 옛 위치를 적거나 다시 쓰지 않는다.
+        // 그러지 않으면 잠금을 넘긴 뒤 옛 맵 위치로 한 번 더 써서, 다음 서버의 저장이 버전 충돌로 막히고 다음 접속이 옛 맵으로 간다.
         if (mapId is { } map)
         {
-            character.SetPosition(map, x ?? -1, z ?? -1); // 존 이동: 도착 맵 · 위치로 저장
+            character.Close(map, x ?? -1, z ?? -1); // 존 이동: 도착 맵 · 위치로 저장
         }
         else if (at is { } position)
         {
-            character.SetPosition(position.Zone.MapId, position.X, position.Z);
+            character.Close(position.Zone.MapId, position.X, position.Z);
+        }
+        else
+        {
+            character.Close();
         }
 
         if (!await _persistence.LeaveAsync(character).ConfigureAwait(false))
@@ -820,15 +830,25 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         var players = _players.Values.Where(p => p.Character is not null).ToList();
         var positions = players.Select(p => PositionOrNullAsync(p.Session.Id)).ToList();
         var results = await Task.WhenAll(positions).ConfigureAwait(false);
+        var skipped = 0;
         for (var i = 0; i < players.Count; i++)
         {
             var character = players[i].Character!;
-            if (results[i] is { } at)
+            // 위치를 묻는 동안 퇴장 · 존 이동한 캐릭터는 닫혀 있다 — 건너뛴다
+            if (results[i] is { } at && !character.TrySetPosition(at.Zone.MapId, at.X, at.Z))
             {
-                character.SetPosition(at.Zone.MapId, at.X, at.Z);
+                continue;
             }
 
-            _persistence!.SaveInBackground(character);
+            if (!_persistence!.SaveInBackground(character))
+            {
+                skipped++;
+            }
+        }
+
+        if (skipped > 0)
+        {
+            _persistence!.LogSkipped(skipped, players.Count);
         }
     }
 

@@ -33,6 +33,17 @@ public sealed class BotStats
     private long _moves;
     private long _gold;
     private long _pickups;
+    private readonly ConcurrentBag<double> _transferMs = [];
+    private readonly ConcurrentBag<double> _recoverMs = [];
+    private int _dropped;
+
+    /// <summary>서버 간 존 이동 하나가 끝났다 (Transfer → 새 서버 입장).</summary>
+    public void Transferred(TimeSpan took) => _transferMs.Add(took.TotalMilliseconds);
+
+    /// <summary>재접속 물결로 끊은 봇이 다시 들어왔다.</summary>
+    public void Recovered(TimeSpan took) => _recoverMs.Add(took.TotalMilliseconds);
+
+    public void Dropped(int count) => Interlocked.Add(ref _dropped, count);
 
     public void Entered() => Interlocked.Increment(ref _entered);
 
@@ -67,7 +78,7 @@ public sealed class BotStats
     }
 
     /// <summary>끝 보고 (사람이 읽는 표 + JSON).</summary>
-    public (string Text, object Json, bool Failed) Report(BotOptions options, IReadOnlyList<Bot> bots, Counters counters, double seconds, ServerStats? server)
+    public (string Text, object Json, bool Failed) Report(BotOptions options, IReadOnlyList<Bot> bots, Counters counters, double seconds, IReadOnlyList<(Uri Url, ServerStats Stats)> servers)
     {
         var live = bots.Select(b => b.Connection).OfType<WorldConnection>().ToList();
         var entered = live.Count(c => c.State == WorldConnectionState.Entered);
@@ -78,13 +89,22 @@ public sealed class BotStats
         var elapsed = seconds + options.Ramp.TotalSeconds / 2; // 평균 접속 시간 어림 (올리는 동안 절반)
         var corrections = live.Sum(c => c.Movement.Corrections);
         var samples = _samples.ToList();
+        var transferMs = _transferMs.OrderBy(x => x).ToList();
+        var recoverMs = _recoverMs.OrderBy(x => x).ToList();
+        var transfersStarted = live.Sum(c => c.Transfers);
+        var notRecovered = bots.Count(b => b.AwaitingRecovery);
 
         var text = new StringBuilder();
         text.AppendLine("── 결과 ──────────────────────────────");
         text.AppendLine($"봇            {bots.Count} (입장 {entered}, {(options.WebSocket ? "WebSocket" : "TCP")}, {options.Rate}Hz)");
         text.AppendLine($"이동 입력     {counters.Moves:N0} (보정 {corrections:N0} = {(counters.Moves == 0 ? 0 : corrections * 100.0 / counters.Moves):0.00}%)");
         text.AppendLine($"골드 줍기     {counters.Pickups:N0}번 · {counters.Gold:N0} 골드");
-        text.AppendLine($"존 이동       {live.Sum(c => c.Transfers)} · 재접속 {live.Sum(c => c.Reconnects)}");
+        text.AppendLine($"존 이동       {transfersStarted} (새 서버 입장 {transferMs.Count} · p50 {Pct(transferMs, 0.5):0}ms · p99 {Pct(transferMs, 0.99):0}ms) · 재접속 {live.Sum(c => c.Reconnects)}");
+        if (_dropped > 0)
+        {
+            text.AppendLine($"재접속 물결    끊음 {_dropped} · 돌아옴 {recoverMs.Count} (p50 {Pct(recoverMs, 0.5):0}ms · p99 {Pct(recoverMs, 0.99):0}ms · 최대 {recoverMs.DefaultIfEmpty(0).Max():0}ms) · 못 돌아옴 {notRecovered}");
+        }
+
         text.AppendLine($"RTT           p50 {Pct(rtts, 0.5):0.0}ms · p99 {Pct(rtts, 0.99):0.0}ms");
         text.AppendLine($"세션당 받음    {received / (double)sessions / elapsed / 1024:0.00} KB/s · 보냄 {sent / (double)sessions / elapsed / 1024:0.00} KB/s");
         text.AppendLine($"오류          {counters.Errors} ({string.Join(", ", _errors.Select(e => $"{e.Key} {e.Value}"))})");
@@ -93,8 +113,9 @@ public sealed class BotStats
             text.AppendLine("  " + sample);
         }
 
-        if (server is not null)
+        foreach (var (url, server) in servers)
         {
+            text.AppendLine($"── 서버 {url}");
             text.AppendLine($"서버 틱        p50 {server.TickP50Ms:0.000}ms · p95 {server.TickP95Ms:0.000}ms · p99 {server.TickP99Ms:0.000}ms · 최대 {server.TickMaxMs:0.0}ms ({server.Ticks:N0}틱, 밀림 {server.TickOverruns})");
             text.AppendLine($"서버 CPU      {server.CpuPercent:0}% (코어 {server.Cores}개 — 100% = 코어 하나) · 메모리 {server.WorkingSetMb}MB (GC 힙 {server.GcHeapMb}MB)");
             text.AppendLine($"서버 송신      {server.BytesSent / (double)sessions / elapsed / 1024:0.00} KB/s/세션 (전체 {server.BytesSent / 1024.0 / 1024:0.0}MB)");
@@ -120,7 +141,16 @@ public sealed class BotStats
             SentKBpsPerSession = sent / (double)sessions / elapsed / 1024,
             counters.Errors,
             ErrorSamples = samples,
-            Server = server,
+            TransfersCompleted = transferMs.Count,
+            TransferP50Ms = Pct(transferMs, 0.5),
+            TransferP99Ms = Pct(transferMs, 0.99),
+            Dropped = _dropped,
+            Recovered = recoverMs.Count,
+            RecoverP50Ms = Pct(recoverMs, 0.5),
+            RecoverP99Ms = Pct(recoverMs, 0.99),
+            RecoverMaxMs = recoverMs.DefaultIfEmpty(0).Max(),
+            NotRecovered = notRecovered,
+            Servers = servers.Select(s => new { Url = s.Url.ToString(), s.Stats }).ToList(),
         };
         return (text.ToString(), json, failed);
     }
