@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   AoiUpdate,
-  Chat,
+  ChatMessage,
+  ChatResult,
+  ChatSend,
   codecsById,
   Disconnect,
   decodeBody,
@@ -67,7 +69,13 @@ const samples: [string, WorldMessageCodec<any>, unknown][] = [
       ],
     },
   ],
-  ["Chat", Chat, { speaker: 127, text: "안녕 👋 world", mentions: [0, 128, 2097152] }],
+  ["ChatSend", ChatSend, { channel: 3, target: "Bob", text: "귓속말 ✉" }],
+  [
+    "ChatMessage",
+    ChatMessage,
+    { channel: 3, speakerId: 2097152, from: "앨리스", to: "Bob", text: "안녕 👋 world" },
+  ],
+  ["ChatResult", ChatResult, { channel: 3, code: 5 }],
   [
     "ZoneInfo",
     ZoneInfo,

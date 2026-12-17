@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Neo.Client;
 using Neo.Client.World;
+using Neo.World.Protocol;
 using Neo.Wander.Server;
 
 namespace Neo.Wander.Tests;
@@ -254,6 +255,53 @@ public class WanderSampleTests
         var again = (await world.EnterAsync(character.Id)).Value;
         await using var _again = again;
         Assert.Equal(2, again.Zone!.MapId);
+    }
+
+    [Fact]
+    public async Task Chat_is_filtered_and_whispers_reach_the_second_zone_server()
+    {
+        // 출구 옆에서 시작 — B 만 숲(두 번째 존 서버)으로 건너간다
+        await using var server = await WanderTestServer.StartAsync(split: true, settings: new Dictionary<string, string?> { ["Neo:World:Zones:0:SpawnX"] = "184", ["Neo:World:Zones:0:SpawnZ"] = "96" });
+        var gate = new SerialDispatcher();
+        var (clientA, worldA) = await server.NewPlayerAsync(dispatcher: gate);
+        var (clientB, worldB) = await server.NewPlayerAsync(dispatcher: gate);
+        using var _a = clientA;
+        using var _b = clientB;
+        var suffix = Guid.NewGuid().ToString("N")[..6];
+        var a = (await worldA.EnterAsync((await worldA.CreateCharacterAsync("Ash" + suffix)).Value.Id)).Value;
+        var b = (await worldB.EnterAsync((await worldB.CreateCharacterAsync("Bay" + suffix)).Value.Id)).Value;
+        await using var _ca = a;
+        await using var _cb = b;
+        var gotA = new List<ChatMessage>();
+        var gotB = new List<ChatMessage>();
+        var rejectedA = new List<ChatResult>();
+        lock (gate.Gate)
+        {
+            a.ChatReceived += gotA.Add;
+            a.ChatRejected += rejectedA.Add;
+            b.ChatReceived += gotB.Add;
+        }
+
+        bool Seen(List<ChatMessage> list, Func<ChatMessage, bool> match)
+        {
+            lock (gate.Gate) return list.Any(match);
+        }
+
+        // 주변 채팅 — 샘플 필터가 가린다 (appsettings Wander:Chat)
+        lock (gate.Gate) a.Say("안녕 바보야");
+        Assert.True(await WaitAsync(() => Seen(gotB, m => m.Text == "안녕 **야" && m.From == "Ash" + suffix), 5), "B 가 가린 본문을 받는다");
+
+        // 막는 낱말은 거절
+        lock (gate.Gate) a.Say("광고문구 입니다");
+        Assert.True(await WaitAsync(() => { lock (gate.Gate) return rejectedA.Any(r => r.Code == WorldChatResultCodes.Blocked); }, 5));
+
+        // B 가 숲(다른 존 서버)으로 → 존 채팅은 닿지 않고, 귓속말은 서버를 넘어 닿는다
+        Assert.True(await WalkAsync(b, gate, 190.5f, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
+        lock (gate.Gate) a.SayToZone("초원 사람들");
+        lock (gate.Gate) a.Whisper("bay" + suffix, "숲은 어때?"); // 이름은 대소문자를 가리지 않는다
+        Assert.True(await WaitAsync(() => Seen(gotB, m => m.Channel == WorldChatChannels.Whisper && m.Text == "숲은 어때?" && m.To == "Bay" + suffix), 5), "다른 존 서버로 귓속말");
+        Assert.True(await WaitAsync(() => Seen(gotA, m => m.Channel == WorldChatChannels.Zone && m.Text == "초원 사람들"), 5));
+        Assert.False(Seen(gotB, m => m.Text == "초원 사람들"));
     }
 
     [Fact]

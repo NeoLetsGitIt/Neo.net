@@ -5,6 +5,9 @@
 import { ApiError, ApiResult, type NeoClient, type WalletDto } from "@neo/game-client";
 import {
   AoiUpdate,
+  ChatMessage,
+  ChatResult,
+  ChatSend,
   codecsById,
   Disconnect,
   decodeBody,
@@ -33,6 +36,29 @@ export const WorldRoutes = {
   enter: "api/world/enter",
   character: (id: string): string => `api/world/characters/${encodeURIComponent(id)}`,
   wallet: (id: string): string => `api/world/characters/${encodeURIComponent(id)}/wallet`,
+} as const;
+
+/** 채팅 채널 (서버 Neo.World.Chat.ChatChannels 와 같은 값). */
+export const WorldChatChannels = {
+  /** 주변 — 말한 사람의 시야 반경 안. */
+  say: 1,
+  /** 존 전체. */
+  zone: 2,
+  /** 귓속말 (캐릭터 이름, 다른 존 서버도). */
+  whisper: 3,
+  /** 파티 — 서버에 파티 기능이 생기면. 지금은 unsupported 로 거절된다. */
+  party: 4,
+} as const;
+
+/** 채팅 거절 사유 (ChatResult.code). */
+export const WorldChatResultCodes = {
+  empty: 1,
+  tooLong: 2,
+  rateLimited: 3,
+  blocked: 4,
+  targetNotFound: 5,
+  unsupported: 6,
+  notInZone: 7,
 } as const;
 
 /** 캐릭터 · 입장 오류 코드 (ApiError.code). */
@@ -228,6 +254,10 @@ export class WorldConnection {
   readonly kicked = new Signal<string>();
   readonly disconnected = new Signal<WorldDisconnectInfo>();
   readonly goldPicked = new Signal<GoldPickup>();
+  /** 채팅을 받았다 (내가 보낸 것도 서버를 거쳐 돌아온다). */
+  readonly chatReceived = new Signal<ChatMessage>();
+  /** 보낸 채팅을 서버가 거절했다 (WorldChatResultCodes). */
+  readonly chatRejected = new Signal<ChatResult>();
 
   private readonly options: Required<Omit<WorldConnectionOptions, "createSocket">> & {
     createSocket: (url: string) => WorldSocket;
@@ -283,6 +313,26 @@ export class WorldConnection {
   send<T>(codec: WorldMessageCodec<T>, message: T): boolean {
     if (this.state !== "entered" || !this.socket) return false;
     return this.write(encodeFrame(codec, message));
+  }
+
+  /** 채팅을 보낸다. 받아들이면 chatReceived, 거절하면 chatRejected 로 돌아온다. */
+  chat(channel: number, text: string, target = ""): boolean {
+    return this.send(ChatSend, { channel, target, text });
+  }
+
+  /** 주변(시야 반경 안)에 말한다. */
+  say(text: string): boolean {
+    return this.chat(WorldChatChannels.say, text);
+  }
+
+  /** 지금 존 전체에 말한다. */
+  sayToZone(text: string): boolean {
+    return this.chat(WorldChatChannels.zone, text);
+  }
+
+  /** 캐릭터 이름으로 귓속말 (다른 존 서버에 있어도). */
+  whisper(characterName: string, text: string): boolean {
+    return this.chat(WorldChatChannels.whisper, text, characterName);
   }
 
   /** 내 캐릭터를 (x, z) 로 — 예측에 바로 반영하고 MoveInput 을 보낸다. 순번을 돌려준다. */
@@ -574,6 +624,12 @@ export class WorldConnection {
       }
       case GoldPickup.id:
         this.goldPicked.emit(message as GoldPickup);
+        break;
+      case ChatMessage.id:
+        this.chatReceived.emit(message as ChatMessage);
+        break;
+      case ChatResult.id:
+        this.chatRejected.emit(message as ChatResult);
         break;
     }
     const set = this.handlers.get(id);

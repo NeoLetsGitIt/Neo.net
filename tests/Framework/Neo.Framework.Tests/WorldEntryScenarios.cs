@@ -203,6 +203,44 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
         Assert.NotEqual(channels[1], channels[2]);
     }
 
+    protected async Task Whisper_reaches_a_character_on_another_server()
+    {
+        await StartServerAsync("zone-a", [1]);
+        await StartServerAsync("zone-b", [2]);
+        var entry = Gateway().GetRequiredService<WorldEntryService>();
+
+        async Task<EntryClient> Enter(string userId, string characterId)
+        {
+            var grant = await EnterAsync(entry, userId, characterId);
+            var client = await ConnectAsync(grant.Port);
+            Assert.True((await client.EnterAsync(grant.Ticket)).Ok);
+            return client;
+        }
+
+        var alice = await Enter("alice", "alice@1"); // 서버 A
+        var carol = await Enter("carol", "carol@1"); // 서버 A
+        var bob = await Enter("bob", "bob@2");       // 서버 B
+
+        // 다른 서버 — 이름은 대소문자를 가리지 않고, 받은 쪽의 정확한 이름으로 돌아온다
+        await alice.SendAsync(new ChatSend { Channel = Neo.World.Chat.ChatChannels.Whisper, Target = "BOB@2", Text = "안녕 밥" });
+        var received = await bob.WaitForAsync<ChatMessage>();
+        Assert.Equal((Neo.World.Chat.ChatChannels.Whisper, "alice@1", "bob@2", "안녕 밥"), (received.Channel, received.From, received.To, received.Text));
+        var echo = await alice.WaitForAsync<ChatMessage>();
+        Assert.Equal(("alice@1", "bob@2", "안녕 밥"), (echo.From, echo.To, echo.Text));
+
+        // 같은 서버
+        await bob.SendAsync(new ChatSend { Channel = Neo.World.Chat.ChatChannels.Whisper, Target = "alice@1", Text = "답장" });
+        Assert.Equal("답장", (await alice.WaitForAsync<ChatMessage>(m => m.From == "bob@2")).Text);
+        await carol.SendAsync(new ChatSend { Channel = Neo.World.Chat.ChatChannels.Whisper, Target = "alice@1", Text = "옆자리" });
+        Assert.Equal("carol@1", (await alice.WaitForAsync<ChatMessage>(m => m.Text == "옆자리")).From);
+
+        // 아무 서버에도 없는 이름 — 응답 대기 시간이 지나면 거절
+        await alice.SendAsync(new ChatSend { Channel = Neo.World.Chat.ChatChannels.Whisper, Target = "nobody", Text = "거기 누구" });
+        Assert.Equal(Neo.World.Chat.ChatResultCodes.TargetNotFound, (await alice.WaitForAsync<ChatResult>()).Code);
+        Assert.DoesNotContain(bob.Received<ChatMessage>(), m => m.Text == "거기 누구");
+        Assert.DoesNotContain(carol.Received<ChatMessage>(), m => m.Text == "거기 누구");
+    }
+
     protected async Task Exit_moves_to_another_server_with_a_transfer_ticket()
     {
         // 맵 1 (서버 A) 입장 위치(64, 64) 바로 옆에 맵 2 로 가는 출구, 맵 2 는 서버 B
@@ -544,6 +582,8 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
                         Disconnect.TypeId => new Disconnect(),
                         Kicked.TypeId => new Kicked(),
                         Transfer.TypeId => new Transfer(),
+                        ChatMessage.TypeId => new ChatMessage(),
+                        ChatResult.TypeId => new ChatResult(),
                         _ => null,
                     };
                     if (message is null)

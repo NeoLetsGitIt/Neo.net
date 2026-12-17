@@ -90,7 +90,8 @@ public static class WanderServer
         services.AddNeoInfrastructure();
         services.AddNeoEconomy<WanderDbContext>(configuration);
         services.AddNeoWorldCharacters<WanderDbContext>();
-        services.AddNeoWorld(configuration).AddPersistence();
+        services.Configure<WanderChatOptions>(configuration.GetSection("Wander:Chat"));
+        services.AddNeoWorld(configuration).AddPersistence().UseChatFilter<WanderChatFilter>(); // 채팅: 주변 · 존 · 귓속말 (서버 간)
         if (configuration["Neo:Redis:ConnectionString"] is { Length: > 0 })
         {
             services.AddNeoRedis(o => configuration.GetSection("Neo:Redis").Bind(o));

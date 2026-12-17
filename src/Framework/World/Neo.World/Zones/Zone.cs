@@ -154,6 +154,9 @@ public sealed class Zone
                 case ZoneCommandKind.Move:
                     Move(command, tick);
                     break;
+                case ZoneCommandKind.Chat:
+                    Chat(command.Session.Id, (ZoneChat)command.Payload!);
+                    break;
             }
         }
 
@@ -476,6 +479,52 @@ public sealed class Zone
     }
 
     internal bool TryGetPlayer(long sessionId, out int slot) => _slotBySession.TryGetValue(sessionId, out slot);
+
+    /// <summary>
+    /// 주변 채팅은 말한 사람 셀의 3×3 이웃(AOI 격자) 안에서 시야 반경 안의 플레이어에게, 존 채팅은 존의 모든 플레이어에게.
+    /// 보낸 사람도 받는다 (서버가 받아들였다는 확인). 본문은 틱 끝 flush 로 함께 나간다.
+    /// </summary>
+    private void Chat(long sessionId, ZoneChat chat)
+    {
+        if (!_slotBySession.TryGetValue(sessionId, out var speaker))
+        {
+            return;
+        }
+
+        var message = new ChatMessage { Channel = chat.Channel, SpeakerId = _store.Ids[speaker], From = chat.Speaker, To = "", Text = chat.Text };
+        if (chat.Channel == Neo.World.Chat.ChatChannels.Zone)
+        {
+            for (var i = 0; i < _playerCount; i++)
+            {
+                _store.Session[_players[i]]?.Send(message);
+            }
+
+            return;
+        }
+
+        var (x, z) = (_store.X[speaker], _store.Z[speaker]);
+        var radius = Definition.ViewRadius * Definition.ViewRadius;
+        var (x0, z0, x1, z1) = Grid.Neighborhood(Grid.CellOf(x, z));
+        for (var cz = z0; cz <= z1; cz++)
+        {
+            for (var cx = x0; cx <= x1; cx++)
+            {
+                foreach (var slot in Grid.Members(cz * Grid.Columns + cx))
+                {
+                    if (_store.Kind[slot] != EntityKind.Player)
+                    {
+                        continue;
+                    }
+
+                    var (dx, dz) = (_store.X[slot] - x, _store.Z[slot] - z);
+                    if (dx * dx + dz * dz <= radius)
+                    {
+                        _store.Session[slot]?.Send(message);
+                    }
+                }
+            }
+        }
+    }
 
     internal static long Now() => Stopwatch.GetTimestamp();
 }
