@@ -170,9 +170,7 @@ public sealed class WorldProtocolTests
         }
 
         Run(); // 준비 (JIT · 목록 용량)
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        Run();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Allocations.OnFreshThread(Run));
         Assert.Equal(snapshot.Entities, snapshotIn.Entities);
     }
 

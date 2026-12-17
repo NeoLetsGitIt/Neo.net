@@ -92,6 +92,8 @@ public sealed class WorldPersistenceTests : WorldEntryScenarios
     [Fact]
     public async Task Enter_loads_the_last_saved_position_and_leaving_saves_it()
     {
+        // 주기 저장을 끈다 — 켜 두면 입장 직후 주기 저장(입장 위치)이 먼저 버전을 올려, 아래 기다림이 퇴장 저장 전에 끝날 수 있다 (50번에 2번꼴로 실패했다)
+        _saveInterval = TimeSpan.FromHours(1);
         var a = await StartServerAsync("zone-a", [1], o => o.ReconnectGrace = TimeSpan.Zero);
         var gateway = Gateway();
         var hero = await CreateAsync(gateway, "ana", "Ana");
