@@ -42,19 +42,31 @@ internal sealed class WebSocketWorldSession(WorldServer server, WebSocket socket
             useSynchronizationContext: false));
         var pump = PumpAsync(pipe.Writer, aborted);
         await RunAsync(pipe.Reader, aborted);
+
+        // 남은 메시지와 닫기 프레임을 보냈다 — 받기는 상대의 닫기 응답으로 끝난다. 응답이 없으면 끊는다
+        if (await Task.WhenAny(pump, Task.Delay(CloseHandshakeTimeout)) != pump)
+        {
+            Abort();
+        }
+
         await pump;
     }
+
+    /// <summary>닫기 프레임을 보낸 뒤 상대의 닫기 응답을 기다리는 시간.</summary>
+    internal static readonly TimeSpan CloseHandshakeTimeout = TimeSpan.FromSeconds(2);
 
     private async Task PumpAsync(PipeWriter writer, CancellationToken aborted)
     {
         Exception? error = null;
         try
         {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(aborted, Closing);
+            // 닫기(Closing)로 받기를 취소하지 않는다: WebSocket 은 ReceiveAsync 가 취소되면 연결을 끊어(Abort),
+            // 닫는 사유와 함께 보내던 마지막 메시지(Transfer · Kicked · Disconnect)가 클라이언트에 닿지 못했다.
+            // 세션이 닫히면 남은 송신 뒤 닫기 프레임을 보내고(ShutdownAsync), 받기는 상대의 닫기 응답 · RunAsync 의 시간 초과로 끝난다.
             while (true)
             {
                 var memory = writer.GetMemory(4096);
-                var result = await socket.ReceiveAsync(memory, linked.Token);
+                var result = await socket.ReceiveAsync(memory, aborted);
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
                     break;
@@ -67,7 +79,7 @@ internal sealed class WebSocketWorldSession(WorldServer server, WebSocket socket
                 }
 
                 writer.Advance(result.Count);
-                var flush = await writer.FlushAsync(linked.Token);
+                var flush = await writer.FlushAsync(aborted);
                 if (flush.IsCompleted)
                 {
                     break;

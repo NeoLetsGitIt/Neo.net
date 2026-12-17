@@ -3,7 +3,7 @@
     Unity 패키지(clients/unity/com.neoletsgitit.client)의 Plugins 폴더에 클라이언트 SDK DLL 을 모은다.
 
 .DESCRIPTION
-    Neo.Client.Realtime 을 netstandard2.1 로 publish 해 SDK(Neo.Client · Neo.Client.Realtime · Neo.Identity.Contracts · Neo.Economy.Contracts)와
+    Neo.Client.Realtime · Neo.Client.World 를 netstandard2.1 로 publish 해 SDK(Neo.Client · Neo.Client.Realtime · Neo.Client.World · Neo.World.Protocol · Neo.Identity.Contracts · Neo.Economy.Contracts)와
     의존 DLL(System.Text.Json, SignalR 클라이언트, Microsoft.Extensions.* 등)을 Plugins 에 복사한다.
     Plugins 의 DLL 은 커밋하지 않는다 (.gitignore).
 
@@ -26,13 +26,19 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$project = Join-Path $root 'src/Framework/Client/Neo.Client.Realtime/Neo.Client.Realtime.csproj'
+$projects = @(
+    (Join-Path $root 'src/Framework/Client/Neo.Client.Realtime/Neo.Client.Realtime.csproj'),
+    # 월드(MMORPG 존 서버) SDK — WebGL 은 Runtime/World/NeoWorldSocket.jslib 전송으로 (NeoWorldUnity.Options)
+    (Join-Path $root 'src/Framework/Client/Neo.Client.World/Neo.Client.World.csproj')
+)
 $plugins = Join-Path $root 'clients/unity/com.neoletsgitit.client/Plugins'
 $publish = Join-Path $root 'artifacts/unity/publish'
 
 if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
-dotnet publish $project -c $Configuration -f netstandard2.1 -o $publish --nologo -v quiet
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish 실패 ($LASTEXITCODE)" }
+foreach ($project in $projects) {
+    dotnet publish $project -c $Configuration -f netstandard2.1 -o $publish --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish 실패 ($LASTEXITCODE): $project" }
+}
 
 # 이전에 모은 DLL·PDB 를 지운다 (.gitignore · README.md · Unity 의 .meta 는 남긴다 — .meta 는 DLL 과 짝이라 같이 지운다)
 Get-ChildItem $plugins -File | Where-Object { $_.Extension -in '.dll', '.pdb', '.xml' -or $_.Name -match '\.(dll|pdb|xml)\.meta$' } | Remove-Item -Force

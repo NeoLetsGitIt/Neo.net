@@ -36,6 +36,15 @@ public sealed class WorldConnectionOptions
 
     /// <summary>재접속 시도 사이 간격 (마지막 값을 되풀이).</summary>
     public IReadOnlyList<TimeSpan> ReconnectDelays { get; set; } = new[] { TimeSpan.Zero, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2) };
+
+    /// <summary>
+    /// 스레드 풀 · 타이머가 없는 플랫폼(Unity WebGL): 연결 작업을 <c>Task.Run</c> · 비동기 이어짐 없이 같은(메인) 스레드에서 이어 가고,
+    /// 기다림(Ping 간격 · 재접속 간격 · 연결 시간 초과)은 <see cref="Delay"/> 로 잰다. Unity 패키지의 <c>NeoWorldUnity.Options()</c> 가 켠다.
+    /// </summary>
+    public bool SingleThreaded { get; set; }
+
+    /// <summary>기다리기 (없으면 <c>Task.Delay</c>). 타이머가 없는 플랫폼은 프레임으로 재는 구현을 준다 — 취소되면 <see cref="OperationCanceledException"/>.</summary>
+    public Func<TimeSpan, CancellationToken, Task>? Delay { get; set; }
 }
 
 /// <summary>연결 상태.</summary>
@@ -124,7 +133,7 @@ public sealed class WorldConnection : IAsyncDisposable
     private readonly ConcurrentQueue<byte[]> _sendQueue = new();
     private readonly CancellationTokenSource _closing = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private readonly TaskCompletionSource<bool> _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<bool> _closed;
 
     private IWorldTransport? _transport;
     private TaskCompletionSource<EnterResult?>? _enter;
@@ -145,6 +154,7 @@ public sealed class WorldConnection : IAsyncDisposable
     {
         _world = world;
         _options = world.Options;
+        _closed = new TaskCompletionSource<bool>(ContinuationOptions);
         _dispatcher = world.Client.Dispatcher;
         CharacterId = characterId;
         Register<Pong>();
@@ -359,7 +369,8 @@ public sealed class WorldConnection : IAsyncDisposable
             return error ?? Rejected(result);
         }
 
-        _runner = Task.Run(RunAsync);
+        // RunAsync 는 받기 작업이 끝나기를 기다리며 시작한다 — 스레드 풀이 없으면 그대로 부른다
+        _runner = _options.SingleThreaded ? RunAsync() : Task.Run(RunAsync);
         if (_options.PingInterval > TimeSpan.Zero)
         {
             _ = PingLoopAsync();
@@ -379,7 +390,7 @@ public sealed class WorldConnection : IAsyncDisposable
         var transport = _options.TransportFactory?.Invoke(endpoint)
             ?? (_options.PreferWebSocket && endpoint.WebSocketUrl is not null ? new WebSocketWorldTransport() : new TcpWorldTransport());
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closing.Token);
-        timeout.CancelAfter(_options.ConnectTimeout);
+        CancelAfter(timeout, _options.ConnectTimeout);
         try
         {
             await transport.ConnectAsync(endpoint, timeout.Token).ConfigureAwait(false);
@@ -390,7 +401,7 @@ public sealed class WorldConnection : IAsyncDisposable
             return (null, new ApiError(WorldErrorCodes.ConnectFailed, $"존 서버({endpoint})에 붙지 못했습니다: {ex.Message}", 0));
         }
 
-        var enter = new TaskCompletionSource<EnterResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var enter = new TaskCompletionSource<EnterResult?>(ContinuationOptions);
         _enter = enter;
         _lastDisconnect = null;
         _lastKick = null;
@@ -495,7 +506,7 @@ public sealed class WorldConnection : IAsyncDisposable
             {
                 try
                 {
-                    await Task.Delay(delay, _closing.Token).ConfigureAwait(false);
+                    await DelayAsync(delay, _closing.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -550,7 +561,7 @@ public sealed class WorldConnection : IAsyncDisposable
         {
             while (!_closing.IsCancellationRequested && _state != WorldConnectionState.Closed)
             {
-                await Task.Delay(_options.PingInterval, _closing.Token).ConfigureAwait(false);
+                await DelayAsync(_options.PingInterval, _closing.Token).ConfigureAwait(false);
                 Send(new Ping { ClientTime = NowMs() });
             }
         }
@@ -561,11 +572,46 @@ public sealed class WorldConnection : IAsyncDisposable
 
     private uint NowMs() => unchecked((uint)_clock.ElapsedMilliseconds);
 
+    /// <summary>입장 응답 · 끝남을 기다리는 쪽을 어디서 이을지 — 스레드 풀이 있으면 따로(받기 작업을 붙잡지 않게), 없으면 그 자리에서.</summary>
+    private TaskCreationOptions ContinuationOptions => _options.SingleThreaded ? TaskCreationOptions.None : TaskCreationOptions.RunContinuationsAsynchronously;
+
+    private Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+        => _options.Delay is { } delayAsync ? delayAsync(delay, cancellationToken) : Task.Delay(delay, cancellationToken);
+
+    /// <summary>CancelAfter 는 타이머가 필요하다 — <see cref="WorldConnectionOptions.Delay"/> 가 있으면 그것으로 잰다.</summary>
+    private void CancelAfter(CancellationTokenSource source, TimeSpan after)
+    {
+        if (_options.Delay is null)
+        {
+            source.CancelAfter(after);
+            return;
+        }
+
+        _ = CancelLaterAsync(source, after);
+    }
+
+    private async Task CancelLaterAsync(CancellationTokenSource source, TimeSpan after)
+    {
+        try
+        {
+            await DelayAsync(after, source.Token).ConfigureAwait(false);
+            source.Cancel();
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // 먼저 끝났다 (연결 · 입장 · 닫기)
+        }
+    }
+
     // ── 받기 작업 (I/O 스레드) ─────────────────────────────
 
     private async Task ReadLoopAsync(IWorldTransport transport)
     {
-        await Task.Yield();
+        if (!_options.SingleThreaded)
+        {
+            await Task.Yield(); // 부른 쪽(입장 · 이동)을 붙잡지 않게 — 스레드 풀이 없으면 받기가 기다리는 Task 를 바로 돌려준다
+        }
+
         var buffer = new byte[ReceiveBufferSize];
         var filled = 0;
         try
@@ -712,6 +758,30 @@ public sealed class WorldConnection : IAsyncDisposable
 
     private void Post(Action action) => _dispatcher.Post(action);
 
+    /// <summary>
+    /// 단일 스레드 플랫폼: SynchronizationContext 를 잠시 비우고 실행한다 — 메인 스레드 컨텍스트에서 Task 를 끝내면 안쪽의 ConfigureAwait(false) 이어짐이
+    /// 스레드 풀(없다)로 넘어가 멈추므로, 닫기처럼 게임 코드에서 시작해 기다리던 작업을 끝내는 일은 컨텍스트 없이 한다.
+    /// </summary>
+    private void WithoutContext(Action action)
+    {
+        if (!_options.SingleThreaded)
+        {
+            action();
+            return;
+        }
+
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            action();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
     private static bool IsConnectionError(Exception ex)
         => ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException or System.Net.WebSockets.WebSocketException;
 
@@ -725,8 +795,11 @@ public sealed class WorldConnection : IAsyncDisposable
             return;
         }
 
-        _closing.Cancel();
-        _transport?.Dispose();
+        WithoutContext(() =>
+        {
+            _closing.Cancel();
+            _transport?.Dispose();
+        });
         if (_reader is { } reader)
         {
             await reader.ConfigureAwait(false);

@@ -61,6 +61,7 @@ godot --headless --path samples/World/godot -- --scenario --websocket --server=h
 - 존 이동 실패는 서버 로그로 보면, 클라이언트가 두 번째 서버에 붙은 뒤 입장 응답 없이 끊고 게이트웨이로 다시 들어오려다 실패한 경우다.
 - 채팅 항목은 존 이동이 된 경우 모두 통과했다.
 - 채팅 전 코드에서도 6번 중 1번 같은 종류로 실패했다 (설계 문서 §10 "M5 마무리").
+- 원인은 서버의 WebSocket 닫기(마지막 `Transfer` · `Kicked` 유실)였고 고쳤다 — 고친 뒤 서버 두 대에서 WebSocket 4번 · TCP 2번 모두 통과 (설계 문서 §10 "Unity WebGL 월드 전송").
 
 ## 봇 · 부하 측정
 

@@ -48,8 +48,6 @@ internal abstract class WorldSession : IWorldSession, IDisposable
 
     protected WorldOptions Options { get; }
 
-    /// <summary>끊기 시작하면 취소된다 (받기 루프 · 전송을 멈춘다).</summary>
-    protected CancellationToken Closing => _closing.Token;
 
     internal WorldDisconnectReason? CloseReason => Volatile.Read(ref _closeReason) is var r and >= 0 ? (WorldDisconnectReason)r : null;
 
