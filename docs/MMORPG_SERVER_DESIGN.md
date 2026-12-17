@@ -330,6 +330,12 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 - 대량 접속용 서버 DB: `Wander:DatabaseProvider = SqlServer` + `ConnectionStrings:Wander` (파일 SQLite 대신 — 여러 프로세스가 한 DB 를 쓴다). 로컬 SQL Server 2022(통합 인증)로 봇 50개 20초: 입장 50/50 · 오류 0 · 틱 p99 6.4ms (한 프로세스 · 메모리 백플레인)
 - **측정하지 않은 것**: 게이트웨이 + 존 서버 두 대를 따로 띄우고 실제 Redis 백플레인으로 봇 1,000개. 개발 PC 에 Redis(Docker · WSL · Memurai)가 없어 미뤘다 — CI(Redis 서비스 컨테이너)나 서버에서 할 일. 절차는 샘플 README "프로세스 나누기"
 
+**M5 마무리 뒤 — 입장 직후 `Zone` 보장** (2026-12-17)
+
+- 머지 뒤 master Release 에서 샘플 존 이동 테스트가 `NullReferenceException` — `EnterAsync` 가 `EnterResult` 에서 끝나고 `ZoneInfo` 는 바로 뒤에 와서, 그 사이에 `Zone` 이 null 이었다 (메인 스레드가 늦게 도는 게임에서도 같다)
+- 서버 순서는 그대로 (존 틱에서 `EnterResult` → `ZoneInfo` 를 잇달아 보낸다). SDK(C# · TS)가 허락 뒤 `ZoneInfo` 까지 메인 스레드에서 적용한 뒤에 입장 · 존 이동 · 재접속을 끝낸다. 그 사이 끊기면 지금처럼 실패, 거절 · 시간 초과도 그대로
+- 테스트: 메인 스레드를 늦게 도는 디스패처(C#) · `ZoneInfo` 를 늦게 보내는 가짜 서버(TS)로 입장 직후 · 서버 간 이동 직후 `Zone` — 고치기 전 코드에서는 실패
+
 ## 11. 결정할 것
 
 | # | 질문 | 선택지 | 추천 | 결정 |
