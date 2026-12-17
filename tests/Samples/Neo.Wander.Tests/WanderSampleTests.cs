@@ -165,7 +165,6 @@ public class WanderSampleTests
         var b = (await worldB.EnterAsync(birch.Value.Id)).Value;
         await using var _ca = a;
         await using var _cb = b;
-        Assert.True(await WaitAsync(() => a.Zone is not null), "A 의 ZoneInfo"); // EnterAsync 는 EnterResult 에서 끝나고, ZoneInfo 는 바로 뒤에 온다
         Assert.Equal(1, a.Zone!.MapId);
 
         Assert.True(await WaitAsync(() => { lock (gateA.Gate) return a.Entities.TryGet(b.EntityId, out _); }), "A 가 B 를 본다");
@@ -238,7 +237,6 @@ public class WanderSampleTests
         var character = (await world.CreateCharacterAsync("Fern" + Guid.NewGuid().ToString("N")[..6])).Value;
         var c = (await world.EnterAsync(character.Id)).Value;
         await using var _c = c;
-        Assert.True(await WaitAsync(() => c.Zone is not null), "ZoneInfo"); // EnterAsync 는 EnterResult 에서 끝나고, ZoneInfo 는 바로 뒤에 온다
         Assert.Equal(1, c.Zone!.MapId);
 
         Assert.True(await WalkAsync(c, gate, 190.5f, 96, () => c.Zone?.MapId == 2, 15), "숲(맵 2)으로");
@@ -256,7 +254,6 @@ public class WanderSampleTests
         Assert.True(await WaitAsync(() => world.ListCharactersAsync().GetAwaiter().GetResult().Value.Single().MapId == 2, 10));
         var again = (await world.EnterAsync(character.Id)).Value;
         await using var _again = again;
-        Assert.True(await WaitAsync(() => again.Zone is not null), "다시 들어온 ZoneInfo");
         Assert.Equal(2, again.Zone!.MapId);
     }
 

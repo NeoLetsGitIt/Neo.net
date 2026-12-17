@@ -97,6 +97,8 @@ class FakeZoneServer {
   readonly tickets: string[] = [];
   readonly moves: { seq: number; x: number; z: number }[] = [];
   tick = 100;
+  /** ZoneInfo 를 EnterResult 보다 늦게 보낸다 (다른 WebSocket 메시지로). */
+  zoneInfoDelayMs = 0;
 
   constructor(
     readonly name: string,
@@ -125,18 +127,20 @@ class FakeZoneServer {
         tick: this.tick,
         spawn: { id: 7, x: q(64), z: q(64), yaw: 0, hpPct: 100, anim: 0, kind: 1 },
       });
-      if (ok)
-        socket.push(ZoneInfo, {
-          mapId: this.mapId,
-          channel: 1,
-          instance: 0,
-          width: size,
-          height: size,
-          viewRadius: 32,
-          tickRate: 20,
-          maxSpeed: 700,
-        });
-      else socket.close();
+      const info = {
+        mapId: this.mapId,
+        channel: 1,
+        instance: 0,
+        width: size,
+        height: size,
+        viewRadius: 32,
+        tickRate: 20,
+        maxSpeed: 700,
+      };
+      if (!ok) socket.close();
+      else if (this.zoneInfoDelayMs > 0)
+        setTimeout(() => socket.push(ZoneInfo, info), this.zoneInfoDelayMs);
+      else socket.push(ZoneInfo, info);
     } else if (id === MoveInput.id) {
       const move = decodeBody(MoveInput, body);
       const x = q16.decode(move.x, 0, size);
@@ -338,6 +342,32 @@ describe("NeoWorld / WorldConnection", () => {
     expect(conn.transfers).toBe(1);
     expect(conn.state).toBe("entered");
     expect(b.tickets).toEqual(["b:me:t"]);
+    conn.close();
+  });
+
+  it("finishes enter and transfer only after ZoneInfo, even when it comes later", async () => {
+    const a = new FakeZoneServer("a", 1);
+    const b = new FakeZoneServer("b", 2);
+    a.zoneInfoDelayMs = 30;
+    b.zoneInfoDelayMs = 30;
+    const { world } = setup([a, b]);
+    const conn = await enter(world);
+    expect(conn.zone?.mapId).toBe(1); // 바로 — 기다리지 않는다
+    expect(conn.movement.x).toBeCloseTo(64, 2);
+
+    a.last.push(Transfer, {
+      host: "",
+      port: 0,
+      wsUrl: "ws://b/world",
+      ticket: "b:me:t",
+      mapId: 2,
+      channel: 1,
+      instance: 0,
+    });
+    a.last.push(Disconnect, { reason: WorldDisconnectReasons.transferred, retryAfterMs: 0 });
+    a.last.close();
+    await until(() => conn.transfers === 1 && conn.state === "entered");
+    expect(conn.zone?.mapId).toBe(2); // 새 서버의 ZoneInfo 까지 받은 뒤에 entered
     conn.close();
   });
 

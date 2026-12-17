@@ -137,6 +137,8 @@ public sealed class WorldConnection : IAsyncDisposable
 
     private IWorldTransport? _transport;
     private TaskCompletionSource<EnterResult?>? _enter;
+    private EnterResult? _enterOk; // 입장 허락을 받고 ZoneInfo 를 기다리는 중
+    private int _enterApplying;    // ZoneInfo 를 받았다 — 메인 스레드에서 적용한 뒤 입장을 끝낸다 (그 사이 끊겨도 입장은 성공)
     private Task? _reader;
     private Task? _runner;
     private Transfer? _pendingTransfer;
@@ -178,7 +180,10 @@ public sealed class WorldConnection : IAsyncDisposable
     /// <summary>내 엔터티 ID (존이 바뀌면 바뀐다).</summary>
     public uint EntityId { get; private set; }
 
-    /// <summary>지금 존 (입장 · 존 이동 뒤의 ZoneInfo).</summary>
+    /// <summary>
+    /// 지금 존 (입장 · 존 이동 뒤의 ZoneInfo). <see cref="NeoWorld.EnterAsync"/> 가 성공하면 null 이 아니다 —
+    /// 입장은 EnterResult 와 바로 뒤의 ZoneInfo 를 메인 스레드에서 적용한 뒤에 끝난다 (존 이동 · 재접속도 같다).
+    /// </summary>
     public ZoneInfo? Zone { get; private set; }
 
     /// <summary>보이는 엔터티 (메인 스레드에서 채운다).</summary>
@@ -402,6 +407,8 @@ public sealed class WorldConnection : IAsyncDisposable
         }
 
         var enter = new TaskCompletionSource<EnterResult?>(ContinuationOptions);
+        _enterOk = null;
+        Volatile.Write(ref _enterApplying, 0);
         _enter = enter;
         _lastDisconnect = null;
         _lastKick = null;
@@ -644,7 +651,10 @@ public sealed class WorldConnection : IAsyncDisposable
         }
         finally
         {
-            _enter?.TrySetResult(null);
+            if (Volatile.Read(ref _enterApplying) == 0)
+            {
+                _enter?.TrySetResult(null); // 입장 응답 · ZoneInfo 전에 끊겼다
+            }
         }
     }
 
@@ -698,9 +708,20 @@ public sealed class WorldConnection : IAsyncDisposable
         }
 
         Post(() => Handle(message));
-        if (message is EnterResult result)
+        switch (message)
         {
-            _enter?.TrySetResult(result); // 같은 서버 안 존 이동의 EnterResult 는 이미 끝난 TCS — 무시된다
+            case EnterResult { Ok: true } ok when _enter is { Task.IsCompleted: false }:
+                _enterOk = ok; // ZoneInfo 가 바로 뒤에 온다 — 둘 다 적용한 뒤 입장을 끝낸다
+                break;
+            case EnterResult result:
+                _enter?.TrySetResult(result); // 거절. 같은 서버 안 존 이동의 EnterResult 는 이미 끝난 TCS — 무시된다
+                break;
+            case ZoneInfo when _enterOk is { } entered:
+                _enterOk = null;
+                Volatile.Write(ref _enterApplying, 1);
+                var pending = _enter;
+                Post(() => WithoutContext(() => pending?.TrySetResult(entered))); // Handle(ZoneInfo) 다음 — Zone · 위치가 채워진 뒤
+                break;
         }
     }
 

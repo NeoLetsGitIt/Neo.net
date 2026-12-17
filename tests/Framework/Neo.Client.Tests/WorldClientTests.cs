@@ -130,6 +130,29 @@ public sealed class WorldClientTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Enter_and_transfer_finish_only_after_the_zone_is_applied_on_the_main_thread()
+    {
+        // 메인 스레드가 늦게 돌아도 EnterAsync · 존 이동이 끝난 순간 Zone · 위치가 있다
+        _host.Dispatcher.Lag = TimeSpan.FromMilliseconds(30);
+        var exit = new ZoneExit { X = 64.2f, Z = 60, Width = 4, Height = 8, TargetMapId = 2, TargetX = 10, TargetZ = 20 };
+        await _host.StartZoneAsync("zone-a", [1], exits: [(1, exit)]);
+        await _host.StartZoneAsync("zone-b", [2]);
+        await _host.StartGatewayAsync();
+        var (_, world) = await _host.SignInAsync("ivy");
+        var character = (await world.CreateCharacterAsync("Ivy")).Value;
+        var entered = await world.EnterAsync(character.Id);
+        Assert.True(entered.IsSuccess, entered.Error?.ToString());
+        await using var ivy = entered.Value;
+        Assert.Equal((ushort?)1, _host.Read(() => ivy.Zone?.MapId)); // 기다리지 않고 바로
+        Assert.Equal(64, _host.Read(() => ivy.Movement.X), 0.01);
+
+        _host.Read(() => ivy.Move(64.3f, 64));
+        await _host.WaitUntilAsync(() => ivy.Transfers == 1 && ivy.State == WorldConnectionState.Entered);
+        Assert.Equal((ushort?)2, _host.Read(() => ivy.Zone?.MapId)); // 새 서버의 ZoneInfo 까지 적용한 뒤에 Entered
+        Assert.Equal(10, _host.Read(() => ivy.Movement.X), 0.01);
+    }
+
+    [Fact]
     public async Task Dropped_connection_reconnects_within_grace_to_the_same_entity()
     {
         await _host.StartZoneAsync("zone-a", [1], grace: TimeSpan.FromSeconds(5));
@@ -320,17 +343,43 @@ public sealed class WorldClientTests : IAsyncDisposable
     }
 }
 
-/// <summary>메시지를 한 번에 하나씩 (잠금 안에서) — 테스트는 같은 잠금으로 읽는다 (게임의 메인 스레드 대신).</summary>
+/// <summary>
+/// 메시지를 한 번에 하나씩 (잠금 안에서) — 테스트는 같은 잠금으로 읽는다 (게임의 메인 스레드 대신).
+/// <see cref="Lag"/> 를 주면 받은 순서대로 늦게 실행한다 (다음 프레임에야 도는 게임 메인 스레드처럼).
+/// </summary>
 internal sealed class SerialDispatcher : IMainThreadDispatcher
 {
+    private readonly System.Threading.Channels.Channel<Action> _queue = System.Threading.Channels.Channel.CreateUnbounded<Action>();
+    private Task? _worker;
+
     public object Gate { get; } = new();
+
+    public TimeSpan Lag { get; set; }
 
     public void Post(Action action)
     {
-        lock (Gate)
+        if (Lag <= TimeSpan.Zero)
         {
-            action();
+            lock (Gate)
+            {
+                action();
+            }
+
+            return;
         }
+
+        _worker ??= Task.Run(async () =>
+        {
+            await foreach (var next in _queue.Reader.ReadAllAsync())
+            {
+                await Task.Delay(Lag);
+                lock (Gate)
+                {
+                    next();
+                }
+            }
+        });
+        _queue.Writer.TryWrite(action);
     }
 }
 

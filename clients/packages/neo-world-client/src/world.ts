@@ -200,7 +200,7 @@ export class NeoWorld {
     return this.client.post<WorldEntryGrantDto>(WorldRoutes.enter, { characterId });
   }
 
-  /** 캐릭터로 들어간다: 티켓 → 존 서버 WebSocket → Enter → EnterResult 까지. 존 이동 · 재접속은 연결이 스스로 처리한다. */
+  /** 캐릭터로 들어간다: 티켓 → 존 서버 WebSocket → Enter → EnterResult · ZoneInfo 까지 (성공하면 `zone` 이 있다). 존 이동 · 재접속은 연결이 스스로 처리한다. */
   async enter(characterId: string): Promise<ApiResult<WorldConnection>> {
     const grant = await this.requestEntry(characterId);
     if (grant.isFailure) return ApiResult.failure(grant.error);
@@ -236,7 +236,7 @@ export class WorldConnection {
   state: WorldConnectionState = "connecting";
   /** 내 엔터티 ID (존이 바뀌면 바뀐다). */
   entityId = 0;
-  /** 지금 존. */
+  /** 지금 존. enter() 가 성공하면 있다 — 입장은 EnterResult 와 바로 뒤의 ZoneInfo 를 적용한 뒤에 끝난다 (존 이동 · 재접속도 같다). */
   zone?: ZoneInfo;
   readonly entities: WorldEntities;
   readonly movement = new MovementPredictor();
@@ -272,6 +272,8 @@ export class WorldConnection {
   private closing = false;
   private pingTimer?: ReturnType<typeof setInterval>;
   private enterWaiter?: (result: EnterResult | undefined) => void;
+  /** 입장 허락을 받고 ZoneInfo 를 기다리는 중. */
+  private enterOk?: EnterResult;
 
   constructor(
     private readonly world: NeoWorld,
@@ -403,6 +405,7 @@ export class WorldConnection {
       this.decoder = new FrameDecoder();
       this.lastDisconnect = undefined;
       this.lastKick = undefined;
+      this.enterOk = undefined;
       let settled = false;
       const settle = (value: { result?: EnterResult; error?: ApiError }) => {
         if (settled) return;
@@ -590,8 +593,10 @@ export class WorldConnection {
           this.spawn = result.spawn;
           this.entities.clear();
           this.entered.emit(result);
+          if (this.enterWaiter) this.enterOk = result; // ZoneInfo 가 바로 뒤에 온다 — 둘 다 적용한 뒤 입장을 끝낸다
+        } else {
+          this.enterWaiter?.(result);
         }
-        this.enterWaiter?.(result);
         break;
       }
       case ZoneInfo.id: {
@@ -604,6 +609,9 @@ export class WorldConnection {
             this.entities.decodeZ(this.spawn.z),
           );
         this.zoneChanged.emit(info);
+        const entered = this.enterOk;
+        this.enterOk = undefined;
+        if (entered) this.enterWaiter?.(entered);
         break;
       }
       case AoiUpdate.id:

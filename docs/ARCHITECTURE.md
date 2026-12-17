@@ -992,7 +992,7 @@ var started = await hub.StartAsync();                                           
 var world = new NeoWorld(neo);                                    // 로그인한 NeoClient 로
 var mine = await world.ListCharactersAsync();                     // GET api/world/characters (만들기 · 지우기 · 지갑도)
 var entered = await world.EnterAsync(mine.Value[0].Id);           // 티켓 → 존 서버 TCP (서버가 WebSocket 주소를 주고 PreferWebSocket 이면 WebSocket)
-var c = entered.Value;
+var c = entered.Value;                                           // 성공이면 c.Zone · c.Movement 가 이미 있다 (EnterResult · ZoneInfo 를 메인 스레드에서 적용한 뒤 끝난다)
 c.On<AoiUpdate>(u => …);                                          // 생성된 Neo.World.Protocol 형식, Dispatcher 로 메인 스레드
 c.Move(x, z, yaw);                                                // 예측 위치를 보내고 바로 c.Movement 에 반영 (확인 · 보정은 MoveAck)
 c.Entities.TryGetRenderPosition(id, out var rx, out var rz);      // 다른 엔터티 — 2틱 뒤를 보간
@@ -1004,6 +1004,7 @@ c.ChatRejected += r => …;                                         // r.Code: W
 
 - 존 이동(`Transfer`)은 SDK 가 새 서버로 다시 연결하고 `ZoneChanged` 만 올린다. 끊기면 재접속 유예(`ReconnectWindow` 25초 — 서버 유예 20초보다 조금 길게) 안에서 게이트웨이에 새 티켓을 받아 같은 엔터티로 돌아간다. kick · 제재 · 버전 거절 같은 끝 사유는 다시 붙지 않는다.
 - 상태(엔터티 · 이동 확인 · 이벤트)는 `Dispatcher` 로 메인 스레드에서, 연결 제어(입장 · 이동 · 끊김)와 ping(`RoundTripMilliseconds`, 2초)은 I/O 스레드에서. 보내기는 대기열 하나를 작업 하나가 비운다(작은 메시지를 묶어 보냄).
+- 입장 · 존 이동 · 재접속은 `EnterResult`(허락) 와 바로 뒤의 `ZoneInfo` 를 `Dispatcher` 로 적용한 뒤에 끝난다 — `EnterAsync` 가 성공하면 `Zone` 은 null 이 아니고, 상태가 다시 `Entered` 가 되면 새 존이다. 그래서 메인 스레드를 막고 `EnterAsync` 를 기다리면(`.Result`) 끝나지 않는다.
 - 전송은 `IWorldTransport`(TCP · `ClientWebSocket`) — `TransportFactory` 로 바꾼다.
 - **Unity** (UPM 패키지 `Runtime/World`, `pack-unity.ps1` 이 `Neo.Client.World` · `Neo.World.Protocol` DLL 도 모은다): `new NeoWorld(neo, NeoWorldUnity.Options())`.
   - WebGL 빌드는 `NeoWebGLWorldTransport` — 브라우저 WebSocket 을 `NeoWorldSocket.jslib` 로 부른다 (실시간 브리지와 같은 `DllImport("__Internal")` · 콜백 방식, JS 묶음은 필요 없다). 존 서버의 WebSocket 주소(`Neo:World:Entry:PublicWebSocketUrl`)가 있어야 하고, 게이트웨이 API 는 게임 도메인 CORS 를 허용해야 한다. 그 밖의 플랫폼은 TCP(또는 `preferWebSocket`).
@@ -1066,7 +1067,7 @@ const started = await hub.start();                                              
 - **Cocos Creator 3.8+** `clients/cocos` — `createCocosNeoClient`(저장소 `sys.localStorage` · 기기 이름 · 언어)와 로그인 → 실시간 예시 컴포넌트. `cc` 형식 스텁으로 `npm run typecheck:cocos` 만 CI 에서 돈다. 네이티브에 `crypto.getRandomValues` 가 없으면 `randomBytes` 를 넣는다 (README).
 - **Unity WebGL 실시간** — `clients/packages/neo-unity-webgl` 이 브라우저 SignalR 을 감싼 `NeoRealtimeBridge` 를 `NeoRealtimeBridge.jspre` 로 묶고(`pack-unity.ps1`), Unity 의 `NeoRealtime.jslib` + `NeoWebGLRealtimeConnection` 이 부른다. 토큰은 C# 세션에 묻는다(재연결마다). Unity 6 WebGL 빌드(Chrome)에서 실제 서버로 연결 · 푸시 · kick 을 확인했다.
 
-- **월드 SDK `@neo/world-client`** (MMORPG 존 서버, `@neo/world-protocol` 위) — C# `Neo.Client.World` 와 같은 모양: `new NeoWorld(neo).enter(characterId)` → `WorldConnection`(`on(Codec, …)` · `send` · `move` · `entities`(보간) · `movement`(예측) · 시그널 `entered` · `zoneChanged` · `reconnecting` · `kicked` · `disconnected` · `goldPicked` · `chatReceived` · `chatRejected`, 채팅 `say` · `sayToZone` · `whisper` · `chat(channel, text, target)`).
+- **월드 SDK `@neo/world-client`** (MMORPG 존 서버, `@neo/world-protocol` 위) — C# `Neo.Client.World` 와 같은 모양: `new NeoWorld(neo).enter(characterId)` → `WorldConnection`(`on(Codec, …)` · `send` · `move` · `entities`(보간) · `movement`(예측) · 시그널 `entered` · `zoneChanged` · `reconnecting` · `kicked` · `disconnected` · `goldPicked` · `chatReceived` · `chatRejected`, 채팅 `say` · `sayToZone` · `whisper` · `chat(channel, text, target)`). `enter()` 는 `EnterResult` · `ZoneInfo` 를 모두 적용한 뒤 끝난다 (성공하면 `zone` 이 있다 — 존 이동 · 재접속도 같다).
   **WebSocket 만** (브라우저 · Cocos 네이티브 모두 — Node 전용 API 를 쓰지 않는다), 서버가 WebSocket 주소(`Neo:World:Entry:PublicWebSocketUrl`)를 줘야 한다. 테스트는 가짜 소켓 · 가짜 존 서버(입장 · 이동 확인 · 존 이동 · 재접속 · kick · 핑).
 
 통합 테스트 (서버를 띄운 뒤):
