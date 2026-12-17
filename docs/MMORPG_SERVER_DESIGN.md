@@ -301,12 +301,6 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
   - 파일 SQLite 는 1,000명이 한꺼번에 나간 직후 다시 들어오는 것을 감당하지 못한다 (퇴장 저장 · 가입이 한 파일 쓰기에 몰림) — 샘플은 WAL 로 열고, 대량 접속은 서버 DB 로 (샘플 README)
   - 1,000명 서버 두 대 측정은 같은 프로세스의 두 존 서버(메모리 백플레인)로 했다 — 프로세스 · 기계를 나눈 Redis 측정은 아직 → M5 마무리에서 준비만 했다 (아래)
 
-**M5 마무리 — 프로세스를 나눈 Redis 부하 측정: 준비만, 측정은 미룸** (2026-12-17)
-
-- 샘플을 프로세스로 나눌 수 있게 했다: `Wander:Role` = `Gateway`(게스트 로그인 · 캐릭터 · 입장 티켓만) · `Zone`(존 서버만, 맵은 `Wander:Maps`), 기본 `All` 은 그대로
-- 대량 접속용 서버 DB: `Wander:DatabaseProvider = SqlServer` + `ConnectionStrings:Wander` (파일 SQLite 대신 — 여러 프로세스가 한 DB 를 쓴다). 로컬 SQL Server 2022(통합 인증)로 봇 50개 20초: 입장 50/50 · 오류 0 · 틱 p99 6.4ms (한 프로세스 · 메모리 백플레인)
-- **측정하지 않은 것**: 게이트웨이 + 존 서버 두 대를 따로 띄우고 실제 Redis 백플레인으로 봇 1,000개. 개발 PC 에 Redis(Docker · WSL · Memurai)가 없어 미뤘다 — CI(Redis 서비스 컨테이너)나 서버에서 할 일. 절차는 샘플 README "프로세스 나누기"
-
 **M5 마무리 — 월드 채팅** (2026-12-17)
 
 - 주변(AOI 3×3 셀 + 시야 반경) · 존 전체 · 귓속말(캐릭터 이름, 다른 존 서버도 — 백플레인 메시지) · 파티(자리만), 세션당 속도 제한 · 길이 제한 · 필터(`IChatFilter`). 자세한 것은 ARCHITECTURE §5.7 "월드 채팅"
@@ -329,6 +323,12 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 - 찾아 고친 서버 문제: WebSocket 세션을 닫을 때(존 이동 · kick · 서버 종료) 받기를 취소했는데, .NET WebSocket 은 받기가 취소되면 연결을 끊어(Abort) 함께 보내던 마지막 메시지(`Transfer` · `Kicked` · `Disconnect`)가 가끔 클라이언트에 닿지 못했다. 클라이언트는 그냥 끊긴 줄 알고 게이트웨이로 다시 들어가 — 존 이동이 늦거나, kick 된 쪽이 다시 들어가 새 연결을 밀어냈다
   - 이제 닫기는 남은 메시지 · 닫기 프레임을 보내고 상대의 닫기 응답을 2초까지 기다린다 (`WebSocket_close_delivers_the_last_messages_and_a_close_frame` — 고치기 전 코드는 3번 모두 실패)
   - 월드 채팅 PR 에서 적은 Godot 서버 두 대 시나리오의 간헐 실패(WebSocket 존 이동 · 다른 기기 재입장)가 이것이다: 고친 서버로 Godot 시나리오 WebSocket 4번 · TCP 2번 모두 30/30
+
+**M5 마무리 — 프로세스를 나눈 Redis 부하 측정: 준비만, 측정은 미룸** (2026-12-17)
+
+- 샘플을 프로세스로 나눌 수 있게 했다: `Wander:Role` = `Gateway`(게스트 로그인 · 캐릭터 · 입장 티켓만) · `Zone`(존 서버만, 맵은 `Wander:Maps`), 기본 `All` 은 그대로
+- 대량 접속용 서버 DB: `Wander:DatabaseProvider = SqlServer` + `ConnectionStrings:Wander` (파일 SQLite 대신 — 여러 프로세스가 한 DB 를 쓴다). 로컬 SQL Server 2022(통합 인증)로 봇 50개 20초: 입장 50/50 · 오류 0 · 틱 p99 6.4ms (한 프로세스 · 메모리 백플레인)
+- **측정하지 않은 것**: 게이트웨이 + 존 서버 두 대를 따로 띄우고 실제 Redis 백플레인으로 봇 1,000개. 개발 PC 에 Redis(Docker · WSL · Memurai)가 없어 미뤘다 — CI(Redis 서비스 컨테이너)나 서버에서 할 일. 절차는 샘플 README "프로세스 나누기"
 
 ## 11. 결정할 것
 
