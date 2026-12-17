@@ -294,9 +294,9 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 - 부하에서 찾아 고친 M4 문제: 주기 저장이 위치를 한 명씩 기다리고, 유예 만료를 한 명씩 처리(퇴장 저장 대기)해 갱신 루프가 몇 분 멈춤 → 디렉터리 · 세션 임대 만료 → 새 입장 `no_server` · 남은 세션 kick. 위치는 한꺼번에 묻고 유예 만료는 뒤에서 함께 처리한다 (ARCHITECTURE §5.7)
 - 설계와 다르게 / 더 정한 것:
   - 진입점은 `neo.World` 속성이 아니라 `new NeoWorld(neo)` (Neo.Client 가 월드 패키지를 몰라도 되게). TS 도 `new NeoWorld(neo)`
-  - **Unity WebGL 용 jslib 월드 전송은 아직** — `IWorldTransport` · `TransportFactory` 자리만. Unity · Godot 전용 어댑터는 따로 만들지 않았다 (기존 Dispatcher · 토큰 저장소로 충분 — Godot 샘플이 그대로 씀)
+  - **Unity WebGL 용 jslib 월드 전송은 아직** — `IWorldTransport` · `TransportFactory` 자리만 → M5 마무리에서 더했다 (아래). Unity · Godot 전용 어댑터는 따로 만들지 않았다 (기존 Dispatcher · 토큰 저장소로 충분 — Godot 샘플이 그대로 씀)
   - 이동 보정은 받은 확인 위치로 바로 옮기고(snap) 기다리던 입력을 버린다 (다시 적용하지 않음) — `MoveInput` 이 방향이 아니라 절대 위치라 다시 적용할 것이 없다
-  - 채팅은 서버에 아직 없어 SDK 에도 넣지 않았다 (기존 `NeoRealtimeConnection` 허브로)
+  - 채팅은 서버에 아직 없어 SDK 에도 넣지 않았다 (기존 `NeoRealtimeConnection` 허브로) → **M5 마무리에서 월드 채팅을 더했다** (아래)
   - `AddNeoWorld` 가 TCP 포트와 함께 `urls` 의 http 주소도 Listen (Kestrel 이 코드 Listen 이 있으면 `urls` 를 무시하던 것)
   - 파일 SQLite 는 1,000명이 한꺼번에 나간 직후 다시 들어오는 것을 감당하지 못한다 (퇴장 저장 · 가입이 한 파일 쓰기에 몰림) — 샘플은 WAL 로 열고, 대량 접속은 서버 DB 로 (샘플 README)
   - 1,000명 서버 두 대 측정은 같은 프로세스의 두 존 서버(메모리 백플레인)로 했다 — 프로세스 · 기계를 나눈 Redis 측정은 아직 → M5 마무리에서 준비만 했다 (아래)
@@ -306,6 +306,29 @@ I/O (Kestrel, IOCP/epoll 스레드)  ──파싱──▶  존별 입력 큐 (C
 - 샘플을 프로세스로 나눌 수 있게 했다: `Wander:Role` = `Gateway`(게스트 로그인 · 캐릭터 · 입장 티켓만) · `Zone`(존 서버만, 맵은 `Wander:Maps`), 기본 `All` 은 그대로
 - 대량 접속용 서버 DB: `Wander:DatabaseProvider = SqlServer` + `ConnectionStrings:Wander` (파일 SQLite 대신 — 여러 프로세스가 한 DB 를 쓴다). 로컬 SQL Server 2022(통합 인증)로 봇 50개 20초: 입장 50/50 · 오류 0 · 틱 p99 6.4ms (한 프로세스 · 메모리 백플레인)
 - **측정하지 않은 것**: 게이트웨이 + 존 서버 두 대를 따로 띄우고 실제 Redis 백플레인으로 봇 1,000개. 개발 PC 에 Redis(Docker · WSL · Memurai)가 없어 미뤘다 — CI(Redis 서비스 컨테이너)나 서버에서 할 일. 절차는 샘플 README "프로세스 나누기"
+
+**M5 마무리 — 월드 채팅** (2026-12-17)
+
+- 주변(AOI 3×3 셀 + 시야 반경) · 존 전체 · 귓속말(캐릭터 이름, 다른 존 서버도 — 백플레인 메시지) · 파티(자리만), 세션당 속도 제한 · 길이 제한 · 필터(`IChatFilter`). 자세한 것은 ARCHITECTURE §5.7 "월드 채팅"
+- 프로토콜: 자리만 있던 `Chat`(0x0301, 양방향 · mentions)을 `ChatSend`(0x0301) · `ChatMessage`(0x0302) · `ChatResult`(0x0303) 으로 바꿨다 — 스키마 해시가 바뀐다 (이전 클라이언트는 입장에서 SchemaMismatch)
+- SDK: C# `Say` · `SayToZone` · `Whisper` · `Chat` · `ChatReceived` · `ChatRejected`, TS 같은 이름(소문자). 샘플: `WanderChatFilter`(가릴 낱말 · 막을 낱말, `Wander:Chat`), Godot 채팅 칸(`/z` 존, `/w 이름` 귓속말)
+- 입장 티켓에 캐릭터 이름(`WorldTicket.CharacterName`) — 저장을 끈 존 서버도 귓속말 이름을 안다
+- 테스트: 존 단위(시야 반경 안 · 밖, 존 전체), 존 서버 끝까지(필터 가림 · 막음 · 길이 · 빈 본문 · 파티 거절 · 속도 제한), 서버 간 귓속말 시나리오(메모리 백플레인 + Redis 통합), SDK(`WorldClientTests`), 샘플(필터 · 두 번째 존 서버로 귓속말), TS 가짜 소켓, Godot 헤드리스 시나리오 32항목(채팅 2개 추가)
+- 찾은 것 (이 작업에서는 고치지 않음): 샘플을 서버 두 대(`SplitMaps`)로 띄우고 Godot 시나리오를 거듭 돌리면 가끔 실패한다.
+  - 채팅을 더한 코드: 16번 중 7번 실패 — WebSocket 존 이동 5번, 다른 기기 재입장 응답 없음 1번, 떠난 플레이어가 사라지지 않음 1번
+  - 채팅 전 코드(master): 6번 중 1번 실패 — 떠난 플레이어 · kick
+  - 존 이동 실패: `Transfer` 뒤 클라이언트가 두 번째 서버에 WebSocket 으로 붙지만, 그 서버의 입장 로그가 없다. 클라이언트는 10초 뒤 끊고 게이트웨이로 다시 들어가려다 실패한다
+  - 같은 이동의 SDK 테스트(`Walking_through_the_exit_transfers_to_the_second_zone_server`, WebSocket)는 10/10 통과 — Godot(20Hz 로 걸으며 이동) 에서만 보인다
+  - SDK 송신 대기열(끊긴 앞 연결로 보내다 실패하면 대기열을 통째로 비워, 새 연결의 `Enter` 까지 지울 수 있음)을 의심해 고쳐 봤지만 실패율이 그대로라 되돌렸다
+  - 원인: 서버가 WebSocket 세션을 닫을 때 마지막 메시지(`Transfer` · `Kicked`)가 가끔 사라졌다 — 아래 "Unity WebGL 월드 전송"에서 고쳤다
+
+**M5 마무리 — Unity WebGL 월드 전송** (2026-12-17)
+
+- `NeoWorldSocket.jslib` + `NeoWebGLWorldTransport`(브라우저 WebSocket 을 `IWorldTransport` 로), `NeoWorldUnity.Options()` 가 플랫폼에 맞게 고른다. Unity 6 WebGL 빌드 · 헤드리스 Chrome 으로 샘플 서버(존 서버 두 대)에 27항목, 6번 모두 통과 (ARCHITECTURE §6.5)
+- WebGL 에서 SDK 가 멈추던 것: 스레드 풀 · 타이머가 없어 `Task.Run` · `Task.Delay` · `CancelAfter` · 비동기 이어짐이 실행되지 않았다 → `WorldConnectionOptions.SingleThreaded` · `Delay` 를 더했다 (데스크톱 · 모바일 동작은 그대로)
+- 찾아 고친 서버 문제: WebSocket 세션을 닫을 때(존 이동 · kick · 서버 종료) 받기를 취소했는데, .NET WebSocket 은 받기가 취소되면 연결을 끊어(Abort) 함께 보내던 마지막 메시지(`Transfer` · `Kicked` · `Disconnect`)가 가끔 클라이언트에 닿지 못했다. 클라이언트는 그냥 끊긴 줄 알고 게이트웨이로 다시 들어가 — 존 이동이 늦거나, kick 된 쪽이 다시 들어가 새 연결을 밀어냈다
+  - 이제 닫기는 남은 메시지 · 닫기 프레임을 보내고 상대의 닫기 응답을 2초까지 기다린다 (`WebSocket_close_delivers_the_last_messages_and_a_close_frame` — 고치기 전 코드는 3번 모두 실패)
+  - 월드 채팅 PR 에서 적은 Godot 서버 두 대 시나리오의 간헐 실패(WebSocket 존 이동 · 다른 기기 재입장)가 이것이다: 고친 서버로 Godot 시나리오 WebSocket 4번 · TCP 2번 모두 30/30
 
 ## 11. 결정할 것
 

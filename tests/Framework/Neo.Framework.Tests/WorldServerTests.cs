@@ -55,9 +55,8 @@ public sealed class WorldServerTests
 
         var chat = WorldProtocolTests.Samples.Chat();
         await client.SendAsync(WorldProtocolTests.Encode(chat));
-        var echoed = await client.ReadAsync<Chat>();
-        Assert.Equal(chat.Text, echoed.Text);
-        Assert.Equal(chat.Mentions, echoed.Mentions);
+        var echoed = await client.ReadAsync<ChatMessage>();
+        Assert.Equal((chat.Text, chat.From, chat.SpeakerId), (echoed.Text, echoed.From, echoed.SpeakerId));
         Assert.Equal(1, host.Server.SessionCount);
         Assert.Equal("tcp", Assert.Single(host.Server.Sessions).Transport);
     }
@@ -111,6 +110,34 @@ public sealed class WorldServerTests
         Assert.Equal("websocket", Assert.Single(host.Server.Sessions).Transport);
 
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, null, Timeout());
+        await host.WaitForSessionsAsync(0);
+    }
+
+    [Fact]
+    public async Task WebSocket_close_delivers_the_last_messages_and_a_close_frame()
+    {
+        // 세션을 닫을 때 받기를 취소하면 WebSocket 이 끊겨(Abort) 마지막 메시지(Kicked · Transfer · Disconnect)가 가끔 사라졌다.
+        // 응답과 닫기를 같은 배치로 일으켜 여러 번 되풀이한다 — 매번 Pong · Disconnect 뒤 닫기 프레임이 와야 한다.
+        await using var host = await WorldTestHost.StartAsync();
+        for (var i = 0; i < 30; i++)
+        {
+            using var ws = new ClientWebSocket();
+            await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{host.HttpPort}/world"), Timeout());
+            var batch = WorldProtocolTests.Encode(new Ping { ClientTime = (uint)i }).Concat(Raw(EchoHandler.KickId, [])).ToArray();
+            await ws.SendAsync(batch, WebSocketMessageType.Binary, true, Timeout());
+
+            var frames = new List<(ushort Id, byte[] Body)>();
+            while (ws.State == WebSocketState.Open)
+            {
+                var received = await ReceiveFramesAsync(ws);
+                frames.AddRange(received);
+            }
+
+            Assert.Equal([Pong.TypeId, Disconnect.TypeId], frames.Select(f => f.Id));
+            Assert.Equal((byte)WorldDisconnectReason.Kicked, Decode<Disconnect>(frames[1].Body).Reason);
+            Assert.Equal(WebSocketCloseStatus.PolicyViolation, ws.CloseStatus);
+        }
+
         await host.WaitForSessionsAsync(0);
     }
 
@@ -266,9 +293,7 @@ public sealed class WorldServerTests
         }
 
         Run();
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        Run();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Allocations.OnFreshThread(Run));
         Assert.Equal(50 * 40, handler.Moves);
         Assert.Equal(98, handler.LastMove.Seq);
         Assert.Equal(0, session.PendingOutboundBytes);

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Neo.World;
+using Neo.World.Chat;
 using Neo.World.Protocol;
 using Neo.World.Zones;
 
@@ -92,6 +93,74 @@ public sealed class WorldZoneEndToEndTests
     }
 
     [Fact]
+    public async Task Chat_goes_through_length_check_and_filter_and_reaches_nearby_players()
+    {
+        await using var host = await ZoneHost.StartAsync(settings: new() { ["Neo:World:Chat:MaxLength"] = "10", ["Neo:World:Chat:Burst"] = "20" }, world: w => w.UseChatFilter<TestChatFilter>());
+        await using var a = await EnterDevAsync(host);
+        await using var b = await EnterDevAsync(host);
+
+        await a.SendAsync(new ChatSend { Channel = ChatChannels.Say, Text = "  안녕  " });
+        foreach (var client in new[] { a, b })
+        {
+            var said = await client.WaitForAsync<ChatMessage>(m => m.Text == "안녕"); // 앞뒤 공백은 뺀다
+            Assert.Equal(ChatChannels.Say, said.Channel);
+            Assert.StartsWith("Player", said.From); // 개발용 티켓 세션은 캐릭터 이름이 없다
+        }
+
+        await a.SendAsync(new ChatSend { Channel = ChatChannels.Zone, Text = "나쁜 말" });
+        await b.WaitForAsync<ChatMessage>(m => m.Text == "** 말" && m.Channel == ChatChannels.Zone); // 필터가 가린 본문
+
+        async Task Rejected(ChatSend send, byte code)
+        {
+            await a.SendAsync(send);
+            await a.WaitForAsync<ChatResult>(r => r.Code == code && r.Channel == send.Channel);
+        }
+
+        await Rejected(new ChatSend { Channel = ChatChannels.Say, Text = "금칙어" }, ChatResultCodes.Blocked);
+        await Rejected(new ChatSend { Channel = ChatChannels.Say, Text = "열한 글자가 넘는 문장" }, ChatResultCodes.TooLong);
+        await Rejected(new ChatSend { Channel = ChatChannels.Say, Text = "   " }, ChatResultCodes.Empty);
+        await Rejected(new ChatSend { Channel = ChatChannels.Party, Text = "파티" }, ChatResultCodes.Unsupported);
+        await Rejected(new ChatSend { Channel = ChatChannels.Whisper, Target = "없는사람", Text = "귓" }, ChatResultCodes.TargetNotFound);
+        await a.SendAsync(new ChatSend { Channel = ChatChannels.Say, Text = "끝" });
+        await b.WaitForAsync<ChatMessage>(m => m.Text == "끝"); // 거절된 것들보다 뒤에 보냈다
+        Assert.DoesNotContain(b.Received.OfType<ChatMessage>(), m => m.Text is "금칙어" or "파티" or "귓");
+    }
+
+    [Fact]
+    public async Task Chat_is_rate_limited_per_session()
+    {
+        await using var host = await ZoneHost.StartAsync(settings: new() { ["Neo:World:Chat:Burst"] = "3", ["Neo:World:Chat:MessagesPerSecond"] = "0.01" });
+        await using var a = await EnterDevAsync(host);
+        await using var b = await EnterDevAsync(host);
+        for (var i = 1; i <= 4; i++)
+        {
+            await a.SendAsync(new ChatSend { Channel = ChatChannels.Say, Text = $"a{i}" });
+        }
+
+        await a.WaitForAsync<ChatResult>(r => r.Code == ChatResultCodes.RateLimited);
+        await a.WaitForAsync<ChatMessage>(m => m.Text == "a3");
+        Assert.DoesNotContain(a.Received.OfType<ChatMessage>(), m => m.Text == "a4");
+
+        // 다른 세션은 따로 센다
+        await b.SendAsync(new ChatSend { Channel = ChatChannels.Say, Text = "b1" });
+        await a.WaitForAsync<ChatMessage>(m => m.Text == "b1");
+    }
+
+    private static async Task<ZoneClient> EnterDevAsync(ZoneHost host)
+    {
+        var client = await host.ConnectTcpAsync();
+        await client.SendAsync(new Enter { Ticket = "dev:1:1", SchemaHash = WorldProtocolInfo.SchemaHash });
+        Assert.True((await client.WaitForAsync<EnterResult>(_ => true)).Ok);
+        return client;
+    }
+
+    private sealed class TestChatFilter : IChatFilter
+    {
+        public string? Filter(in ChatFilterContext context)
+            => context.Text.Contains("금칙", StringComparison.Ordinal) ? null : context.Text.Replace("나쁜", "**", StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Dev_tickets_are_refused_when_not_enabled()
     {
         await using var host = await ZoneHost.StartAsync(allowDevTickets: false);
@@ -130,7 +199,7 @@ public sealed class WorldZoneEndToEndTests
 
         public WorldZones Zones { get; }
 
-        public static async Task<ZoneHost> StartAsync(bool allowDevTickets = true)
+        public static async Task<ZoneHost> StartAsync(bool allowDevTickets = true, Dictionary<string, string?>? settings = null, Action<WorldBuilder>? world = null)
         {
             var httpPort = FreePort();
             var tcpPort = FreePort();
@@ -148,7 +217,9 @@ public sealed class WorldZoneEndToEndTests
                 ["Neo:World:Zones:0:Height"] = "128",
                 ["Neo:World:Zones:0:Npcs"] = "0",
             });
-            builder.Services.AddNeoWorld(builder.Configuration).AddZones();
+            builder.Configuration.AddInMemoryCollection(settings ?? []);
+            var worldBuilder = builder.Services.AddNeoWorld(builder.Configuration).AddZones();
+            world?.Invoke(worldBuilder);
             builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, httpPort));
 
             var app = builder.Build();
@@ -230,6 +301,20 @@ public sealed class WorldZoneEndToEndTests
             return SendBytesAsync(frame);
         }
 
+        /// <summary>지금까지 받은 메시지 전부 (아직 기다리지 않은 것 포함).</summary>
+        public IReadOnlyList<IWorldMessage> Received
+        {
+            get
+            {
+                while (_incoming.Reader.TryRead(out var message))
+                {
+                    _received.Add(message);
+                }
+
+                return _received;
+            }
+        }
+
         public async Task<T> WaitForAsync<T>(Func<T, bool> match) where T : IWorldMessage
         {
             var found = _received.OfType<T>().FirstOrDefault(match);
@@ -268,6 +353,8 @@ public sealed class WorldZoneEndToEndTests
                     AoiUpdate.TypeId => new AoiUpdate(),
                     Pong.TypeId => new Pong(),
                     Disconnect.TypeId => new Disconnect(),
+                    ChatMessage.TypeId => new ChatMessage(),
+                    ChatResult.TypeId => new ChatResult(),
                     _ => throw new InvalidOperationException($"모르는 메시지 0x{id:X4}"),
                 };
                 var reader = new WorldReader(body);

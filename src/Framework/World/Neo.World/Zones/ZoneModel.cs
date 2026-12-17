@@ -178,7 +178,13 @@ internal enum ZoneCommandKind : byte
 
     /// <summary>위치를 읽는다 (저장용). 덧붙임: TaskCompletionSource&lt;ZonePosition?&gt;.</summary>
     Position,
+
+    /// <summary>주변 · 존 채팅 (필터를 거친 뒤). 덧붙임: <see cref="ZoneChat"/>.</summary>
+    Chat,
 }
+
+/// <summary>Chat 덧붙임.</summary>
+internal sealed record ZoneChat(byte Channel, string Speaker, string Text);
 
 /// <summary>Join 덧붙임: 입장 위치 (존 이동 · 티켓).</summary>
 internal sealed record ZoneJoinRequest(float? X, float? Z);

@@ -166,6 +166,60 @@ public sealed class WorldClientTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Single_threaded_mode_waits_through_the_given_delay_and_still_reconnects()
+    {
+        // Unity WebGL 설정 (NeoWorldUnity.Options): Task.Run · 비동기 이어짐 없이, 기다림은 주어진 Delay 로 (WebGL 에는 타이머가 없다)
+        await _host.StartZoneAsync("zone-a", [1], grace: TimeSpan.FromSeconds(5));
+        await _host.StartGatewayAsync();
+        var delays = new List<TimeSpan>();
+        var transports = new List<IWorldTransport>();
+        var (_, world) = await _host.SignInAsync("mina", o =>
+        {
+            o.SingleThreaded = true;
+            o.Delay = (delay, token) =>
+            {
+                lock (delays)
+                {
+                    delays.Add(delay);
+                }
+
+                return Task.Delay(delay, token);
+            };
+            o.TransportFactory = _ =>
+            {
+                var t = new WebSocketWorldTransport();
+                lock (transports)
+                {
+                    transports.Add(t);
+                }
+
+                return t;
+            };
+        });
+        var character = (await world.CreateCharacterAsync("Mina")).Value;
+        await using var mina = (await world.EnterAsync(character.Id)).Value;
+        await _host.WaitUntilAsync(() => mina.Zone is not null && mina.RoundTripMilliseconds >= 0);
+        lock (delays)
+        {
+            Assert.Contains(TimeSpan.FromSeconds(10), delays); // 연결 시간 초과도 Delay 로 (CancelAfter 대신)
+            Assert.Contains(TimeSpan.FromMilliseconds(100), delays); // Ping 간격
+        }
+
+        var entity = mina.EntityId;
+        lock (transports)
+        {
+            transports[^1].Dispose();
+        }
+
+        await _host.WaitUntilAsync(() => mina.Reconnects == 1 && mina.State == WorldConnectionState.Entered);
+        Assert.Equal(entity, mina.EntityId);
+        _host.Read(() => mina.Move(64.2f, 64));
+        await _host.WaitUntilAsync(() => _host.Read(() => mina.Movement.Pending == 0));
+        await mina.DisposeAsync();
+        Assert.Equal(WorldConnectionState.Closed, mina.State);
+    }
+
+    [Fact]
     public async Task Duplicate_login_kicks_the_first_connection_without_reconnecting()
     {
         await _host.StartZoneAsync("zone-a", [1]);
@@ -192,6 +246,43 @@ public sealed class WorldClientTests : IAsyncDisposable
         Assert.Equal(0, one.Reconnects);
         Assert.True(one.Completion.IsCompleted);
         Assert.Equal(WorldConnectionState.Entered, two.State);
+    }
+
+    [Fact]
+    public async Task Say_whisper_and_rejections_arrive_as_events()
+    {
+        await _host.StartZoneAsync("zone-a", [1]);
+        await _host.StartGatewayAsync();
+        var (_, aliceWorld) = await _host.SignInAsync("alice");
+        var (_, bobWorld) = await _host.SignInAsync("bob");
+        await using var alice = (await aliceWorld.EnterAsync((await aliceWorld.CreateCharacterAsync("Alice")).Value.Id)).Value;
+        await using var bob = (await bobWorld.EnterAsync((await bobWorld.CreateCharacterAsync("Bob")).Value.Id)).Value;
+        var aliceGot = new List<ChatMessage>();
+        var bobGot = new List<ChatMessage>();
+        var rejected = new List<ChatResult>();
+        alice.ChatReceived += aliceGot.Add;
+        alice.ChatRejected += rejected.Add;
+        bob.ChatReceived += bobGot.Add;
+        await _host.WaitUntilAsync(() => alice.Zone is not null && bob.Zone is not null);
+
+        Assert.True(_host.Read(() => alice.Say("안녕 밥")));
+        await _host.WaitUntilAsync(() => _host.Read(() => bobGot.Any(m => m.Text == "안녕 밥" && m.From == "Alice" && m.Channel == WorldChatChannels.Say)));
+        await _host.WaitUntilAsync(() => _host.Read(() => aliceGot.Any(m => m.Text == "안녕 밥"))); // 내 말도 돌아온다
+
+        _host.Read(() => bob.Whisper("alice", "귓속말")); // 이름은 대소문자를 가리지 않는다
+        await _host.WaitUntilAsync(() => _host.Read(() => aliceGot.Any(m => m.Channel == WorldChatChannels.Whisper && m.From == "Bob" && m.To == "Alice")));
+
+        _host.Read(() => alice.Whisper("Nobody", "?"));
+        _host.Read(() => alice.Chat(WorldChatChannels.Party, "파티"));
+        await _host.WaitUntilAsync(() => _host.Read(() => rejected.Count == 2));
+        Assert.Equal(
+            [(WorldChatChannels.Whisper, WorldChatResultCodes.TargetNotFound), (WorldChatChannels.Party, WorldChatResultCodes.Unsupported)],
+            _host.Read(() => rejected.Select(r => (r.Channel, r.Code)).OrderBy(r => r.Channel).ToList()));
+
+        // 클라이언트 상수는 서버와 같은 값
+        Assert.Equal(
+            [Neo.World.Chat.ChatChannels.Say, Neo.World.Chat.ChatChannels.Zone, Neo.World.Chat.ChatChannels.Whisper, Neo.World.Chat.ChatChannels.Party, Neo.World.Chat.ChatResultCodes.NotInZone],
+            new[] { WorldChatChannels.Say, WorldChatChannels.Zone, WorldChatChannels.Whisper, WorldChatChannels.Party, WorldChatResultCodes.NotInZone });
     }
 
     [Fact]

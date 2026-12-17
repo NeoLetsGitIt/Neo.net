@@ -150,7 +150,7 @@ public sealed class StoreWorldCharacterResolver(ICharacterStore store, IOptions<
 
         var map = record.MapId is > 0 and <= ushort.MaxValue ? (ushort)record.MapId : options.Value.Entry.DefaultMapId;
         return record.X >= 0 && record.Z >= 0
-            ? new WorldCharacter(record.CharacterId, map, record.X, record.Z)
-            : new WorldCharacter(record.CharacterId, map); // 처음 들어가는 캐릭터 — 맵의 입장 위치
+            ? new WorldCharacter(record.CharacterId, map, record.X, record.Z, record.Name)
+            : new WorldCharacter(record.CharacterId, map, Name: record.Name); // 처음 들어가는 캐릭터 — 맵의 입장 위치
     }
 }

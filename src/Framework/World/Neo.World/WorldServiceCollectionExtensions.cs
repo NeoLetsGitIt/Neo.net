@@ -133,6 +133,15 @@ public sealed class WorldBuilder(IServiceCollection services)
     {
         Services.TryAddSingleton<WorldZones>();
         Services.AddHostedService(sp => sp.GetRequiredService<WorldZones>());
+        Services.TryAddSingleton<Neo.World.Chat.IChatFilter, Neo.World.Chat.PassThroughChatFilter>();
+        Services.TryAddSingleton<Neo.World.Chat.WorldChat>();
         return UseHandler<ZoneMessageHandler>();
+    }
+
+    /// <summary>채팅 필터 (금칙어 · 스팸, 싱글턴 — <see cref="Neo.World.Chat.IChatFilter"/>). <see cref="AddZones"/> 와 함께 쓴다.</summary>
+    public WorldBuilder UseChatFilter<TFilter>() where TFilter : class, Neo.World.Chat.IChatFilter
+    {
+        Services.Replace(ServiceDescriptor.Singleton<Neo.World.Chat.IChatFilter, TFilter>());
+        return this;
     }
 }

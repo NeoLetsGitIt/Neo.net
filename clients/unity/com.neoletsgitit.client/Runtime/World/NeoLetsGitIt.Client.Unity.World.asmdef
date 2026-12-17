@@ -1,0 +1,22 @@
+{
+  "name": "NeoLetsGitIt.Client.Unity.World",
+  "rootNamespace": "Neo.Client.Unity",
+  "references": [],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "Neo.Client.dll",
+    "Neo.Client.World.dll",
+    "Neo.World.Protocol.dll",
+    "Neo.Identity.Contracts.dll",
+    "Neo.Economy.Contracts.dll",
+    "System.Text.Json.dll",
+    "Microsoft.Bcl.AsyncInterfaces.dll"
+  ],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
