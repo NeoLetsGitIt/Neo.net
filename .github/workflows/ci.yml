@@ -272,7 +272,9 @@ jobs:
 
       - name: Install MAUI workload
         # 프로젝트의 TargetFrameworks 에 net10.0-android 가 있어 restore 가 android 워크로드도 요구한다 (NETSDK1147)
-        run: dotnet workload install maui
+        # 워크로드 세트를 고정한다: 11.0.101.2 (iOS 팩 27.3) 는 Xcode 27.3 SDK 가 있어야 링커가 돌고(MT0180), 러너의
+        # latest-stable Xcode 는 아직 26.6 이다. 러너에 Xcode 27.3 이 오면 --version 을 빼거나 올린다.
+        run: dotnet workload install maui --version 11.0.101.1
 
       # iossimulator-x64: .NET 런타임 팩 Mono.iossimulator-arm64 10.0.16 의 libmono-component-hot_reload.dylib 서명이
       # 잘못돼 있어(타임스탬프 182초 차이) Debug 빌드의 codesign 이 "timestamps differ by 182 seconds" 로 실패한다.
