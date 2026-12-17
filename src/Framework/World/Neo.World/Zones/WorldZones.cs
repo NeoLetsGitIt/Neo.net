@@ -397,7 +397,7 @@ internal sealed class SessionRef(long id) : IWorldSession
 /// 존 메시지 처리기 (<c>AddNeoWorld(...).AddZones()</c>): I/O 스레드에서 파싱해 존 입력 큐에 넣기만 한다.
 /// <c>Enter</c> 는 지금 개발용 티켓(<c>dev:{맵}:{채널}</c>, <c>AllowDevTickets</c>)만 받는다 — 게이트웨이 티켓 검증은 M3.
 /// </summary>
-public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> options, IServiceProvider services) : IWorldMessageHandler
+public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> options, IServiceProvider services, Neo.World.Chat.WorldChat chat) : IWorldMessageHandler
 {
     private readonly WorldOptions _options = options.Value;
     private readonly Lazy<Neo.World.Entry.WorldEntryHost?> _entry = new(() => (Neo.World.Entry.WorldEntryHost?)services.GetService(typeof(Neo.World.Entry.WorldEntryHost)));
@@ -416,6 +416,12 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
                 zones.ZoneOf(session.Id)?.TryEnqueue(ZoneCommand.Move(session, move));
                 break;
 
+            case WorldMessageIds.ChatSend:
+                var send = new ChatSend();
+                send.Read(ref body);
+                chat.OnSend(session, send);
+                break;
+
             case WorldMessageIds.Enter:
                 var enter = new Enter();
                 enter.Read(ref body);
@@ -426,6 +432,8 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
 
     public void OnDisconnected(IWorldSession session, WorldDisconnectReason reason)
     {
+        chat.Forget(session);
+
         // 입장(M3)으로 들어온 세션은 재접속 유예 — 캐릭터를 남긴다. 개발용 티켓 세션은 바로 나간다
         if (_entry.Value?.OnDisconnected(session) != true)
         {

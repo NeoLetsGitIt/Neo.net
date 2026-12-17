@@ -2,11 +2,13 @@ using System;
 using System.Linq;
 using Godot;
 using Neo.Client.World;
+using Neo.World.Protocol;
 
 namespace NeoWander;
 
 /// <summary>
 /// Neo Wander 화면: 게스트 로그인 → 캐릭터 고르기 · 만들기 → 입장. 방향키(WASD)로 걸어 다니고, 노란 점(골드)을 밟으면 줍는다.
+/// 채팅: 입력 칸에 그냥 쓰면 주변(시야 반경), <c>/z 내용</c> 은 존 전체, <c>/w 이름 내용</c> 은 귓속말(다른 존 서버에 있어도).
 /// 다른 플레이어(파랑) · NPC(주황)는 서버 틱 사이를 보간해 그린다. 맵 끝의 출구(초원 동쪽 · 숲 서쪽)로 가면 다른 맵(서버를 나눴으면 다른 존 서버)으로 옮긴다.
 /// 실행 인자: <c>-- --server=http://localhost:5090</c> · <c>--profile=이름</c> · <c>--websocket</c> · <c>--scenario</c> (헤드리스 검증 후 종료).
 /// </summary>
@@ -26,6 +28,8 @@ public partial class Main : Control
     private ItemList _characters = null!;
     private LineEdit _name = null!;
     private MapView _map = null!;
+    private RichTextLabel _chatLog = null!;
+    private LineEdit _chatInput = null!;
 
     public override async void _Ready()
     {
@@ -64,6 +68,11 @@ public partial class Main : Control
 
         // 입력 → 20Hz 로 이동 보내기 (예측은 SDK 가 바로 반영)
         _sinceSend += delta;
+        if (_sinceSend >= SendInterval && _chatInput.HasFocus())
+        {
+            _sinceSend = 0; // 채팅을 쓰는 동안은 걷지 않는다
+        }
+
         if (_sinceSend >= SendInterval)
         {
             var input = Input.GetVector("ui_left", "ui_right", "ui_up", "ui_down");
@@ -114,6 +123,11 @@ public partial class Main : Control
         _lobby.AddChild(create);
         _hud = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _lobby.AddChild(_hud);
+        _chatLog = new RichTextLabel { CustomMinimumSize = new Vector2(0, 180), ScrollFollowing = true, BbcodeEnabled = false, SizeFlagsVertical = SizeFlags.ExpandFill };
+        _lobby.AddChild(_chatLog);
+        _chatInput = new LineEdit { PlaceholderText = "채팅 (/z 존 전체, /w 이름 귓속말)" };
+        _chatInput.TextSubmitted += SendChat;
+        _lobby.AddChild(_chatInput);
 
         _map = new MapView { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
         root.AddChild(_map);
@@ -154,12 +168,51 @@ public partial class Main : Control
         _map.Connection = c;
         _status.Text = $"{character.Name} — 방향키 · WASD 로 걷기, 노란 점이 골드";
         c.GoldPicked += g => _picked += g.Amount;
+        c.ChatReceived += m => _chatLog.AddText(ChatLine(m) + "\n");
+        c.ChatRejected += r => _chatLog.AddText($"(보내지 못함: {RejectReason(r.Code)})\n");
         c.ZoneChanged += z => _status.Text = $"맵 {z.MapId} 로 왔습니다";
         c.Reconnecting += () => _status.Text = "연결이 끊겨 다시 들어가는 중…";
         c.Kicked += reason => _status.Text = $"다른 곳에서 접속해 끊겼습니다 ({reason})";
         c.Disconnected += d => _status.Text = $"연결 끝: {d}";
         RefreshWallet();
     }
+
+    private void SendChat(string line)
+    {
+        _chatInput.Clear();
+        _chatInput.ReleaseFocus();
+        var c = _session?.Connection;
+        line = line.Trim();
+        if (c is null || line.Length == 0) return;
+        if (line.StartsWith("/z ", StringComparison.Ordinal))
+        {
+            c.SayToZone(line[3..]);
+        }
+        else if (line.StartsWith("/w ", StringComparison.Ordinal) && line[3..].Split(' ', 2) is [var name, var text])
+        {
+            c.Whisper(name, text);
+        }
+        else
+        {
+            c.Say(line);
+        }
+    }
+
+    internal static string ChatLine(ChatMessage m) => m.Channel switch
+    {
+        WorldChatChannels.Zone => $"[존] {m.From}: {m.Text}",
+        WorldChatChannels.Whisper => $"[귓] {m.From} → {m.To}: {m.Text}",
+        _ => $"{m.From}: {m.Text}",
+    };
+
+    private static string RejectReason(byte code) => code switch
+    {
+        WorldChatResultCodes.TooLong => "너무 김",
+        WorldChatResultCodes.RateLimited => "너무 자주",
+        WorldChatResultCodes.Blocked => "쓸 수 없는 말",
+        WorldChatResultCodes.TargetNotFound => "그 이름은 접속해 있지 않음",
+        _ => $"코드 {code}",
+    };
 
     private async void RefreshWallet()
     {

@@ -136,7 +136,7 @@ public sealed class WorldEntryService(
             if (servers.FirstOrDefault(s => s.ServerId == lease.ServerId) is { } holder)
             {
                 logger.LogInformation("월드 재입장 {UserId}: 유예 중인 캐릭터가 있는 서버 {Server} · 존 {Zone} 으로", userId, holder.ServerId, lease.Zone);
-                return new WorldEntryResult(await IssueAsync(userId, character.CharacterId, lease.Zone, holder, null, null, cancellationToken).ConfigureAwait(false), null);
+                return new WorldEntryResult(await IssueAsync(userId, character.CharacterId, lease.Zone, holder, null, null, cancellationToken, character.Name).ConfigureAwait(false), null);
             }
         }
 
@@ -146,11 +146,11 @@ public sealed class WorldEntryService(
             return new WorldEntryResult(null, WorldEntryErrors.NoServer);
         }
 
-        return new WorldEntryResult(await IssueAsync(userId, character.CharacterId, p.Zone, p.Server, character.X, character.Z, cancellationToken).ConfigureAwait(false), null);
+        return new WorldEntryResult(await IssueAsync(userId, character.CharacterId, p.Zone, p.Server, character.X, character.Z, cancellationToken, character.Name).ConfigureAwait(false), null);
     }
 
     /// <summary>정해진 서버 · 존으로 가는 티켓을 만든다.</summary>
-    public async Task<WorldEntryGrant> IssueAsync(string userId, string characterId, ZoneId zone, WorldServerInfo server, float? x, float? z, CancellationToken cancellationToken = default)
+    public async Task<WorldEntryGrant> IssueAsync(string userId, string characterId, ZoneId zone, WorldServerInfo server, float? x, float? z, CancellationToken cancellationToken = default, string? characterName = null)
     {
         var token = NewToken();
         var ticket = new WorldTicket
@@ -164,6 +164,7 @@ public sealed class WorldEntryService(
             X = x,
             Z = z,
             IssuedAt = time.GetUtcNow(),
+            CharacterName = characterName,
         };
         await tickets.StoreAsync(token, ticket, _options.TicketLifetime, cancellationToken).ConfigureAwait(false);
         return new WorldEntryGrant(server.Host, server.TcpPort, server.WebSocketUrl, token, zone.MapId, zone.Channel, zone.Instance, (int)_options.TicketLifetime.TotalSeconds);

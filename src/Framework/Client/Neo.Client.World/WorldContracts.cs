@@ -7,6 +7,34 @@ using Neo.Economy.Contracts;
 namespace Neo.Client.World;
 
 /// <summary>게이트웨이 월드 API 경로 (서버 Neo.World 의 MapNeoWorldCharacterEndpoints · MapNeoWorldEndpoints).</summary>
+/// <summary>채팅 채널 (서버 Neo.World.Chat.ChatChannels 와 같은 값).</summary>
+public static class WorldChatChannels
+{
+    /// <summary>주변 — 말한 사람의 시야 반경 안.</summary>
+    public const byte Say = 1;
+
+    /// <summary>존 전체.</summary>
+    public const byte Zone = 2;
+
+    /// <summary>귓속말 (캐릭터 이름, 다른 존 서버도).</summary>
+    public const byte Whisper = 3;
+
+    /// <summary>파티 — 서버에 파티 기능이 생기면. 지금은 Unsupported 로 거절된다.</summary>
+    public const byte Party = 4;
+}
+
+/// <summary>채팅 거절 사유 (<c>ChatResult.Code</c>, 서버 Neo.World.Chat.ChatResultCodes 와 같은 값).</summary>
+public static class WorldChatResultCodes
+{
+    public const byte Empty = 1;
+    public const byte TooLong = 2;
+    public const byte RateLimited = 3;
+    public const byte Blocked = 4;
+    public const byte TargetNotFound = 5;
+    public const byte Unsupported = 6;
+    public const byte NotInZone = 7;
+}
+
 public static class WorldRoutes
 {
     public const string Characters = "api/world/characters";

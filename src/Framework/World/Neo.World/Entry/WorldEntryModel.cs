@@ -111,6 +111,9 @@ public sealed record WorldTicket
 
     public DateTimeOffset IssuedAt { get; init; }
 
+    /// <summary>캐릭터 이름 (채팅 · 귓속말). 존 서버가 캐릭터를 읽지 않아도(저장을 끔) 이름을 안다. 없으면 캐릭터 ID.</summary>
+    public string? CharacterName { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public ZoneId Zone => new(MapId, Channel, Instance);
 }
@@ -157,8 +160,17 @@ public sealed record WorldBusMessage
 
     public string RequestId { get; init; } = "";
 
-    /// <summary>응답(KickAck)을 받을 서버. 비우면 응답하지 않는다.</summary>
+    /// <summary>응답(KickAck · WhisperAck)을 받을 서버. 비우면 응답하지 않는다.</summary>
     public string? ReplyTo { get; init; }
+
+    /// <summary>귓속말: 보낸 캐릭터 이름.</summary>
+    public string From { get; init; } = "";
+
+    /// <summary>귓속말: 받을 캐릭터 이름 (WhisperAck 에서는 받은 사람의 정확한 이름).</summary>
+    public string To { get; init; } = "";
+
+    /// <summary>귓속말: 필터를 거친 본문.</summary>
+    public string Text { get; init; } = "";
 }
 
 public enum WorldBusMessageKind
@@ -168,6 +180,12 @@ public enum WorldBusMessageKind
 
     /// <summary>정리했다 (세션 잠금을 풀었다).</summary>
     KickAck = 2,
+
+    /// <summary>이 이름의 캐릭터가 이 서버에 있으면 귓속말을 전하고 WhisperAck 로 답하라 (모든 서버에 보낸다).</summary>
+    Whisper = 3,
+
+    /// <summary>귓속말을 전했다.</summary>
+    WhisperAck = 4,
 }
 
 /// <summary>kick 사유 문자열.</summary>
@@ -179,7 +197,7 @@ public static class WorldKickReasons
 }
 
 /// <summary>입장할 캐릭터 (어느 맵 · 어디에 있는지).</summary>
-public sealed record WorldCharacter(string CharacterId, ushort MapId, float? X = null, float? Z = null);
+public sealed record WorldCharacter(string CharacterId, ushort MapId, float? X = null, float? Z = null, string? Name = null);
 
 /// <summary>
 /// 캐릭터 소유 확인 · 위치 (게이트웨이). 캐릭터 엔터티 · 저장은 M4 — 서비스가 자기 캐릭터 테이블로 구현한다.

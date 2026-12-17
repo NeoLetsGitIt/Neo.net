@@ -108,12 +108,12 @@ public sealed class WorldProtocolTests
 
         // 한 번에 붙어서 온 경우
         var coalesced = new ReadOnlySequence<byte>(all);
-        Assert.Equal([Ping.TypeId, Chat.TypeId, MoveInput.TypeId], ReadIds(ref coalesced));
+        Assert.Equal([Ping.TypeId, ChatMessage.TypeId, MoveInput.TypeId], ReadIds(ref coalesced));
         Assert.True(coalesced.IsEmpty);
 
         // 바이트 하나씩 조각난 경우 (세그먼트마다 1바이트)
         var split = Segments(all.Select(x => new[] { x }).ToArray());
-        Assert.Equal([Ping.TypeId, Chat.TypeId, MoveInput.TypeId], ReadIds(ref split));
+        Assert.Equal([Ping.TypeId, ChatMessage.TypeId, MoveInput.TypeId], ReadIds(ref split));
 
         // 프레임 중간까지만 온 경우: 아직 꺼내지 않는다
         var partial = new ReadOnlySequence<byte>(all, 0, a.Length + 3);
@@ -136,7 +136,7 @@ public sealed class WorldProtocolTests
     [Fact]
     public void Writing_a_body_larger_than_the_frame_limit_fails()
     {
-        var chat = new Chat { Text = new string('a', WorldFrame.MaxBodySize) };
+        var chat = new ChatMessage { Text = new string('a', WorldFrame.MaxBodySize) };
         Assert.Throws<WorldProtocolException>(() => WorldFrame.Write(new byte[70_000].AsSpan(), chat));
     }
 
@@ -170,9 +170,7 @@ public sealed class WorldProtocolTests
         }
 
         Run(); // 준비 (JIT · 목록 용량)
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        Run();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Allocations.OnFreshThread(Run));
         Assert.Equal(snapshot.Entities, snapshotIn.Entities);
     }
 
@@ -308,12 +306,7 @@ public sealed class WorldProtocolTests
             return snapshot;
         }
 
-        public static Chat Chat()
-        {
-            var chat = new Chat { Speaker = 127, Text = "안녕 👋 world" };
-            chat.Mentions.AddRange([0u, 128u, 2097152u]);
-            return chat;
-        }
+        public static ChatMessage Chat() => new() { Channel = 3, SpeakerId = 2097152, From = "앨리스", To = "Bob", Text = "안녕 👋 world" };
 
         public static IEnumerable<(string Name, IWorldMessage Message, Func<IWorldMessage> Fresh)> All()
         {
@@ -324,7 +317,9 @@ public sealed class WorldProtocolTests
             yield return ("EnterResult", new EnterResult { Ok = true, Code = 0, EntityId = 300, Zone = 12, Channel = 2, Tick = 77, Spawn = State(300, 32768, 65535, 128, 100, 1) }, () => new EnterResult());
             yield return ("MoveInput", new MoveInput { Seq = 65535, X = 1, Z = 2, Yaw = 255, Flags = 5 }, () => new MoveInput());
             yield return ("EntitySnapshot", EntitySnapshot(), () => new EntitySnapshot());
-            yield return ("Chat", Chat(), () => new Chat());
+            yield return ("ChatSend", new ChatSend { Channel = 3, Target = "Bob", Text = "귓속말 ✉" }, () => new ChatSend());
+            yield return ("ChatMessage", Chat(), () => new ChatMessage());
+            yield return ("ChatResult", new ChatResult { Channel = 3, Code = 5 }, () => new ChatResult());
             yield return ("ZoneInfo", new ZoneInfo { MapId = 7, Channel = 3, Instance = 70000, Width = 512, Height = 256, ViewRadius = 32, TickRate = 20, MaxSpeed = 700 }, () => new ZoneInfo());
             yield return ("MoveAck", new MoveAck { Seq = 513, X = 40000, Z = 7, Corrected = true }, () => new MoveAck());
             yield return ("AoiUpdate", AoiUpdate(), () => new AoiUpdate());

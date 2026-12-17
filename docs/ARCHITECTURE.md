@@ -767,6 +767,15 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
 - **부하에서 고친 것** (봇 1,000명): 주기 저장이 플레이어 위치를 한 명씩 기다리고 · 재접속 유예가 끝난 플레이어를 한 명씩 내보내(퇴장 저장 대기) 갱신 루프가 몇 분씩 멈추면
   디렉터리 · 세션 임대(15초 · 30초)가 끝나 새 입장이 `world.no_server`, 남은 세션은 임대를 잃고 kick 되었다 → 위치는 한꺼번에 묻고(존마다 다음 틱 한 번), 유예 만료는 뒤에서 함께 처리한다.
 
+**월드 채팅** (`Neo.World.Chat`, `AddZones()` 에 함께 등록)
+
+- 프로토콜: `ChatSend`(0x0301, c2s: 채널 · 귓속말 대상 이름 · 본문) → 받아들이면 `ChatMessage`(0x0302, s2c: 채널 · 말한 엔터티 · 보낸 이름 · 받는 이름 · 본문 — 보낸 사람에게도), 거절하면 `ChatResult`(0x0303: 채널 · 사유)
+- 채널 `ChatChannels`: **주변**(1) — 말한 사람 셀의 AOI 3×3 이웃 안에서 시야 반경(`ViewRadius`) 안의 플레이어에게 (존 틱이 고른다), **존**(2) — 그 존(맵 · 채널 · 인스턴스)의 모든 플레이어, **귓속말**(3) — 캐릭터 이름(대소문자 무시)으로, **파티**(4) — 자리만 (파티 기능이 생기면, 지금은 `Unsupported`)
+- 귓속말: 이 서버에 있으면 바로 전하고, 없으면 백플레인 메시지(`WorldBusMessageKind.Whisper`)를 모든 존 서버에 보낸다 → 그 캐릭터가 있는 서버가 전하고 `WhisperAck` → 보낸 사람에게도 돌려준다. `WhisperTimeout`(2초) 안에 답이 없으면 `TargetNotFound` (접속 안 함 · 재접속 유예 중). 메모리 · Redis 백플레인 모두
+- I/O 스레드에서 차례로: 빈 본문 · 길이(`MaxLength` 200) → 세션당 토큰 버킷(`MessagesPerSecond` 1 · `Burst` 5) → 채널 → 필터 `IChatFilter.Filter(in ChatFilterContext)`(가린 본문을 돌려주거나 null 이면 막음 — I/O 스레드라 빨리, 금칙어 목록은 미리 받아 둔다). `AddNeoWorld(...).AddZones().UseChatFilter<T>()` 로 바꾼다 (기본은 그대로 통과)
+- 이름: 입장 티켓에 캐릭터 이름이 실린다(`WorldTicket.CharacterName`, 저장을 켜면 캐릭터 테이블의 이름) — 존 서버가 캐릭터를 읽지 않아도 이름을 안다. 개발용 티켓 세션은 `Player{세션}`
+- 설정 `Neo:World:Chat`: `MaxLength` 200 · `MessagesPerSecond` 1 · `Burst` 5 · `WhisperTimeout` 2초. 로비 · 길드 · 친구 채팅은 그대로 SignalR 허브(`NeoRealtimeConnection`)
+
 > `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 코드로 Listen 한 주소만 쓰고 `urls` · `ASPNETCORE_URLS` 를 무시한다 — 그래서 `AddNeoWorld` 가 `urls` 의 `http://` 주소(`localhost` · IP · `*`)도 함께 Listen 한다 (`dotnet run --urls` 가 그대로 통한다). HTTPS 등 다른 엔드포인트는 `Kestrel:Endpoints` 설정으로.
 
 ---
@@ -988,6 +997,9 @@ c.On<AoiUpdate>(u => …);                                          // 생성된
 c.Move(x, z, yaw);                                                // 예측 위치를 보내고 바로 c.Movement 에 반영 (확인 · 보정은 MoveAck)
 c.Entities.TryGetRenderPosition(id, out var rx, out var rz);      // 다른 엔터티 — 2틱 뒤를 보간
 c.ZoneChanged += …; c.Reconnecting += …; c.Kicked += …; c.Disconnected += …; c.GoldPicked += …;
+c.Say("안녕"); c.SayToZone("모두"); c.Whisper("캐릭터이름", "귓속말");   // 월드 채팅 (§5.7)
+c.ChatReceived += m => …;                                         // 내 말도 서버를 거쳐 돌아온다 (m.Channel: WorldChatChannels)
+c.ChatRejected += r => …;                                         // r.Code: WorldChatResultCodes (너무 김 · 너무 자주 · 막음 · 받는 사람 없음 …)
 ```
 
 - 존 이동(`Transfer`)은 SDK 가 새 서버로 다시 연결하고 `ZoneChanged` 만 올린다. 끊기면 재접속 유예(`ReconnectWindow` 25초 — 서버 유예 20초보다 조금 길게) 안에서 게이트웨이에 새 티켓을 받아 같은 엔터티로 돌아간다. kick · 제재 · 버전 거절 같은 끝 사유는 다시 붙지 않는다.
@@ -1054,7 +1066,7 @@ const started = await hub.start();                                              
 - **Cocos Creator 3.8+** `clients/cocos` — `createCocosNeoClient`(저장소 `sys.localStorage` · 기기 이름 · 언어)와 로그인 → 실시간 예시 컴포넌트. `cc` 형식 스텁으로 `npm run typecheck:cocos` 만 CI 에서 돈다. 네이티브에 `crypto.getRandomValues` 가 없으면 `randomBytes` 를 넣는다 (README).
 - **Unity WebGL 실시간** — `clients/packages/neo-unity-webgl` 이 브라우저 SignalR 을 감싼 `NeoRealtimeBridge` 를 `NeoRealtimeBridge.jspre` 로 묶고(`pack-unity.ps1`), Unity 의 `NeoRealtime.jslib` + `NeoWebGLRealtimeConnection` 이 부른다. 토큰은 C# 세션에 묻는다(재연결마다). Unity 6 WebGL 빌드(Chrome)에서 실제 서버로 연결 · 푸시 · kick 을 확인했다.
 
-- **월드 SDK `@neo/world-client`** (MMORPG 존 서버, `@neo/world-protocol` 위) — C# `Neo.Client.World` 와 같은 모양: `new NeoWorld(neo).enter(characterId)` → `WorldConnection`(`on(Codec, …)` · `send` · `move` · `entities`(보간) · `movement`(예측) · 시그널 `entered` · `zoneChanged` · `reconnecting` · `kicked` · `disconnected` · `goldPicked`).
+- **월드 SDK `@neo/world-client`** (MMORPG 존 서버, `@neo/world-protocol` 위) — C# `Neo.Client.World` 와 같은 모양: `new NeoWorld(neo).enter(characterId)` → `WorldConnection`(`on(Codec, …)` · `send` · `move` · `entities`(보간) · `movement`(예측) · 시그널 `entered` · `zoneChanged` · `reconnecting` · `kicked` · `disconnected` · `goldPicked` · `chatReceived` · `chatRejected`, 채팅 `say` · `sayToZone` · `whisper` · `chat(channel, text, target)`).
   **WebSocket 만** (브라우저 · Cocos 네이티브 모두 — Node 전용 API 를 쓰지 않는다), 서버가 WebSocket 주소(`Neo:World:Entry:PublicWebSocketUrl`)를 줘야 한다. 테스트는 가짜 소켓 · 가짜 존 서버(입장 · 이동 확인 · 존 이동 · 재접속 · kick · 핑).
 
 통합 테스트 (서버를 띄운 뒤):

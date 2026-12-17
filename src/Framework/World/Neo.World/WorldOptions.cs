@@ -1,4 +1,5 @@
 using Neo.World.Characters;
+using Neo.World.Chat;
 using Neo.World.Entry;
 using Neo.World.Protocol;
 using Neo.World.Zones;
@@ -62,6 +63,9 @@ public sealed class WorldOptions
     /// <summary>캐릭터 · 지연 저장 · 골드 반영 (M4, <c>Neo:World:Persistence</c>).</summary>
     public WorldPersistenceOptions Persistence { get; set; } = new();
 
+    /// <summary>채팅 길이 · 속도 제한 · 귓속말 대기 (<c>Neo:World:Chat</c>).</summary>
+    public WorldChatOptions Chat { get; set; } = new();
+
     internal void Validate()
     {
         if (MaxInboundFrameLength is < 2 or > WorldFrame.MaxLength)
@@ -72,6 +76,11 @@ public sealed class WorldOptions
         if (MaxPendingOutboundBytes < WorldFrame.HeaderSize + WorldFrame.MaxBodySize)
         {
             throw new InvalidOperationException($"Neo:World:MaxPendingOutboundBytes 는 최대 프레임({WorldFrame.HeaderSize + WorldFrame.MaxBodySize}) 이상이어야 합니다.");
+        }
+
+        if (Chat.MaxLength < 1 || Chat.Burst < 1 || Chat.MessagesPerSecond <= 0)
+        {
+            throw new InvalidOperationException("Neo:World:Chat 의 MaxLength · Burst 는 1 이상, MessagesPerSecond 는 0 보다 커야 합니다.");
         }
 
         if (TcpPort is < 0 or > 65535)
