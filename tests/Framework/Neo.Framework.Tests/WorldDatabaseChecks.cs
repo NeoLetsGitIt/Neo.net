@@ -105,8 +105,16 @@ public static class WorldDatabaseChecks
         Assert.True(await drops.ReleaseAsync("c"));
         Assert.Equal(13, await ledger.GetBalanceAsync("c", AssetKinds.Currency, "gold"));
         Assert.Equal(0, drops.PendingGold("c"));
+        // 같은 캐릭터가 이 서버에 다시 들어와 또 줍는다 (퇴장 때 계정이 내려간 뒤) — 참조 ID 가 겹치지 않아 모두 반영된다
+        for (var visit = 0; visit < 2; visit++)
+        {
+            drops.AddGold("c", 2);
+            Assert.True(await drops.ReleaseAsync("c"));
+        }
+
+        Assert.Equal(17, await ledger.GetBalanceAsync("c", AssetKinds.Currency, "gold"));
         var loot = (await ledger.GetLedgerAsync("c")).Entries;
-        Assert.Equal(2, loot.Count);
+        Assert.Equal(4, loot.Count);
         Assert.All(loot, e => Assert.Matches("^z1:c:[0-9a-f]{8}\\.[0-9]+$", e.ReferenceId));
     }
 
