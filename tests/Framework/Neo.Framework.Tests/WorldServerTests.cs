@@ -265,9 +265,7 @@ public sealed class WorldServerTests
         }
 
         Run();
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        Run();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Allocations.OnFreshThread(Run));
         Assert.Equal(50 * 40, handler.Moves);
         Assert.Equal(98, handler.LastMove.Seq);
         Assert.Equal(0, session.PendingOutboundBytes);

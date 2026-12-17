@@ -335,28 +335,40 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
         }
 
         ushort seq = 0;
-        long allocated = 0;
-        void Run(int ticks)
+        ZoneCommand[] Inputs()
         {
-            for (var t = 0; t < ticks; t++)
+            seq++;
+            var step = seq % 40 < 20 ? seq % 20 : 20 - seq % 20; // 왕복
+            return players.Select((p, i) => ZoneCommand.Move(p, new MoveInput
             {
-                seq++;
-                for (var i = 0; i < players.Count; i++)
-                {
-                    var step = seq % 40 < 20 ? seq % 20 : 20 - seq % 20; // 왕복
-                    Move(zone, players[i], seq, 10 + i, 30 + step * 0.2f, (byte)seq);
-                }
-
-                // 입력을 만드는 테스트 쪽 할당(MoveInput)은 빼고 틱만 잰다
-                var before = GC.GetAllocatedBytesForCurrentThread();
-                zone.RunTick();
-                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
-            }
+                Seq = seq, X = Q16.Encode(10 + i, 0, zone.Definition.Width), Z = Q16.Encode(30 + step * 0.2f, 0, zone.Definition.Height), Yaw = (byte)seq,
+            })).ToArray();
         }
 
-        Run(200); // 준비 (사전 · 목록 · 정렬 버퍼 용량)
-        allocated = 0;
-        Run(100);
+        void Tick(ZoneCommand[] inputs)
+        {
+            foreach (var input in inputs)
+            {
+                zone.TryEnqueue(input);
+            }
+
+            zone.RunTick();
+        }
+
+        for (var t = 0; t < 200; t++)
+        {
+            Tick(Inputs()); // 준비 (사전 · 목록 · 정렬 버퍼 용량)
+        }
+
+        // 입력(MoveInput)은 미리 만들어 두고, 큐에 넣기 + 틱만 할당 없는 새 스레드에서 잰다 (Allocations 설명 참고)
+        var ticks = Enumerable.Range(0, 100).Select(_ => Inputs()).ToArray();
+        var allocated = Allocations.OnFreshThread(() =>
+        {
+            foreach (var inputs in ticks)
+            {
+                Tick(inputs);
+            }
+        });
         Assert.True(allocated == 0, $"틱 경로에서 {allocated}바이트를 할당했습니다.");
         Assert.True(players[0].BytesSent > 0);
     }
@@ -373,9 +385,7 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
         var items = Enumerable.Range(0, count).Select(i => new AoiCandidate { Slot = i, Priority = random.Next(50) }).ToArray();
         var expected = items.Select(c => c.Priority).Order().ToArray();
         AoiSystem.SortByPriority(items.ToArray()); // JIT 준비
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        AoiSystem.SortByPriority(items);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Allocations.OnFreshThread(() => AoiSystem.SortByPriority(items)));
         Assert.Equal(expected, items.Select(c => c.Priority).ToArray());
         Assert.Equal(count, items.Select(c => c.Slot).Distinct().Count());
     }
