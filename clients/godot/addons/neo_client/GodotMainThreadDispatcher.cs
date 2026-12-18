@@ -10,6 +10,8 @@ namespace Neo.Client.Godot;
 /// 프로젝트 설정 → Autoload 에 이 스크립트를 "NeoDispatcher" 로 등록하거나, 첫 씬에서 AddChild 한다.
 /// 씬 트리를 만지는 코드(노드 추가·라벨 갱신)는 메인 스레드에서만 해야 하므로 NeoClientOptions.Dispatcher 에 넣는다.
 /// </summary>
+/// <remarks>예전 방식 — 그대로 동작한다. 새 코드는 노드 · Autoload 가 필요 없는 <see cref="NeoGodot.MainThread"/> 를 쓴다.</remarks>
+[Obsolete("NeoGodot.MainThread 를 쓰세요 — 노드 · Autoload 없이 SceneTree.ProcessFrame 에서 비웁니다.")]
 public partial class GodotMainThreadDispatcher : Node, IMainThreadDispatcher
 {
     private readonly ConcurrentQueue<Action> _queue = new();

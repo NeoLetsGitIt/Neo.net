@@ -10,19 +10,6 @@ using Neo.Identity.Contracts;
 
 namespace NeoChess;
 
-/// <summary>백그라운드 콜백(HTTP 응답 · SignalR 수신)을 메인 스레드로 넘기는 큐 — Main._Process 가 비운다.</summary>
-public sealed class MainThreadQueue : IMainThreadDispatcher
-{
-    private readonly ConcurrentQueue<Action> _queue = new();
-
-    public void Post(Action action) => _queue.Enqueue(action);
-
-    public void Drain(int max = 256)
-    {
-        for (var i = 0; i < max && _queue.TryDequeue(out var action); i++) action();
-    }
-}
-
 /// <summary>
 /// 한 플레이어의 접속: SDK(NeoClient · 실시간 연결)를 감싸 체스가 쓰는 동작만 내놓는다. UI(Main)와 시나리오(Scenario)가 함께 쓴다.
 /// 지켜보는 대국을 기억해 두고, 연결이 끊겼다 다시 붙으면(자동 재연결) 그 대국을 다시 구독한다 — 새 연결은 그룹에 없다.
