@@ -8,28 +8,47 @@ import {
   ChatMessage,
   ChatResult,
   ChatSend,
+  CombatEvent,
   codecsById,
+  Died,
   Disconnect,
   decodeBody,
   Enter,
   EnterResult,
   EntitySnapshot,
   type EntityState,
+  Equip,
+  EquipResult,
   encodeFrame,
   FrameDecoder,
   GoldPickup,
+  Inventory,
   Kicked,
+  LootReceived,
   MoveAck,
   MoveInput,
   Ping,
   Pong,
+  Progress,
   q16,
+  Respawn,
+  Respawned,
   SCHEMA_HASH,
+  SkillResult,
+  Stats,
+  TargetInfo,
+  TargetSelect,
   Transfer,
+  Unequip,
+  UseSkill,
+  Vitals,
   type WorldMessageCodec,
   ZoneInfo,
 } from "@neo/world-protocol";
+import { Signal, WorldCombat } from "./combat";
 import { MovementPredictor, WorldEntities } from "./entities";
+
+export { Signal };
 
 export const WorldRoutes = {
   characters: "api/world/characters",
@@ -214,20 +233,6 @@ export class NeoWorld {
   }
 }
 
-type Listener<T> = (value: T) => void;
-
-/** 이벤트 하나 — on(처리기) 은 떼는 함수를 돌려준다. */
-export class Signal<T> {
-  private readonly listeners = new Set<Listener<T>>();
-  on(listener: Listener<T>): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-  emit(value: T): void {
-    for (const listener of [...this.listeners]) listener(value);
-  }
-}
-
 /**
  * 존 서버 연결 하나 (캐릭터 하나). 받은 메시지로 entities · movement 를 채우고 on(codec) 처리기를 부른다.
  * Transfer 면 새 서버로, 갑자기 끊기면 게이트웨이에서 새 티켓을 받아 다시 들어간다. duplicate · 제재 · kick 이면 끝난다(onDisconnected).
@@ -240,6 +245,8 @@ export class WorldConnection {
   zone?: ZoneInfo;
   readonly entities: WorldEntities;
   readonly movement = new MovementPredictor();
+  /** 내 캐릭터의 전투 · 성장 · 가방 (HP · 타깃 · 쿨다운 · 레벨 · 능력치 · 아이템 · 장비). */
+  readonly combat: WorldCombat;
   /** 왕복 시간 (부드럽게 한 값, ms). 모르면 -1. */
   rttMs = -1;
   bytesSent = 0;
@@ -270,6 +277,7 @@ export class WorldConnection {
   private lastKick?: string;
   private spawn?: EntityState;
   private closing = false;
+  private skillSeq = 0;
   private pingTimer?: ReturnType<typeof setInterval>;
   private enterWaiter?: (result: EnterResult | undefined) => void;
   /** 입장 허락을 받고 ZoneInfo 를 기다리는 중. */
@@ -297,6 +305,7 @@ export class WorldConnection {
       now: o.now ?? (() => performance.now()),
     };
     this.entities = new WorldEntities(this.options.now);
+    this.combat = new WorldCombat(this.options.now);
   }
 
   /** 메시지 처리기. 돌려준 함수로 뗀다. */
@@ -320,6 +329,32 @@ export class WorldConnection {
   /** 채팅을 보낸다. 받아들이면 chatReceived, 거절하면 chatRejected 로 돌아온다. */
   chat(channel: number, text: string, target = ""): boolean {
     return this.send(ChatSend, { channel, target, text });
+  }
+
+  /** 타깃을 고른다 (0 = 풀기). 서버가 확인하면 combat.targetChanged. */
+  selectTarget(entityId: number): boolean {
+    return this.send(TargetSelect, { targetId: entityId });
+  }
+
+  /** 스킬을 쓴다 (targetId 0 = 지금 타깃). 결과는 combat.skillResult (같은 순번). 순번을 돌려준다 — 연결이 없으면 0. */
+  useSkill(skillId: number, targetId = 0): number {
+    this.skillSeq = (this.skillSeq % 0xffff) + 1;
+    return this.send(UseSkill, { seq: this.skillSeq, skillId, targetId }) ? this.skillSeq : 0;
+  }
+
+  /** 죽은 뒤 부활한다 (combat.respawnIn 이 0 이 된 뒤). */
+  respawn(): boolean {
+    return this.send(Respawn, { point: 0 });
+  }
+
+  /** 가방의 아이템을 낀다. 결과는 combat.equipResult. */
+  equip(itemId: number): boolean {
+    return this.send(Equip, { itemId });
+  }
+
+  /** 장비 칸(WorldEquipSlots)을 비운다. */
+  unequip(slot: number): boolean {
+    return this.send(Unequip, { slot });
   }
 
   /** 주변(시야 반경 안)에 말한다. */
@@ -592,6 +627,7 @@ export class WorldConnection {
           this.entityId = result.entityId;
           this.spawn = result.spawn;
           this.entities.clear();
+          this.combat.reset();
           this.entered.emit(result);
           if (this.enterWaiter) this.enterOk = result; // ZoneInfo 가 바로 뒤에 온다 — 둘 다 적용한 뒤 입장을 끝낸다
         } else {
@@ -638,6 +674,39 @@ export class WorldConnection {
         break;
       case ChatResult.id:
         this.chatRejected.emit(message as ChatResult);
+        break;
+      case Vitals.id:
+        this.combat.vitals(message as Vitals);
+        break;
+      case TargetInfo.id:
+        this.combat.target(message as TargetInfo);
+        break;
+      case SkillResult.id:
+        this.combat.result(message as SkillResult);
+        break;
+      case CombatEvent.id:
+        this.combat.hit(message as CombatEvent);
+        break;
+      case Died.id:
+        this.combat.death(message as Died);
+        break;
+      case Respawned.id:
+        this.combat.revive(message as Respawned);
+        break;
+      case Progress.id:
+        this.combat.progress(message as Progress);
+        break;
+      case Stats.id:
+        this.combat.stats(message as Stats);
+        break;
+      case LootReceived.id:
+        this.combat.loot(message as LootReceived);
+        break;
+      case Inventory.id:
+        this.combat.inventory(message as Inventory);
+        break;
+      case EquipResult.id:
+        this.combat.equip(message as EquipResult);
         break;
     }
     const set = this.handlers.get(id);

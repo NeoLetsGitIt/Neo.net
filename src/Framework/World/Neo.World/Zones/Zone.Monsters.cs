@@ -125,7 +125,7 @@ public sealed partial class Zone
         m.RespawnAt = m.CorpseUntil + TicksOf(m.Definition.RespawnSeconds * 1000);
         if (_store.Kind[killer] == EntityKind.Player && _store.Session[killer] is { } session)
         {
-            MonsterKilled?.Invoke(this, session.Id, m.Definition, _store.X[slot], _store.Z[slot]);
+            MonsterKilled?.Invoke(this, session.Id, m.Definition, m.Id);
         }
     }
 

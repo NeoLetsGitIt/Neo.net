@@ -584,6 +584,12 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
                         Transfer.TypeId => new Transfer(),
                         ChatMessage.TypeId => new ChatMessage(),
                         ChatResult.TypeId => new ChatResult(),
+                        SkillResult.TypeId => new SkillResult(),
+                        Progress.TypeId => new Progress(),
+                        LootReceived.TypeId => new LootReceived(),
+                        Inventory.TypeId => new Inventory(),
+                        EquipResult.TypeId => new EquipResult(),
+                        Stats.TypeId => new Stats(),
                         _ => null,
                     };
                     if (message is null)

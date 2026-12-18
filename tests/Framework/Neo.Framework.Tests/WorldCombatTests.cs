@@ -233,8 +233,8 @@ public sealed class WorldCombatTests
     public void Killed_monster_reports_kill_lies_as_corpse_then_respawns_with_new_id()
     {
         var zone = NewZone(type: new MonsterDefinition { Id = 1, MaxHp = 20, AggroRadius = 0, LeashRadius = 30, RespawnSeconds = 3 });
-        var kills = new List<(long Session, int Type, float X)>();
-        zone.MonsterKilled = (_, session, type, x, _) => kills.Add((session, type.Id, x));
+        var kills = new List<(long Session, int Type, uint Entity)>();
+        zone.MonsterKilled = (_, session, type, entity) => kills.Add((session, type.Id, entity));
         var monster = Monster(zone);
         var id = zone.Store.Ids[monster];
         var player = Join(zone, 102, 100);
@@ -247,7 +247,7 @@ public sealed class WorldCombatTests
         }
 
         Assert.Equal(0, zone.Store.Hp[monster]);
-        Assert.Equal([(player.Id, 1, 100f)], kills);
+        Assert.Equal([(player.Id, 1, id)], kills);
         Assert.Contains(player.Of<CombatEvent>(), e => e.TargetId == id && (e.Flags & CombatFlags.Killed) != 0);
         player.Clear();
         Skill(zone, player, 50, 1, id);

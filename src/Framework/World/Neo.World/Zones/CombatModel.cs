@@ -35,6 +35,24 @@ public sealed class WorldCombatOptions
     /// <summary>사거리 여유 (m) — 이동 지연으로 조금 벗어난 것은 봐준다.</summary>
     public float RangeSlack { get; set; } = 0.75f;
 
+    /// <summary>최고 레벨.</summary>
+    public int MaxLevel { get; set; } = 50;
+
+    /// <summary>레벨 1 → 2 에 필요한 경험치. 다음 레벨은 <see cref="ExpGrowth"/> 배씩.</summary>
+    public long ExpBase { get; set; } = 100;
+
+    public double ExpGrowth { get; set; } = 1.2;
+
+    /// <summary>레벨마다 더하는 최대 HP · 공격력 · 방어력 (레벨 1 은 기본값 그대로).</summary>
+    public int HpPerLevel { get; set; } = 10;
+
+    public int AttackPerLevel { get; set; } = 2;
+
+    public int DefensePerLevel { get; set; } = 1;
+
+    /// <summary>아이템 정의 (장비 · 드롭). 원장 코드는 <see cref="ItemDefinition.Code"/> (기본 <c>item.{Id}</c>).</summary>
+    public List<ItemDefinition> Items { get; set; } = [];
+
     /// <summary>스킬 정의. 비우면 <see cref="DefaultSkills"/>.</summary>
     public List<SkillDefinition> Skills { get; set; } = [];
 
@@ -49,6 +67,14 @@ public sealed class WorldCombatOptions
     ];
 
     internal IReadOnlyList<SkillDefinition> ResolvedSkills => Skills.Count > 0 ? Skills : DefaultSkills;
+
+    /// <summary>이 레벨에서 다음 레벨까지 필요한 경험치 (최고 레벨이면 0).</summary>
+    public long ExpToNext(int level)
+        => level >= MaxLevel ? 0 : Math.Max(1, (long)Math.Round(ExpBase * Math.Pow(ExpGrowth, Math.Max(0, level - 1))));
+
+    public ItemDefinition? FindItem(ushort id) => Items.Find(i => i.Id == id);
+
+    public ItemDefinition? FindItem(string code) => Items.Find(i => string.Equals(i.ResolvedCode, code, StringComparison.Ordinal));
 
     internal void Validate()
     {
@@ -67,6 +93,22 @@ public sealed class WorldCombatOptions
             }
         }
 
+        if (MaxLevel < 1 || ExpBase < 1 || ExpGrowth < 1 || HpPerLevel < 0 || AttackPerLevel < 0 || DefensePerLevel < 0)
+        {
+            throw new InvalidOperationException("Neo:World:Combat: MaxLevel · ExpBase 는 1 이상, ExpGrowth 는 1 이상, 레벨당 능력치는 0 이상이어야 합니다.");
+        }
+
+        var items = new HashSet<ushort>();
+        var codes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in Items)
+        {
+            if (item.Id == 0 || !items.Add(item.Id) || !codes.Add(item.ResolvedCode) || item.Slot > EquipSlots.Accessory
+                || item.ResolvedCode.Length > 64 || item.ResolvedCode.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or ':' or '-')))
+            {
+                throw new InvalidOperationException($"Neo:World:Combat:Items: 아이템 {item.Id} — Id 는 1 이상 · 겹치지 않게, Code 는 겹치지 않는 1~64자 [A-Za-z0-9._:-], Slot 은 0~3.");
+            }
+        }
+
         var monsters = new HashSet<int>();
         foreach (var monster in Monsters)
         {
@@ -75,6 +117,12 @@ public sealed class WorldCombatOptions
                 || monster.LeashRadius <= monster.AggroRadius || monster.RespawnSeconds < 0)
             {
                 throw new InvalidOperationException($"Neo:World:Combat:Monsters: 몬스터 {monster.Id} — Id 는 겹치지 않게, MaxHp ≥ 1, 0 ≤ DamageMin ≤ DamageMax, AttackRange · Speed > 0, AttackCooldownMs ≥ 1, LeashRadius > AggroRadius ≥ 0.");
+            }
+
+            if (monster.Exp < 0 || monster.GoldMin < 0 || monster.GoldMax < monster.GoldMin
+                || monster.Drops.Exists(d => !items.Contains(d.Item) || d.Chance is < 0 or > 1 || d.Min < 1 || d.Max < d.Min))
+            {
+                throw new InvalidOperationException($"Neo:World:Combat:Monsters: 몬스터 {monster.Id} — Exp · Gold 는 0 이상 (GoldMin ≤ GoldMax), Drops 의 Item 은 Items 에 있고 Chance 0~1, 1 ≤ Min ≤ Max.");
             }
         }
     }
@@ -132,6 +180,89 @@ public sealed class MonsterDefinition
 
     /// <summary>죽은 뒤 다시 생길 때까지 (초).</summary>
     public double RespawnSeconds { get; set; } = 15;
+
+    /// <summary>잡은 플레이어가 얻는 경험치.</summary>
+    public int Exp { get; set; } = 10;
+
+    /// <summary>골드 보상 범위 (원장에 모아 반영 — 사유 world.loot).</summary>
+    public int GoldMin { get; set; }
+
+    public int GoldMax { get; set; }
+
+    /// <summary>아이템 드롭 (원장에 바로 반영 — 사유 world.loot, 잡을 때마다 참조 ID 하나).</summary>
+    public List<MonsterDrop> Drops { get; set; } = [];
+}
+
+/// <summary>드롭 하나: 확률 · 개수 범위.</summary>
+public sealed class MonsterDrop
+{
+    public ushort Item { get; set; }
+
+    /// <summary>0~1.</summary>
+    public double Chance { get; set; } = 1;
+
+    public int Min { get; set; } = 1;
+
+    public int Max { get; set; } = 1;
+}
+
+/// <summary>아이템 하나 (거래 가능 — 원장 자산 종류 item, §11-E ①).</summary>
+public sealed class ItemDefinition
+{
+    public ushort Id { get; set; }
+
+    /// <summary>원장 아이템 코드. 비우면 <c>item.{Id}</c>.</summary>
+    public string? Code { get; set; }
+
+    public string Name { get; set; } = "";
+
+    /// <summary>낄 칸 (<see cref="EquipSlots"/>, 0 = 끼지 않는 아이템).</summary>
+    public byte Slot { get; set; }
+
+    public int Attack { get; set; }
+
+    public int Defense { get; set; }
+
+    public int MaxHp { get; set; }
+
+    public string ResolvedCode => string.IsNullOrWhiteSpace(Code) ? $"item.{Id}" : Code;
+}
+
+/// <summary>장비 칸 (<c>EquippedItem.slot</c>) — 캐릭터 진행 <c>Equipped</c> 의 키는 <see cref="Name"/>.</summary>
+public static class EquipSlots
+{
+    public const byte None = 0;
+    public const byte Weapon = 1;
+    public const byte Armor = 2;
+    public const byte Accessory = 3;
+
+    public static string? Name(byte slot) => slot switch
+    {
+        Weapon => "weapon",
+        Armor => "armor",
+        Accessory => "accessory",
+        _ => null,
+    };
+
+    public static byte Of(string name) => name switch
+    {
+        "weapon" => Weapon,
+        "armor" => Armor,
+        "accessory" => Accessory,
+        _ => None,
+    };
+}
+
+/// <summary><c>EquipResult.code</c>.</summary>
+public static class EquipResultCodes
+{
+    public const byte Ok = 0;
+    public const byte UnknownItem = 1;
+    public const byte NotEquippable = 2;
+    public const byte NotOwned = 3;
+    public const byte Loading = 4;
+    public const byte EmptySlot = 5;
+    public const byte UnknownSlot = 6;
 }
 
 /// <summary>존에 몬스터를 놓는 자리: 종류 · 수 · 중심 · 반경 (반경 안의 막히지 않은 곳에 흩어 놓는다).</summary>

@@ -77,6 +77,16 @@ public sealed class WorldCharacterState
         }
     }
 
+    /// <summary>진행을 읽는다 (다른 스레드가 <see cref="Update"/> 하는 중에도 일관되게 — 바꾸지 않으므로 저장 대상이 되지 않는다).</summary>
+    public T Read<T>(Func<WorldCharacterState, T> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        lock (_gate)
+        {
+            return read(this);
+        }
+    }
+
     /// <summary>퇴장 · 존 이동 · 종료 저장을 시작했다 — 이 서버에서는 더 바꾸지 · 주기 저장하지 않는다 (잠금을 넘긴 뒤 옛 위치로 덮어쓰지 않게).</summary>
     internal bool Closed
     {

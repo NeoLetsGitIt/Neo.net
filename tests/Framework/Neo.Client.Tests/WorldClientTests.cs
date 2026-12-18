@@ -341,6 +341,57 @@ public sealed class WorldClientTests : IAsyncDisposable
         await _host.WaitUntilAsync(() => _host.Read(() => !gus.Entities.TryGet(gold.Id, out _))); // 주운 골드는 사라지고
         await _host.WaitUntilAsync(() => _host.Read(() => gus.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Gold))); // 다른 곳에 새로
     }
+
+    [Fact]
+    public async Task Target_skill_cooldowns_and_a_kill_arrive_through_the_combat_state()
+    {
+        await _host.StartZoneAsync("zone-a", [1], world: o =>
+        {
+            o.Combat.Monsters.Add(new MonsterDefinition { Id = 1, MaxHp = 25, AggroRadius = 0, RespawnSeconds = 600 });
+            o.Zones[0].Monsters.Add(new ZoneMonsterSpawn { Type = 1, X = 65, Z = 64, Radius = 0 });
+        });
+        await _host.StartGatewayAsync();
+        var (_, world) = await _host.SignInAsync("ivy");
+        var character = (await world.CreateCharacterAsync("Ivy")).Value;
+        await using var ivy = (await world.EnterAsync(character.Id)).Value;
+        var results = new List<SkillResult>();
+        var hits = new List<CombatEvent>();
+        _host.Read(() =>
+        {
+            ivy.Combat.SkillResult += results.Add;
+            ivy.Combat.CombatEvent += hits.Add;
+            return 0;
+        });
+
+        await _host.WaitUntilAsync(() => _host.Read(() => ivy.Combat.MaxHp == 100 && ivy.Combat.Hp == 100));
+        await _host.WaitUntilAsync(() => _host.Read(() => ivy.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Monster)));
+        var monster = _host.Read(() => ivy.Entities.All.Values.First(e => e.Kind == WorldEntityKinds.Monster));
+
+        // 타깃 → 서버가 HP 를 알려 준다
+        _host.Read(() => ivy.SelectTarget(monster.Id));
+        await _host.WaitUntilAsync(() => _host.Read(() => ivy.Combat.TargetId == monster.Id && ivy.Combat.TargetMaxHp == 25));
+
+        // 치고 바로 또 치면 글로벌 쿨다운 (한 번에는 죽지 않는다 — 치명타도 18)
+        var first = _host.Read(() => ivy.UseSkill(1));
+        var second = _host.Read(() => ivy.UseSkill(1));
+        await _host.WaitUntilAsync(() => _host.Read(() => results.Count == 2));
+        Assert.Equal((first, WorldSkillResultCodes.Ok), (results[0].Seq, results[0].Code));
+        Assert.Equal((second, WorldSkillResultCodes.GlobalCooldown), (results[1].Seq, results[1].Code));
+        Assert.True(_host.Read(() => ivy.Combat.CooldownOf(1)) > TimeSpan.Zero);
+        await _host.WaitUntilAsync(() => _host.Read(() => hits.Count >= 1 && ivy.Combat.TargetHp < 25));
+        Assert.Equal((ivy.EntityId, monster.Id), (hits[0].SourceId, hits[0].TargetId));
+
+        // 쿨다운이 끝날 때마다 다시 — 죽을 때까지 (25 HP: 많아야 세 번 더)
+        for (var i = 0; i < 4 && !_host.Read(() => hits.Any(h => (h.Flags & (byte)WorldCombatFlags.Killed) != 0)); i++)
+        {
+            await _host.WaitUntilAsync(() => _host.Read(() => ivy.Combat.CooldownOf(1) == TimeSpan.Zero));
+            var count = _host.Read(() => hits.Count);
+            _host.Read(() => ivy.UseSkill(1));
+            await _host.WaitUntilAsync(() => _host.Read(() => hits.Count > count));
+        }
+
+        Assert.Contains(hits, h => (h.Flags & (byte)WorldCombatFlags.Killed) != 0);
+    }
 }
 
 /// <summary>
@@ -434,7 +485,7 @@ internal sealed class WorldTestHost : IAsyncDisposable
         _gateway = app;
     }
 
-    public async Task StartZoneAsync(string serverId, ushort[] maps, TimeSpan? grace = null, (ushort Map, ZoneExit Exit)[]? exits = null, Action<ZoneDefinition>? configure = null)
+    public async Task StartZoneAsync(string serverId, ushort[] maps, TimeSpan? grace = null, (ushort Map, ZoneExit Exit)[]? exits = null, Action<ZoneDefinition>? configure = null, Action<WorldOptions>? world = null)
     {
         var tcp = FreePort();
         var http = FreePort();
@@ -468,6 +519,8 @@ internal sealed class WorldTestHost : IAsyncDisposable
             {
                 o.Zones.First(z => z.MapId == map).Exits.Add(exit);
             }
+
+            world?.Invoke(o);
         });
         builder.Services.UseWorldBackplane(_backplane);
         var app = builder.Build();

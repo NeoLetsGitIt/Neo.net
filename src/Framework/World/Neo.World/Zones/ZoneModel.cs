@@ -207,7 +207,16 @@ internal enum ZoneCommandKind : byte
 
     /// <summary>부활.</summary>
     Respawn,
+
+    /// <summary>전투 능력치 바꾸기 (레벨 · 장비). 덧붙임: <see cref="ZonePlayerStats"/>.</summary>
+    Stats,
+
+    /// <summary>존에 있는 세션에 메시지를 보낸다 (입장 · 이동의 EnterResult · ZoneInfo 뒤에 가도록 존 큐로). 덧붙임: 메시지.</summary>
+    Deliver,
 }
+
+/// <summary>Stats 덧붙임: 레벨 · 장비를 더한 능력치.</summary>
+public sealed record ZonePlayerStats(int MaxHp, int Attack, int Defense);
 
 /// <summary>Chat 덧붙임.</summary>
 internal sealed record ZoneChat(byte Channel, string Speaker, string Text);

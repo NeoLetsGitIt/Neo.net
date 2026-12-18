@@ -1,4 +1,11 @@
 // @neo/world-client — 월드(MMORPG 존 서버) 클라이언트: 캐릭터 API · 입장 · 메시지 처리기 · 존 이동 · 재접속 · 보간 · 이동 예측 (C# Neo.Client.World 와 같은 기능)
+export {
+  WorldCombat,
+  WorldCombatFlags,
+  WorldEquipResultCodes,
+  WorldEquipSlots,
+  WorldSkillResultCodes,
+} from "./combat";
 export { MovementPredictor, WorldEntities, WorldEntity, WorldEntityKinds } from "./entities";
 export {
   isFinalDisconnect,
