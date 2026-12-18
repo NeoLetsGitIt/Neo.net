@@ -16,6 +16,7 @@ public sealed class BotOptions
           --ramp <초>           봇을 고르게 들여보내는 시간 (기본 20)
           --speed <m/s>         걷는 속도 (기본 5 — 서버 최대 7)
           --exit-chance <0~1>   1분에 출구(존 이동)로 향할 확률 (기본 0.2)
+          --hunt <0~1>          사냥하는 봇 비율 — 가까운 몬스터를 타깃 · 다가가 스킬 (쿨다운마다), 죽으면 부활 (기본 0.5)
           --websocket           TCP 대신 WebSocket
           --drop-at <초>        올린 뒤 이 시각에 재접속 물결 — 봇 일부의 연결을 갑자기 끊는다 (SDK 가 유예 안에 다시 들어온다)
           --drop-fraction <0~1> 재접속 물결에서 끊을 봇 비율 (기본 0.3)
@@ -30,6 +31,7 @@ public sealed class BotOptions
     public TimeSpan Ramp { get; private set; } = TimeSpan.FromSeconds(20);
     public float Speed { get; private set; } = 5;
     public double ExitChancePerMinute { get; private set; } = 0.2;
+    public double HuntFraction { get; private set; } = 0.5;
     public bool WebSocket { get; private set; }
     public string? Output { get; private set; }
     public TimeSpan? DropAt { get; private set; }
@@ -52,6 +54,7 @@ public sealed class BotOptions
                 case "--ramp": o.Ramp = TimeSpan.FromSeconds(Number()); break;
                 case "--speed": o.Speed = (float)Number(); break;
                 case "--exit-chance": o.ExitChancePerMinute = Number(); break;
+                case "--hunt": o.HuntFraction = Number(); break;
                 case "--websocket": o.WebSocket = true; break;
                 case "--out": o.Output = Next(); break;
                 case "--drop-at": o.DropAt = TimeSpan.FromSeconds(Number()); break;
@@ -67,7 +70,8 @@ public sealed class BotOptions
 
 /// <summary>
 /// 봇 하나: 게스트 로그인 → 캐릭터 만들기 → 입장 → 틱마다 목표 쪽으로 한 걸음. 목표는 가까운 골드(보이면), 없으면 아무 곳,
-/// 가끔은 출구(샘플 Neo Wander 의 맵 동 · 서쪽 끝 — 존 이동). 메시지는 봇의 잠금 안에서 처리한다 (틱과 겹치지 않게).
+/// 가끔은 출구(샘플 Neo Wander 의 맵 동 · 서쪽 끝 — 존 이동). 사냥 봇(--hunt)은 가까운 몬스터를 타깃해 다가가 스킬을 쓴다 (쿨다운마다).
+/// 메시지는 봇의 잠금 안에서 처리한다 (틱과 겹치지 않게).
 /// </summary>
 public sealed class Bot
 {
@@ -89,6 +93,10 @@ public sealed class Bot
     private DroppableTransport? _transport;
     private long _transferStarted;  // Stopwatch 틱 (0 = 존 이동 중 아님)
     private long _dropped;          // 끊은 시각 (0 = 끊지 않았거나 이미 돌아왔다)
+    private readonly bool _hunter;
+    private uint _prey;
+    private uint _skip;
+    private int _sinceSkill;
 
     public Bot(int index, string run, BotOptions options, BotStats stats)
     {
@@ -97,6 +105,7 @@ public sealed class Bot
         _options = options;
         _stats = stats;
         _random = new Random(HashCode.Combine(run, index));
+        _hunter = _random.NextDouble() < options.HuntFraction;
     }
 
     public WorldConnection? Connection => _connection;
@@ -165,6 +174,27 @@ public sealed class Bot
                 }
             };
             connection.Disconnected += d => _stats.Error("disconnected", d.ToString());
+            connection.Combat.SkillResult += r =>
+            {
+                _stats.Skill(r.Code);
+                if (r.Code is WorldSkillResultCodes.TargetDead or WorldSkillResultCodes.NoTarget or WorldSkillResultCodes.NotVisible or WorldSkillResultCodes.InvalidTarget)
+                {
+                    _skip = _prey;
+                    _prey = 0; // 다른 봇이 먼저 잡았거나 시야에서 사라졌다 — 다른 사냥감
+                }
+            };
+            connection.Combat.CombatEvent += e =>
+            {
+                if (e.SourceId == connection.EntityId)
+                {
+                    _stats.Hit((e.Flags & (byte)WorldCombatFlags.Killed) != 0);
+                }
+            };
+            connection.Combat.Died += _ => _stats.Died();
+            connection.Combat.ProgressChanged += p => _stats.Exp(p.Gained, false);
+            connection.Combat.LeveledUp += _ => _stats.Exp(0, true);
+            connection.Combat.LootReceived += l => _stats.Loot(l.Items.Count);
+            connection.ZoneChanged += _ => _prey = 0;
             lock (_dispatcher.Gate)
             {
                 _connection = connection;
@@ -193,6 +223,21 @@ public sealed class Bot
             }
 
             var me = c.Movement;
+            if (c.Combat.IsDead)
+            {
+                if (c.Combat.RespawnIn == TimeSpan.Zero && ++_sinceSkill % 20 == 0)
+                {
+                    c.Respawn(); // 1초마다 (부활 시간이 끝났으면)
+                }
+
+                return;
+            }
+
+            if (_hunter && Hunt(c))
+            {
+                return;
+            }
+
             // 보정을 받았으면 (장애물 · 맵 끝에 막힘) 다른 곳으로 — 같은 목표로 계속 밀면 틱마다 보정된다
             var blocked = me.Corrections != _corrections;
             _corrections = me.Corrections;
@@ -212,6 +257,52 @@ public sealed class Bot
                 _stats.Moved();
             }
         }
+    }
+
+    /// <summary>사냥 한 틱: 몬스터를 쫓거나 치면 true (걷기는 여기서), 사냥감이 없으면 false (평소처럼 돌아다닌다).</summary>
+    private bool Hunt(WorldConnection c)
+    {
+        var me = c.Movement;
+        if (_prey == 0 || !c.Entities.TryGet(_prey, out var prey) || prey.Anim == 3 || prey.HpPct == 0)
+        {
+            _prey = 0;
+            var best = 20f;
+            foreach (var entity in c.Entities.All.Values)
+            {
+                if (entity.Kind == WorldEntityKinds.Monster && entity.Id != _skip && entity.Anim != 3 && entity.HpPct > 0 && Distance(me.X, me.Z, (entity.X, entity.Z)) is var d && d < best)
+                {
+                    best = d;
+                    _prey = entity.Id;
+                }
+            }
+
+            if (_prey == 0 || !c.Entities.TryGet(_prey, out prey))
+            {
+                return false;
+            }
+
+            c.SelectTarget(_prey);
+        }
+
+        var distance = Distance(me.X, me.Z, (prey.X, prey.Z));
+        if (distance > 2.2f)
+        {
+            var step = MathF.Min(_options.Speed / (float)_options.Rate, distance - 1.5f);
+            var (dx, dz) = ((prey.X - me.X) / distance, (prey.Z - me.Z) / distance);
+            c.Move(me.X + dx * step, me.Z + dz * step, (byte)((MathF.Atan2(dz, dx) / (MathF.PI * 2) * 256 + 256) % 256));
+            _stats.Moved();
+            return true;
+        }
+
+        // 닿았다 — 강타(긴 쿨다운)가 되면 강타, 아니면 공격. 쿨다운이 끝났을 때만 보낸다
+        var skill = c.Combat.CooldownOf(2) == TimeSpan.Zero ? (ushort)2 : (ushort)1;
+        if (c.Combat.CooldownOf(skill) == TimeSpan.Zero && ++_sinceSkill >= 4)
+        {
+            _sinceSkill = 0; // 결과(쿨다운)가 오기 전에 같은 스킬을 거듭 보내지 않게 (4틱 = 200ms)
+            c.UseSkill(skill, _prey);
+        }
+
+        return true;
     }
 
     private void PickTarget(WorldConnection c)

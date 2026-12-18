@@ -24,7 +24,7 @@ public static class WorldEntryServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddNeoWorldGateway(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<WorldOptions>().Bind(configuration.GetSection(WorldOptions.SectionName));
+        services.BindWorldOptions(configuration);
         return services.AddNeoWorldEntryCore();
     }
 

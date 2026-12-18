@@ -126,13 +126,46 @@ public sealed class Scenario
         Check("골드를 밟으면 줍는다 (GoldPickup)", gotGold, $"{picked}");
         Check("주운 골드가 원장에 묶여 반영 (10초 이내)", await WaitAsync(async () => (await a.WalletGoldAsync() ?? -1) >= walletBefore + picked, 15), $"전 {walletBefore}, 주움 {picked}");
 
+        // 5.5) 사냥 — 슬라임을 잡으면 경험치 · 골드 · 젤리(원장), 젤리는 낄 수 없다
+        Check("내 HP 를 받음 (Vitals)", await WaitAsync(() => ca.Combat.MaxHp > 0 && ca.Combat.Hp == ca.Combat.MaxHp, 5), $"{ca.Combat.Hp}/{ca.Combat.MaxHp}");
+        Check("레벨 · 가방을 받음 (Progress · Inventory)", await WaitAsync(() => ca.Combat.Level >= 1 && ca.Combat.ExpToNext > 0, 5), $"레벨 {ca.Combat.Level}");
+        Check("몬스터가 보인다", await WaitAsync(() => WanderSession.NearestMonster(ca) is not null, 5));
+        var hits = new System.Collections.Generic.List<Neo.World.Protocol.CombatEvent>();
+        var loot = new System.Collections.Generic.List<Neo.World.Protocol.LootReceived>();
+        var gained = 0u;
+        ca.Combat.CombatEvent += hits.Add;
+        ca.Combat.LootReceived += loot.Add;
+        ca.Combat.ProgressChanged += p => gained += p.Gained;
+        var prey = WanderSession.NearestMonster(ca);
+        if (prey is not null)
+        {
+            var preyId = prey.Id;
+            Check("타깃을 고르면 서버가 HP 를 알려 줌 (TargetInfo)", ca.SelectTarget(preyId) && await WaitAsync(() => ca.Combat.TargetId == preyId && ca.Combat.TargetMaxHp > 0, 5));
+            var killed = await WaitAsync(() => a.HuntStep(preyId, 0.05) && hits.Any(h => h.TargetId == preyId && (h.Flags & (byte)WorldCombatFlags.Killed) != 0), 40, stepping: true);
+            Check("다가가 스킬로 잡는다 (CombatEvent · 처치)", killed, $"맞힘 {hits.Count(h => h.SourceId == ca.EntityId)}");
+            Check("경험치를 얻음 (Progress)", await WaitAsync(() => gained >= 20, 5), $"{gained}");
+            Check("보상 (골드 · 젤리, 원장 반영 뒤)", await WaitAsync(() => loot.Any(l => l.Gold > 0 && l.Items.Any(i => i.ItemId == WanderItems.SlimeJelly)), 10), string.Join(" | ", loot.Select(l => $"{l.Gold} {string.Join(",", l.Items.Select(i => i.ItemId))}")));
+            Check("가방에 젤리", await WaitAsync(() => ca.Combat.Items.TryGetValue(WanderItems.SlimeJelly, out var n) && n > 0, 5));
+            var equip = new System.Collections.Generic.List<Neo.World.Protocol.EquipResult>();
+            ca.Combat.EquipResult += equip.Add;
+            ca.Equip(WanderItems.SlimeJelly);
+            Check("젤리는 낄 수 없다 (EquipResult 2)", await WaitAsync(() => equip.Count == 1, 5) && equip[0].Code == WorldEquipResultCodes.NotEquippable);
+            if (ca.Combat.Items.ContainsKey(WanderItems.WoodenSword))
+            {
+                var before = ca.Combat.Attack;
+                ca.Equip(WanderItems.WoodenSword);
+                Check("나무 검을 끼면 공격력 +15", await WaitAsync(() => ca.Combat.Attack == before + 15, 5), $"{before} → {ca.Combat.Attack}");
+            }
+        }
+
         // 6) 출구 → 맵 2 (숲)
         var zoneChanged = false;
+        var meadowId = ca.EntityId; // 존이 바뀌면 엔터티 번호도 바뀐다 — B 가 보던 번호
         ca.ZoneChanged += _ => zoneChanged = true;
         await WaitAsync(() => a.StepToward(190.5f, Math.Clamp(ca.Movement.Z, 88, 104), 0.05) || zoneChanged, 60, stepping: true);
         Check("동쪽 출구로 가면 숲(맵 2)으로", await WaitAsync(() => ca.Zone?.MapId == 2, 5), $"맵 {ca.Zone?.MapId}");
         Check("숲에서 출구 쪽 (서쪽) 에 선다", ca.Movement.X < 16, $"x {ca.Movement.X:0.0}");
-        Check("A 가 떠나자 B 화면에서 사라짐", await WaitAsync(() => !cb.Entities.TryGet(ca.EntityId, out _), 5));
+        Check("A 가 떠나자 B 화면에서 사라짐", await WaitAsync(() => !cb.Entities.TryGet(meadowId, out _), 5));
         cb.Whisper("ash" + run, "숲은 어때?");
         Check("숲의 A 에게 귓속말 (서버를 나눴으면 다른 존 서버)", await WaitAsync(() => chatA.Any(m => m.Channel == WorldChatChannels.Whisper && m.Text == "숲은 어때?" && m.From == "Birch" + run), 5));
 

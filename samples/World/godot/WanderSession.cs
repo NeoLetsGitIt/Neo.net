@@ -25,6 +25,34 @@ public sealed class MainThreadQueue : IMainThreadDispatcher
     }
 }
 
+/// <summary>샘플 스킬 (서버 기본 스킬과 같다 — Neo:World:Combat:Skills 를 비웠을 때).</summary>
+public sealed record WanderSkill(ushort Id, string Label, float Range)
+{
+}
+
+public static class WanderSkills
+{
+    public static readonly WanderSkill Attack = new(1, "1 공격", 3);
+    public static readonly WanderSkill Smash = new(2, "2 강타", 3);
+    public static readonly WanderSkill[] All = [Attack, Smash];
+}
+
+/// <summary>샘플 아이템 이름 (서버 appsettings 의 Neo:World:Combat:Items 와 같게).</summary>
+public static class WanderItems
+{
+    public const ushort WoodenSword = 1001;
+    public const ushort LeatherArmor = 1002;
+    public const ushort SlimeJelly = 2001;
+
+    public static string Name(int id) => id switch
+    {
+        WoodenSword => "나무 검",
+        LeatherArmor => "가죽 갑옷",
+        SlimeJelly => "슬라임 젤리",
+        _ => $"아이템 {id}",
+    };
+}
+
 /// <summary>한 플레이어: SDK(NeoClient · NeoWorld)를 감싸 게임이 쓰는 동작만 내놓는다. 화면(Main)과 시나리오(Scenario)가 함께 쓴다.</summary>
 public sealed class WanderSession : IDisposable
 {
@@ -109,6 +137,35 @@ public sealed class WanderSession : IDisposable
         if (distance < 0.05f) return true;
         var step = MathF.Min(Speed * (float)delta, distance);
         Step(dx / distance * step, dz / distance * step);
+        return false;
+    }
+
+    /// <summary>가장 가까운 살아 있는 몬스터.</summary>
+    public static WorldEntity? NearestMonster(WorldConnection c) => c.Entities.All.Values
+        .Where(e => e.Kind == WorldEntityKinds.Monster && e.Anim != 3 && e.HpPct > 0)
+        .OrderBy(e => (e.X - c.Movement.X) * (e.X - c.Movement.X) + (e.Z - c.Movement.Z) * (e.Z - c.Movement.Z))
+        .FirstOrDefault();
+
+    /// <summary>
+    /// 사냥 한 걸음 (틱마다 부른다): 타깃이 없으면 가까운 몬스터를 고르고, 멀면 다가가고, 닿으면 쿨다운이 끝날 때마다 친다.
+    /// 타깃이 쓰러졌으면 true.
+    /// </summary>
+    public bool HuntStep(uint monsterId, double delta)
+    {
+        var c = Connection;
+        if (c is null || c.State != WorldConnectionState.Entered || c.Combat.IsDead) return false;
+        if (!c.Entities.TryGet(monsterId, out var monster) || monster.Anim == 3 || monster.HpPct == 0) return true;
+        if (c.Combat.TargetId != monsterId) c.SelectTarget(monsterId);
+        var dx = monster.X - c.Movement.X;
+        var dz = monster.Z - c.Movement.Z;
+        if (MathF.Sqrt(dx * dx + dz * dz) > WanderSkills.Attack.Range - 0.8f)
+        {
+            StepToward(monster.X, monster.Z, delta);
+            return false;
+        }
+
+        var skill = c.Combat.CooldownOf(WanderSkills.Smash.Id) == TimeSpan.Zero ? WanderSkills.Smash : WanderSkills.Attack;
+        if (c.Combat.CooldownOf(skill.Id) == TimeSpan.Zero) c.UseSkill(skill.Id, monsterId);
         return false;
     }
 

@@ -36,6 +36,14 @@ public sealed class BotStats
     private readonly ConcurrentBag<double> _transferMs = [];
     private readonly ConcurrentBag<double> _recoverMs = [];
     private int _dropped;
+    private long _skills;
+    private long _hits;
+    private long _kills;
+    private long _deaths;
+    private long _exp;
+    private long _items;
+    private long _levelUps;
+    private readonly ConcurrentDictionary<byte, int> _skillCodes = new();
 
     /// <summary>서버 간 존 이동 하나가 끝났다 (Transfer → 새 서버 입장).</summary>
     public void Transferred(TimeSpan took) => _transferMs.Add(took.TotalMilliseconds);
@@ -46,6 +54,29 @@ public sealed class BotStats
     public void Dropped(int count) => Interlocked.Add(ref _dropped, count);
 
     public void Entered() => Interlocked.Increment(ref _entered);
+
+    /// <summary>스킬 결과 하나 (코드별로 센다).</summary>
+    public void Skill(byte code)
+    {
+        Interlocked.Increment(ref _skills);
+        _skillCodes.AddOrUpdate(code, 1, (_, n) => n + 1);
+    }
+
+    public void Hit(bool killed)
+    {
+        Interlocked.Increment(ref _hits);
+        if (killed) Interlocked.Increment(ref _kills);
+    }
+
+    public void Died() => Interlocked.Increment(ref _deaths);
+
+    public void Exp(uint gained, bool leveled)
+    {
+        Interlocked.Add(ref _exp, gained);
+        if (leveled) Interlocked.Increment(ref _levelUps);
+    }
+
+    public void Loot(int items) => Interlocked.Add(ref _items, items);
 
     public void Moved() => Interlocked.Increment(ref _moves);
 
@@ -64,9 +95,10 @@ public sealed class BotStats
         }
     }
 
-    public Counters Snapshot() => new(Interlocked.Read(ref _entered), Interlocked.Read(ref _moves), Interlocked.Read(ref _pickups), Interlocked.Read(ref _gold), _errors.Values.Sum());
+    public Counters Snapshot() => new(Interlocked.Read(ref _entered), Interlocked.Read(ref _moves), Interlocked.Read(ref _pickups), Interlocked.Read(ref _gold), _errors.Values.Sum(),
+        Interlocked.Read(ref _skills), Interlocked.Read(ref _kills), Interlocked.Read(ref _deaths));
 
-    public readonly record struct Counters(long Entered, long Moves, long Pickups, long Gold, int Errors);
+    public readonly record struct Counters(long Entered, long Moves, long Pickups, long Gold, int Errors, long Skills = 0, long Kills = 0, long Deaths = 0);
 
     /// <summary>5초마다 한 줄.</summary>
     public static string Line(TimeSpan at, IReadOnlyList<Bot> bots, Counters now, Counters last, double seconds)
@@ -74,7 +106,7 @@ public sealed class BotStats
         var live = bots.Select(b => b.Connection).OfType<WorldConnection>().ToList();
         var entered = live.Count(c => c.State == WorldConnectionState.Entered);
         var rtt = live.Where(c => c.RoundTripMilliseconds >= 0).Select(c => c.RoundTripMilliseconds).DefaultIfEmpty(0).Average();
-        return $"[{at:mm\\:ss}] 입장 {entered}/{bots.Count} · 이동 {(now.Moves - last.Moves) / seconds:0}/s · 골드 {now.Pickups} · 존 이동 {live.Sum(c => c.Transfers)} · 재접속 {live.Sum(c => c.Reconnects)} · 오류 {now.Errors} · RTT {rtt:0.0}ms";
+        return $"[{at:mm\\:ss}] 입장 {entered}/{bots.Count} · 이동 {(now.Moves - last.Moves) / seconds:0}/s · 골드 {now.Pickups} · 스킬 {(now.Skills - last.Skills) / seconds:0}/s · 처치 {now.Kills} · 죽음 {now.Deaths} · 존 이동 {live.Sum(c => c.Transfers)} · 재접속 {live.Sum(c => c.Reconnects)} · 오류 {now.Errors} · RTT {rtt:0.0}ms";
     }
 
     /// <summary>끝 보고 (사람이 읽는 표 + JSON).</summary>
@@ -99,6 +131,12 @@ public sealed class BotStats
         text.AppendLine($"봇            {bots.Count} (입장 {entered}, {(options.WebSocket ? "WebSocket" : "TCP")}, {options.Rate}Hz)");
         text.AppendLine($"이동 입력     {counters.Moves:N0} (보정 {corrections:N0} = {(counters.Moves == 0 ? 0 : corrections * 100.0 / counters.Moves):0.00}%)");
         text.AppendLine($"골드 줍기     {counters.Pickups:N0}번 · {counters.Gold:N0} 골드");
+        if (Interlocked.Read(ref _skills) > 0)
+        {
+            text.AppendLine($"전투          스킬 {_skills:N0} ({string.Join(", ", _skillCodes.OrderBy(c => c.Key).Select(c => $"코드 {c.Key} {c.Value}"))}) · 맞힘 {_hits:N0} · 처치 {_kills:N0} · 죽음 {_deaths:N0}");
+            text.AppendLine($"보상          경험치 {_exp:N0} · 레벨 업 {_levelUps:N0} · 드롭 아이템 {_items:N0}");
+        }
+
         text.AppendLine($"존 이동       {transfersStarted} (새 서버 입장 {transferMs.Count} · p50 {Pct(transferMs, 0.5):0}ms · p99 {Pct(transferMs, 0.99):0}ms) · 재접속 {live.Sum(c => c.Reconnects)}");
         if (_dropped > 0)
         {
@@ -141,6 +179,14 @@ public sealed class BotStats
             SentKBpsPerSession = sent / (double)sessions / elapsed / 1024,
             counters.Errors,
             ErrorSamples = samples,
+            Skills = Interlocked.Read(ref _skills),
+            SkillCodes = _skillCodes.ToDictionary(c => c.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), c => c.Value),
+            Hits = Interlocked.Read(ref _hits),
+            Kills = Interlocked.Read(ref _kills),
+            Deaths = Interlocked.Read(ref _deaths),
+            Exp = Interlocked.Read(ref _exp),
+            LevelUps = Interlocked.Read(ref _levelUps),
+            LootItems = Interlocked.Read(ref _items),
             TransfersCompleted = transferMs.Count,
             TransferP50Ms = Pct(transferMs, 0.5),
             TransferP99Ms = Pct(transferMs, 0.99),
