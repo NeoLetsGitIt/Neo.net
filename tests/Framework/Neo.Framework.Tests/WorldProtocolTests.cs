@@ -325,6 +325,16 @@ public sealed class WorldProtocolTests
             yield return ("AoiUpdate", AoiUpdate(), () => new AoiUpdate());
             yield return ("Kicked", new Kicked { Reason = "duplicate" }, () => new Kicked());
             yield return ("Transfer", new Transfer { Host = "zone-2.example.com", Port = 7777, WsUrl = "wss://zone-2.example.com/world", Ticket = "AbC-_123", MapId = 2, Channel = 3, Instance = 0 }, () => new Transfer());
+            yield return ("GoldPickup", new GoldPickup { EntityId = 4097, Amount = 25 }, () => new GoldPickup());
+            yield return ("TargetSelect", new TargetSelect { TargetId = 128 }, () => new TargetSelect());
+            yield return ("TargetInfo", new TargetInfo { TargetId = 128, Kind = 4, Hp = 350, MaxHp = 70000 }, () => new TargetInfo());
+            yield return ("UseSkill", new UseSkill { Seq = 300, SkillId = 2, TargetId = 0 }, () => new UseSkill());
+            yield return ("SkillResult", new SkillResult { Seq = 300, SkillId = 2, Code = 5, CooldownMs = 1500, GlobalCooldownMs = 0 }, () => new SkillResult());
+            yield return ("CombatEvent", new CombatEvent { SourceId = 9, TargetId = 16384, SkillId = 0, Amount = 123456, Flags = 3, TargetHpPct = 0 }, () => new CombatEvent());
+            yield return ("Vitals", new Vitals { Hp = 0, MaxHp = 4000000000 }, () => new Vitals());
+            yield return ("Died", new Died { KillerId = 77, RespawnMs = 5000 }, () => new Died());
+            yield return ("Respawn", new Respawn { Point = 0 }, () => new Respawn());
+            yield return ("Respawned", new Respawned { X = 32768, Z = 1, Hp = 100, MaxHp = 100 }, () => new Respawned());
         }
 
         /// <summary>선택 필드: 하나만 · 여럿 · 하나도 없음.</summary>

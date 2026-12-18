@@ -66,6 +66,9 @@ public sealed class WorldOptions
     /// <summary>채팅 길이 · 속도 제한 · 귓속말 대기 (<c>Neo:World:Chat</c>).</summary>
     public WorldChatOptions Chat { get; set; } = new();
 
+    /// <summary>전투 · 스킬 · 몬스터 (M6, <c>Neo:World:Combat</c>).</summary>
+    public WorldCombatOptions Combat { get; set; } = new();
+
     internal void Validate()
     {
         if (MaxInboundFrameLength is < 2 or > WorldFrame.MaxLength)
@@ -81,6 +84,18 @@ public sealed class WorldOptions
         if (Chat.MaxLength < 1 || Chat.Burst < 1 || Chat.MessagesPerSecond <= 0)
         {
             throw new InvalidOperationException("Neo:World:Chat 의 MaxLength · Burst 는 1 이상, MessagesPerSecond 는 0 보다 커야 합니다.");
+        }
+
+        Combat.Validate();
+        foreach (var zone in Zones)
+        {
+            foreach (var spawn in zone.Monsters)
+            {
+                if (!Combat.Monsters.Exists(m => m.Id == spawn.Type) || spawn.Count < 0 || spawn.Radius < 0)
+                {
+                    throw new InvalidOperationException($"존 {zone.MapId}: Monsters 의 Type {spawn.Type} 이 Neo:World:Combat:Monsters 에 없거나 Count · Radius 가 음수입니다.");
+                }
+            }
         }
 
         if (TcpPort is < 0 or > 65535)

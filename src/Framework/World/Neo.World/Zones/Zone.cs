@@ -7,9 +7,9 @@ namespace Neo.World.Zones;
 /// <summary>
 /// 존 하나 = 액터 (§8.1): <b>한 스레드(틱 워커)에서만</b> 돈다 — 존 안의 게임 로직에는 잠금이 없다.
 /// I/O 스레드는 <see cref="TryEnqueue"/> 로 입력 큐(단일 소비자)에 넣기만 하고, 틱이 큐를 비운다.
-/// 틱 순서: 입력 → 이동(NPC) → AOI 셀 갱신 → 관찰자별 송신 → 세션 flush.
+/// 틱 순서: 입력(이동 · 스킬) → 골드 → 몬스터 AI → 회복 → 이동(NPC) · AOI 셀 갱신 → 관찰자별 송신(AOI · HP · 타깃) → 세션 flush.
 /// </summary>
-public sealed class Zone
+public sealed partial class Zone
 {
     private readonly Channel<ZoneCommand> _input;
     private readonly Dictionary<long, int> _slotBySession = new();
@@ -32,12 +32,18 @@ public sealed class Zone
         definition.Validate();
         Id = id;
         Definition = definition;
-        _store = new EntityStore(definition.MaxPlayers + definition.Npcs + definition.GoldPickups + 16);
+        _combat = options.Combat;
+        _skills = [.. _combat.ResolvedSkills];
+        _store = new EntityStore(definition.MaxPlayers + definition.Npcs + definition.GoldPickups + definition.Monsters.Sum(m => m.Count) + 16);
         _collision = new CollisionGrid(definition);
         Grid = new AoiGrid(definition.Width, definition.Height, definition.ViewRadius);
         _aoi = new AoiSystem(definition, options.Aoi);
         _random = new Random(seed);
         _dt = 1f / definition.TickRate;
+        _skillCooldownTicks = [.. _skills.Select(s => TicksOf(s.CooldownMs))];
+        _gcdTicks = TicksOf(_combat.GlobalCooldownMs);
+        _respawnTicks = TicksOf(_combat.PlayerRespawnSeconds * 1000);
+        _outOfCombatTicks = TicksOf(_combat.OutOfCombatSeconds * 1000);
 
         // 이동 예산: 틱마다 최대 속도 × dt (+15% — 네트워크 지터), 최대 0.5초분까지 모아 둔다
         _budgetPerTick = definition.MaxSpeed * _dt * 1.15f;
@@ -58,6 +64,16 @@ public sealed class Zone
         for (var i = 0; i < _pickups.Length; i++)
         {
             _pickups[i] = SpawnGold();
+        }
+
+        if (definition.Monsters.Count > 0)
+        {
+            _monsters = CreateMonsters();
+            _pathfinder = new GridPathfinder(_collision);
+            for (var i = 0; i < _monsters.Length; i++)
+            {
+                SpawnMonster(i);
+            }
         }
     }
 
@@ -130,6 +146,10 @@ public sealed class Zone
         {
             var slot = _players[i];
             _store.MoveBudget[slot] = MathF.Min(_budgetCap, _store.MoveBudget[slot] + _budgetPerTick);
+            if (_store.Anim[slot] == EntityAnim.Attack && tick - _store.CombatTick[slot] > (uint)Definition.TickRate)
+            {
+                _store.Anim[slot] = EntityAnim.Idle; // 공격 동작은 1초
+            }
         }
 
         while (_input.Reader.TryRead(out var command))
@@ -157,6 +177,15 @@ public sealed class Zone
                 case ZoneCommandKind.Chat:
                     Chat(command.Session.Id, (ZoneChat)command.Payload!);
                     break;
+                case ZoneCommandKind.SelectTarget:
+                    SelectTarget(command);
+                    break;
+                case ZoneCommandKind.UseSkill:
+                    UseSkill(command, tick);
+                    break;
+                case ZoneCommandKind.Respawn:
+                    Respawn(command, tick);
+                    break;
             }
         }
 
@@ -165,6 +194,14 @@ public sealed class Zone
         {
             CollectGold(tick);
         }
+
+        // 1.6) 몬스터 AI · 회복
+        if (_monsters.Length > 0)
+        {
+            UpdateMonsters(tick);
+        }
+
+        Regenerate(tick);
 
         // 2) 시뮬레이션 (NPC 배회) + 3) AOI 셀 갱신
         for (var slot = 0; slot < _store.High; slot++)
@@ -198,6 +235,7 @@ public sealed class Zone
         {
             var slot = _players[i];
             bytes += _aoi.Update(slot, _store, Grid, tick);
+            SendCombatState(slot);
             _store.Session[slot]!.Flush();
         }
 
@@ -230,6 +268,7 @@ public sealed class Zone
         }
 
         var slot = _store.Spawn(EntityKind.Player, sx, sz);
+        InitPlayerCombat(slot);
         _store.Session[slot] = session;
         _store.Observer[slot] = new AoiObserver();
         _slotBySession[session.Id] = slot;
@@ -255,6 +294,8 @@ public sealed class Zone
         _store.Session[slot] = session;
         _store.Observer[slot] = new AoiObserver();
         _store.LastSeq[slot] = 0;
+        _store.SentHp[slot] = -1;          // 새 세션에 HP · 타깃을 다시
+        _store.SentTargetHp[slot] = -1;
         SendWelcome(session, slot, tick);
         return true;
     }
@@ -269,7 +310,7 @@ public sealed class Zone
         _enterResult.Zone = Id.MapId;
         _enterResult.Channel = Id.Channel;
         _enterResult.Tick = tick;
-        _enterResult.Spawn = new EntityState { Id = _store.Ids[slot], X = _aoi.QX(sx), Z = _aoi.QZ(sz), HpPct = 100, Kind = (byte)EntityKind.Player };
+        _enterResult.Spawn = new EntityState { Id = _store.Ids[slot], X = _aoi.QX(sx), Z = _aoi.QZ(sz), HpPct = _store.HpPct(slot), Anim = _store.Anim[slot], Kind = (byte)EntityKind.Player };
         session.Send(_enterResult);
 
         _zoneInfo.MapId = Id.MapId;
@@ -324,6 +365,11 @@ public sealed class Zone
         _store.LastSeq[slot] = command.Seq;
         observer.AckPending = true;
         observer.AckSeq = command.Seq;
+        if (_store.DeadUntil[slot] != 0)
+        {
+            observer.AckCorrected = true; // 죽어 있으면 움직이지 않는다
+            return;
+        }
 
         var x0 = _store.X[slot];
         var z0 = _store.Z[slot];
@@ -345,7 +391,7 @@ public sealed class Zone
         _store.X[slot] = x1;
         _store.Z[slot] = z1;
         _store.Yaw[slot] = command.Yaw;
-        _store.Anim[slot] = distance > 0.01f ? (byte)1 : (byte)0;
+        _store.Anim[slot] = distance > 0.01f ? EntityAnim.Move : EntityAnim.Idle;
 
         var exits = Definition.Exits;
         for (var i = 0; i < exits.Count; i++)

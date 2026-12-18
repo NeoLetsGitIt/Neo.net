@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0xDE02357C;
+export const SCHEMA_HASH = 0xD9BCDBE5;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -33,6 +33,15 @@ export const MessageIds = {
   ChatMessage: 0x0302,
   ChatResult: 0x0303,
   GoldPickup: 0x0401,
+  TargetSelect: 0x0501,
+  TargetInfo: 0x0502,
+  UseSkill: 0x0503,
+  SkillResult: 0x0504,
+  CombatEvent: 0x0505,
+  Vitals: 0x0506,
+  Died: 0x0507,
+  Respawn: 0x0508,
+  Respawned: 0x0509,
 } as const;
 
 /** 스냅샷에 실리는 엔터티 하나의 상태 */
@@ -46,8 +55,9 @@ export interface EntityState {
   yaw: number;
   /** HP 백분율 0~100 */
   hpPct: number;
+  /** 동작 0 서 있음 · 1 이동 · 2 공격 · 3 죽음 */
   anim: number;
-  /** 엔터티 종류 1 플레이어 · 2 NPC · 3 줍는 골드 (처음 보일 때만 — 바뀌지 않는다) */
+  /** 엔터티 종류 1 플레이어 · 2 NPC(배회) · 3 줍는 골드 · 4 몬스터 (처음 보일 때만 — 바뀌지 않는다) */
   kind: number;
 }
 
@@ -592,6 +602,248 @@ export const GoldPickup: WorldMessageCodec<GoldPickup> = {
   }),
 };
 
+/** 타깃 고르기 (탭 타깃). 서버가 확인하고 TargetInfo 로 답한다 — targetId 0 이면 타깃을 지운다 (0x0501 · c2s) */
+export interface TargetSelect {
+  /** 고를 엔터티 (시야 안 · 살아 있는 플레이어 · 몬스터). 0 = 지우기 */
+  targetId: number;
+}
+
+export const TargetSelect: WorldMessageCodec<TargetSelect> = {
+  id: 0x0501,
+  name: "TargetSelect",
+  size: (m) => {
+    let size = 0;
+    size += varUIntSize(m.targetId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.targetId);
+  },
+  read: (r) => ({
+    targetId: r.readVarUInt(),
+  }),
+};
+
+/** 고른 타깃의 정확한 HP — 고를 때와 타깃의 HP 가 바뀐 틱에. targetId 0 이면 타깃이 없다 (지움 · 시야 밖 · 사라짐 · 고를 수 없음) (0x0502 · s2c) */
+export interface TargetInfo {
+  targetId: number;
+  kind: number;
+  hp: number;
+  maxHp: number;
+}
+
+export const TargetInfo: WorldMessageCodec<TargetInfo> = {
+  id: 0x0502,
+  name: "TargetInfo",
+  size: (m) => {
+    let size = 9;
+    size += varUIntSize(m.targetId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.targetId);
+    w.writeU8(m.kind);
+    w.writeU32(m.hp);
+    w.writeU32(m.maxHp);
+  },
+  read: (r) => ({
+    targetId: r.readVarUInt(),
+    kind: r.readU8(),
+    hp: r.readU32(),
+    maxHp: r.readU32(),
+  }),
+};
+
+/** 스킬 쓰기. 서버가 타깃(있음 · 살아 있음 · 적 · 사거리 · 시야)과 쿨다운 · 전역 쿨다운을 확인한다. 결과는 SkillResult, 맞으면 주변에 CombatEvent (0x0503 · c2s) */
+export interface UseSkill {
+  /** 클라이언트가 붙이는 번호 (SkillResult 에 그대로) */
+  seq: number;
+  skillId: number;
+  /** 타깃 엔터티. 0 이면 지금 고른 타깃 (TargetSelect) */
+  targetId: number;
+}
+
+export const UseSkill: WorldMessageCodec<UseSkill> = {
+  id: 0x0503,
+  name: "UseSkill",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.targetId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU16(m.seq);
+    w.writeU16(m.skillId);
+    w.writeVarUInt(m.targetId);
+  },
+  read: (r) => ({
+    seq: r.readU16(),
+    skillId: r.readU16(),
+    targetId: r.readVarUInt(),
+  }),
+};
+
+/** UseSkill 결과 (쓴 사람에게만) (0x0504 · s2c) */
+export interface SkillResult {
+  seq: number;
+  skillId: number;
+  /** SkillResultCodes: 0 성공 · 1 모르는 스킬 · 2 타깃 없음 · 3 타깃이 죽음 · 4 사거리 밖 · 5 쿨다운 · 6 전역 쿨다운 · 7 내가 죽음 · 8 시야 밖 · 9 공격할 수 없는 타깃 */
+  code: number;
+  /** 이 스킬을 다시 쓸 수 있을 때까지 (ms) */
+  cooldownMs: number;
+  /** 아무 스킬이나 다시 쓸 수 있을 때까지 (ms) */
+  globalCooldownMs: number;
+}
+
+export const SkillResult: WorldMessageCodec<SkillResult> = {
+  id: 0x0504,
+  name: "SkillResult",
+  size: () => 13,
+  write: (w, m) => {
+    w.writeU16(m.seq);
+    w.writeU16(m.skillId);
+    w.writeU8(m.code);
+    w.writeU32(m.cooldownMs);
+    w.writeU32(m.globalCooldownMs);
+  },
+  read: (r) => ({
+    seq: r.readU16(),
+    skillId: r.readU16(),
+    code: r.readU8(),
+    cooldownMs: r.readU32(),
+    globalCooldownMs: r.readU32(),
+  }),
+};
+
+/** 전투 결과 — 맞은 엔터티 주변(시야 반경 안)의 플레이어에게 (0x0505 · s2c) */
+export interface CombatEvent {
+  sourceId: number;
+  targetId: number;
+  /** 스킬 (몬스터의 기본 공격은 0) */
+  skillId: number;
+  /** 피해량 */
+  amount: number;
+  /** CombatFlags: 1 치명타 · 2 이 공격으로 죽음 */
+  flags: number;
+  /** 맞은 뒤 HP 백분율 */
+  targetHpPct: number;
+}
+
+export const CombatEvent: WorldMessageCodec<CombatEvent> = {
+  id: 0x0505,
+  name: "CombatEvent",
+  size: (m) => {
+    let size = 8;
+    size += varUIntSize(m.sourceId);
+    size += varUIntSize(m.targetId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.sourceId);
+    w.writeVarUInt(m.targetId);
+    w.writeU16(m.skillId);
+    w.writeU32(m.amount);
+    w.writeU8(m.flags);
+    w.writeU8(m.targetHpPct);
+  },
+  read: (r) => ({
+    sourceId: r.readVarUInt(),
+    targetId: r.readVarUInt(),
+    skillId: r.readU16(),
+    amount: r.readU32(),
+    flags: r.readU8(),
+    targetHpPct: r.readU8(),
+  }),
+};
+
+/** 내 캐릭터의 정확한 HP — 바뀐 틱에 한 번 (피해 · 회복 · 부활 · 입장) (0x0506 · s2c) */
+export interface Vitals {
+  hp: number;
+  maxHp: number;
+}
+
+export const Vitals: WorldMessageCodec<Vitals> = {
+  id: 0x0506,
+  name: "Vitals",
+  size: () => 8,
+  write: (w, m) => {
+    w.writeU32(m.hp);
+    w.writeU32(m.maxHp);
+  },
+  read: (r) => ({
+    hp: r.readU32(),
+    maxHp: r.readU32(),
+  }),
+};
+
+/** 내 캐릭터가 죽었다. respawnMs 뒤부터 Respawn 을 보낼 수 있다 (그동안 이동 · 스킬은 거절) (0x0507 · s2c) */
+export interface Died {
+  killerId: number;
+  respawnMs: number;
+}
+
+export const Died: WorldMessageCodec<Died> = {
+  id: 0x0507,
+  name: "Died",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.killerId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.killerId);
+    w.writeU32(m.respawnMs);
+  },
+  read: (r) => ({
+    killerId: r.readVarUInt(),
+    respawnMs: r.readU32(),
+  }),
+};
+
+/** 부활 요청 (Died 의 respawnMs 가 지난 뒤 — 이르면 무시) (0x0508 · c2s) */
+export interface Respawn {
+  /** 0 = 존 부활 지점 */
+  point: number;
+}
+
+export const Respawn: WorldMessageCodec<Respawn> = {
+  id: 0x0508,
+  name: "Respawn",
+  size: () => 1,
+  write: (w, m) => {
+    w.writeU8(m.point);
+  },
+  read: (r) => ({
+    point: r.readU8(),
+  }),
+};
+
+/** 부활했다 — 이 위치로 옮기고 (예측 위치를 버린다) HP 가 찼다 (0x0509 · s2c) */
+export interface Respawned {
+  x: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+}
+
+export const Respawned: WorldMessageCodec<Respawned> = {
+  id: 0x0509,
+  name: "Respawned",
+  size: () => 12,
+  write: (w, m) => {
+    w.writeQ16(m.x);
+    w.writeQ16(m.z);
+    w.writeU32(m.hp);
+    w.writeU32(m.maxHp);
+  },
+  read: (r) => ({
+    x: r.readQ16(),
+    z: r.readQ16(),
+    hp: r.readU32(),
+    maxHp: r.readU32(),
+  }),
+};
+
 /** 메시지 ID → 코덱. */
 export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new Map<number, WorldMessageCodec<unknown>>([
   [0x0001, Ping as WorldMessageCodec<unknown>],
@@ -610,4 +862,13 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0302, ChatMessage as WorldMessageCodec<unknown>],
   [0x0303, ChatResult as WorldMessageCodec<unknown>],
   [0x0401, GoldPickup as WorldMessageCodec<unknown>],
+  [0x0501, TargetSelect as WorldMessageCodec<unknown>],
+  [0x0502, TargetInfo as WorldMessageCodec<unknown>],
+  [0x0503, UseSkill as WorldMessageCodec<unknown>],
+  [0x0504, SkillResult as WorldMessageCodec<unknown>],
+  [0x0505, CombatEvent as WorldMessageCodec<unknown>],
+  [0x0506, Vitals as WorldMessageCodec<unknown>],
+  [0x0507, Died as WorldMessageCodec<unknown>],
+  [0x0508, Respawn as WorldMessageCodec<unknown>],
+  [0x0509, Respawned as WorldMessageCodec<unknown>],
 ]);

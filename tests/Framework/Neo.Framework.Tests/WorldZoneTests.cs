@@ -508,6 +508,13 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
                     EnterResult.TypeId => new EnterResult(),
                     ZoneInfo.TypeId => new ZoneInfo(),
                     ChatMessage.TypeId => new ChatMessage(),
+                    GoldPickup.TypeId => new GoldPickup(),
+                    Vitals.TypeId => new Vitals(),
+                    TargetInfo.TypeId => new TargetInfo(),
+                    SkillResult.TypeId => new SkillResult(),
+                    CombatEvent.TypeId => new CombatEvent(),
+                    Died.TypeId => new Died(),
+                    Respawned.TypeId => new Respawned(),
                     _ => throw new InvalidOperationException($"모르는 메시지 0x{message.MessageId:X4}"),
                 };
                 var reader = new WorldReader(body);
