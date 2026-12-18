@@ -32,7 +32,8 @@ public sealed class ClickerHub(ClickerDbContext db) : NeoHub
     public async Task<IReadOnlyList<PlayerDto>> OnlinePlayers()
     {
         var page = await Presence.GetOnlineUsersAsync(take: ClickerRoutes.MaxListedPlayers, cancellationToken: Context.ConnectionAborted);
-        var names = await db.Users.Where(u => page.UserIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.UserName, Context.ConnectionAborted);
+        // 표시 이름 (게스트 로그인 · PUT api/account/me/display-name), 없으면 사용자 이름
+        var names = await db.Users.Where(u => page.UserIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName ?? u.UserName, Context.ConnectionAborted);
         return page.UserIds.Select(id => new PlayerDto(id, names.GetValueOrDefault(id) ?? id)).ToList();
     }
 }
@@ -46,7 +47,7 @@ public static class ClickerApi
         api.MapGet(ClickerRoutes.Shop, () => Results.Ok(ClickerShop.Items)).WithName("GetShop").Produces<ShopItemDto[]>();
 
         // 클릭 묶음 → 골드 지급. 묶음 ID 가 원장 참조 ID 라 같은 묶음은 한 번만. 토큰 버킷으로 너무 잦은 전송을 막는다.
-        api.MapPost(ClickerRoutes.Clicks, async (ClickBatchRequest request, ClaimsPrincipal user, ILedgerService ledger, IRealtimeNotifier realtime, HttpContext http, CancellationToken ct) =>
+        api.MapPost(ClickerRoutes.Clicks, async (ClickBatchRequest request, ClaimsPrincipal user, ILedgerService ledger, IRealtimeNotifier realtime, ClickerDbContext db, HttpContext http, CancellationToken ct) =>
         {
             if (UserId(user) is not { } userId) return Results.Unauthorized();
             if (request.Count is < 1 or > ClickerRoutes.MaxClicksPerBatch || string.IsNullOrWhiteSpace(request.BatchId))
@@ -57,12 +58,12 @@ public static class ClickerApi
 
             var gold = await ledger.GetBalanceAsync(userId, AssetKinds.Currency, ClickerRoutes.Gold, ct);
             if (!result.Value.Replayed)
-                await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, NameOf(user, userId), "click", $"+{request.Count} gold"), ct);
+                await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, await NameAsync(db, userId, ct), "click", $"+{request.Count} gold"), ct);
             return Results.Ok(new ClickResultDto(request.Count, gold, result.Value.Replayed));
         }).RequireRateLimiting("clicks").WithName("SendClicks").Produces<ClickResultDto>().ProducesValidationProblem();
 
         // 구매 → 골드 차감 + 물건 지급을 한 작업으로. Idempotency-Key 가 필수 — 같은 키로 다시 보내면 처음 응답을 그대로 (두 번 사지 않는다).
-        api.MapPost(ClickerRoutes.Purchases, async (PurchaseRequest request, ClaimsPrincipal user, ILedgerService ledger, IRealtimeNotifier realtime, HttpContext http, CancellationToken ct) =>
+        api.MapPost(ClickerRoutes.Purchases, async (PurchaseRequest request, ClaimsPrincipal user, ILedgerService ledger, IRealtimeNotifier realtime, ClickerDbContext db, HttpContext http, CancellationToken ct) =>
         {
             if (UserId(user) is not { } userId) return Results.Unauthorized();
             var item = ClickerShop.Items.FirstOrDefault(i => i.Code == request.ItemCode);
@@ -76,14 +77,16 @@ public static class ClickerApi
 
             var gold = result.Value.Entries.Single(e => e.Code == ClickerRoutes.Gold).BalanceAfter;
             var owned = result.Value.Entries.Single(e => e.Code == item.Code).BalanceAfter;
-            await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, NameOf(user, userId), "purchase", $"bought {item.Name}"), ct);
+            await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, await NameAsync(db, userId, ct), "purchase", $"bought {item.Name}"), ct);
             return Results.Ok(new PurchaseResultDto(item.Code, gold, owned));
         }).RequireIdempotency(required: true).WithName("Purchase").Produces<PurchaseResultDto>().ProducesProblem(StatusCodes.Status409Conflict);
 
         return endpoints;
     }
 
-    private static string NameOf(ClaimsPrincipal user, string userId) => user.Identity?.Name ?? userId;
+    /// <summary>활동에 보일 이름 — 토큰의 이름은 표시 이름을 바꿔도 다음 갱신까지 그대로라 DB 에서 읽는다.</summary>
+    private static async Task<string> NameAsync(ClickerDbContext db, string userId, CancellationToken ct)
+        => await db.Users.Where(u => u.Id == userId).Select(u => u.DisplayName ?? u.UserName).FirstOrDefaultAsync(ct) ?? userId;
 
     private static string? UserId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
 }

@@ -10,6 +10,8 @@ export const AccountRoutes = {
   externalToken: "api/account/external-token",
   externalTokenLink: "api/account/external-token/link",
   me: "api/account/me",
+  /** 표시 이름 바꾸기 (PUT, 로그인 필요) → 바뀐 UserDto. */
+  displayName: "api/account/me/display-name",
 } as const;
 
 /** 네이티브 ID 토큰 제공자 (서버 ExternalTokenProviders). */

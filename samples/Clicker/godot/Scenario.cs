@@ -6,6 +6,8 @@ using Godot;
 using Neo.Clicker.Contracts;
 using Neo.Client.Realtime;
 using Neo.Economy.Contracts;
+using Neo.Client;
+using Neo.Client.Godot;
 
 namespace NeoClicker;
 
@@ -16,11 +18,11 @@ namespace NeoClicker;
 public sealed class Scenario
 {
     private readonly Uri _server;
-    private readonly MainThreadQueue _queue;
+    private readonly QueueDispatcher _queue;
     private readonly List<string> _failures = [];
     private int _passed;
 
-    public Scenario(Uri server, MainThreadQueue queue)
+    public Scenario(Uri server, QueueDispatcher queue)
     {
         _server = server;
         _queue = queue;
@@ -61,10 +63,12 @@ public sealed class Scenario
         var mainThread = System.Environment.CurrentManagedThreadId;
         var callbacksOnMain = true;
 
-        // 1. 게스트 로그인
-        var signIn = await player.SignInAsync();
+        // 1. 게스트 로그인 (처음 가입할 때 표시 이름)
+        var guestName = ClickerSession.NewGuestName();
+        var signIn = await player.SignInAsync(guestName);
         Check(signIn.IsSuccess && player.User is not null, "게스트 로그인 · 내 정보", signIn.Error?.ToString() ?? player.User?.Id);
         if (signIn.IsFailure) return Finish();
+        Check(player.User!.DisplayName == guestName, "게스트 표시 이름", player.User.DisplayName);
 
         // 2. 실시간 접속 · 접속자 목록 · 이벤트 구독
         player.Hub.On<ActivityDto>(ClickerRoutes.ActivityEvent, a =>
@@ -77,7 +81,15 @@ public sealed class Scenario
         var connect = await player.ConnectAsync();
         Check(connect.IsSuccess, "허브 연결", connect.Error);
         var online = await player.OnlinePlayersAsync();
-        Check(online.Any(p => p.UserId == player.User!.Id), "접속자 목록에 내가 있다", string.Join(", ", online.Select(p => p.Name)));
+        Check(online.Any(p => p.UserId == player.User!.Id && p.Name == guestName), "접속자 목록에 내 표시 이름", string.Join(", ", online.Select(p => p.Name)));
+
+        // 표시 이름 바꾸기 — 규칙에 맞지 않으면 400 (필드 DisplayName), 맞으면 목록에도
+        var bad = await player.RenameAsync("x");
+        Check(bad.IsFailure && bad.Error!.Status == 400 && bad.Error.FieldErrors.ContainsKey("DisplayName"), "짧은 표시 이름 거절", bad.Error?.Code);
+        var newName = "용사" + guestName[2..];
+        var renamed = await player.RenameAsync(newName);
+        Check(renamed.IsSuccess && player.User!.DisplayName == newName, "표시 이름 바꾸기", renamed.Error?.ToString() ?? player.User?.DisplayName);
+        Check((await player.OnlinePlayersAsync()).Any(p => p.UserId == player.User!.Id && p.Name == newName), "접속자 목록에 바뀐 이름");
         var count = await player.OnlineCountAsync();
         Check(count >= 1 && count >= online.Count, "접속자 수 (SDK Presence)", count);
 

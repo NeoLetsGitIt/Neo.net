@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Neo.Chess.Shared;
+using Neo.Client;
+using Neo.Client.Godot;
 
 namespace NeoChess;
 
@@ -13,7 +15,8 @@ namespace NeoChess;
 /// </summary>
 public partial class Main : Control
 {
-    private readonly MainThreadQueue _queue = new();
+    // 백그라운드 콜백(HTTP 응답 · 실시간 수신)을 메인 스레드로 — 애드온 NeoGodot 이 SceneTree.ProcessFrame 에서 비운다 (노드 · _Process 필요 없음)
+    private readonly QueueDispatcher _queue = NeoGodot.MainThread;
     private ChessSession? _session;
     private ChessGameDto? _game;
     private ChessPosition _position = ChessPosition.Start();
@@ -63,8 +66,6 @@ public partial class Main : Control
             GetTree().Quit();
         }
     }
-
-    public override void _Process(double delta) => _queue.Drain();
 
     private void BuildUi()
     {
