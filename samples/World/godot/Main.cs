@@ -8,6 +8,7 @@ namespace NeoWander;
 
 /// <summary>
 /// Neo Wander 화면: 게스트 로그인 → 캐릭터 고르기 · 만들기 → 입장. 방향키(WASD)로 걸어 다니고, 노란 점(골드)을 밟으면 줍는다.
+/// 사냥: 빨간 점(몬스터)을 클릭하거나 Tab(가까운 몬스터)으로 타깃 → 1 공격 · 2 강타. 죽으면 R 로 부활. 가방(I)에서 아이템을 두 번 누르면 낀다 · 뺀다.
 /// 채팅: 입력 칸에 그냥 쓰면 주변(시야 반경), <c>/z 내용</c> 은 존 전체, <c>/w 이름 내용</c> 은 귓속말(다른 존 서버에 있어도).
 /// 다른 플레이어(파랑) · NPC(주황)는 서버 틱 사이를 보간해 그린다. 맵 끝의 출구(초원 동쪽 · 숲 서쪽)로 가면 다른 맵(서버를 나눴으면 다른 존 서버)으로 옮긴다.
 /// 실행 인자: <c>-- --server=http://localhost:5090</c> · <c>--profile=이름</c> · <c>--websocket</c> · <c>--scenario</c> (헤드리스 검증 후 종료).
@@ -30,6 +31,14 @@ public partial class Main : Control
     private MapView _map = null!;
     private RichTextLabel _chatLog = null!;
     private LineEdit _chatInput = null!;
+    private ProgressBar _hp = null!;
+    private ProgressBar _exp = null!;
+    private Label _level = null!;
+    private Label _target = null!;
+    private ProgressBar _targetHp = null!;
+    private Button[] _skills = null!;
+    private ItemList _bag = null!;
+    private Label _bagTitle = null!;
 
     public override async void _Ready()
     {
@@ -97,6 +106,7 @@ public partial class Main : Control
         }
 
         _hud.Text = $"맵 {c.Zone.MapId} · 채널 {c.Zone.Channel} · 보이는 엔터티 {c.Entities.Count} · RTT {c.RoundTripMilliseconds:0}ms · 주운 골드 {_picked} · 존 이동 {c.Transfers}";
+        UpdateCombatUi(c);
         _map.QueueRedraw();
     }
 
@@ -130,7 +140,108 @@ public partial class Main : Control
         _lobby.AddChild(_chatInput);
 
         _map = new MapView { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        _map.EntityClicked += id => _session?.Connection?.SelectTarget(id);
         root.AddChild(_map);
+
+        // 전투 · 성장 · 가방 (오른쪽)
+        var side = new VBoxContainer { CustomMinimumSize = new Vector2(220, 0) };
+        root.AddChild(side);
+        _level = new Label { Text = "레벨 -" };
+        side.AddChild(_level);
+        _hp = new ProgressBar { ShowPercentage = false, CustomMinimumSize = new Vector2(0, 18) };
+        side.AddChild(_hp);
+        _exp = new ProgressBar { ShowPercentage = false, CustomMinimumSize = new Vector2(0, 8) };
+        side.AddChild(_exp);
+        _target = new Label { Text = "타깃 없음 (Tab · 클릭)" };
+        side.AddChild(_target);
+        _targetHp = new ProgressBar { ShowPercentage = false, CustomMinimumSize = new Vector2(0, 14) };
+        side.AddChild(_targetHp);
+        var bar = new HBoxContainer();
+        side.AddChild(bar);
+        _skills = WanderSkills.All.Select(s =>
+        {
+            var button = new Button { Text = s.Label, CustomMinimumSize = new Vector2(100, 40), FocusMode = FocusModeEnum.None };
+            button.Pressed += () => _session?.Connection?.UseSkill(s.Id);
+            bar.AddChild(button);
+            return button;
+        }).ToArray();
+        _bagTitle = new Label { Text = "가방 (I)" };
+        side.AddChild(_bagTitle);
+        _bag = new ItemList { CustomMinimumSize = new Vector2(0, 220), SizeFlagsVertical = SizeFlags.ExpandFill };
+        _bag.ItemActivated += index => ToggleEquip(_bag.GetItemMetadata((int)index).AsInt32());
+        side.AddChild(_bag);
+    }
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        var c = _session?.Connection;
+        if (c is null || @event is not InputEventKey { Pressed: true, Echo: false } key || _chatInput.HasFocus()) return;
+        switch (key.Keycode)
+        {
+            case Key.Key1:
+                c.UseSkill(WanderSkills.Attack.Id);
+                break;
+            case Key.Key2:
+                c.UseSkill(WanderSkills.Smash.Id);
+                break;
+            case Key.Tab:
+                if (WanderSession.NearestMonster(c) is { } monster) c.SelectTarget(monster.Id);
+                break;
+            case Key.Escape:
+                c.SelectTarget(0);
+                break;
+            case Key.R:
+                c.Respawn();
+                break;
+            case Key.I:
+                _bag.Visible = !_bag.Visible;
+                break;
+            default:
+                return;
+        }
+
+        GetViewport().SetInputAsHandled();
+    }
+
+    private void UpdateCombatUi(WorldConnection c)
+    {
+        var combat = c.Combat;
+        _level.Text = $"레벨 {combat.Level} · HP {combat.Hp}/{combat.MaxHp} · 공격 {combat.Attack} · 방어 {combat.Defense}{(combat.IsDead ? $" — 쓰러짐 (R 부활 {combat.RespawnIn.TotalSeconds:0}초)" : "")}";
+        _hp.MaxValue = Math.Max(1, combat.MaxHp);
+        _hp.Value = combat.Hp;
+        _exp.MaxValue = Math.Max(1, combat.ExpToNext);
+        _exp.Value = combat.Exp;
+        _target.Text = combat.TargetId == 0 ? "타깃 없음 (Tab · 클릭)" : $"타깃 {(combat.TargetKind == WorldEntityKinds.Monster ? "몬스터" : "플레이어")} #{combat.TargetId} — {combat.TargetHp}/{combat.TargetMaxHp}";
+        _targetHp.MaxValue = Math.Max(1, combat.TargetMaxHp);
+        _targetHp.Value = combat.TargetHp;
+        for (var i = 0; i < _skills.Length; i++)
+        {
+            var skill = WanderSkills.All[i];
+            var left = combat.CooldownOf(skill.Id);
+            _skills[i].Text = left > TimeSpan.Zero ? $"{skill.Label}\n{left.TotalSeconds:0.0}s" : skill.Label;
+            _skills[i].Disabled = left > TimeSpan.Zero || combat.IsDead;
+        }
+    }
+
+    private void RefreshBag(WorldConnection c)
+    {
+        _bag.Clear();
+        _bagTitle.Text = $"가방 (I) · 골드 {c.Combat.Gold}";
+        foreach (var (itemId, count) in c.Combat.Items.OrderBy(i => i.Key))
+        {
+            var worn = c.Combat.Equipped.Values.Contains(itemId);
+            var index = _bag.AddItem($"{WanderItems.Name(itemId)} ×{count}{(worn ? "  [착용]" : "")}");
+            _bag.SetItemMetadata(index, itemId);
+        }
+    }
+
+    private void ToggleEquip(int itemId)
+    {
+        var c = _session?.Connection;
+        if (c is null) return;
+        var slot = c.Combat.Equipped.FirstOrDefault(e => e.Value == itemId);
+        if (slot.Value == itemId && slot.Key != 0) c.Unequip(slot.Key);
+        else c.Equip((ushort)itemId);
     }
 
     private async System.Threading.Tasks.Task RefreshCharactersAsync()
@@ -174,6 +285,12 @@ public partial class Main : Control
         c.Reconnecting += () => _status.Text = "연결이 끊겨 다시 들어가는 중…";
         c.Kicked += reason => _status.Text = $"다른 곳에서 접속해 끊겼습니다 ({reason})";
         c.Disconnected += d => _status.Text = $"연결 끝: {d}";
+        c.Combat.InventoryChanged += () => RefreshBag(c);
+        c.Combat.LeveledUp += level => _chatLog.AddText($"(레벨 {level}!)\n");
+        c.Combat.LootReceived += loot => _chatLog.AddText($"(얻음: 골드 {loot.Gold}{string.Concat(loot.Items.Select(i => $", {WanderItems.Name(i.ItemId)} ×{i.Count}"))})\n");
+        c.Combat.Died += _ => _chatLog.AddText("(쓰러졌습니다 — R 로 부활)\n");
+        c.Combat.EquipResult += r => { if (r.Code != WorldEquipResultCodes.Ok) _chatLog.AddText($"(장비 실패: 코드 {r.Code})\n"); };
+        c.Combat.SkillResult += r => { if (r.Code is not (WorldSkillResultCodes.Ok or WorldSkillResultCodes.GlobalCooldown or WorldSkillResultCodes.Cooldown)) _status.Text = $"스킬 실패: {SkillReason(r.Code)}"; };
         RefreshWallet();
     }
 
@@ -214,6 +331,17 @@ public partial class Main : Control
         _ => $"코드 {code}",
     };
 
+    private static string SkillReason(byte code) => code switch
+    {
+        WorldSkillResultCodes.NoTarget => "타깃 없음",
+        WorldSkillResultCodes.TargetDead => "이미 쓰러짐",
+        WorldSkillResultCodes.OutOfRange => "너무 멂",
+        WorldSkillResultCodes.NotVisible => "보이지 않음",
+        WorldSkillResultCodes.InvalidTarget => "칠 수 없는 대상",
+        WorldSkillResultCodes.Dead => "쓰러져 있음",
+        _ => $"코드 {code}",
+    };
+
     private async void RefreshWallet()
     {
         var gold = await _session!.WalletGoldAsync();
@@ -221,17 +349,33 @@ public partial class Main : Control
     }
 }
 
-/// <summary>위에서 본 맵: 존 테두리, 엔터티(보간한 위치), 내 캐릭터(예측 위치).</summary>
+/// <summary>위에서 본 맵: 존 테두리, 엔터티(보간한 위치), 몬스터 HP 바 · 타깃 표시, 내 캐릭터(예측 위치). 클릭하면 가까운 엔터티를 고른다.</summary>
 public partial class MapView : Control
 {
     public WorldConnection? Connection { get; set; }
+
+    public event Action<uint>? EntityClicked;
+
+    private float MapScale => Connection is { } c ? Mathf.Min(Size.X / c.Entities.Width, Size.Y / c.Entities.Height) : 1;
+
+    public override void _GuiInput(InputEvent @event)
+    {
+        var c = Connection;
+        if (c?.Zone is null || @event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click) return;
+        var (wx, wz) = (click.Position.X / MapScale, click.Position.Y / MapScale);
+        var best = c.Entities.All.Values
+            .Where(e => e.Id != c.EntityId && e.Kind is WorldEntityKinds.Monster or WorldEntityKinds.Player)
+            .Select(e => (e.Id, Distance: c.Entities.TryGetRenderPosition(e.Id, out var x, out var z) ? MathF.Sqrt((x - wx) * (x - wx) + (z - wz) * (z - wz)) : float.MaxValue))
+            .OrderBy(e => e.Distance).FirstOrDefault();
+        if (best.Id != 0 && best.Distance < 4) EntityClicked?.Invoke(best.Id);
+    }
 
     public override void _Draw()
     {
         DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.12f, 0.16f, 0.12f));
         var c = Connection;
         if (c?.Zone is null) return;
-        var scale = Mathf.Min(Size.X / c.Entities.Width, Size.Y / c.Entities.Height);
+        var scale = MapScale;
         Vector2 At(float x, float z) => new(x * scale, z * scale);
         DrawRect(new Rect2(Vector2.Zero, new Vector2(c.Entities.Width, c.Entities.Height) * scale), new Color(0.3f, 0.5f, 0.3f), filled: false, width: 2);
 
@@ -243,9 +387,21 @@ public partial class MapView : Control
             {
                 WorldEntityKinds.Gold => (new Color(1f, 0.85f, 0.2f), 2.5f),
                 WorldEntityKinds.Npc => (new Color(1f, 0.55f, 0.2f), 4f),
+                WorldEntityKinds.Monster => entity.Anim == 3 ? (new Color(0.4f, 0.2f, 0.2f), 4f) : (new Color(0.95f, 0.25f, 0.25f), 5f),
                 _ => (new Color(0.35f, 0.6f, 1f), 5f),
             };
             DrawCircle(At(x, z), radius, color);
+            if (entity.Kind is WorldEntityKinds.Monster or WorldEntityKinds.Player && entity.HpPct < 100)
+            {
+                var top = At(x, z) + new Vector2(-8, -radius - 5);
+                DrawRect(new Rect2(top, new Vector2(16, 3)), new Color(0.2f, 0.2f, 0.2f));
+                DrawRect(new Rect2(top, new Vector2(16 * entity.HpPct / 100f, 3)), new Color(0.3f, 0.9f, 0.3f));
+            }
+
+            if (entity.Id == c.Combat.TargetId)
+            {
+                DrawArc(At(x, z), radius + 4, 0, Mathf.Tau, 24, new Color(1f, 1f, 1f), 1.5f);
+            }
         }
 
         DrawCircle(At(c.Movement.X, c.Movement.Z), 6, new Color(0.3f, 1f, 0.4f));

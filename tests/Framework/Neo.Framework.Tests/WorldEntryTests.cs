@@ -197,3 +197,28 @@ public sealed class WorldEntryTests : WorldEntryScenarios
         Assert.False(exit.Contains(10, 19.9f));
     }
 }
+
+public sealed class WorldOptionsBindingTests
+{
+    [Fact]
+    public void Gateway_and_zone_server_in_one_process_bind_lists_once()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Neo:World:Zones:0:MapId"] = "1",
+            ["Neo:World:Combat:Items:0:Id"] = "1001",
+            ["Neo:World:Combat:Monsters:0:Id"] = "1",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddNeoWorldGateway(configuration);
+        services.AddNeoWorld(configuration);
+        using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<IOptions<WorldOptions>>().Value;
+
+        // 두 번 묶으면 목록이 두 배가 되어 겹치는 ID 로 검증에 걸렸다
+        Assert.Single(options.Zones);
+        Assert.Single(options.Combat.Items);
+        Assert.Single(options.Combat.Monsters);
+    }
+}

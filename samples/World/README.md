@@ -1,6 +1,6 @@
 # Neo Wander — MMORPG 존 서버 샘플
 
-작은 두 맵(초원 · 숲)을 돌아다니며 바닥의 골드를 줍는 온라인 월드. 다른 플레이어와 NPC 가 움직이는 것을 보고, 맵 끝의 출구로 다른 맵(서버를 나누면 다른 존 서버)으로 옮긴다.
+작은 두 맵(초원 · 숲)을 돌아다니며 바닥의 골드를 줍고 몬스터를 사냥하는 온라인 월드. 다른 플레이어와 NPC 가 움직이는 것을 보고, 맵 끝의 출구로 다른 맵(서버를 나누면 다른 존 서버)으로 옮긴다.
 Neo.net 의 월드 기능(docs/MMORPG_SERVER_DESIGN.md · ARCHITECTURE §5.7)을 한 번에 써 본다:
 
 | 기능 | 프레임워크 | 샘플에서 |
@@ -15,6 +15,7 @@ Neo.net 의 월드 기능(docs/MMORPG_SERVER_DESIGN.md · ARCHITECTURE §5.7)을
 | 존 이동 | 출구 → 같은 서버면 맵만, 다른 서버면 `Transfer` → SDK 가 알아서 다시 연결 | `Wander:SplitMaps = true` 로 두 서버 |
 | 재접속 · kick | 재접속 유예 20초 · 같은 계정의 다른 접속은 앞 연결 kick | SDK `Reconnecting` · `Kicked` 이벤트 |
 | 저장 | 캐릭터 지연 저장(30초) · 퇴장 때 저장 | 다시 들어오면 나간 자리에서 |
+| 사냥 (M6) | 탭 타깃 전투 `Neo:World:Combat` — 타깃 · 스킬 · 쿨다운 · 몬스터 AI · 경험치 · 드롭(원장) · 장비 · SDK `Combat` · `SelectTarget` · `UseSkill` · `Equip` | 초원 슬라임(먼저 덤비지 않음) · 숲 늑대(가까이 가면 덤빔), 나무 검 · 가죽 갑옷 · 슬라임 젤리 |
 | 채팅 | `ChatSend` → 주변(시야 반경) · 존 전체 · 귓속말(다른 존 서버도) · SDK `Say` · `SayToZone` · `Whisper` | 샘플 필터 `WanderChatFilter` — `Wander:Chat` 의 가릴 낱말은 별표, 막을 낱말은 거절 |
 
 ```
@@ -39,7 +40,9 @@ godot --path samples/World/godot --import --headless
 godot --path samples/World/godot -- --server=http://localhost:5090 --profile=player1
 ```
 
-캐릭터를 만들고 "들어가기" → 방향키 · WASD 로 걷는다. 노란 점이 골드, 주황이 NPC, 파랑이 다른 플레이어.
+캐릭터를 만들고 "들어가기" → 방향키 · WASD 로 걷는다. 노란 점이 골드, 주황이 NPC, 빨강이 몬스터, 파랑이 다른 플레이어.
+사냥: 몬스터를 클릭하거나 Tab(가장 가까운 몬스터)으로 타깃 → 다가가서 1 공격 · 2 강타 (오른쪽 스킬 바에 쿨다운). 쓰러지면 R 로 부활.
+오른쪽 위는 레벨 · HP · 경험치 · 타깃 HP, 아래는 가방(I) — 아이템을 두 번 누르면 낀다 · 뺀다 (장비는 공격력 · 방어력 · 최대 HP 에 더해진다).
 창을 두 개(`--profile=player1`, `--profile=player2`) 띄우면 서로 움직이는 것이 보인다. `--websocket` 을 주면 TCP 대신 WebSocket.
 왼쪽 아래 채팅 칸: 그냥 쓰면 주변, `/z 내용` 은 존 전체, `/w 이름 내용` 은 귓속말 (서버를 나눴으면 숲에 있는 사람에게도).
 
@@ -50,12 +53,14 @@ godot --headless --path samples/World/godot -- --scenario --server=http://localh
 godot --headless --path samples/World/godot -- --scenario --websocket --server=http://localhost:5090 # WebSocket
 ```
 
-새 게스트 둘로 아래 32개 항목을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
+새 게스트 둘로 아래 항목(42개 — 나무 검이 떨어지지 않으면 41개)을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
 게스트 로그인 · 캐릭터 만들기 · 이름 중복 · 짧은 이름 거절 · 목록 · 입장(티켓 → 존 서버) · 맵 · 엔터티 번호 · 서로 보기 · NPC · 골드 ·
 걷기(예측 · 확인) · 다른 플레이어의 이동 수신 · 보간 위치 · 보정 없음 · 왕복 시간 · 골드 줍기 · 원장 반영 · 출구 → 숲 · 도착 위치 ·
-떠난 플레이어가 사라짐 · 주변 채팅(필터가 가림) · 숲의 플레이어에게 귓속말 · 같은 기기 자격 = 같은 계정 · 다른 기기 재입장 · 앞 연결 kick · kick 은 재접속 안 함 · 콜백이 메인 스레드에서.
+떠난 플레이어가 사라짐 · 주변 채팅(필터가 가림) · 숲의 플레이어에게 귓속말 ·
+사냥(내 HP · 레벨 · 몬스터 보임 · 타깃 HP · 다가가 스킬로 처치 · 경험치 · 골드와 젤리 보상 · 가방에 젤리 · 젤리는 낄 수 없음 · 나무 검을 끼면 공격력 +15) · 같은 기기 자격 = 같은 계정 · 다른 기기 재입장 · 앞 연결 kick · kick 은 재접속 안 함 · 콜백이 메인 스레드에서.
 
 **확인한 환경**: Godot 4.7.2 .NET (Windows, 헤드리스) — 서버 한 대 TCP 30/30, 서버 두 대(`SplitMaps`) TCP 30/30 · WebSocket 30/30.
+사냥을 더한 뒤 (M6): 서버 두 대에서 TCP 41/41 · WebSocket 41/41 (두 번 모두 나무 검은 떨어지지 않아 41개).
 채팅을 더한 뒤 (32항목): 서버 두 대에서 TCP 4번 · WebSocket 12번 돌렸다. 9번은 32/32 였고, 7번은 실패했다.
 - 실패 내역: WebSocket 존 이동 5번, 다른 기기 재입장 1번, 떠난 플레이어가 사라짐 1번.
 - 존 이동 실패는 서버 로그로 보면, 클라이언트가 두 번째 서버에 붙은 뒤 입장 응답 없이 끊고 게이트웨이로 다시 들어오려다 실패한 경우다.
@@ -75,7 +80,7 @@ dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll
 dotnet run -c Release --project tools/Neo.World.Bots -- --bots 1000 --duration 120 --ramp 100 --exit-chance 0 --out result.json
 ```
 
-봇은 게스트 가입 → 캐릭터 → 입장 → 20Hz 로 걷기(보이는 골드 쪽 · 아무 곳 · 가끔 출구)를 하고, 끝에 클라이언트 수치(입장 수 · 이동 · 보정 · 골드 · 존 이동 · 재접속 · RTT · 바이트 · 오류)와
+봇은 게스트 가입 → 캐릭터 → 입장 → 20Hz 로 걷기(보이는 골드 쪽 · 아무 곳 · 가끔 출구)를 하고 (`--hunt 0.5` 면 절반은 가까운 몬스터를 타깃해 다가가 쿨다운마다 스킬 · 쓰러지면 부활), 끝에 클라이언트 수치(입장 수 · 이동 · 보정 · 골드 · 존 이동 · 재접속 · RTT · 바이트 · 오류)와
 서버 수치(`GET api/wander/stats?seconds=N` — 틱 p50 · p95 · p99 · 최대 · 밀린 틱 · CPU · 메모리 · 송신량)를 찍는다. 측정 결과는 docs/MMORPG_SERVER_DESIGN.md §10 M5.
 
 > **파일 SQLite 는 한 대 · 개발용이다.** 봇 1,000개가 한꺼번에 나가면(퇴장 저장 1,000건 · 골드 반영) SQLite 한 파일이 쓰기를 차례로 받느라 몇 분 걸리고,
@@ -89,9 +94,11 @@ dotnet run -c Release --project tools/Neo.World.Bots -- --bots 1000 --duration 1
 ```powershell
 $common = @('--Neo:Redis:ConnectionString=localhost:6379', '--Wander:DatabaseProvider=SqlServer',
   '--ConnectionStrings:Wander=Server=localhost;Database=NeoWander;Integrated Security=True;TrustServerCertificate=True')
-dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll @common --Wander:Role=Gateway --urls http://localhost:5090
-dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=1 --urls http://localhost:5091 --Neo:World:TcpPort=7777 --Neo:World:Entry:ServerId=zone-1 --Neo:World:Entry:PublicWebSocketUrl=ws://localhost:5091/world
-dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=2 --urls http://localhost:5092 --Neo:World:TcpPort=7778 --Neo:World:Entry:ServerId=zone-2 --Neo:World:Entry:PublicWebSocketUrl=ws://localhost:5092/world
+# 실행 폴더에서 (appsettings.json 은 지금 폴더에서 읽는다 — 저장소 루트에서 dll 을 바로 띄우면 게스트 로그인 · 맵 설정이 빠진다)
+Set-Location samples/World/Neo.Wander.Server/bin/Release/net10.0
+dotnet Neo.Wander.Server.dll @common --Wander:Role=Gateway --urls http://localhost:5090
+dotnet Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=1 --urls http://localhost:5091 --Neo:World:TcpPort=7777 --Neo:World:Entry:ServerId=zone-1 --Neo:World:Entry:PublicWebSocketUrl=ws://localhost:5091/world
+dotnet Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=2 --urls http://localhost:5092 --Neo:World:TcpPort=7778 --Neo:World:Entry:ServerId=zone-2 --Neo:World:Entry:PublicWebSocketUrl=ws://localhost:5092/world
 ```
 
 봇은 게이트웨이로 붙고, 서버 수치는 프로세스마다 읽는다 (`--stats` 여러 번). 재접속 물결(`--drop-at`)은 들여보낸 뒤 그 시각에 봇 일부의 연결을 갑자기 끊는다.
@@ -102,12 +109,12 @@ dotnet tools/Neo.World.Bots/bin/Release/net10.0/neo-world-bots.dll --server http
 ```
 
 요청 제한도 Redis 로 나누려면 `--Neo:Web:RateLimit:Store=Redis`. 다른 데이터와 섞지 않으려면 Redis DB 번호를 따로 (`localhost:6379,defaultDatabase=15`).
-1,000명 · 2,000명 측정 결과는 설계 문서 §10 "프로세스를 나눈 Redis 부하 측정".
+1,000명 · 2,000명 측정 결과는 설계 문서 §10 "프로세스를 나눈 Redis 부하 측정", 사냥을 더한 1,000명은 §10 "M6".
 
 ## 코드 둘러보기
 
 - 서버 `Neo.Wander.Server/WanderServer.cs` — 게이트웨이(`AddNeoIdentity` · `AddNeoWorldGateway` · 캐릭터 API)와 존 서버(`AddNeoWorld().AddPersistence()`)를 한 프로세스에,
   맵 · NPC · 골드 · 출구는 `appsettings.json` 의 `Neo:World:Zones`. `Neo:Redis:ConnectionString` 을 주면 Redis 백플레인(서버를 프로세스 · 기계로 나눌 때).
 - 서버 `WanderStats.cs` — 월드 미터(`Neo.World`)를 프로세스 안에서 들어 틱 백분위를 낸다 (운영은 OpenTelemetry).
-- 클라이언트 `godot/WanderSession.cs` — SDK 를 감싼 게임 동작 (`SignInAsync` · `CreateAsync` · `EnterAsync` · `StepToward` · `WalletGoldAsync`).
+- 클라이언트 `godot/WanderSession.cs` — SDK 를 감싼 게임 동작 (`SignInAsync` · `CreateAsync` · `EnterAsync` · `StepToward` · `WalletGoldAsync` · `NearestMonster` · `HuntStep`).
   `godot/Main.cs` — 화면: 입력 → 20Hz `Move`, 다른 엔터티는 `TryGetRenderPosition`(보간), 내 캐릭터는 `Movement`(예측).

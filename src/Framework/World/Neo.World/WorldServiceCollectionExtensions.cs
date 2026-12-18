@@ -28,9 +28,26 @@ public static class WorldServiceCollectionExtensions
     /// app.UseNeoWorld();   // WebSocket /world
     /// </code>
     /// </example>
+    /// <summary>
+    /// <c>Neo:World</c> 를 한 번만 묶는다 — 게이트웨이와 존 서버를 한 프로세스에 띄우면(AddNeoWorldGateway + AddNeoWorld) 두 번 묶여
+    /// 목록(Zones · Combat:Items · Monsters …)이 두 배가 된다.
+    /// </summary>
+    internal static void BindWorldOptions(this IServiceCollection services, IConfiguration configuration)
+    {
+        if (services.Any(d => d.ServiceType == typeof(WorldOptionsBound)))
+        {
+            return;
+        }
+
+        services.AddSingleton<WorldOptionsBound>();
+        services.AddOptions<WorldOptions>().Bind(configuration.GetSection(WorldOptions.SectionName));
+    }
+
+    private sealed class WorldOptionsBound;
+
     public static WorldBuilder AddNeoWorld(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<WorldOptions>().Bind(configuration.GetSection(WorldOptions.SectionName));
+        services.BindWorldOptions(configuration);
         services.AddMetrics();
         services.TryAddSingleton<WorldMetrics>();
         services.TryAddSingleton<WorldServer>();

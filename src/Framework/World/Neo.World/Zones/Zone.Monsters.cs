@@ -278,7 +278,8 @@ public sealed partial class Zone
         }
         else
         {
-            if (m.PathIndex >= m.PathLength || tick >= m.NextRepath)
+            // 다 따라간 길이면 바로, 아니면 10틱마다 다시 찾는다 — 길을 못 찾았으면(0) 다음 차례까지 기다린다 (막힌 몬스터가 틱마다 A* 를 돌지 않게)
+            if (tick >= m.NextRepath || (m.PathLength > 0 && m.PathIndex >= m.PathLength))
             {
                 m.NextRepath = tick + 10;
                 m.PathIndex = 0;
@@ -288,6 +289,12 @@ public sealed partial class Zone
                     _store.Anim[slot] = EntityAnim.Idle;
                     return false; // 길이 없다 (또는 너무 멀다) — 제자리
                 }
+            }
+
+            if (m.PathIndex >= m.PathLength)
+            {
+                _store.Anim[slot] = EntityAnim.Idle;
+                return false; // 길을 못 찾았다 — 다시 찾을 때까지 제자리
             }
 
             var cell = m.Path[m.PathIndex];

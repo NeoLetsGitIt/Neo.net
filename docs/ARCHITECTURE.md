@@ -673,7 +673,7 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 
 ## 5.7 존 서버 (Neo.World) — MMORPG 월드
 
-설계 전체(게이트웨이 + 존 서버, 입장 티켓, 원장 연결, 틱 · AOI, 단계 계획)는 [MMORPG_SERVER_DESIGN.md](MMORPG_SERVER_DESIGN.md). 지금 구현된 것은 **M1 전송 · 프로토콜**, **M2 존 시뮬레이션 · AOI**, **M3 입장 · 디렉터리 · 존 이동**, **M4 저장 · 원장**이다.
+설계 전체(게이트웨이 + 존 서버, 입장 티켓, 원장 연결, 틱 · AOI, 단계 계획)는 [MMORPG_SERVER_DESIGN.md](MMORPG_SERVER_DESIGN.md). 지금 구현된 것은 **M1 전송 · 프로토콜**, **M2 존 시뮬레이션 · AOI**, **M3 입장 · 디렉터리 · 존 이동**, **M4 저장 · 원장**, **M5 샘플 · 부하**, **M6 탭 타깃 전투**다.
 
 - **IOCP**: 직접 다루지 않는다. Kestrel 소켓 전송이 Windows 에서 IOCP, Linux 에서 epoll 을 쓰고, `Neo.World` 는 그 위의 연결 처리기(`ConnectionHandler` · `PipeReader`/`PipeWriter`)로 원시 TCP 를 받는다. WebSocket(`/world`, 브라우저 · Unity WebGL · Cocos 웹)도 같은 `IWorldSession` 으로 감싸 이후 처리는 똑같다
 - **프레임**: `[u16 길이][u16 메시지 ID][본문]`, **리틀 엔디언**, 길이 = ID + 본문(최대 65535). WebSocket 은 바이너리 메시지 하나에 프레임 하나 이상
@@ -775,6 +775,30 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
 - I/O 스레드에서 차례로: 빈 본문 · 길이(`MaxLength` 200) → 세션당 토큰 버킷(`MessagesPerSecond` 1 · `Burst` 5) → 채널 → 필터 `IChatFilter.Filter(in ChatFilterContext)`(가린 본문을 돌려주거나 null 이면 막음 — I/O 스레드라 빨리, 금칙어 목록은 미리 받아 둔다). `AddNeoWorld(...).AddZones().UseChatFilter<T>()` 로 바꾼다 (기본은 그대로 통과)
 - 이름: 입장 티켓에 캐릭터 이름이 실린다(`WorldTicket.CharacterName`, 저장을 켜면 캐릭터 테이블의 이름) — 존 서버가 캐릭터를 읽지 않아도 이름을 안다. 개발용 티켓 세션은 `Player{세션}`
 - 설정 `Neo:World:Chat`: `MaxLength` 200 · `MessagesPerSecond` 1 · `Burst` 5 · `WhisperTimeout` 2초. 로비 · 길드 · 친구 채팅은 그대로 SignalR 허브(`NeoRealtimeConnection`)
+
+**탭 타깃 전투 (M6)** — 판정은 모두 존 틱(서버 권위)에서, 스킬 · 몬스터 · 아이템은 데이터(`Neo:World:Combat`)로.
+
+- 프로토콜 (0x05xx · 0x06xx): `TargetSelect` → `TargetInfo`(타깃 HP), `UseSkill{seq, skill, target}` → `SkillResult{seq, code, 쿨다운 남은 ms, 글로벌 쿨다운}`, `CombatEvent`(시야 안 피해 · 치명타 · 처치), `Vitals`(내 HP — 바뀐 틱에만), `Died` → `Respawn` → `Respawned`, `Progress`(레벨 · 경험치), `Stats`(레벨 + 장비 능력치), `LootReceived`, `Inventory`, `Equip` · `Unequip` → `EquipResult`. 엔터티 종류 4 = 몬스터, `anim` 2 공격 · 3 죽음
+- **스킬 검증** (`SkillResult.code`): 1 모르는 스킬 · 2 타깃 없음 · 3 이미 죽음 · 4 너무 멂(사거리 + `RangeSlack`) · 5 쿨다운 · 6 글로벌 쿨다운 · 7 내가 죽음 · 8 시야 밖(AOI 에서 보이는 것만) · 9 칠 수 없는 대상(플레이어끼리 · 돌아가는 몬스터). 피해 = 굴림 × (100 + 공격력)/100 → 치명타(`CritChance` · `CritMultiplier`) → − 방어력, 최소 1
+- **죽음 · 부활**: HP 0 → `Died{respawnMs}` (`PlayerRespawnSeconds`) → `Respawn` → 존 정의 `RespawnX/RespawnZ`(없으면 입장 위치)에 최대 HP 로. 전투가 끝나고 `OutOfCombatSeconds`(6초) 뒤부터 초당 `RegenPercentPerSecond`(5%)씩 회복
+- **몬스터 AI** (존 정의 `Monsters`: 종류 · 수 · 위치 · 반경): 대기 → 어그로 반경 안 플레이어(AOI 이웃만 본다) 또는 맞으면 추격 → 사거리면 `AttackCooldownMs` 마다 공격 → 집에서 `LeashRadius` 넘게 끌려가면 돌아간다(돌아가는 동안 무적, 도착하면 HP 회복) → 죽으면 시체 2초 → `RespawnSeconds` 뒤 새 엔터티로. 길: 곧게 갈 수 있으면 곧게, 막히면 충돌 격자 A*(8방향, 모서리 안 자름, 펼치는 칸 4,096 까지, 10틱마다 다시 — 길이 없으면 다음 차례까지 제자리)
+- **보상 · 가방 · 장비** (저장을 켰을 때): 잡은 플레이어에게 경험치(`ExpBase` × `ExpGrowth`^(레벨-1) 마다 레벨 업 — 캐릭터 레벨 · 경험치에 저장) · 골드(`AddGold` 묶음) · 드롭(`Drops` 확률 · 개수 → `IWorldEconomy.ChangeAsync`, 사유 `world.loot`, 잡을 때마다 참조 ID 하나 — 실패하면 같은 참조로 다시). 가방 = 입장 뒤 읽은 원장 잔액 중 아이템 정의가 있는 것. `Equip` 은 가방에 있고 칸이 맞는 아이템만 — 캐릭터 진행 `Equipped`(칸 이름 → 원장 코드)에 저장, 능력치(레벨당 + 장비)를 존에 반영
+- 보상 메시지는 존 입력 큐를 거쳐 보낸다 (`WorldZones.Deliver`) — 입장 · 존 이동의 `EnterResult` · `ZoneInfo` 보다 먼저 가지 않는다
+- **SDK**: C# `WorldConnection.Combat` · TS `connection.combat` (HP · 타깃 · 쿨다운 남은 시간 · 레벨 · 능력치 · 가방 · 장비, 이벤트), `SelectTarget` · `UseSkill` · `Respawn` · `Equip` · `Unequip`
+- 할당 0: 전투 · 몬스터 틱(스킬 · 피해 · AI · A*)도 정상 상태에서 할당하지 않는 것을 테스트로 확인한다. 파티는 M7
+
+```jsonc
+"Neo": { "World": {
+  "Combat": {
+    "GlobalCooldownMs": 1000, "PlayerMaxHp": 100, "MaxLevel": 50, "ExpBase": 100, "ExpGrowth": 1.2,
+    "Skills": [ { "Id": 1, "Name": "공격", "Range": 3, "DamageMin": 8, "DamageMax": 12 } ],          // 비우면 기본 1 공격 · 2 강타
+    "Items": [ { "Id": 1001, "Name": "나무 검", "Slot": 1, "Attack": 15 } ],                           // 원장 코드 기본 item.{Id}
+    "Monsters": [ { "Id": 1, "Name": "슬라임", "MaxHp": 30, "AggroRadius": 0, "Exp": 20, "GoldMin": 1, "GoldMax": 3,
+                    "Drops": [ { "Item": 1001, "Chance": 0.25 } ] } ]
+  },
+  "Zones": [ { "MapId": 1, "Monsters": [ { "Type": 1, "Count": 30, "X": 96, "Z": 96, "Radius": 70 } ] } ]
+} }
+```
 
 > `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 코드로 Listen 한 주소만 쓰고 `urls` · `ASPNETCORE_URLS` 를 무시한다 — 그래서 `AddNeoWorld` 가 `urls` 의 `http://` 주소(`localhost` · IP · `*`)도 함께 Listen 한다 (`dotnet run --urls` 가 그대로 통한다). HTTPS 등 다른 엔드포인트는 `Kestrel:Endpoints` 설정으로.
 
