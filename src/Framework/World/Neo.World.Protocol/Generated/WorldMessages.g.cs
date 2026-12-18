@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0xDE02357C;
+    public const uint SchemaHash = 0xD9BCDBE5;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -33,6 +33,15 @@ public static partial class WorldMessageIds
     public const ushort ChatMessage = 0x0302;
     public const ushort ChatResult = 0x0303;
     public const ushort GoldPickup = 0x0401;
+    public const ushort TargetSelect = 0x0501;
+    public const ushort TargetInfo = 0x0502;
+    public const ushort UseSkill = 0x0503;
+    public const ushort SkillResult = 0x0504;
+    public const ushort CombatEvent = 0x0505;
+    public const ushort Vitals = 0x0506;
+    public const ushort Died = 0x0507;
+    public const ushort Respawn = 0x0508;
+    public const ushort Respawned = 0x0509;
 }
 
 /// <summary>스냅샷에 실리는 엔터티 하나의 상태</summary>
@@ -55,9 +64,10 @@ public partial struct EntityState : IWorldMessage
     /// <summary>HP 백분율 0~100</summary>
     public byte HpPct { get; set; }
 
+    /// <summary>동작 0 서 있음 · 1 이동 · 2 공격 · 3 죽음</summary>
     public byte Anim { get; set; }
 
-    /// <summary>엔터티 종류 1 플레이어 · 2 NPC · 3 줍는 골드 (처음 보일 때만 — 바뀌지 않는다)</summary>
+    /// <summary>엔터티 종류 1 플레이어 · 2 NPC(배회) · 3 줍는 골드 · 4 몬스터 (처음 보일 때만 — 바뀌지 않는다)</summary>
     public byte Kind { get; set; }
 
     /// <inheritdoc />
@@ -918,5 +928,368 @@ public sealed partial class GoldPickup : IWorldMessage
     {
         EntityId = reader.ReadVarUInt();
         Amount = reader.ReadU32();
+    }
+}
+
+/// <summary>타깃 고르기 (탭 타깃). 서버가 확인하고 TargetInfo 로 답한다 — targetId 0 이면 타깃을 지운다 (0x0501 · c2s)</summary>
+public sealed partial class TargetSelect : IWorldMessage
+{
+    public const ushort TypeId = 0x0501;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>고를 엔터티 (시야 안 · 살아 있는 플레이어 · 몬스터). 0 = 지우기</summary>
+    public uint TargetId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.VarUIntSize(TargetId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt(TargetId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        TargetId = reader.ReadVarUInt();
+    }
+}
+
+/// <summary>고른 타깃의 정확한 HP — 고를 때와 타깃의 HP 가 바뀐 틱에. targetId 0 이면 타깃이 없다 (지움 · 시야 밖 · 사라짐 · 고를 수 없음) (0x0502 · s2c)</summary>
+public sealed partial class TargetInfo : IWorldMessage
+{
+    public const ushort TypeId = 0x0502;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint TargetId { get; set; }
+
+    public byte Kind { get; set; }
+
+    public uint Hp { get; set; }
+
+    public uint MaxHp { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 9;
+        size += WorldEncoding.VarUIntSize(TargetId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt(TargetId);
+        writer.WriteU8(Kind);
+        writer.WriteU32(Hp);
+        writer.WriteU32(MaxHp);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        TargetId = reader.ReadVarUInt();
+        Kind = reader.ReadU8();
+        Hp = reader.ReadU32();
+        MaxHp = reader.ReadU32();
+    }
+}
+
+/// <summary>스킬 쓰기. 서버가 타깃(있음 · 살아 있음 · 적 · 사거리 · 시야)과 쿨다운 · 전역 쿨다운을 확인한다. 결과는 SkillResult, 맞으면 주변에 CombatEvent (0x0503 · c2s)</summary>
+public sealed partial class UseSkill : IWorldMessage
+{
+    public const ushort TypeId = 0x0503;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>클라이언트가 붙이는 번호 (SkillResult 에 그대로)</summary>
+    public ushort Seq { get; set; }
+
+    public ushort SkillId { get; set; }
+
+    /// <summary>타깃 엔터티. 0 이면 지금 고른 타깃 (TargetSelect)</summary>
+    public uint TargetId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize(TargetId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Seq);
+        writer.WriteU16(SkillId);
+        writer.WriteVarUInt(TargetId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Seq = reader.ReadU16();
+        SkillId = reader.ReadU16();
+        TargetId = reader.ReadVarUInt();
+    }
+}
+
+/// <summary>UseSkill 결과 (쓴 사람에게만) (0x0504 · s2c)</summary>
+public sealed partial class SkillResult : IWorldMessage
+{
+    public const ushort TypeId = 0x0504;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort Seq { get; set; }
+
+    public ushort SkillId { get; set; }
+
+    /// <summary>SkillResultCodes: 0 성공 · 1 모르는 스킬 · 2 타깃 없음 · 3 타깃이 죽음 · 4 사거리 밖 · 5 쿨다운 · 6 전역 쿨다운 · 7 내가 죽음 · 8 시야 밖 · 9 공격할 수 없는 타깃</summary>
+    public byte Code { get; set; }
+
+    /// <summary>이 스킬을 다시 쓸 수 있을 때까지 (ms)</summary>
+    public uint CooldownMs { get; set; }
+
+    /// <summary>아무 스킬이나 다시 쓸 수 있을 때까지 (ms)</summary>
+    public uint GlobalCooldownMs { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 13;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Seq);
+        writer.WriteU16(SkillId);
+        writer.WriteU8(Code);
+        writer.WriteU32(CooldownMs);
+        writer.WriteU32(GlobalCooldownMs);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Seq = reader.ReadU16();
+        SkillId = reader.ReadU16();
+        Code = reader.ReadU8();
+        CooldownMs = reader.ReadU32();
+        GlobalCooldownMs = reader.ReadU32();
+    }
+}
+
+/// <summary>전투 결과 — 맞은 엔터티 주변(시야 반경 안)의 플레이어에게 (0x0505 · s2c)</summary>
+public sealed partial class CombatEvent : IWorldMessage
+{
+    public const ushort TypeId = 0x0505;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint SourceId { get; set; }
+
+    public uint TargetId { get; set; }
+
+    /// <summary>스킬 (몬스터의 기본 공격은 0)</summary>
+    public ushort SkillId { get; set; }
+
+    /// <summary>피해량</summary>
+    public uint Amount { get; set; }
+
+    /// <summary>CombatFlags: 1 치명타 · 2 이 공격으로 죽음</summary>
+    public byte Flags { get; set; }
+
+    /// <summary>맞은 뒤 HP 백분율</summary>
+    public byte TargetHpPct { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 8;
+        size += WorldEncoding.VarUIntSize(SourceId);
+        size += WorldEncoding.VarUIntSize(TargetId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt(SourceId);
+        writer.WriteVarUInt(TargetId);
+        writer.WriteU16(SkillId);
+        writer.WriteU32(Amount);
+        writer.WriteU8(Flags);
+        writer.WriteU8(TargetHpPct);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        SourceId = reader.ReadVarUInt();
+        TargetId = reader.ReadVarUInt();
+        SkillId = reader.ReadU16();
+        Amount = reader.ReadU32();
+        Flags = reader.ReadU8();
+        TargetHpPct = reader.ReadU8();
+    }
+}
+
+/// <summary>내 캐릭터의 정확한 HP — 바뀐 틱에 한 번 (피해 · 회복 · 부활 · 입장) (0x0506 · s2c)</summary>
+public sealed partial class Vitals : IWorldMessage
+{
+    public const ushort TypeId = 0x0506;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint Hp { get; set; }
+
+    public uint MaxHp { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 8;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU32(Hp);
+        writer.WriteU32(MaxHp);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Hp = reader.ReadU32();
+        MaxHp = reader.ReadU32();
+    }
+}
+
+/// <summary>내 캐릭터가 죽었다. respawnMs 뒤부터 Respawn 을 보낼 수 있다 (그동안 이동 · 스킬은 거절) (0x0507 · s2c)</summary>
+public sealed partial class Died : IWorldMessage
+{
+    public const ushort TypeId = 0x0507;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint KillerId { get; set; }
+
+    public uint RespawnMs { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize(KillerId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt(KillerId);
+        writer.WriteU32(RespawnMs);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        KillerId = reader.ReadVarUInt();
+        RespawnMs = reader.ReadU32();
+    }
+}
+
+/// <summary>부활 요청 (Died 의 respawnMs 가 지난 뒤 — 이르면 무시) (0x0508 · c2s)</summary>
+public sealed partial class Respawn : IWorldMessage
+{
+    public const ushort TypeId = 0x0508;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>0 = 존 부활 지점</summary>
+    public byte Point { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 1;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Point);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Point = reader.ReadU8();
+    }
+}
+
+/// <summary>부활했다 — 이 위치로 옮기고 (예측 위치를 버린다) HP 가 찼다 (0x0509 · s2c)</summary>
+public sealed partial class Respawned : IWorldMessage
+{
+    public const ushort TypeId = 0x0509;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort X { get; set; }
+
+    public ushort Z { get; set; }
+
+    public uint Hp { get; set; }
+
+    public uint MaxHp { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 12;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteQ16(X);
+        writer.WriteQ16(Z);
+        writer.WriteU32(Hp);
+        writer.WriteU32(MaxHp);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        X = reader.ReadQ16();
+        Z = reader.ReadQ16();
+        Hp = reader.ReadU32();
+        MaxHp = reader.ReadU32();
     }
 }

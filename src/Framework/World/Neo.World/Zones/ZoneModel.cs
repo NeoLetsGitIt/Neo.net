@@ -64,6 +64,14 @@ public sealed class ZoneDefinition
     /// <summary>출구 (존 이동, §8.4) — 플레이어가 이 사각형에 들어가면 대상 맵으로 옮긴다.</summary>
     public List<ZoneExit> Exits { get; set; } = [];
 
+    /// <summary>몬스터를 놓는 자리 (종류는 <c>Neo:World:Combat:Monsters</c>).</summary>
+    public List<ZoneMonsterSpawn> Monsters { get; set; } = [];
+
+    /// <summary>부활 지점 (비우면 입장 위치).</summary>
+    public float? RespawnX { get; set; }
+
+    public float? RespawnZ { get; set; }
+
     internal void Validate()
     {
         if (Width is <= 0 or > 65535 || Height is <= 0 or > 65535)
@@ -139,6 +147,9 @@ public enum EntityKind : byte
 
     /// <summary>바닥의 골드 (<see cref="ZoneDefinition.GoldPickups"/>).</summary>
     Gold = 3,
+
+    /// <summary>몬스터 (<see cref="ZoneDefinition.Monsters"/>) — 공격할 수 있다.</summary>
+    Monster = 4,
 }
 
 /// <summary>존 입력 큐 항목 (I/O 스레드 → 존 스레드). 값 타입 — 큐에 넣을 때 할당이 없다.</summary>
@@ -157,6 +168,12 @@ internal readonly struct ZoneCommand
     public byte Yaw { get; init; }
 
     public byte Flags { get; init; }
+
+    /// <summary>타깃 · 스킬 명령의 엔터티 ID.</summary>
+    public uint Target { get; init; }
+
+    /// <summary>스킬 명령의 스킬 ID.</summary>
+    public ushort Skill { get; init; }
 
     /// <summary>드문 명령의 덧붙임 (입장 위치 · 완료 알림 · 이전 세션) — 이동 입력에는 쓰지 않는다 (할당 없음).</summary>
     public object? Payload { get; init; }
@@ -181,6 +198,15 @@ internal enum ZoneCommandKind : byte
 
     /// <summary>주변 · 존 채팅 (필터를 거친 뒤). 덧붙임: <see cref="ZoneChat"/>.</summary>
     Chat,
+
+    /// <summary>타깃 고르기 (<see cref="ZoneCommand.Target"/>, 0 = 지우기).</summary>
+    SelectTarget,
+
+    /// <summary>스킬 쓰기 (<see cref="ZoneCommand.Seq"/> · <see cref="ZoneCommand.Skill"/> · <see cref="ZoneCommand.Target"/>).</summary>
+    UseSkill,
+
+    /// <summary>부활.</summary>
+    Respawn,
 }
 
 /// <summary>Chat 덧붙임.</summary>

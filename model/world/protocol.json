@@ -16,8 +16,8 @@
         "z": { "type": "q16", "doc": "존 범위로 양자화한 Z" },
         "yaw": { "type": "u8", "doc": "방향 (360도 / 256)" },
         "hpPct": { "type": "u8", "doc": "HP 백분율 0~100" },
-        "anim": "u8",
-        "kind": { "type": "u8", "doc": "엔터티 종류 1 플레이어 · 2 NPC · 3 줍는 골드 (처음 보일 때만 — 바뀌지 않는다)" }
+        "anim": { "type": "u8", "doc": "동작 0 서 있음 · 1 이동 · 2 공격 · 3 죽음" },
+        "kind": { "type": "u8", "doc": "엔터티 종류 1 플레이어 · 2 NPC(배회) · 3 줍는 골드 · 4 몬스터 (처음 보일 때만 — 바뀌지 않는다)" }
       }
     },
     "EntityDelta": {
@@ -186,6 +186,77 @@
         "entityId": { "type": "varint", "doc": "주운 골드 엔터티 (곧 사라진다)" },
         "amount": { "type": "u32", "doc": "주운 양" }
       }
+    },
+    "TargetSelect": {
+      "id": "0x0501",
+      "dir": "c2s",
+      "doc": "타깃 고르기 (탭 타깃). 서버가 확인하고 TargetInfo 로 답한다 — targetId 0 이면 타깃을 지운다",
+      "fields": { "targetId": { "type": "varint", "doc": "고를 엔터티 (시야 안 · 살아 있는 플레이어 · 몬스터). 0 = 지우기" } }
+    },
+    "TargetInfo": {
+      "id": "0x0502",
+      "dir": "s2c",
+      "doc": "고른 타깃의 정확한 HP — 고를 때와 타깃의 HP 가 바뀐 틱에. targetId 0 이면 타깃이 없다 (지움 · 시야 밖 · 사라짐 · 고를 수 없음)",
+      "fields": { "targetId": "varint", "kind": "u8", "hp": "u32", "maxHp": "u32" }
+    },
+    "UseSkill": {
+      "id": "0x0503",
+      "dir": "c2s",
+      "doc": "스킬 쓰기. 서버가 타깃(있음 · 살아 있음 · 적 · 사거리 · 시야)과 쿨다운 · 전역 쿨다운을 확인한다. 결과는 SkillResult, 맞으면 주변에 CombatEvent",
+      "fields": {
+        "seq": { "type": "u16", "doc": "클라이언트가 붙이는 번호 (SkillResult 에 그대로)" },
+        "skillId": "u16",
+        "targetId": { "type": "varint", "doc": "타깃 엔터티. 0 이면 지금 고른 타깃 (TargetSelect)" }
+      }
+    },
+    "SkillResult": {
+      "id": "0x0504",
+      "dir": "s2c",
+      "doc": "UseSkill 결과 (쓴 사람에게만)",
+      "fields": {
+        "seq": "u16",
+        "skillId": "u16",
+        "code": { "type": "u8", "doc": "SkillResultCodes: 0 성공 · 1 모르는 스킬 · 2 타깃 없음 · 3 타깃이 죽음 · 4 사거리 밖 · 5 쿨다운 · 6 전역 쿨다운 · 7 내가 죽음 · 8 시야 밖 · 9 공격할 수 없는 타깃" },
+        "cooldownMs": { "type": "u32", "doc": "이 스킬을 다시 쓸 수 있을 때까지 (ms)" },
+        "globalCooldownMs": { "type": "u32", "doc": "아무 스킬이나 다시 쓸 수 있을 때까지 (ms)" }
+      }
+    },
+    "CombatEvent": {
+      "id": "0x0505",
+      "dir": "s2c",
+      "doc": "전투 결과 — 맞은 엔터티 주변(시야 반경 안)의 플레이어에게",
+      "fields": {
+        "sourceId": "varint",
+        "targetId": "varint",
+        "skillId": { "type": "u16", "doc": "스킬 (몬스터의 기본 공격은 0)" },
+        "amount": { "type": "u32", "doc": "피해량" },
+        "flags": { "type": "u8", "doc": "CombatFlags: 1 치명타 · 2 이 공격으로 죽음" },
+        "targetHpPct": { "type": "u8", "doc": "맞은 뒤 HP 백분율" }
+      }
+    },
+    "Vitals": {
+      "id": "0x0506",
+      "dir": "s2c",
+      "doc": "내 캐릭터의 정확한 HP — 바뀐 틱에 한 번 (피해 · 회복 · 부활 · 입장)",
+      "fields": { "hp": "u32", "maxHp": "u32" }
+    },
+    "Died": {
+      "id": "0x0507",
+      "dir": "s2c",
+      "doc": "내 캐릭터가 죽었다. respawnMs 뒤부터 Respawn 을 보낼 수 있다 (그동안 이동 · 스킬은 거절)",
+      "fields": { "killerId": "varint", "respawnMs": "u32" }
+    },
+    "Respawn": {
+      "id": "0x0508",
+      "dir": "c2s",
+      "doc": "부활 요청 (Died 의 respawnMs 가 지난 뒤 — 이르면 무시)",
+      "fields": { "point": { "type": "u8", "doc": "0 = 존 부활 지점" } }
+    },
+    "Respawned": {
+      "id": "0x0509",
+      "dir": "s2c",
+      "doc": "부활했다 — 이 위치로 옮기고 (예측 위치를 버린다) HP 가 찼다",
+      "fields": { "x": "q16", "z": "q16", "hp": "u32", "maxHp": "u32" }
     }
   }
 }

@@ -32,6 +32,17 @@ internal sealed class EntityStore
         Cell = new int[Capacity];
         Session = new IWorldSession?[Capacity];
         Observer = new AoiObserver?[Capacity];
+        Attack = new int[Capacity];
+        Defense = new int[Capacity];
+        TargetSlot = new int[Capacity];
+        TargetId = new uint[Capacity];
+        SentTargetHp = new int[Capacity];
+        SentHp = new int[Capacity];
+        GcdTick = new uint[Capacity];
+        SkillReady = new uint[]?[Capacity];
+        DeadUntil = new uint[Capacity];
+        CombatTick = new uint[Capacity];
+        Monster = new int[Capacity];
     }
 
     public int Capacity { get; private set; }
@@ -57,10 +68,33 @@ internal sealed class EntityStore
     public float[] MoveBudget;
     public ushort[] LastSeq;
 
-    // 전투 (자리만 — 스킬 · 피해는 다음 단계)
+    // 전투 (M6)
     public int[] Hp;
     public int[] MaxHp;
     public byte[] Anim;
+    public int[] Attack;
+    public int[] Defense;
+
+    /// <summary>고른 타깃 (슬롯 · ID — 슬롯은 재사용되므로 ID 도 맞아야 같은 엔터티). 없으면 -1.</summary>
+    public int[] TargetSlot;
+    public uint[] TargetId;
+
+    /// <summary>타깃 HP 를 마지막으로 보낸 값 (TargetInfo) · 내 HP 를 마지막으로 보낸 값 (Vitals). -1 = 아직.</summary>
+    public int[] SentTargetHp;
+    public int[] SentHp;
+
+    /// <summary>플레이어: 전역 쿨다운이 끝나는 틱 · 스킬별 쓸 수 있는 틱 (스킬 순서).</summary>
+    public uint[] GcdTick;
+    public uint[]?[] SkillReady;
+
+    /// <summary>플레이어: 죽었으면 부활할 수 있는 틱 (0 = 살아 있음).</summary>
+    public uint[] DeadUntil;
+
+    /// <summary>마지막으로 때리거나 맞은 틱 (전투 밖 회복).</summary>
+    public uint[] CombatTick;
+
+    /// <summary>몬스터: 몬스터 자리 번호 (다른 엔터티 -1).</summary>
+    public int[] Monster;
 
     // AOI · 세션
     public int[] Cell;
@@ -68,6 +102,9 @@ internal sealed class EntityStore
     public AoiObserver?[] Observer;
 
     public bool TryGetSlot(uint id, out int slot) => _slotById.TryGetValue(id, out slot);
+
+    /// <summary>슬롯이 아직 그 엔터티인가 (슬롯 재사용 확인).</summary>
+    public bool Is(int slot, uint id) => slot >= 0 && slot < High && Alive[slot] && Ids[slot] == id;
 
     public int Spawn(EntityKind kind, float x, float z)
     {
@@ -102,6 +139,17 @@ internal sealed class EntityStore
         Cell[slot] = -1;
         Session[slot] = null;
         Observer[slot] = null;
+        Attack[slot] = 0;
+        Defense[slot] = 0;
+        TargetSlot[slot] = -1;
+        TargetId[slot] = 0;
+        SentTargetHp[slot] = -1;
+        SentHp[slot] = -1;
+        GcdTick[slot] = 0;
+        SkillReady[slot] = null;
+        DeadUntil[slot] = 0;
+        CombatTick[slot] = 0;
+        Monster[slot] = -1;
         _slotById[id] = slot;
         Count++;
         return slot;
@@ -118,6 +166,7 @@ internal sealed class EntityStore
         Alive[slot] = false;
         Session[slot] = null;
         Observer[slot] = null;
+        SkillReady[slot] = null;
         _free[_freeCount++] = slot;
         Count--;
     }
@@ -145,6 +194,17 @@ internal sealed class EntityStore
         Array.Resize(ref Cell, size);
         Array.Resize(ref Session, size);
         Array.Resize(ref Observer, size);
+        Array.Resize(ref Attack, size);
+        Array.Resize(ref Defense, size);
+        Array.Resize(ref TargetSlot, size);
+        Array.Resize(ref TargetId, size);
+        Array.Resize(ref SentTargetHp, size);
+        Array.Resize(ref SentHp, size);
+        Array.Resize(ref GcdTick, size);
+        Array.Resize(ref SkillReady, size);
+        Array.Resize(ref DeadUntil, size);
+        Array.Resize(ref CombatTick, size);
+        Array.Resize(ref Monster, size);
         Capacity = size;
     }
 }
@@ -156,6 +216,16 @@ internal sealed class CollisionGrid
     private readonly int _cols;
     private readonly int _rows;
     private readonly float _cell;
+
+    public int Columns => _cols;
+
+    public int Rows => _rows;
+
+    public float CellSize => _cell;
+
+    public bool IsBlockedCell(int index) => _blocked[index];
+
+    public int CellIndex(float x, float z) => Math.Clamp((int)(z / _cell), 0, _rows - 1) * _cols + Math.Clamp((int)(x / _cell), 0, _cols - 1);
 
     public CollisionGrid(ZoneDefinition definition)
     {

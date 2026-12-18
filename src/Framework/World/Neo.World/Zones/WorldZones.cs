@@ -406,6 +406,12 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
     [ThreadStatic]
     private static MoveInput? t_move;
 
+    [ThreadStatic]
+    private static UseSkill? t_skill;
+
+    [ThreadStatic]
+    private static TargetSelect? t_target;
+
     public void OnMessage(IWorldSession session, ushort messageId, ref WorldReader body)
     {
         switch (messageId)
@@ -414,6 +420,22 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
                 var move = t_move ??= new MoveInput();
                 move.Read(ref body);
                 zones.ZoneOf(session.Id)?.TryEnqueue(ZoneCommand.Move(session, move));
+                break;
+
+            case WorldMessageIds.UseSkill:
+                var skill = t_skill ??= new UseSkill();
+                skill.Read(ref body);
+                zones.ZoneOf(session.Id)?.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.UseSkill, Session = session, Seq = skill.Seq, Skill = skill.SkillId, Target = skill.TargetId });
+                break;
+
+            case WorldMessageIds.TargetSelect:
+                var target = t_target ??= new TargetSelect();
+                target.Read(ref body);
+                zones.ZoneOf(session.Id)?.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.SelectTarget, Session = session, Target = target.TargetId });
+                break;
+
+            case WorldMessageIds.Respawn:
+                zones.ZoneOf(session.Id)?.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Respawn, Session = session });
                 break;
 
             case WorldMessageIds.ChatSend:

@@ -355,6 +355,7 @@ public sealed class WorldZoneEndToEndTests
                     Disconnect.TypeId => new Disconnect(),
                     ChatMessage.TypeId => new ChatMessage(),
                     ChatResult.TypeId => new ChatResult(),
+                    Vitals.TypeId => new Vitals(),
                     _ => throw new InvalidOperationException($"모르는 메시지 0x{id:X4}"),
                 };
                 var reader = new WorldReader(body);
