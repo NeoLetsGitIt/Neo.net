@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0xD9BCDBE5;
+export const SCHEMA_HASH = 0xE97A3FFE;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -42,6 +42,13 @@ export const MessageIds = {
   Died: 0x0507,
   Respawn: 0x0508,
   Respawned: 0x0509,
+  Progress: 0x0601,
+  LootReceived: 0x0602,
+  Inventory: 0x0603,
+  Equip: 0x0604,
+  Unequip: 0x0605,
+  EquipResult: 0x0606,
+  Stats: 0x0607,
 } as const;
 
 /** 스냅샷에 실리는 엔터티 하나의 상태 */
@@ -129,6 +136,44 @@ export const EntityDelta: WorldStructCodec<EntityDelta> = {
     if (mask & 0x10) m.anim = r.readU8();
     return m;
   },
+};
+
+/** 아이템 종류 하나와 개수 */
+export interface ItemStack {
+  /** 아이템 정의 ID (Neo:World:Combat:Items) */
+  itemId: number;
+  count: number;
+}
+
+export const ItemStack: WorldStructCodec<ItemStack> = {
+  size: () => 6,
+  write: (w, m) => {
+    w.writeU16(m.itemId);
+    w.writeU32(m.count);
+  },
+  read: (r) => ({
+    itemId: r.readU16(),
+    count: r.readU32(),
+  }),
+};
+
+/** 장비 칸 하나에 낀 아이템 */
+export interface EquippedItem {
+  /** EquipSlots: 1 무기 · 2 갑옷 · 3 장신구 */
+  slot: number;
+  itemId: number;
+}
+
+export const EquippedItem: WorldStructCodec<EquippedItem> = {
+  size: () => 3,
+  write: (w, m) => {
+    w.writeU8(m.slot);
+    w.writeU16(m.itemId);
+  },
+  read: (r) => ({
+    slot: r.readU8(),
+    itemId: r.readU16(),
+  }),
 };
 
 /** 왕복 시간 측정 · 연결 유지. 서버(Neo.World)가 바로 Pong 으로 답한다 (0x0001 · c2s) */
@@ -844,6 +889,180 @@ export const Respawned: WorldMessageCodec<Respawned> = {
   }),
 };
 
+/** 레벨 · 경험치 — 입장 때와 경험치를 얻을 때 (몬스터를 잡으면) (0x0601 · s2c) */
+export interface Progress {
+  level: number;
+  /** 이 레벨에서 모은 경험치 */
+  exp: number;
+  /** 다음 레벨까지 필요한 양 (최고 레벨이면 0) */
+  expToNext: number;
+  /** 이번에 얻은 양 (입장 때 0) */
+  gained: number;
+}
+
+export const Progress: WorldMessageCodec<Progress> = {
+  id: 0x0601,
+  name: "Progress",
+  size: () => 14,
+  write: (w, m) => {
+    w.writeU16(m.level);
+    w.writeU32(m.exp);
+    w.writeU32(m.expToNext);
+    w.writeU32(m.gained);
+  },
+  read: (r) => ({
+    level: r.readU16(),
+    exp: r.readU32(),
+    expToNext: r.readU32(),
+    gained: r.readU32(),
+  }),
+};
+
+/** 잡은 몬스터의 보상 — 골드는 원장에 모아 반영하고(GoldFlushInterval), 아이템은 원장에 반영한 뒤에 보낸다 (0x0602 · s2c) */
+export interface LootReceived {
+  /** 잡은 몬스터 엔터티 */
+  sourceId: number;
+  gold: number;
+  items: ItemStack[];
+}
+
+export const LootReceived: WorldMessageCodec<LootReceived> = {
+  id: 0x0602,
+  name: "LootReceived",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.sourceId);
+    size += varUIntSize(m.items.length);
+    for (const item of m.items) size += ItemStack.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.sourceId);
+    w.writeU32(m.gold);
+    w.writeVarUInt(m.items.length);
+    for (const item of m.items) ItemStack.write(w, item);
+  },
+  read: (r) => ({
+    sourceId: r.readVarUInt(),
+    gold: r.readU32(),
+    items: r.readList(() => ItemStack.read(r)),
+  }),
+};
+
+/** 가방(원장 잔액 중 아이템 정의가 있는 것) · 골드 · 장비 — 입장 뒤 원장을 읽으면 · 바뀌면 전체를 다시 (0x0603 · s2c) */
+export interface Inventory {
+  /** 원장 골드 + 아직 반영 안 된 골드 */
+  gold: number;
+  items: ItemStack[];
+  equipped: EquippedItem[];
+}
+
+export const Inventory: WorldMessageCodec<Inventory> = {
+  id: 0x0603,
+  name: "Inventory",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.items.length);
+    for (const item of m.items) size += ItemStack.size(item);
+    size += varUIntSize(m.equipped.length);
+    for (const item of m.equipped) size += EquippedItem.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU32(m.gold);
+    w.writeVarUInt(m.items.length);
+    for (const item of m.items) ItemStack.write(w, item);
+    w.writeVarUInt(m.equipped.length);
+    for (const item of m.equipped) EquippedItem.write(w, item);
+  },
+  read: (r) => ({
+    gold: r.readU32(),
+    items: r.readList(() => ItemStack.read(r)),
+    equipped: r.readList(() => EquippedItem.read(r)),
+  }),
+};
+
+/** 아이템을 낀다 (그 아이템의 칸에 — 있던 것은 뺀다). 결과는 EquipResult (0x0604 · c2s) */
+export interface Equip {
+  itemId: number;
+}
+
+export const Equip: WorldMessageCodec<Equip> = {
+  id: 0x0604,
+  name: "Equip",
+  size: () => 2,
+  write: (w, m) => {
+    w.writeU16(m.itemId);
+  },
+  read: (r) => ({
+    itemId: r.readU16(),
+  }),
+};
+
+/** 장비 칸을 비운다. 결과는 EquipResult (0x0605 · c2s) */
+export interface Unequip {
+  slot: number;
+}
+
+export const Unequip: WorldMessageCodec<Unequip> = {
+  id: 0x0605,
+  name: "Unequip",
+  size: () => 1,
+  write: (w, m) => {
+    w.writeU8(m.slot);
+  },
+  read: (r) => ({
+    slot: r.readU8(),
+  }),
+};
+
+/** Equip · Unequip 결과 (성공하면 Inventory · Stats 가 뒤따른다) (0x0606 · s2c) */
+export interface EquipResult {
+  /** EquipResultCodes: 0 성공 · 1 모르는 아이템 · 2 낄 수 없는 아이템 · 3 갖고 있지 않음 · 4 가방을 아직 읽는 중 · 5 빈 칸 · 6 모르는 칸 */
+  code: number;
+  slot: number;
+  itemId: number;
+}
+
+export const EquipResult: WorldMessageCodec<EquipResult> = {
+  id: 0x0606,
+  name: "EquipResult",
+  size: () => 4,
+  write: (w, m) => {
+    w.writeU8(m.code);
+    w.writeU8(m.slot);
+    w.writeU16(m.itemId);
+  },
+  read: (r) => ({
+    code: r.readU8(),
+    slot: r.readU8(),
+    itemId: r.readU16(),
+  }),
+};
+
+/** 전투 능력치 (레벨 + 장비) — 입장 · 레벨 업 · 장비를 바꿀 때 (0x0607 · s2c) */
+export interface Stats {
+  maxHp: number;
+  attack: number;
+  defense: number;
+}
+
+export const Stats: WorldMessageCodec<Stats> = {
+  id: 0x0607,
+  name: "Stats",
+  size: () => 8,
+  write: (w, m) => {
+    w.writeU32(m.maxHp);
+    w.writeU16(m.attack);
+    w.writeU16(m.defense);
+  },
+  read: (r) => ({
+    maxHp: r.readU32(),
+    attack: r.readU16(),
+    defense: r.readU16(),
+  }),
+};
+
 /** 메시지 ID → 코덱. */
 export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new Map<number, WorldMessageCodec<unknown>>([
   [0x0001, Ping as WorldMessageCodec<unknown>],
@@ -871,4 +1090,11 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0507, Died as WorldMessageCodec<unknown>],
   [0x0508, Respawn as WorldMessageCodec<unknown>],
   [0x0509, Respawned as WorldMessageCodec<unknown>],
+  [0x0601, Progress as WorldMessageCodec<unknown>],
+  [0x0602, LootReceived as WorldMessageCodec<unknown>],
+  [0x0603, Inventory as WorldMessageCodec<unknown>],
+  [0x0604, Equip as WorldMessageCodec<unknown>],
+  [0x0605, Unequip as WorldMessageCodec<unknown>],
+  [0x0606, EquipResult as WorldMessageCodec<unknown>],
+  [0x0607, Stats as WorldMessageCodec<unknown>],
 ]);

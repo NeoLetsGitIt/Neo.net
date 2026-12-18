@@ -16,7 +16,7 @@ namespace Neo.World.Entry;
 /// 한 사용자에 대한 입장 · kick · 끊김 · 이동은 사용자별 잠금(줄 세움)으로 하나씩 처리한다. 존 안의 일은 존 틱이 한다 (입력 큐).
 /// </para>
 /// </summary>
-public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
+public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 {
     private readonly WorldOptions _world;
     private readonly WorldEntryOptions _options;
@@ -74,6 +74,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         ServerId = string.IsNullOrWhiteSpace(_options.ServerId) ? $"{Environment.MachineName}-{Environment.ProcessId}" : _options.ServerId;
         _zones.ExitReached += (_, sessionId, exit) => _transfers.Writer.TryWrite((sessionId, exit));
         _zones.GoldPicked += OnGoldPicked;
+        _zones.MonsterKilled += OnMonsterKilled;
     }
 
     /// <summary>디렉터리 · 티켓 · 세션 잠금에서 이 서버를 가리키는 ID.</summary>
@@ -119,6 +120,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
         if (_persistence is not null && player.Character is { } character)
         {
             _persistence.Economy.AddGold(character.CharacterId, amount);
+            Interlocked.Add(ref player.GoldEarned, amount);
         }
 
         GoldPicked?.Invoke(player.UserId, amount);
@@ -295,6 +297,13 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
                     _bySession[session.Id] = existing;
                     await _sessions.ReplaceAsync(existing.Lease(ServerId), ServerId, existing.SessionToken, _options.SessionLease).ConfigureAwait(false);
                     _logger.LogInformation("재접속: {UserId} 존 {Zone} (서버 {Server})", existing.UserId, existing.Zone, ServerId);
+                    if (existing.Character is { } character)
+                    {
+                        SendProgress(existing, character, 0); // 새 세션에 레벨 · 능력치 · 가방을 다시
+                        ApplyStats(existing);
+                        SendInventory(existing);
+                    }
+
                     return EnterResultCodes.Ok;
                 }
             }
@@ -365,6 +374,8 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
 
         _players[player.UserId] = player;
         _bySession[session.Id] = player;
+        ApplyStats(player);              // 레벨 · 낀 장비 (가방을 읽으면 갖고 있는 것만으로 다시)
+        _ = LoadBagAsync(player);
         Nudge();
         _logger.LogInformation("입장: {UserId} 캐릭터 {Character} 존 {Zone} (서버 {Server})", player.UserId, player.CharacterId, player.Zone, ServerId);
         return EnterResultCodes.Ok;
@@ -673,6 +684,7 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
                 _logger.LogWarning("존 이동: 맵 {Map} 을 띄울 서버가 없다 — {UserId} 를 제자리로", exit.TargetMapId, player.UserId);
                 await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
                 _zones.TryJoin(session, player.Zone);
+                ApplyStats(player);
                 return;
             }
 
@@ -682,10 +694,12 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
                 if (!_zones.TryJoin(session, target.Zone, exit.TargetX, exit.TargetZ))
                 {
                     _zones.TryJoin(session, player.Zone);
+                    ApplyStats(player);
                     return;
                 }
 
                 player.Zone = target.Zone;
+                ApplyStats(player);
                 player.Character?.SetPosition(target.Zone.MapId, exit.TargetX ?? -1, exit.TargetZ ?? -1);
                 await _sessions.ReplaceAsync(player.Lease(ServerId), ServerId, player.SessionToken, _options.SessionLease).ConfigureAwait(false);
                 Nudge();
@@ -950,6 +964,14 @@ public sealed class WorldEntryHost : IHostedService, IAsyncDisposable
 
         /// <summary>끊긴 채 유예 중이면 끝나는 시각.</summary>
         public DateTimeOffset? DetachedUntil { get; set; }
+
+        /// <summary>가방: 원장 아이템 코드 → 개수 (입장 뒤 원장을 읽으면 · 드롭이 반영되면). 읽기 전이면 null. <c>lock (player)</c>.</summary>
+        public Dictionary<string, long>? Items { get; set; }
+
+        /// <summary>입장 때 원장의 골드 · 그 뒤 이 서버에서 얻은 골드 (가방에 보이는 골드 = 둘의 합).</summary>
+        public long WalletGold { get; set; }
+
+        public long GoldEarned;
 
         public WorldSessionLease Lease(string serverId) => new()
         {

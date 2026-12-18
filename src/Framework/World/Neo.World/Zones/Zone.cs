@@ -186,6 +186,16 @@ public sealed partial class Zone
                 case ZoneCommandKind.Respawn:
                     Respawn(command, tick);
                     break;
+                case ZoneCommandKind.Stats:
+                    SetStats(command.Session.Id, (ZonePlayerStats)command.Payload!);
+                    break;
+                case ZoneCommandKind.Deliver:
+                    if (_slotBySession.TryGetValue(command.Session.Id, out var to))
+                    {
+                        _store.Session[to]!.Send((IWorldMessage)command.Payload!);
+                    }
+
+                    break;
             }
         }
 

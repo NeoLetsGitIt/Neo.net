@@ -35,6 +35,7 @@ public sealed class WorldPersistenceTests : WorldEntryScenarios
     private TimeSpan _saveInterval = TimeSpan.FromMilliseconds(300);
     private TimeSpan _goldInterval = TimeSpan.FromMilliseconds(200);
     private bool _created;
+    private Action<WorldOptions>? _world;
 
     private string Connection => new SqliteConnectionStringBuilder { DataSource = _path, DefaultTimeout = 60, Pooling = false }.ToString();
 
@@ -53,10 +54,12 @@ public sealed class WorldPersistenceTests : WorldEntryScenarios
         world.AddPersistence();
         var save = _saveInterval;
         var gold = _goldInterval;
+        var configure = _world;
         world.Services.PostConfigure<WorldOptions>(o =>
         {
             o.Persistence.SaveInterval = save;
             o.Persistence.GoldFlushInterval = gold;
+            configure?.Invoke(o);
         });
     }
 
@@ -368,6 +371,98 @@ public sealed class WorldPersistenceTests : WorldEntryScenarios
     }
 
     // ── 도우미 ───────────────────────────────────────────────
+
+    [Fact]
+    public async Task Killing_a_monster_grants_exp_gold_and_a_drop_and_equipping_it_raises_attack()
+    {
+        _world = o =>
+        {
+            o.Combat.Items.Add(new ItemDefinition { Id = 1001, Name = "검", Slot = EquipSlots.Weapon, Attack = 10 });
+            o.Combat.Items.Add(new ItemDefinition { Id = 7, Name = "돌" });
+            o.Combat.Monsters.Add(new MonsterDefinition
+            {
+                Id = 1, MaxHp = 1, AggroRadius = 0, Exp = 150, GoldMin = 5, GoldMax = 5, RespawnSeconds = 600,
+                Drops = { new MonsterDrop { Item = 1001 } },
+            });
+            var zone = o.Zones[0];
+            zone.SpawnX = 64;
+            zone.SpawnZ = 64;
+            zone.Monsters.Add(new ZoneMonsterSpawn { Type = 1, X = 65, Z = 64, Radius = 0 });
+        };
+        await StartServerAsync("zone-a", [1]);
+        var gateway = Gateway();
+        var hero = await CreateAsync(gateway, "rex", "Rex");
+        var client = await EnterWorldAsync(gateway, "rex", hero.CharacterId);
+
+        // 입장: 레벨 1 · 기본 능력치 · 빈 가방
+        Assert.Equal(1, (await client.WaitForAsync<Progress>()).Level);
+        Assert.Equal(0, (await client.WaitForAsync<Stats>()).Attack);
+        Assert.Empty((await client.WaitForAsync<Inventory>()).Items);
+
+        // 몬스터를 친다 — HP 1 이라 한 번에 죽는다
+        var monster = (await client.WaitForAsync<AoiUpdate>(u => u.Appear.Any(e => e.Kind == (byte)EntityKind.Monster))).Appear.First(e => e.Kind == (byte)EntityKind.Monster);
+        await client.SendAsync(new UseSkill { Seq = 1, SkillId = 1, TargetId = monster.Id });
+        Assert.Equal(SkillResultCodes.Ok, (await client.WaitForAsync<SkillResult>()).Code);
+
+        // 경험치 150: 레벨 1 → 2 (100) 에 50 남음
+        var progress = await client.WaitForAsync<Progress>(p => p.Gained > 0);
+        Assert.Equal((2, 50u, 150u), (progress.Level, progress.Exp, progress.Gained));
+
+        // 아이템은 원장에 반영한 뒤에 · 골드는 모아서
+        var loot = await client.WaitForAsync<LootReceived>();
+        Assert.Equal((monster.Id, 5u), (loot.SourceId, loot.Gold));
+        Assert.Equal([(1001, 1u)], loot.Items.Select(i => ((int)i.ItemId, i.Count)));
+        Assert.Equal(1, await Ledger(gateway).GetBalanceAsync(hero.CharacterId, AssetKinds.Item, "item.1001"));
+        var bag = await client.WaitForAsync<Inventory>(i => i.Items.Count > 0);
+        Assert.Equal((1001, 1u), ((int)bag.Items[0].ItemId, bag.Items[0].Count));
+        Assert.Equal(5u, bag.Gold);
+        await WaitUntilAsync(async () => await Ledger(gateway).GetBalanceAsync(hero.CharacterId, AssetKinds.Currency, "gold") == 5);
+
+        // 레벨 업 능력치: 공격력 +2
+        Assert.Equal(2, (await client.WaitForAsync<Stats>(s => s.Attack > 0)).Attack);
+
+        // 낄 수 없는 것 · 모르는 것 · 빈 칸
+        await client.SendAsync(new Equip { ItemId = 7 });
+        Assert.Equal(EquipResultCodes.NotEquippable, (await client.WaitForAsync<EquipResult>()).Code);
+        await client.SendAsync(new Equip { ItemId = 999 });
+        Assert.Equal(EquipResultCodes.UnknownItem, (await client.WaitForAsync<EquipResult>()).Code);
+        await client.SendAsync(new Unequip { Slot = EquipSlots.Armor });
+        Assert.Equal(EquipResultCodes.EmptySlot, (await client.WaitForAsync<EquipResult>()).Code);
+
+        // 낀다: 공격력 2 + 10, 가방에 장비 칸이 보인다
+        await client.SendAsync(new Equip { ItemId = 1001 });
+        var equipped = await client.WaitForAsync<EquipResult>();
+        Assert.Equal((EquipResultCodes.Ok, EquipSlots.Weapon), (equipped.Code, equipped.Slot));
+        Assert.Equal(12, (await client.WaitForAsync<Stats>(s => s.Attack == 12)).Attack);
+        var worn = await client.WaitForAsync<Inventory>(i => i.Equipped.Count > 0);
+        Assert.Equal((EquipSlots.Weapon, (ushort)1001), (worn.Equipped[0].Slot, worn.Equipped[0].ItemId));
+
+        // 나가면 레벨 · 경험치 · 장비가 저장된다
+        client.Dispose();
+        await WaitUntilAsync(async () => (await Store(gateway).GetAsync(hero.Id)) is { Level: 2, Exp: 50 } saved
+            && CharacterProgress.FromJson(saved.Progress).Equipped.GetValueOrDefault("weapon") == "item.1001");
+
+        // 다시 들어오면 장비 능력치가 그대로
+        var again = await EnterWorldAsync(gateway, "rex", hero.CharacterId);
+        Assert.Equal(12, (await again.WaitForAsync<Stats>(s => s.Attack == 12)).Attack);
+        Assert.Equal(2, (await again.WaitForAsync<Progress>()).Level);
+    }
+
+    [Fact]
+    public void Exp_curve_and_item_validation()
+    {
+        var combat = new WorldCombatOptions { ExpBase = 100, ExpGrowth = 1.5, MaxLevel = 3 };
+        Assert.Equal([100L, 150L, 0L], [combat.ExpToNext(1), combat.ExpToNext(2), combat.ExpToNext(3)]);
+        Assert.Equal("item.5", new ItemDefinition { Id = 5 }.ResolvedCode);
+
+        combat.Items.Add(new ItemDefinition { Id = 1, Code = "bad code" });
+        Assert.Throws<InvalidOperationException>(combat.Validate);
+        combat.Items[0] = new ItemDefinition { Id = 1 };
+        combat.Monsters.Add(new MonsterDefinition { Id = 1, Drops = { new MonsterDrop { Item = 2 } } });
+        Assert.Throws<InvalidOperationException>(combat.Validate);
+        combat.Monsters[0].Drops[0].Item = 1;
+        combat.Validate();
+    }
 
     private static ICharacterStore Store(ServiceProvider gateway) => gateway.GetRequiredService<ICharacterStore>();
 

@@ -21,8 +21,8 @@ public sealed partial class Zone
     private readonly Died _died = new();
     private readonly Respawned _respawned = new();
 
-    /// <summary>플레이어가 몬스터를 잡았다 (존 틱 스레드 — 오래 걸리는 일은 넘긴다): 존, 잡은 세션, 몬스터 종류, 죽은 위치.</summary>
-    internal Action<Zone, long, MonsterDefinition, float, float>? MonsterKilled { get; set; }
+    /// <summary>플레이어가 몬스터를 잡았다 (존 틱 스레드 — 오래 걸리는 일은 넘긴다): 존, 잡은 세션, 몬스터 종류, 몬스터 엔터티 ID.</summary>
+    internal Action<Zone, long, MonsterDefinition, uint>? MonsterKilled { get; set; }
 
     /// <summary>스킬 정의 (설정 순서).</summary>
     public IReadOnlyList<SkillDefinition> Skills => _skills;
@@ -252,6 +252,26 @@ public sealed partial class Zone
         }
 
         MonsterDied(target, killer, tick);
+    }
+
+    /// <summary>레벨 · 장비 능력치. 최대 HP 가 오르면 오른 만큼 HP 도 (죽어 있으면 그대로), 내리면 넘친 HP 를 자른다.</summary>
+    private void SetStats(long sessionId, ZonePlayerStats stats)
+    {
+        if (!_slotBySession.TryGetValue(sessionId, out var slot))
+        {
+            return;
+        }
+
+        var grow = Math.Max(0, stats.MaxHp - _store.MaxHp[slot]);
+        _store.MaxHp[slot] = Math.Max(1, stats.MaxHp);
+        _store.Attack[slot] = stats.Attack;
+        _store.Defense[slot] = stats.Defense;
+        if (_store.DeadUntil[slot] == 0)
+        {
+            _store.Hp[slot] = Math.Clamp(_store.Hp[slot] + grow, 1, _store.MaxHp[slot]);
+        }
+
+        _store.SentHp[slot] = -1; // 최대 HP 가 바뀌었을 수 있다 — Vitals 를 다시
     }
 
     /// <summary>부활: 기다릴 시간이 지났으면 부활 지점에서 HP 가 찬 채로.</summary>

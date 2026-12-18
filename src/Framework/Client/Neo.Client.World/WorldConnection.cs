@@ -150,6 +150,7 @@ public sealed class WorldConnection : IAsyncDisposable
     private long _bytesSent;
     private long _bytesReceived;
     private long _messagesReceived;
+    private ushort _skillSeq;
     private volatile WorldConnectionState _state = WorldConnectionState.Connecting;
 
     internal WorldConnection(NeoWorld world, string characterId)
@@ -171,6 +172,17 @@ public sealed class WorldConnection : IAsyncDisposable
         Register<ChatMessage>();
         Register<ChatResult>();
         Register<GoldPickup>();
+        Register<TargetInfo>();
+        Register<SkillResult>();
+        Register<CombatEvent>();
+        Register<Vitals>();
+        Register<Died>();
+        Register<Respawned>();
+        Register<Progress>();
+        Register<LootReceived>();
+        Register<Inventory>();
+        Register<EquipResult>();
+        Register<Stats>();
     }
 
     public string CharacterId { get; }
@@ -191,6 +203,9 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>내 캐릭터 이동 예측 · 보정.</summary>
     public MovementPredictor Movement { get; } = new();
+
+    /// <summary>내 캐릭터의 전투 · 성장 · 가방 (HP · 타깃 · 쿨다운 · 레벨 · 능력치 · 아이템 · 장비, 메인 스레드).</summary>
+    public WorldCombat Combat { get; } = new();
 
     /// <summary>왕복 시간 (부드럽게 한 값, ms). 아직 모르면 -1.</summary>
     public double RoundTripMilliseconds => Volatile.Read(ref _rttMs);
@@ -305,6 +320,33 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>채팅을 보낸다. 서버가 받아들이면 <see cref="ChatReceived"/> 로, 거절하면 <see cref="ChatRejected"/> 로 돌아온다.</summary>
     public bool Chat(byte channel, string text, string target = "") => Send(new ChatSend { Channel = channel, Target = target, Text = text });
+
+    /// <summary>타깃을 고른다 (0 = 풀기). 서버가 확인하면 <see cref="WorldCombat.TargetChanged"/>.</summary>
+    public bool SelectTarget(uint entityId) => Send(new TargetSelect { TargetId = entityId });
+
+    /// <summary>
+    /// 스킬을 쓴다 (targetId 0 = 지금 타깃). 결과는 <see cref="WorldCombat.SkillResult"/> (같은 순번), 피해는 <see cref="WorldCombat.CombatEvent"/>.
+    /// 돌려주는 값은 순번 — 연결이 없으면 0.
+    /// </summary>
+    public ushort UseSkill(ushort skillId, uint targetId = 0)
+    {
+        var seq = unchecked(++_skillSeq);
+        if (seq == 0)
+        {
+            seq = ++_skillSeq;
+        }
+
+        return Send(new UseSkill { Seq = seq, SkillId = skillId, TargetId = targetId }) ? seq : (ushort)0;
+    }
+
+    /// <summary>죽은 뒤 부활한다 (<see cref="WorldCombat.RespawnIn"/> 이 0 이 된 뒤).</summary>
+    public bool Respawn() => Send(new Respawn { Point = 0 });
+
+    /// <summary>가방의 아이템을 낀다. 결과는 <see cref="WorldCombat.EquipResult"/>.</summary>
+    public bool Equip(ushort itemId) => Send(new Equip { ItemId = itemId });
+
+    /// <summary>장비 칸(<see cref="WorldEquipSlots"/>)을 비운다.</summary>
+    public bool Unequip(byte slot) => Send(new Unequip { Slot = slot });
 
     /// <summary>주변(시야 반경 안)에 말한다.</summary>
     public bool Say(string text) => Chat(WorldChatChannels.Say, text);
@@ -734,6 +776,7 @@ public sealed class WorldConnection : IAsyncDisposable
                 EntityId = result.EntityId;
                 _spawn = result.Spawn; // 위치는 존 크기(ZoneInfo, 바로 뒤에 온다)를 알아야 푼다
                 Entities.Clear();
+                Combat.Reset();
                 Entered?.Invoke(result);
                 break;
             case ZoneInfo info:
@@ -759,6 +802,9 @@ public sealed class WorldConnection : IAsyncDisposable
                 break;
             case ChatResult rejected:
                 ChatRejected?.Invoke(rejected);
+                break;
+            case TargetInfo or SkillResult or CombatEvent or Vitals or Died or Respawned or Progress or Stats or LootReceived or Inventory or EquipResult:
+                Combat.Handle(message);
                 break;
         }
 

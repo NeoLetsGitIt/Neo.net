@@ -335,6 +335,29 @@ public sealed class WorldProtocolTests
             yield return ("Died", new Died { KillerId = 77, RespawnMs = 5000 }, () => new Died());
             yield return ("Respawn", new Respawn { Point = 0 }, () => new Respawn());
             yield return ("Respawned", new Respawned { X = 32768, Z = 1, Hp = 100, MaxHp = 100 }, () => new Respawned());
+            yield return ("Progress", new Progress { Level = 12, Exp = 340, ExpToNext = 1000, Gained = 25 }, () => new Progress());
+            yield return ("LootReceived", Loot(), () => new LootReceived());
+            yield return ("Inventory", Inventory(), () => new Inventory());
+            yield return ("Equip", new Equip { ItemId = 1001 }, () => new Equip());
+            yield return ("Unequip", new Unequip { Slot = 2 }, () => new Unequip());
+            yield return ("EquipResult", new EquipResult { Code = 3, Slot = 1, ItemId = 1001 }, () => new EquipResult());
+            yield return ("Stats", new Stats { MaxHp = 250, Attack = 18, Defense = 65535 }, () => new Stats());
+        }
+
+        public static LootReceived Loot()
+        {
+            var loot = new LootReceived { SourceId = 77, Gold = 15 };
+            loot.Items.Add(new ItemStack { ItemId = 1001, Count = 1 });
+            loot.Items.Add(new ItemStack { ItemId = 7, Count = 300 });
+            return loot;
+        }
+
+        public static Inventory Inventory()
+        {
+            var inventory = new Inventory { Gold = 123456 };
+            inventory.Items.Add(new ItemStack { ItemId = 1001, Count = 2 });
+            inventory.Equipped.Add(new EquippedItem { Slot = 1, ItemId = 1001 });
+            return inventory;
         }
 
         /// <summary>선택 필드: 하나만 · 여럿 · 하나도 없음.</summary>

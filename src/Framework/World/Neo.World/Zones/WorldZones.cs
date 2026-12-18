@@ -194,6 +194,9 @@ public sealed class WorldZones : IHostedService, IDisposable
     /// <summary>플레이어가 골드를 주웠다 (존 틱 스레드): 존, 세션 ID, 양.</summary>
     internal event Action<Zone, long, int>? GoldPicked;
 
+    /// <summary>플레이어가 몬스터를 잡았다 (존 스레드 — <see cref="Zone.MonsterKilled"/>): 존, 세션, 몬스터 종류, 몬스터 엔터티 ID.</summary>
+    internal event Action<Zone, long, MonsterDefinition, uint>? MonsterKilled;
+
     public Task StartAsync(CancellationToken cancellationToken)
     {
         var count = _options.Workers > 0 ? _options.Workers : Environment.ProcessorCount;
@@ -249,6 +252,7 @@ public sealed class WorldZones : IHostedService, IDisposable
                 Metrics = _metrics,
                 ExitReached = (z, session, exit) => ExitReached?.Invoke(z, session, exit),
                 GoldPicked = (z, session, amount) => GoldPicked?.Invoke(z, session, amount),
+                MonsterKilled = (z, session, monster, entity) => MonsterKilled?.Invoke(z, session, monster, entity),
             };
             _zones[id] = zone;
             if (_workers.Length > 0)
@@ -324,6 +328,27 @@ public sealed class WorldZones : IHostedService, IDisposable
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Reattach, Session = session, Payload = new ZoneReattachRequest(oldSessionId, done) });
         return done.Task;
+    }
+
+    /// <summary>세션 캐릭터의 전투 능력치를 바꾼다 (레벨 · 장비). 존에 없으면 무시.</summary>
+    public void SetStats(long sessionId, ZonePlayerStats stats)
+    {
+        if (ZoneOf(sessionId) is { } zone)
+        {
+            Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Stats, Session = new SessionRef(sessionId), Payload = stats });
+        }
+    }
+
+    /// <summary>세션이 있는 존을 거쳐 메시지를 보낸다 (그 존의 입장 응답 뒤에 간다). 존에 없으면 false.</summary>
+    public bool Deliver(long sessionId, IWorldMessage message)
+    {
+        if (ZoneOf(sessionId) is not { } zone)
+        {
+            return false;
+        }
+
+        Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Deliver, Session = new SessionRef(sessionId), Payload = message });
+        return true;
     }
 
     /// <summary>나가기 · 바꾸기는 빠뜨리면 안 된다 — 큐가 가득 차면 잠깐 기다려 넣는다.</summary>
@@ -412,6 +437,12 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
     [ThreadStatic]
     private static TargetSelect? t_target;
 
+    [ThreadStatic]
+    private static Equip? t_equip;
+
+    [ThreadStatic]
+    private static Unequip? t_unequip;
+
     public void OnMessage(IWorldSession session, ushort messageId, ref WorldReader body)
     {
         switch (messageId)
@@ -436,6 +467,18 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
 
             case WorldMessageIds.Respawn:
                 zones.ZoneOf(session.Id)?.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Respawn, Session = session });
+                break;
+
+            case WorldMessageIds.Equip:
+                var equip = t_equip ??= new Equip();
+                equip.Read(ref body);
+                _entry.Value?.Equip(session, equip.ItemId);
+                break;
+
+            case WorldMessageIds.Unequip:
+                var unequip = t_unequip ??= new Unequip();
+                unequip.Read(ref body);
+                _entry.Value?.Unequip(session, unequip.Slot);
                 break;
 
             case WorldMessageIds.ChatSend:

@@ -9,24 +9,42 @@ import {
   ChatMessage,
   ChatResult,
   ChatSend,
+  CombatEvent,
   Disconnect,
   decodeBody,
   Enter,
   EnterResult,
+  Equip,
+  EquipResult,
   encodeFrame,
   FrameDecoder,
   GoldPickup,
+  Inventory,
   Kicked,
+  LootReceived,
   MoveAck,
   MoveInput,
   Ping,
   Pong,
+  Progress,
   q16,
+  SkillResult,
+  Stats,
+  TargetInfo,
+  TargetSelect,
   Transfer,
+  UseSkill,
+  Vitals,
   type WorldMessageCodec,
   ZoneInfo,
 } from "@neo/world-protocol";
 import { describe, expect, it } from "vitest";
+import {
+  WorldCombatFlags,
+  WorldEquipResultCodes,
+  WorldEquipSlots,
+  WorldSkillResultCodes,
+} from "./combat";
 import { WorldEntityKinds } from "./entities";
 import {
   NeoWorld,
@@ -97,6 +115,7 @@ class FakeZoneServer {
   readonly tickets: string[] = [];
   readonly moves: { seq: number; x: number; z: number }[] = [];
   tick = 100;
+  skillUses = 0;
   /** ZoneInfo 를 EnterResult 보다 늦게 보낸다 (다른 WebSocket 메시지로). */
   zoneInfoDelayMs = 0;
 
@@ -162,6 +181,57 @@ class FakeZoneServer {
           from: "나",
           to: send.target,
           text: send.text,
+        });
+    } else if (id === TargetSelect.id) {
+      const target = decodeBody(TargetSelect, body).targetId;
+      socket.push(TargetInfo, {
+        targetId: target,
+        kind: WorldEntityKinds.monster,
+        hp: 50,
+        maxHp: 50,
+      });
+    } else if (id === UseSkill.id) {
+      // 처음은 성공 (피해 20, 쿨다운 6초 · 글로벌 1초), 그다음은 글로벌 쿨다운
+      const use = decodeBody(UseSkill, body);
+      const first = ++this.skillUses === 1;
+      socket.push(SkillResult, {
+        seq: use.seq,
+        skillId: use.skillId,
+        code: first ? WorldSkillResultCodes.ok : WorldSkillResultCodes.globalCooldown,
+        cooldownMs: 6000,
+        globalCooldownMs: 1000,
+      });
+      if (first) {
+        socket.push(CombatEvent, {
+          sourceId: 7,
+          targetId: use.targetId,
+          skillId: use.skillId,
+          amount: 50,
+          flags: WorldCombatFlags.killed,
+          targetHpPct: 0,
+        });
+        socket.push(Progress, { level: 2, exp: 5, expToNext: 120, gained: 105 });
+        socket.push(Stats, { maxHp: 110, attack: 2, defense: 1 });
+        socket.push(LootReceived, {
+          sourceId: use.targetId,
+          gold: 3,
+          items: [{ itemId: 1001, count: 1 }],
+        });
+        socket.push(Inventory, { gold: 3, items: [{ itemId: 1001, count: 1 }], equipped: [] });
+      }
+    } else if (id === Equip.id) {
+      const itemId = decodeBody(Equip, body).itemId;
+      const ok = itemId === 1001;
+      socket.push(EquipResult, {
+        code: ok ? WorldEquipResultCodes.ok : WorldEquipResultCodes.notOwned,
+        slot: WorldEquipSlots.weapon,
+        itemId,
+      });
+      if (ok)
+        socket.push(Inventory, {
+          gold: 3,
+          items: [{ itemId: 1001, count: 1 }],
+          equipped: [{ slot: WorldEquipSlots.weapon, itemId }],
         });
     } else if (id === Ping.id) {
       socket.push(Pong, { clientTime: decodeBody(Ping, body).clientTime, serverTime: 0 });
@@ -404,6 +474,63 @@ describe("NeoWorld / WorldConnection", () => {
     expect(conn.state).toBe("closed");
     expect(conn.reconnects).toBe(0);
     expect(grants).toHaveLength(1);
+  });
+
+  it("tracks vitals, target, cooldowns, rewards and equipment through combat", async () => {
+    const zone = new FakeZoneServer("a", 1);
+    let now = 1000;
+    const { world } = setup([zone]);
+    (world.options as { now?: () => number }).now = () => now;
+    const conn = await enter(world);
+    const levels: number[] = [];
+    const loot: number[] = [];
+    conn.combat.leveledUp.on((l) => levels.push(l));
+    conn.combat.lootReceived.on((m) => loot.push(...m.items.map((i) => i.itemId)));
+
+    zone.last.push(Vitals, { hp: 80, maxHp: 100 });
+    expect([conn.combat.hp, conn.combat.maxHp]).toEqual([80, 100]);
+
+    expect(conn.selectTarget(42)).toBe(true);
+    await until(() => conn.combat.targetId === 42);
+    expect([conn.combat.targetKind, conn.combat.targetMaxHp]).toEqual([
+      WorldEntityKinds.monster,
+      50,
+    ]);
+
+    const results: number[] = [];
+    conn.combat.skillResult.on((r) => results.push(r.code));
+    const kills: boolean[] = [];
+    conn.combat.combatEvent.on((e) => kills.push((e.flags & WorldCombatFlags.killed) !== 0));
+    const first = conn.useSkill(1);
+    const second = conn.useSkill(1);
+    expect([first, second]).toEqual([1, 2]);
+    await until(() => results.length === 2);
+    expect(results).toEqual([WorldSkillResultCodes.ok, WorldSkillResultCodes.globalCooldown]);
+    expect(kills).toEqual([true]);
+    expect(conn.combat.cooldownOf(1)).toBe(6000);
+    expect(conn.combat.cooldownOf(2)).toBe(1000); // 다른 스킬은 글로벌 쿨다운만
+    now += 1500;
+    expect([
+      conn.combat.cooldownOf(1),
+      conn.combat.cooldownOf(2),
+      conn.combat.globalCooldown,
+    ]).toEqual([4500, 0, 0]);
+
+    expect([conn.combat.level, conn.combat.exp, conn.combat.expToNext]).toEqual([2, 5, 120]);
+    expect(levels).toEqual([2]);
+    expect([conn.combat.maxHp, conn.combat.attack]).toEqual([110, 2]);
+    expect(loot).toEqual([1001]);
+    expect(conn.combat.items.get(1001)).toBe(1);
+    expect(conn.combat.gold).toBe(3);
+
+    const equips: number[] = [];
+    conn.combat.equipResult.on((r) => equips.push(r.code));
+    conn.equip(999);
+    conn.equip(1001);
+    await until(() => equips.length === 2);
+    expect(equips).toEqual([WorldEquipResultCodes.notOwned, WorldEquipResultCodes.ok]);
+    expect(conn.combat.equipped.get(WorldEquipSlots.weapon)).toBe(1001);
+    conn.close();
   });
 
   it("reports a rejected entry", async () => {

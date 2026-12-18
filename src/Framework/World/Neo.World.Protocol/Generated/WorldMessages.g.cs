@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0xD9BCDBE5;
+    public const uint SchemaHash = 0xE97A3FFE;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -42,6 +42,13 @@ public static partial class WorldMessageIds
     public const ushort Died = 0x0507;
     public const ushort Respawn = 0x0508;
     public const ushort Respawned = 0x0509;
+    public const ushort Progress = 0x0601;
+    public const ushort LootReceived = 0x0602;
+    public const ushort Inventory = 0x0603;
+    public const ushort Equip = 0x0604;
+    public const ushort Unequip = 0x0605;
+    public const ushort EquipResult = 0x0606;
+    public const ushort Stats = 0x0607;
 }
 
 /// <summary>스냅샷에 실리는 엔터티 하나의 상태</summary>
@@ -178,6 +185,72 @@ public partial struct EntityDelta : IWorldMessage
         Yaw = (mask & 0x04) != 0 ? reader.ReadU8() : (byte?)null;
         HpPct = (mask & 0x08) != 0 ? reader.ReadU8() : (byte?)null;
         Anim = (mask & 0x10) != 0 ? reader.ReadU8() : (byte?)null;
+    }
+}
+
+/// <summary>아이템 종류 하나와 개수</summary>
+public partial struct ItemStack : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    /// <summary>아이템 정의 ID (Neo:World:Combat:Items)</summary>
+    public ushort ItemId { get; set; }
+
+    public uint Count { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 6;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(ItemId);
+        writer.WriteU32(Count);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        ItemId = reader.ReadU16();
+        Count = reader.ReadU32();
+    }
+}
+
+/// <summary>장비 칸 하나에 낀 아이템</summary>
+public partial struct EquippedItem : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    /// <summary>EquipSlots: 1 무기 · 2 갑옷 · 3 장신구</summary>
+    public byte Slot { get; set; }
+
+    public ushort ItemId { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 3;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Slot);
+        writer.WriteU16(ItemId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Slot = reader.ReadU8();
+        ItemId = reader.ReadU16();
     }
 }
 
@@ -1291,5 +1364,317 @@ public sealed partial class Respawned : IWorldMessage
         Z = reader.ReadQ16();
         Hp = reader.ReadU32();
         MaxHp = reader.ReadU32();
+    }
+}
+
+/// <summary>레벨 · 경험치 — 입장 때와 경험치를 얻을 때 (몬스터를 잡으면) (0x0601 · s2c)</summary>
+public sealed partial class Progress : IWorldMessage
+{
+    public const ushort TypeId = 0x0601;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort Level { get; set; }
+
+    /// <summary>이 레벨에서 모은 경험치</summary>
+    public uint Exp { get; set; }
+
+    /// <summary>다음 레벨까지 필요한 양 (최고 레벨이면 0)</summary>
+    public uint ExpToNext { get; set; }
+
+    /// <summary>이번에 얻은 양 (입장 때 0)</summary>
+    public uint Gained { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 14;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Level);
+        writer.WriteU32(Exp);
+        writer.WriteU32(ExpToNext);
+        writer.WriteU32(Gained);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Level = reader.ReadU16();
+        Exp = reader.ReadU32();
+        ExpToNext = reader.ReadU32();
+        Gained = reader.ReadU32();
+    }
+}
+
+/// <summary>잡은 몬스터의 보상 — 골드는 원장에 모아 반영하고(GoldFlushInterval), 아이템은 원장에 반영한 뒤에 보낸다 (0x0602 · s2c)</summary>
+public sealed partial class LootReceived : IWorldMessage
+{
+    public const ushort TypeId = 0x0602;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>잡은 몬스터 엔터티</summary>
+    public uint SourceId { get; set; }
+
+    public uint Gold { get; set; }
+
+    public List<ItemStack> Items { get; } = new List<ItemStack>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize(SourceId);
+        size += WorldEncoding.VarUIntSize((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            size += Items[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt(SourceId);
+        writer.WriteU32(Gold);
+        writer.WriteVarUInt((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            Items[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        SourceId = reader.ReadVarUInt();
+        Gold = reader.ReadU32();
+        Items.Clear();
+        var itemsCount = reader.ReadCount();
+        if (Items.Capacity < itemsCount) Items.Capacity = itemsCount;
+        for (var i = 0; i < itemsCount; i++)
+        {
+            var item = default(ItemStack);
+            item.Read(ref reader);
+            Items.Add(item);
+        }
+    }
+}
+
+/// <summary>가방(원장 잔액 중 아이템 정의가 있는 것) · 골드 · 장비 — 입장 뒤 원장을 읽으면 · 바뀌면 전체를 다시 (0x0603 · s2c)</summary>
+public sealed partial class Inventory : IWorldMessage
+{
+    public const ushort TypeId = 0x0603;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>원장 골드 + 아직 반영 안 된 골드</summary>
+    public uint Gold { get; set; }
+
+    public List<ItemStack> Items { get; } = new List<ItemStack>();
+
+    public List<EquippedItem> Equipped { get; } = new List<EquippedItem>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            size += Items[i].GetSize();
+        }
+        size += WorldEncoding.VarUIntSize((uint)Equipped.Count);
+        for (var i = 0; i < Equipped.Count; i++)
+        {
+            size += Equipped[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU32(Gold);
+        writer.WriteVarUInt((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            Items[i].Write(ref writer);
+        }
+        writer.WriteVarUInt((uint)Equipped.Count);
+        for (var i = 0; i < Equipped.Count; i++)
+        {
+            Equipped[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Gold = reader.ReadU32();
+        Items.Clear();
+        var itemsCount = reader.ReadCount();
+        if (Items.Capacity < itemsCount) Items.Capacity = itemsCount;
+        for (var i = 0; i < itemsCount; i++)
+        {
+            var item = default(ItemStack);
+            item.Read(ref reader);
+            Items.Add(item);
+        }
+        Equipped.Clear();
+        var equippedCount = reader.ReadCount();
+        if (Equipped.Capacity < equippedCount) Equipped.Capacity = equippedCount;
+        for (var i = 0; i < equippedCount; i++)
+        {
+            var item = default(EquippedItem);
+            item.Read(ref reader);
+            Equipped.Add(item);
+        }
+    }
+}
+
+/// <summary>아이템을 낀다 (그 아이템의 칸에 — 있던 것은 뺀다). 결과는 EquipResult (0x0604 · c2s)</summary>
+public sealed partial class Equip : IWorldMessage
+{
+    public const ushort TypeId = 0x0604;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort ItemId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(ItemId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        ItemId = reader.ReadU16();
+    }
+}
+
+/// <summary>장비 칸을 비운다. 결과는 EquipResult (0x0605 · c2s)</summary>
+public sealed partial class Unequip : IWorldMessage
+{
+    public const ushort TypeId = 0x0605;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public byte Slot { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 1;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Slot);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Slot = reader.ReadU8();
+    }
+}
+
+/// <summary>Equip · Unequip 결과 (성공하면 Inventory · Stats 가 뒤따른다) (0x0606 · s2c)</summary>
+public sealed partial class EquipResult : IWorldMessage
+{
+    public const ushort TypeId = 0x0606;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>EquipResultCodes: 0 성공 · 1 모르는 아이템 · 2 낄 수 없는 아이템 · 3 갖고 있지 않음 · 4 가방을 아직 읽는 중 · 5 빈 칸 · 6 모르는 칸</summary>
+    public byte Code { get; set; }
+
+    public byte Slot { get; set; }
+
+    public ushort ItemId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Code);
+        writer.WriteU8(Slot);
+        writer.WriteU16(ItemId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Code = reader.ReadU8();
+        Slot = reader.ReadU8();
+        ItemId = reader.ReadU16();
+    }
+}
+
+/// <summary>전투 능력치 (레벨 + 장비) — 입장 · 레벨 업 · 장비를 바꿀 때 (0x0607 · s2c)</summary>
+public sealed partial class Stats : IWorldMessage
+{
+    public const ushort TypeId = 0x0607;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint MaxHp { get; set; }
+
+    public ushort Attack { get; set; }
+
+    public ushort Defense { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 8;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU32(MaxHp);
+        writer.WriteU16(Attack);
+        writer.WriteU16(Defense);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MaxHp = reader.ReadU32();
+        Attack = reader.ReadU16();
+        Defense = reader.ReadU16();
     }
 }

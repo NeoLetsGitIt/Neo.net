@@ -30,6 +30,20 @@
         "hpPct": { "type": "u8", "optional": true },
         "anim": { "type": "u8", "optional": true }
       }
+    },
+    "ItemStack": {
+      "doc": "아이템 종류 하나와 개수",
+      "fields": {
+        "itemId": { "type": "u16", "doc": "아이템 정의 ID (Neo:World:Combat:Items)" },
+        "count": "u32"
+      }
+    },
+    "EquippedItem": {
+      "doc": "장비 칸 하나에 낀 아이템",
+      "fields": {
+        "slot": { "type": "u8", "doc": "EquipSlots: 1 무기 · 2 갑옷 · 3 장신구" },
+        "itemId": "u16"
+      }
     }
   },
   "messages": {
@@ -257,6 +271,65 @@
       "dir": "s2c",
       "doc": "부활했다 — 이 위치로 옮기고 (예측 위치를 버린다) HP 가 찼다",
       "fields": { "x": "q16", "z": "q16", "hp": "u32", "maxHp": "u32" }
+    },
+    "Progress": {
+      "id": "0x0601",
+      "dir": "s2c",
+      "doc": "레벨 · 경험치 — 입장 때와 경험치를 얻을 때 (몬스터를 잡으면)",
+      "fields": {
+        "level": "u16",
+        "exp": { "type": "u32", "doc": "이 레벨에서 모은 경험치" },
+        "expToNext": { "type": "u32", "doc": "다음 레벨까지 필요한 양 (최고 레벨이면 0)" },
+        "gained": { "type": "u32", "doc": "이번에 얻은 양 (입장 때 0)" }
+      }
+    },
+    "LootReceived": {
+      "id": "0x0602",
+      "dir": "s2c",
+      "doc": "잡은 몬스터의 보상 — 골드는 원장에 모아 반영하고(GoldFlushInterval), 아이템은 원장에 반영한 뒤에 보낸다",
+      "fields": {
+        "sourceId": { "type": "varint", "doc": "잡은 몬스터 엔터티" },
+        "gold": "u32",
+        "items": "list<ItemStack>"
+      }
+    },
+    "Inventory": {
+      "id": "0x0603",
+      "dir": "s2c",
+      "doc": "가방(원장 잔액 중 아이템 정의가 있는 것) · 골드 · 장비 — 입장 뒤 원장을 읽으면 · 바뀌면 전체를 다시",
+      "fields": {
+        "gold": { "type": "u32", "doc": "원장 골드 + 아직 반영 안 된 골드" },
+        "items": "list<ItemStack>",
+        "equipped": "list<EquippedItem>"
+      }
+    },
+    "Equip": {
+      "id": "0x0604",
+      "dir": "c2s",
+      "doc": "아이템을 낀다 (그 아이템의 칸에 — 있던 것은 뺀다). 결과는 EquipResult",
+      "fields": { "itemId": "u16" }
+    },
+    "Unequip": {
+      "id": "0x0605",
+      "dir": "c2s",
+      "doc": "장비 칸을 비운다. 결과는 EquipResult",
+      "fields": { "slot": "u8" }
+    },
+    "EquipResult": {
+      "id": "0x0606",
+      "dir": "s2c",
+      "doc": "Equip · Unequip 결과 (성공하면 Inventory · Stats 가 뒤따른다)",
+      "fields": {
+        "code": { "type": "u8", "doc": "EquipResultCodes: 0 성공 · 1 모르는 아이템 · 2 낄 수 없는 아이템 · 3 갖고 있지 않음 · 4 가방을 아직 읽는 중 · 5 빈 칸 · 6 모르는 칸" },
+        "slot": "u8",
+        "itemId": "u16"
+      }
+    },
+    "Stats": {
+      "id": "0x0607",
+      "dir": "s2c",
+      "doc": "전투 능력치 (레벨 + 장비) — 입장 · 레벨 업 · 장비를 바꿀 때",
+      "fields": { "maxHp": "u32", "attack": "u16", "defense": "u16" }
     }
   }
 }
