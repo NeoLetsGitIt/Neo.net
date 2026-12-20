@@ -789,7 +789,28 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
 - **보상 · 가방 · 장비** (저장을 켰을 때): 잡은 플레이어에게 경험치(`ExpBase` × `ExpGrowth`^(레벨-1) 마다 레벨 업 — 캐릭터 레벨 · 경험치에 저장) · 골드(`AddGold` 묶음) · 드롭(`Drops` 확률 · 개수 → `IWorldEconomy.ChangeAsync`, 사유 `world.loot`, 잡을 때마다 참조 ID 하나 — 실패하면 같은 참조로 다시). 가방 = 입장 뒤 읽은 원장 잔액 중 아이템 정의가 있는 것. `Equip` 은 가방에 있고 칸이 맞는 아이템만 — 캐릭터 진행 `Equipped`(칸 이름 → 원장 코드)에 저장, 능력치(레벨당 + 장비)를 존에 반영
 - 보상 메시지는 존 입력 큐를 거쳐 보낸다 (`WorldZones.Deliver`) — 입장 · 존 이동의 `EnterResult` · `ZoneInfo` 보다 먼저 가지 않는다
 - **SDK**: C# `WorldConnection.Combat` · TS `connection.combat` (HP · 타깃 · 쿨다운 남은 시간 · 레벨 · 능력치 · 가방 · 장비, 이벤트), `SelectTarget` · `UseSkill` · `Respawn` · `Equip` · `Unequip`
-- 할당 0: 전투 · 몬스터 틱(스킬 · 피해 · AI · A*)도 정상 상태에서 할당하지 않는 것을 테스트로 확인한다. 파티는 M7
+- 할당 0: 전투 · 몬스터 틱(스킬 · 피해 · AI · A*)도 정상 상태에서 할당하지 않는 것을 테스트로 확인한다. 파티 경험치 · 분배는 아래 M7
+
+
+**파티 · 파티 던전 (M7)** — 원본은 파티 저장소, 서버는 자기 플레이어가 든 파티만 (서버 간 — 백플레인)
+
+- 프로토콜 (0x07xx): `PartyInvite{이름}` → (그 캐릭터가 있는 서버가) `PartyInvited` → `PartyRespond{accept}` · `PartyLeave` · `PartyKick` · `PartyPromote` · `PartySetLoot`, 바뀌면 파티원 모두에게 `PartyState`(버전 · 파티장 · 분배 · 파티원), 1초마다 `PartyVitals`(파티원 맵 · 인스턴스 · 위치 · HP%), 거절은 `PartyResult{동작, 코드}` (1 없음 · 2 이미 파티 · 3 가득 · 4 파티장 아님 · 5 초대 없음 · 6 파티 아님 · 7 거절함 · 8 자기 · 9 바쁨 · 10 분배 규칙 · 11 파티 필요 · 12 파티장 먼저 · 13 레벨 · 14 서버 없음)
+- 저장소 `IWorldPartyStore` (백플레인과 함께 등록 — 메모리, `UseRedisWorldBackplane` 이면 Redis `party:{id}` · `party-of:{user}` · `party-invite:{to}:{from}`): 바꾸는 서버가 버전을 확인하며 쓰고(충돌이면 다시), 모든 서버에 알린다 — 서버는 본 버전 이하를 버린다 (백플레인 순서는 보장되지 않는다)
+- 존 이동 · 재접속 유예로는 빠지지 않는다. 로그아웃(유예 끝) · 제재로 나가면 떠난다. 파티 채팅은 채팅 채널 4 (파티 없으면 `NoParty` 8)
+- 경험치는 같은 존 · `ShareRadius` 안 파티원끼리 나누고 사람마다 `ExpBonusPerMember` 더, 드롭은 `LootRule` 1 자유(잡은 사람) · 2 차례. AOI 송신 예산은 파티원부터
+- **인스턴스 던전**: 출구 `Instance`(`Party` · `Solo`) · `MinLevel` · `RequireParty`, 맵 `InstanceOnly` + `ReturnMapId/ReturnX/ReturnZ`. 파티장이 먼저 들어가 열고(파티원이 먼저면 `LeaderFirst` — 출구 바깥으로), 파티원은 같은 인스턴스로 — 자리 저장소 `IWorldInstanceStore`(Redis `instance:{owner}:{map}` = 인스턴스 · 서버, 임대 `Lease` 30초)로 다른 존 서버에서도 찾는다. 비고 `EmptyTimeout`(60초) 지나면 닫고 자리를 지운다. 던전 안에서 저장하면 돌아올 곳에 저장
+- **SDK**: C# `WorldConnection.Party` · TS `connection.party` (파티원 · 파티장 · 분배 · 받은 초대 · 위치/HP, 이벤트 `Changed` · `VitalsChanged` · `Invited` · `Result`), `InviteToParty` · `RespondPartyInvite` · `LeaveParty` · `KickFromParty` · `PromoteToLeader` · `SetPartyLootRule` · `SayToParty`
+
+```jsonc
+"Neo": { "World": {
+  "Party": { "MaxMembers": 5, "ShareRadius": 50, "ExpBonusPerMember": 0.1, "DefaultLootRule": 1, "InviteLifetime": "00:00:30", "VitalsInterval": "00:00:01" },
+  "Instances": { "EmptyTimeout": "00:01:00", "Lease": "00:00:30" },
+  "Zones": [
+    { "MapId": 2, "Exits": [ { "X": 6, "Z": 58, "W": 10, "H": 4, "TargetMapId": 3, "TargetX": 48, "TargetZ": 88, "Instance": "Party", "MinLevel": 0 } ] },
+    { "MapId": 3, "InstanceOnly": true, "ReturnMapId": 2, "ReturnX": 11, "ReturnZ": 66 }
+  ]
+} }
+```
 
 ```jsonc
 "Neo": { "World": {

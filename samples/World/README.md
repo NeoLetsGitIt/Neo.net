@@ -86,7 +86,7 @@ dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll
 dotnet run -c Release --project tools/Neo.World.Bots -- --bots 1000 --duration 120 --ramp 100 --exit-chance 0 --out result.json
 ```
 
-봇은 게스트 가입 → 캐릭터 → 입장 → 20Hz 로 걷기(보이는 골드 쪽 · 아무 곳 · 가끔 출구)를 하고 (`--hunt 0.5` 면 절반은 가까운 몬스터를 타깃해 다가가 쿨다운마다 스킬 · 쓰러지면 부활), 끝에 클라이언트 수치(입장 수 · 이동 · 보정 · 골드 · 존 이동 · 재접속 · RTT · 바이트 · 오류)와
+봇은 게스트 가입 → 캐릭터 → 입장 → 20Hz 로 걷기(보이는 골드 쪽 · 아무 곳 · 가끔 출구)를 하고 (`--hunt 0.5` 면 절반은 가까운 몬스터를 타깃해 다가가 쿨다운마다 스킬 · 쓰러지면 부활, `--party 0.4 --party-size 4` 면 40%가 4명 파티 — 파티장이 이름으로 초대 · 나머지 수락 · 가끔 파티 채팅 · 숲의 동굴 던전으로), 끝에 클라이언트 수치(입장 수 · 이동 · 보정 · 골드 · 존 이동 · 재접속 · RTT · 바이트 · 오류)와
 서버 수치(`GET api/wander/stats?seconds=N` — 틱 p50 · p95 · p99 · 최대 · 밀린 틱 · CPU · 메모리 · 송신량)를 찍는다. 측정 결과는 docs/MMORPG_SERVER_DESIGN.md §10 M5.
 
 > **파일 SQLite 는 한 대 · 개발용이다.** 봇 1,000개가 한꺼번에 나가면(퇴장 저장 1,000건 · 골드 반영) SQLite 한 파일이 쓰기를 차례로 받느라 몇 분 걸리고,
@@ -115,7 +115,7 @@ dotnet tools/Neo.World.Bots/bin/Release/net10.0/neo-world-bots.dll --server http
 ```
 
 요청 제한도 Redis 로 나누려면 `--Neo:Web:RateLimit:Store=Redis`. 다른 데이터와 섞지 않으려면 Redis DB 번호를 따로 (`localhost:6379,defaultDatabase=15`).
-1,000명 · 2,000명 측정 결과는 설계 문서 §10 "프로세스를 나눈 Redis 부하 측정", 사냥을 더한 1,000명은 §10 "M6".
+1,000명 · 2,000명 측정 결과는 설계 문서 §10 "프로세스를 나눈 Redis 부하 측정", 사냥을 더한 1,000명은 §10 "M6", 파티 100개를 더한 1,000명은 §10 "M7".
 
 ## 코드 둘러보기
 

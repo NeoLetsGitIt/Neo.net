@@ -17,6 +17,9 @@ public sealed class BotOptions
           --speed <m/s>         걷는 속도 (기본 5 — 서버 최대 7)
           --exit-chance <0~1>   1분에 출구(존 이동)로 향할 확률 (기본 0.2)
           --hunt <0~1>          사냥하는 봇 비율 — 가까운 몬스터를 타깃 · 다가가 스킬 (쿨다운마다), 죽으면 부활 (기본 0.5)
+          --party <0~1>         파티에 드는 봇 비율 (기본 0) — 차례대로 --party-size 명씩, 첫 봇이 파티장으로 이름 초대 · 나머지는 수락,
+                                파티장은 가끔 파티 채팅, 숲의 동굴 입구(파티 던전)로 자주 간다
+          --party-size <n>      파티 인원 (기본 4)
           --websocket           TCP 대신 WebSocket
           --drop-at <초>        올린 뒤 이 시각에 재접속 물결 — 봇 일부의 연결을 갑자기 끊는다 (SDK 가 유예 안에 다시 들어온다)
           --drop-fraction <0~1> 재접속 물결에서 끊을 봇 비율 (기본 0.3)
@@ -32,6 +35,8 @@ public sealed class BotOptions
     public float Speed { get; private set; } = 5;
     public double ExitChancePerMinute { get; private set; } = 0.2;
     public double HuntFraction { get; private set; } = 0.5;
+    public double PartyFraction { get; private set; }
+    public int PartySize { get; private set; } = 4;
     public bool WebSocket { get; private set; }
     public string? Output { get; private set; }
     public TimeSpan? DropAt { get; private set; }
@@ -55,6 +60,8 @@ public sealed class BotOptions
                 case "--speed": o.Speed = (float)Number(); break;
                 case "--exit-chance": o.ExitChancePerMinute = Number(); break;
                 case "--hunt": o.HuntFraction = Number(); break;
+                case "--party": o.PartyFraction = Number(); break;
+                case "--party-size": o.PartySize = (int)Number(); break;
                 case "--websocket": o.WebSocket = true; break;
                 case "--out": o.Output = Next(); break;
                 case "--drop-at": o.DropAt = TimeSpan.FromSeconds(Number()); break;
@@ -64,7 +71,7 @@ public sealed class BotOptions
             }
         }
 
-        return o.Bots > 0 && o.Rate > 0 ? o : null;
+        return o.Bots > 0 && o.Rate > 0 && o.PartySize is >= 2 and <= 40 ? o : null;
     }
 }
 
@@ -76,7 +83,10 @@ public sealed class BotOptions
 public sealed class Bot
 {
     // 샘플 Neo Wander 의 출구 (appsettings.json) — 다른 서버면 출구로 가는 대신 돌아다니기만 한다
-    private static readonly Dictionary<int, (float X, float Z)> Exits = new() { [1] = (190.5f, 96), [2] = (1.5f, 96) };
+    private static readonly Dictionary<int, (float X, float Z)> Exits = new() { [1] = (190.5f, 96), [2] = (1.5f, 96), [3] = (48, 94.5f) };
+
+    // 숲(맵 2)의 동굴 입구 — 파티 던전 (인스턴스)
+    private static readonly (float X, float Z) Cave = (11, 60);
 
     private readonly int _index;
     private readonly string _run;
@@ -97,6 +107,14 @@ public sealed class Bot
     private uint _prey;
     private uint _skip;
     private int _sinceSkill;
+    private readonly int _leader = -1; // 파티 봇이면 파티장 봇 번호 (자기면 파티장)
+    private readonly int _partyEnd;    // 파티장: 파티원 번호 끝 (제외)
+    private int _partyTicks;
+    private long _invitedAt;
+
+    private string Name(int index) => $"b{_run}_{index}";
+
+    private bool IsLeader => _leader == _index;
 
     public Bot(int index, string run, BotOptions options, BotStats stats)
     {
@@ -106,6 +124,12 @@ public sealed class Bot
         _stats = stats;
         _random = new Random(HashCode.Combine(run, index));
         _hunter = _random.NextDouble() < options.HuntFraction;
+        var partied = (int)(options.Bots * options.PartyFraction) / options.PartySize * options.PartySize;
+        if (index < partied)
+        {
+            _leader = index / options.PartySize * options.PartySize;
+            _partyEnd = _leader + options.PartySize;
+        }
     }
 
     public WorldConnection? Connection => _connection;
@@ -139,7 +163,7 @@ public sealed class Bot
                 // 재접속 물결용 — 지금 연결을 갑자기 끊을 수 있게 감싼다
                 TransportFactory = endpoint => _transport = new DroppableTransport(_options.WebSocket && endpoint.WebSocketUrl is not null ? new WebSocketWorldTransport() : new TcpWorldTransport()),
             });
-            var created = await world.CreateCharacterAsync($"b{_run}_{_index}", cancellationToken);
+            var created = await world.CreateCharacterAsync(Name(_index), cancellationToken);
             if (created.IsFailure)
             {
                 _stats.Error("character", created.Error!.ToString());
@@ -195,6 +219,29 @@ public sealed class Bot
             connection.Combat.LeveledUp += _ => _stats.Exp(0, true);
             connection.Combat.LootReceived += l => _stats.Loot(l.Items.Count);
             connection.ZoneChanged += _ => _prey = 0;
+            connection.ZoneChanged += z =>
+            {
+                if (z.Instance != 0) _stats.InstanceEntered();
+            };
+            connection.Party.Invited += invite =>
+            {
+                // 내 파티장의 초대만 받는다
+                if (_leader >= 0 && !IsLeader && invite.FromName == Name(_leader)) connection.RespondPartyInvite(invite.FromId, accept: true);
+            };
+            connection.Party.Changed += () =>
+            {
+                // 모두 모였을 때만 시작 시각을 비운다 (한 명씩 들어올 때마다 Changed)
+                if (IsLeader && connection.Party.Members.Count >= _partyEnd - _leader && Interlocked.Exchange(ref _invitedAt, 0) is var t and > 0)
+                {
+                    _stats.PartyFormed(System.Diagnostics.Stopwatch.GetElapsedTime(t));
+                }
+            };
+            connection.Party.Result += r => _stats.PartyResult(r.Action, r.Code);
+            connection.Party.VitalsChanged += _stats.PartyVitals;
+            connection.ChatReceived += m =>
+            {
+                if (m.Channel == WorldChatChannels.Party) _stats.PartyChat();
+            };
             lock (_dispatcher.Gate)
             {
                 _connection = connection;
@@ -231,6 +278,11 @@ public sealed class Bot
                 }
 
                 return;
+            }
+
+            if (_leader >= 0)
+            {
+                PartyTick(c);
             }
 
             if (_hunter && Hunt(c))
@@ -305,11 +357,50 @@ public sealed class Bot
         return true;
     }
 
+    /// <summary>파티 한 틱 (5초마다): 파티장은 빠진 파티원을 이름으로 초대하고, 가끔 파티 채팅.</summary>
+    private void PartyTick(WorldConnection c)
+    {
+        if (++_partyTicks % (int)Math.Max(1, _options.Rate * 5) != 0 || !IsLeader)
+        {
+            return;
+        }
+
+        var party = c.Party;
+        if (party.Members.Count < _partyEnd - _leader)
+        {
+            if (Interlocked.Read(ref _invitedAt) == 0)
+            {
+                Interlocked.Exchange(ref _invitedAt, System.Diagnostics.Stopwatch.GetTimestamp());
+            }
+
+            for (var i = _leader + 1; i < _partyEnd; i++)
+            {
+                var name = Name(i);
+                if (!party.Members.Any(m => m.Name == name))
+                {
+                    c.InviteToParty(name);
+                    _stats.PartyInvite();
+                }
+            }
+        }
+        else if (_random.NextDouble() < 0.3)
+        {
+            c.SayToParty("모여");
+        }
+    }
+
     private void PickTarget(WorldConnection c)
     {
         _heading = true;
         _goldTarget = 0;
         var me = c.Movement;
+
+        // 파티 봇은 숲에서 동굴(파티 던전)로 자주 — 파티원이 먼저 가면 거절(LeaderFirst)되고 입구 바깥으로
+        if (_leader >= 0 && c.Zone!.MapId == 2 && c.Party.InParty && _random.NextDouble() < _options.ExitChancePerMinute / 60 * 12)
+        {
+            _target = Cave;
+            return;
+        }
 
         // 가끔 출구로 (분당 확률 → 틱당)
         if (Exits.TryGetValue(c.Zone!.MapId, out var exit) && _random.NextDouble() < _options.ExitChancePerMinute / 60 * 3)
