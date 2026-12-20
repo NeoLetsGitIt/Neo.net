@@ -464,6 +464,61 @@ public sealed class WorldPersistenceTests : WorldEntryScenarios
         combat.Validate();
     }
 
+    [Fact]
+    public async Task Party_members_nearby_share_exp_and_round_robin_splits_gold_and_takes_turns_for_items()
+    {
+        _world = o =>
+        {
+            o.Combat.Items.Add(new ItemDefinition { Id = 7, Name = "돌" });
+            o.Combat.Monsters.Add(new MonsterDefinition
+            {
+                Id = 1, MaxHp = 1, AggroRadius = 0, Exp = 100, GoldMin = 11, GoldMax = 11, RespawnSeconds = 1,
+                Drops = { new MonsterDrop { Item = 7 } },
+            });
+            var zone = o.Zones[0];
+            zone.SpawnX = 64;
+            zone.SpawnZ = 64;
+            zone.Monsters.Add(new ZoneMonsterSpawn { Type = 1, X = 66, Z = 64, Radius = 0 });
+            o.Party.ShareRadius = 20;
+            o.Party.ExpBonusPerMember = 0.1;
+        };
+        await StartServerAsync("zone-a", [1]);
+        var gateway = Gateway();
+        var pia = await CreateAsync(gateway, "pia", "Pia");
+        var bo = await CreateAsync(gateway, "bo", "Bo");
+        var a = await EnterWorldAsync(gateway, "pia", pia.CharacterId);
+        var b = await EnterWorldAsync(gateway, "bo", bo.CharacterId);
+
+        await a.SendAsync(new PartyInvite { Target = "bo" });
+        await b.SendAsync(new PartyRespond { From = (await b.WaitForAsync<PartyInvited>()).FromId, Accept = true });
+        await a.WaitForAsync<PartyState>(s => s.Members.Count == 2);
+        await a.SendAsync(new PartySetLoot { Rule = Neo.World.Party.PartyLootRules.RoundRobin });
+        await b.WaitForAsync<PartyState>(s => s.LootRule == Neo.World.Party.PartyLootRules.RoundRobin);
+
+        async Task KillAsync(uint seq)
+        {
+            var monster = (await a.WaitForAsync<AoiUpdate>(u => u.Appear.Any(e => e.Kind == (byte)EntityKind.Monster))).Appear.First(e => e.Kind == (byte)EntityKind.Monster);
+            await a.SendAsync(new UseSkill { Seq = (ushort)seq, SkillId = 1, TargetId = monster.Id });
+        }
+
+        // 둘 다 근처 — 경험치는 100 × 1.1 / 2 = 55 씩, 골드 11 은 6 (잡은 사람) · 5
+        await KillAsync(1);
+        Assert.Equal(55u, (await a.WaitForAsync<Progress>(p => p.Gained > 0)).Gained);
+        Assert.Equal(55u, (await b.WaitForAsync<Progress>(p => p.Gained > 0)).Gained);
+        var first = await a.WaitForAsync<LootReceived>();
+        Assert.Equal(6u, first.Gold);
+        Assert.Single(first.Items);                     // 첫 차례는 잡은 사람
+        Assert.Equal(5u, (await b.WaitForAsync<LootReceived>()).Gold);
+
+        // 다음 몬스터의 아이템은 bo 차례
+        await KillAsync(2);
+        Assert.Single((await b.WaitForAsync<LootReceived>(l => l.Items.Count > 0)).Items);
+        await WaitUntilAsync(async () => await Ledger(gateway).GetBalanceAsync(bo.CharacterId, AssetKinds.Item, "item.7") == 1
+            && await Ledger(gateway).GetBalanceAsync(pia.CharacterId, AssetKinds.Item, "item.7") == 1);
+        await WaitUntilAsync(async () => await Ledger(gateway).GetBalanceAsync(pia.CharacterId, AssetKinds.Currency, "gold") == 12
+            && await Ledger(gateway).GetBalanceAsync(bo.CharacterId, AssetKinds.Currency, "gold") == 10);
+    }
+
     private static ICharacterStore Store(ServiceProvider gateway) => gateway.GetRequiredService<ICharacterStore>();
 
     private static ILedgerService Ledger(ServiceProvider gateway) => gateway.GetRequiredService<ILedgerService>();

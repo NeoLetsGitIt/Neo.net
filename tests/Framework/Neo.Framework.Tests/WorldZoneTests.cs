@@ -286,13 +286,38 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
         var observer = Join(zone, 200, 200);
         Join(zone, 33, 32);
         var friend = Join(zone, 50, 32);
-        Assert.True(zone.TryGetPlayer(observer.Id, out var slot));
-        zone.Store.Observer[slot]!.Party.Add(EntityId(zone, friend));
+        var link = new PartyLink(7);
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Party, Session = observer, Payload = link });
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Party, Session = friend, Payload = new PartyLink(7) });
         zone.Teleport(observer.Id, 32, 32);
         observer.Clear();
 
         zone.RunTick();
         Assert.Equal(EntityId(zone, friend), observer.Single<AoiUpdate>().Appear[0].Id);
+
+        // 존 틱이 파티 연결에 위치 · HP 를 적어 둔다 (다른 존 · 서버의 파티원에게 보낼 것)
+        Assert.Equal((EntityId(zone, observer), 32f, 32f, (byte)100, false), (link.EntityId, link.X, link.Z, link.HpPct, link.Dead));
+    }
+
+    [Fact]
+    public void Party_members_get_updates_every_tick_even_far_away()
+    {
+        var zone = NewZone(configure: o => o.Aoi.FarInterval = 8);
+        var observer = Join(zone, 32, 32);
+        var friend = Join(zone, 32 + 55, 32); // 시야 반경 밖 (3×3 셀 모서리) — 남이면 8틱마다
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Party, Session = observer, Payload = new PartyLink(3) });
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Party, Session = friend, Payload = new PartyLink(3) });
+        zone.RunTick();
+        Assert.Contains(observer.Of<AoiUpdate>(), u => u.Appear.Any(e => e.Id == EntityId(zone, friend)));
+        observer.Clear();
+
+        for (var i = 0; i < 4; i++)
+        {
+            zone.TryEnqueue(ZoneCommand.Move(friend, new MoveInput { Seq = (ushort)(i + 1), X = Q16.Encode(32 + 55 - (i + 1) * 0.3f, 0, 256), Z = Q16.Encode(32, 0, 256) }));
+            zone.RunTick();
+        }
+
+        Assert.Equal(4, observer.Of<AoiUpdate>().Count(u => u.Updates.Any(d => d.Id == EntityId(zone, friend))));
     }
 
     [Fact]

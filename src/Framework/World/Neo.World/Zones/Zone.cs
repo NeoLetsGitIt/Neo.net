@@ -33,6 +33,7 @@ public sealed partial class Zone
         Id = id;
         Definition = definition;
         _combat = options.Combat;
+        _shareRadius2 = options.Party.ShareRadius * options.Party.ShareRadius;
         _skills = [.. _combat.ResolvedSkills];
         _store = new EntityStore(definition.MaxPlayers + definition.Npcs + definition.GoldPickups + definition.Monsters.Sum(m => m.Count) + 16);
         _collision = new CollisionGrid(definition);
@@ -189,6 +190,13 @@ public sealed partial class Zone
                 case ZoneCommandKind.Stats:
                     SetStats(command.Session.Id, (ZonePlayerStats)command.Payload!);
                     break;
+                case ZoneCommandKind.Party:
+                    if (_slotBySession.TryGetValue(command.Session.Id, out var member))
+                    {
+                        _store.Party[member] = command.Payload as PartyLink;
+                    }
+
+                    break;
                 case ZoneCommandKind.Deliver:
                     if (_slotBySession.TryGetValue(command.Session.Id, out var to))
                     {
@@ -245,6 +253,7 @@ public sealed partial class Zone
         {
             var slot = _players[i];
             bytes += _aoi.Update(slot, _store, Grid, tick);
+            _store.Party[slot]?.Write(_store.Ids[slot], _store.X[slot], _store.Z[slot], _store.HpPct(slot), _store.DeadUntil[slot] != 0);
             SendCombatState(slot);
             _store.Session[slot]!.Flush();
         }

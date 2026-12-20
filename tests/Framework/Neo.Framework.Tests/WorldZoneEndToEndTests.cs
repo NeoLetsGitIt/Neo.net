@@ -119,7 +119,8 @@ public sealed class WorldZoneEndToEndTests
         await Rejected(new ChatSend { Channel = ChatChannels.Say, Text = "금칙어" }, ChatResultCodes.Blocked);
         await Rejected(new ChatSend { Channel = ChatChannels.Say, Text = "열한 글자가 넘는 문장" }, ChatResultCodes.TooLong);
         await Rejected(new ChatSend { Channel = ChatChannels.Say, Text = "   " }, ChatResultCodes.Empty);
-        await Rejected(new ChatSend { Channel = ChatChannels.Party, Text = "파티" }, ChatResultCodes.Unsupported);
+        await Rejected(new ChatSend { Channel = ChatChannels.Party, Text = "파티" }, ChatResultCodes.NoParty); // 개발용 티켓 세션은 파티가 없다
+        await Rejected(new ChatSend { Channel = 9, Text = "모르는 채널" }, ChatResultCodes.Unsupported);
         await Rejected(new ChatSend { Channel = ChatChannels.Whisper, Target = "없는사람", Text = "귓" }, ChatResultCodes.TargetNotFound);
         await a.SendAsync(new ChatSend { Channel = ChatChannels.Say, Text = "끝" });
         await b.WaitForAsync<ChatMessage>(m => m.Text == "끝"); // 거절된 것들보다 뒤에 보냈다

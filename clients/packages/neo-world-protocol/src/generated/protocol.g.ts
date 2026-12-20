@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0xE97A3FFE;
+export const SCHEMA_HASH = 0x9AE9FDE4;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -49,6 +49,16 @@ export const MessageIds = {
   Unequip: 0x0605,
   EquipResult: 0x0606,
   Stats: 0x0607,
+  PartyInvite: 0x0701,
+  PartyInvited: 0x0702,
+  PartyRespond: 0x0703,
+  PartyLeave: 0x0704,
+  PartyKick: 0x0705,
+  PartyPromote: 0x0706,
+  PartySetLoot: 0x0707,
+  PartyResult: 0x0708,
+  PartyState: 0x0709,
+  PartyVitals: 0x070A,
 } as const;
 
 /** 스냅샷에 실리는 엔터티 하나의 상태 */
@@ -173,6 +183,82 @@ export const EquippedItem: WorldStructCodec<EquippedItem> = {
   read: (r) => ({
     slot: r.readU8(),
     itemId: r.readU16(),
+  }),
+};
+
+/** 파티원 한 명 (PartyState) */
+export interface PartyMember {
+  /** 캐릭터 ID */
+  id: string;
+  /** 캐릭터 이름 */
+  name: string;
+}
+
+export const PartyMember: WorldStructCodec<PartyMember> = {
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.id);
+    size += stringSize(m.name);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.id);
+    w.writeString(m.name);
+  },
+  read: (r) => ({
+    id: r.readString(),
+    name: r.readString(),
+  }),
+};
+
+/** 파티원 한 명의 위치 · HP (PartyVitals) — 접속해 있는(유예 중 아님) 파티원만 */
+export interface PartyMemberVitals {
+  /** 캐릭터 ID */
+  id: string;
+  level: number;
+  mapId: number;
+  channel: number;
+  instance: number;
+  /** 그 존의 엔터티 ID (같은 존이면 시야의 엔터티와 같다) */
+  entityId: number;
+  /** 위치 (m, 정수 — 미니맵용) */
+  x: number;
+  z: number;
+  /** HP 백분율 0~100 */
+  hpPct: number;
+  dead: boolean;
+}
+
+export const PartyMemberVitals: WorldStructCodec<PartyMemberVitals> = {
+  size: (m) => {
+    let size = 16;
+    size += stringSize(m.id);
+    size += varUIntSize(m.entityId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.id);
+    w.writeU16(m.level);
+    w.writeU16(m.mapId);
+    w.writeU16(m.channel);
+    w.writeU32(m.instance);
+    w.writeVarUInt(m.entityId);
+    w.writeU16(m.x);
+    w.writeU16(m.z);
+    w.writeU8(m.hpPct);
+    w.writeBool(m.dead);
+  },
+  read: (r) => ({
+    id: r.readString(),
+    level: r.readU16(),
+    mapId: r.readU16(),
+    channel: r.readU16(),
+    instance: r.readU32(),
+    entityId: r.readVarUInt(),
+    x: r.readU16(),
+    z: r.readU16(),
+    hpPct: r.readU8(),
+    dead: r.readBool(),
   }),
 };
 
@@ -532,7 +618,7 @@ export const AoiUpdate: WorldMessageCodec<AoiUpdate> = {
 
 /** 채팅 보내기 — 서버가 길이 · 속도 제한 · 필터(IChatFilter)를 거쳐 받을 사람을 정한다. 거절하면 ChatResult (0x0301 · c2s) */
 export interface ChatSend {
-  /** ChatChannels: 1 주변(say, 시야 범위) · 2 존 전체 · 3 귓속말 · 4 파티(아직 없음) */
+  /** ChatChannels: 1 주변(say, 시야 범위) · 2 존 전체 · 3 귓속말 · 4 파티 (다른 서버의 파티원에게도) */
   channel: number;
   /** 귓속말 받을 캐릭터 이름 (다른 채널은 비운다) */
   target: string;
@@ -603,7 +689,7 @@ export const ChatMessage: WorldMessageCodec<ChatMessage> = {
 /** 보낸 채팅을 거절했다 (성공은 보내지 않는다 — ChatMessage 가 돌아온다) (0x0303 · s2c) */
 export interface ChatResult {
   channel: number;
-  /** ChatResultCodes: 1 빈 본문 · 2 너무 김 · 3 너무 자주 · 4 필터가 막음 · 5 받는 사람 없음(접속 안 함) · 6 지원 안 하는 채널 · 7 존에 없음 */
+  /** ChatResultCodes: 1 빈 본문 · 2 너무 김 · 3 너무 자주 · 4 필터가 막음 · 5 받는 사람 없음(접속 안 함) · 6 지원 안 하는 채널 · 7 존에 없음 · 8 파티 없음(파티 채널) */
   code: number;
 }
 
@@ -1063,6 +1149,241 @@ export const Stats: WorldMessageCodec<Stats> = {
   }),
 };
 
+/** 파티 초대 (이름 — 다른 서버의 캐릭터도). 파티가 있으면 파티장만. 결과는 PartyResult(action 1) (0x0701 · c2s) */
+export interface PartyInvite {
+  /** 초대할 캐릭터 이름 (대소문자 무시) */
+  target: string;
+}
+
+export const PartyInvite: WorldMessageCodec<PartyInvite> = {
+  id: 0x0701,
+  name: "PartyInvite",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.target);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.target);
+  },
+  read: (r) => ({
+    target: r.readString(),
+  }),
+};
+
+/** 파티 초대를 받았다 — PartyRespond 로 답한다 (Neo:World:Party:InviteLifetime 안에) (0x0702 · s2c) */
+export interface PartyInvited {
+  /** 초대한 캐릭터 ID (PartyRespond.from) */
+  fromId: string;
+  fromName: string;
+}
+
+export const PartyInvited: WorldMessageCodec<PartyInvited> = {
+  id: 0x0702,
+  name: "PartyInvited",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.fromId);
+    size += stringSize(m.fromName);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.fromId);
+    w.writeString(m.fromName);
+  },
+  read: (r) => ({
+    fromId: r.readString(),
+    fromName: r.readString(),
+  }),
+};
+
+/** 초대에 답한다. 수락하면 초대한 사람의 파티에 들어간다 (없으면 새 파티 — 초대한 사람이 파티장) (0x0703 · c2s) */
+export interface PartyRespond {
+  /** 초대한 캐릭터 ID (PartyInvited.fromId) */
+  from: string;
+  accept: boolean;
+}
+
+export const PartyRespond: WorldMessageCodec<PartyRespond> = {
+  id: 0x0703,
+  name: "PartyRespond",
+  size: (m) => {
+    let size = 1;
+    size += stringSize(m.from);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.from);
+    w.writeBool(m.accept);
+  },
+  read: (r) => ({
+    from: r.readString(),
+    accept: r.readBool(),
+  }),
+};
+
+/** 파티를 떠난다 (파티장이면 다음 사람이 파티장, 둘 남았으면 해산) (0x0704 · c2s) */
+export interface PartyLeave {
+}
+
+export const PartyLeave: WorldMessageCodec<PartyLeave> = {
+  id: 0x0704,
+  name: "PartyLeave",
+  size: () => 0,
+  write: () => {},
+  read: () => ({}),
+};
+
+/** 파티장이 파티원을 내보낸다 (0x0705 · c2s) */
+export interface PartyKick {
+  /** 캐릭터 ID */
+  memberId: string;
+}
+
+export const PartyKick: WorldMessageCodec<PartyKick> = {
+  id: 0x0705,
+  name: "PartyKick",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.memberId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.memberId);
+  },
+  read: (r) => ({
+    memberId: r.readString(),
+  }),
+};
+
+/** 파티장을 넘긴다 (0x0706 · c2s) */
+export interface PartyPromote {
+  /** 캐릭터 ID */
+  memberId: string;
+}
+
+export const PartyPromote: WorldMessageCodec<PartyPromote> = {
+  id: 0x0706,
+  name: "PartyPromote",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.memberId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.memberId);
+  },
+  read: (r) => ({
+    memberId: r.readString(),
+  }),
+};
+
+/** 파티장이 분배 규칙을 바꾼다 (PartyLootRules: 1 자유 · 2 순서대로) (0x0707 · c2s) */
+export interface PartySetLoot {
+  rule: number;
+}
+
+export const PartySetLoot: WorldMessageCodec<PartySetLoot> = {
+  id: 0x0707,
+  name: "PartySetLoot",
+  size: () => 1,
+  write: (w, m) => {
+    w.writeU8(m.rule);
+  },
+  read: (r) => ({
+    rule: r.readU8(),
+  }),
+};
+
+/** 파티 요청 결과 · 알림 (PartyActions · PartyResultCodes — 0 성공) (0x0708 · s2c) */
+export interface PartyResult {
+  /** PartyActions: 1 초대 · 2 답 · 3 떠남 · 4 강퇴 · 5 위임 · 6 분배 · 7 인스턴스 입장 */
+  action: number;
+  /** PartyResultCodes */
+  code: number;
+  /** 상대 이름 (초대 · 거절 알림) */
+  name: string;
+}
+
+export const PartyResult: WorldMessageCodec<PartyResult> = {
+  id: 0x0708,
+  name: "PartyResult",
+  size: (m) => {
+    let size = 2;
+    size += stringSize(m.name);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU8(m.action);
+    w.writeU8(m.code);
+    w.writeString(m.name);
+  },
+  read: (r) => ({
+    action: r.readU8(),
+    code: r.readU8(),
+    name: r.readString(),
+  }),
+};
+
+/** 파티 전체 (들어갈 때 · 바뀔 때마다). partyId 가 비었으면 파티가 없다 (0x0709 · s2c) */
+export interface PartyState {
+  partyId: string;
+  /** 파티장 캐릭터 ID */
+  leaderId: string;
+  /** PartyLootRules */
+  lootRule: number;
+  members: PartyMember[];
+}
+
+export const PartyState: WorldMessageCodec<PartyState> = {
+  id: 0x0709,
+  name: "PartyState",
+  size: (m) => {
+    let size = 1;
+    size += stringSize(m.partyId);
+    size += stringSize(m.leaderId);
+    size += varUIntSize(m.members.length);
+    for (const item of m.members) size += PartyMember.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.partyId);
+    w.writeString(m.leaderId);
+    w.writeU8(m.lootRule);
+    w.writeVarUInt(m.members.length);
+    for (const item of m.members) PartyMember.write(w, item);
+  },
+  read: (r) => ({
+    partyId: r.readString(),
+    leaderId: r.readString(),
+    lootRule: r.readU8(),
+    members: r.readList(() => PartyMember.read(r)),
+  }),
+};
+
+/** 파티원 위치 · HP (Neo:World:Party:VitalsInterval 마다, 다른 존 · 서버의 파티원도). 나는 빠진다 (0x070A · s2c) */
+export interface PartyVitals {
+  members: PartyMemberVitals[];
+}
+
+export const PartyVitals: WorldMessageCodec<PartyVitals> = {
+  id: 0x070A,
+  name: "PartyVitals",
+  size: (m) => {
+    let size = 0;
+    size += varUIntSize(m.members.length);
+    for (const item of m.members) size += PartyMemberVitals.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.members.length);
+    for (const item of m.members) PartyMemberVitals.write(w, item);
+  },
+  read: (r) => ({
+    members: r.readList(() => PartyMemberVitals.read(r)),
+  }),
+};
+
 /** 메시지 ID → 코덱. */
 export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new Map<number, WorldMessageCodec<unknown>>([
   [0x0001, Ping as WorldMessageCodec<unknown>],
@@ -1097,4 +1418,14 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0605, Unequip as WorldMessageCodec<unknown>],
   [0x0606, EquipResult as WorldMessageCodec<unknown>],
   [0x0607, Stats as WorldMessageCodec<unknown>],
+  [0x0701, PartyInvite as WorldMessageCodec<unknown>],
+  [0x0702, PartyInvited as WorldMessageCodec<unknown>],
+  [0x0703, PartyRespond as WorldMessageCodec<unknown>],
+  [0x0704, PartyLeave as WorldMessageCodec<unknown>],
+  [0x0705, PartyKick as WorldMessageCodec<unknown>],
+  [0x0706, PartyPromote as WorldMessageCodec<unknown>],
+  [0x0707, PartySetLoot as WorldMessageCodec<unknown>],
+  [0x0708, PartyResult as WorldMessageCodec<unknown>],
+  [0x0709, PartyState as WorldMessageCodec<unknown>],
+  [0x070A, PartyVitals as WorldMessageCodec<unknown>],
 ]);

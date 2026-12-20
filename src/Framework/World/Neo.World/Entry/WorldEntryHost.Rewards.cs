@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Neo.Economy.Contracts;
 using Neo.World.Characters;
+using Neo.World.Party;
 using Neo.World.Protocol;
 using Neo.World.Zones;
 
@@ -22,23 +23,27 @@ public sealed partial class WorldEntryHost
     /// <summary>플레이어가 몬스터를 잡았다: 사용자 ID, 몬스터 종류 ID. <b>존 틱 스레드에서</b> 불린다.</summary>
     public event Action<string, int>? MonsterKilled;
 
-    private void OnMonsterKilled(Zone zone, long sessionId, MonsterDefinition monster, uint entityId)
+    /// <summary>
+    /// 잡았다 (존 틱 스레드): 근처 파티원(<paramref name="shares"/> — 잡은 사람 먼저, 존이 고른다)과 나눈다.
+    /// 경험치 = 몬스터 경험치 × (1 + 보너스 × (n − 1)) / n 씩. 골드 · 아이템은 분배 규칙 — 자유면 잡은 사람, 순서대로면 골드는 나누고(나머지는 잡은 사람) 아이템은 차례로.
+    /// </summary>
+    private void OnMonsterKilled(Zone zone, long sessionId, MonsterDefinition monster, uint entityId, IReadOnlyList<long> shares)
     {
         if (!_bySession.TryGetValue(sessionId, out var player))
         {
             return;
         }
 
-        if (_persistence is not null && player.Character is { } character)
+        if (_persistence is not null && player.Character is not null)
         {
-            GrantExp(player, character, monster.Exp);
-            var gold = monster.GoldMax > 0 ? Random.Shared.Next(monster.GoldMin, monster.GoldMax + 1) : 0;
-            if (gold > 0)
+            var group = SharingGroup(player, shares);
+            var exp = group.Count == 1 ? monster.Exp : (int)Math.Floor(monster.Exp * (1 + Party.ExpBonusPerMember * (group.Count - 1)) / group.Count);
+            foreach (var member in group)
             {
-                _persistence.Economy.AddGold(character.CharacterId, gold);
-                Interlocked.Add(ref player.GoldEarned, gold);
+                GrantExp(member, member.Character!, monster.Exp > 0 ? Math.Max(1, exp) : 0);
             }
 
+            var gold = monster.GoldMax > 0 ? Random.Shared.Next(monster.GoldMin, monster.GoldMax + 1) : 0;
             List<(ItemDefinition Item, int Count)>? items = null;
             foreach (var drop in monster.Drops)
             {
@@ -48,22 +53,64 @@ public sealed partial class WorldEntryHost
                 }
             }
 
-            if (items is null)
+            var roundRobin = group.Count > 1 && player.PartyId is { } partyId && _parties.TryGetValue(partyId, out var party) && party.LootRule == PartyLootRules.RoundRobin;
+            if (!roundRobin)
             {
-                if (gold > 0)
-                {
-                    SendLoot(player, entityId, gold, null);
-                    SendInventory(player);
-                }
+                GrantLoot(player, entityId, gold, items);
             }
             else
             {
-                var reference = $"{ServerId}:{character.CharacterId}:drop:{_run}.{Interlocked.Increment(ref _dropSequence)}";
-                _ = GrantDropAsync(player, character.CharacterId, reference, entityId, gold, items);
+                // 골드는 나누고 나머지는 잡은 사람, 아이템은 파티의 차례대로 (차례는 서버마다 — 같은 존의 파티원은 한 서버에 있다)
+                var golds = new int[group.Count];
+                for (var i = 0; i < group.Count; i++)
+                {
+                    golds[i] = gold / group.Count + (i == 0 ? gold % group.Count : 0);
+                }
+
+                var bags = new List<(ItemDefinition Item, int Count)>?[group.Count];
+                foreach (var drop in items ?? [])
+                {
+                    var turn = (int)(NextLootTurn(player.PartyId!) % (uint)group.Count);
+                    (bags[turn] ??= []).Add(drop);
+                }
+
+                for (var i = 0; i < group.Count; i++)
+                {
+                    GrantLoot(group[i], entityId, golds[i], bags[i]);
+                }
             }
         }
 
         MonsterKilled?.Invoke(player.UserId, monster.Id);
+    }
+
+    /// <summary>골드(원장에 모아) · 아이템(원장에 바로, 참조 ID 로 한 번만) 을 준다.</summary>
+    private void GrantLoot(WorldPlayer player, uint entityId, int gold, List<(ItemDefinition Item, int Count)>? items)
+    {
+        if (player.Character is not { } character)
+        {
+            return;
+        }
+
+        if (gold > 0)
+        {
+            _persistence!.Economy.AddGold(character.CharacterId, gold);
+            Interlocked.Add(ref player.GoldEarned, gold);
+        }
+
+        if (items is null)
+        {
+            if (gold > 0)
+            {
+                SendLoot(player, entityId, gold, null);
+                SendInventory(player);
+            }
+
+            return;
+        }
+
+        var reference = $"{ServerId}:{character.CharacterId}:drop:{_run}.{Interlocked.Increment(ref _dropSequence)}";
+        _ = GrantDropAsync(player, character.CharacterId, reference, entityId, gold, items);
     }
 
     /// <summary>경험치를 더하고 넘치면 레벨을 올린다 (캐릭터 진행 — 주기 저장 · 퇴장 저장). 레벨이 오르면 능력치를 다시.</summary>

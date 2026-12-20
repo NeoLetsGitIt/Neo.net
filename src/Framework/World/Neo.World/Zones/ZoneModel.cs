@@ -213,6 +213,45 @@ internal enum ZoneCommandKind : byte
 
     /// <summary>존에 있는 세션에 메시지를 보낸다 (입장 · 이동의 EnterResult · ZoneInfo 뒤에 가도록 존 큐로). 덧붙임: 메시지.</summary>
     Deliver,
+
+    /// <summary>파티 연결을 바꾼다. 덧붙임: <see cref="PartyLink"/> (null = 파티 없음).</summary>
+    Party,
+}
+
+/// <summary>
+/// 존 안의 플레이어와 파티를 잇는다 (M7): 같은 <see cref="Key"/> 끼리 파티원 — AOI 에서 먼저 · 매 틱 보내고, 몬스터를 잡으면 근처 파티원과 경험치 · 분배를 나눈다.
+/// 존 틱이 틱마다 위치 · HP 를 적어 두고(할당 없음), 입장 호스트가 읽어 다른 존 · 서버의 파티원에게 보낸다 (<c>PartyVitals</c>).
+/// </summary>
+public sealed class PartyLink(long key)
+{
+    /// <summary>이 서버 안에서 파티 하나를 가리키는 번호 (0 아님).</summary>
+    public long Key { get; } = key;
+
+    // 존 틱이 쓰고 다른 스레드가 읽는다 (값 하나씩은 원자적 — 묶음이 한 틱 어긋나도 괜찮다)
+    private uint _entityId;
+    private float _x;
+    private float _z;
+    private int _hpPct;
+    private int _dead;
+
+    public uint EntityId => Volatile.Read(ref _entityId);
+
+    public float X => Volatile.Read(ref _x);
+
+    public float Z => Volatile.Read(ref _z);
+
+    public byte HpPct => (byte)Volatile.Read(ref _hpPct);
+
+    public bool Dead => Volatile.Read(ref _dead) != 0;
+
+    internal void Write(uint entityId, float x, float z, byte hpPct, bool dead)
+    {
+        Volatile.Write(ref _entityId, entityId);
+        Volatile.Write(ref _x, x);
+        Volatile.Write(ref _z, z);
+        Volatile.Write(ref _hpPct, hpPct);
+        Volatile.Write(ref _dead, dead ? 1 : 0);
+    }
 }
 
 /// <summary>Stats 덧붙임: 레벨 · 장비를 더한 능력치.</summary>

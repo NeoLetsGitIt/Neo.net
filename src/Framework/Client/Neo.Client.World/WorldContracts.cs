@@ -19,7 +19,7 @@ public static class WorldChatChannels
     /// <summary>귓속말 (캐릭터 이름, 다른 존 서버도).</summary>
     public const byte Whisper = 3;
 
-    /// <summary>파티 — 서버에 파티 기능이 생기면. 지금은 Unsupported 로 거절된다.</summary>
+    /// <summary>파티 — 다른 서버의 파티원에게도 간다. 파티가 없으면 <see cref="WorldChatResultCodes.NoParty"/> 로 거절된다.</summary>
     public const byte Party = 4;
 }
 
@@ -33,6 +33,9 @@ public static class WorldChatResultCodes
     public const byte TargetNotFound = 5;
     public const byte Unsupported = 6;
     public const byte NotInZone = 7;
+
+    /// <summary>파티 채널인데 파티가 없다.</summary>
+    public const byte NoParty = 8;
 }
 
 public static class WorldRoutes

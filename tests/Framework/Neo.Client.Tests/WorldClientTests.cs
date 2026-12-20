@@ -299,13 +299,13 @@ public sealed class WorldClientTests : IAsyncDisposable
         _host.Read(() => alice.Chat(WorldChatChannels.Party, "파티"));
         await _host.WaitUntilAsync(() => _host.Read(() => rejected.Count == 2));
         Assert.Equal(
-            [(WorldChatChannels.Whisper, WorldChatResultCodes.TargetNotFound), (WorldChatChannels.Party, WorldChatResultCodes.Unsupported)],
+            [(WorldChatChannels.Whisper, WorldChatResultCodes.TargetNotFound), (WorldChatChannels.Party, WorldChatResultCodes.NoParty)],
             _host.Read(() => rejected.Select(r => (r.Channel, r.Code)).OrderBy(r => r.Channel).ToList()));
 
         // 클라이언트 상수는 서버와 같은 값
         Assert.Equal(
-            [Neo.World.Chat.ChatChannels.Say, Neo.World.Chat.ChatChannels.Zone, Neo.World.Chat.ChatChannels.Whisper, Neo.World.Chat.ChatChannels.Party, Neo.World.Chat.ChatResultCodes.NotInZone],
-            new[] { WorldChatChannels.Say, WorldChatChannels.Zone, WorldChatChannels.Whisper, WorldChatChannels.Party, WorldChatResultCodes.NotInZone });
+            [Neo.World.Chat.ChatChannels.Say, Neo.World.Chat.ChatChannels.Zone, Neo.World.Chat.ChatChannels.Whisper, Neo.World.Chat.ChatChannels.Party, Neo.World.Chat.ChatResultCodes.NotInZone, Neo.World.Chat.ChatResultCodes.NoParty],
+            new[] { WorldChatChannels.Say, WorldChatChannels.Zone, WorldChatChannels.Whisper, WorldChatChannels.Party, WorldChatResultCodes.NotInZone, WorldChatResultCodes.NoParty });
     }
 
     [Fact]

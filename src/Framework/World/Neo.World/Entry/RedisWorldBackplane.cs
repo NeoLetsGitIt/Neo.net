@@ -16,7 +16,7 @@ namespace Neo.World.Entry;
 /// <item>pub/sub <c>bus:{서버 ID}</c> · <c>bus:all</c></item>
 /// </list>
 /// </summary>
-public sealed class RedisWorldBackplane : IWorldDirectory, IWorldTicketStore, IWorldSessionStore, IWorldBus
+public sealed partial class RedisWorldBackplane : IWorldDirectory, IWorldTicketStore, IWorldSessionStore, IWorldBus, Neo.World.Party.IWorldPartyStore
 {
     private const string AcquireScript = """
         if redis.call('EXISTS', KEYS[1]) == 1 then return redis.call('HGET', KEYS[1], 'json') end

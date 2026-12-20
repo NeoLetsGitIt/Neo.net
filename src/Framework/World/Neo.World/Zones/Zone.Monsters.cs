@@ -125,7 +125,29 @@ public sealed partial class Zone
         m.RespawnAt = m.CorpseUntil + TicksOf(m.Definition.RespawnSeconds * 1000);
         if (_store.Kind[killer] == EntityKind.Player && _store.Session[killer] is { } session)
         {
-            MonsterKilled?.Invoke(this, session.Id, m.Definition, m.Id);
+            _shares.Clear();
+            _shares.Add(session.Id);
+            if (_store.Party[killer] is { } party)
+            {
+                // 같은 파티 · 살아 있음 · 잡은 몬스터에서 ShareRadius 안
+                for (var i = 0; i < _playerCount; i++)
+                {
+                    var other = _players[i];
+                    if (other == killer || _store.Party[other]?.Key != party.Key || _store.DeadUntil[other] != 0 || _store.Session[other] is not { } mate)
+                    {
+                        continue;
+                    }
+
+                    var dx = _store.X[other] - _store.X[slot];
+                    var dz = _store.Z[other] - _store.Z[slot];
+                    if (dx * dx + dz * dz <= _shareRadius2)
+                    {
+                        _shares.Add(mate.Id);
+                    }
+                }
+            }
+
+            MonsterKilled?.Invoke(this, session.Id, m.Definition, m.Id, _shares);
         }
     }
 

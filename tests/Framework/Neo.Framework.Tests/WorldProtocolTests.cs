@@ -342,6 +342,22 @@ public sealed class WorldProtocolTests
             yield return ("Unequip", new Unequip { Slot = 2 }, () => new Unequip());
             yield return ("EquipResult", new EquipResult { Code = 3, Slot = 1, ItemId = 1001 }, () => new EquipResult());
             yield return ("Stats", new Stats { MaxHp = 250, Attack = 18, Defense = 65535 }, () => new Stats());
+            yield return ("PartyInvite", new PartyInvite { Target = "밥" }, () => new PartyInvite());
+            yield return ("PartyInvited", new PartyInvited { FromId = "c-1", FromName = "앨리스" }, () => new PartyInvited());
+            yield return ("PartyRespond", new PartyRespond { From = "c-1", Accept = true }, () => new PartyRespond());
+            yield return ("PartyLeave", new PartyLeave(), () => new PartyLeave());
+            yield return ("PartyKick", new PartyKick { MemberId = "c-2" }, () => new PartyKick());
+            yield return ("PartyPromote", new PartyPromote { MemberId = "c-2" }, () => new PartyPromote());
+            yield return ("PartySetLoot", new PartySetLoot { Rule = 2 }, () => new PartySetLoot());
+            yield return ("PartyResult", new PartyResult { Action = 1, Code = 7, Name = "dana" }, () => new PartyResult());
+            var state = new PartyState { PartyId = "p-9", LeaderId = "c-1", LootRule = 1 };
+            state.Members.Add(new PartyMember { Id = "c-1", Name = "앨리스" });
+            state.Members.Add(new PartyMember { Id = "c-2", Name = "Bob" });
+            yield return ("PartyState", state, () => new PartyState());
+            var vitals = new PartyVitals();
+            vitals.Members.Add(new PartyMemberVitals { Id = "c-2", Level = 12, MapId = 3, Channel = 0, Instance = 70000, EntityId = 16384, X = 512, Z = 65535, HpPct = 40, Dead = false });
+            vitals.Members.Add(new PartyMemberVitals { Id = "c-3", Level = 1, MapId = 1, Channel = 2, Instance = 0, EntityId = 5, X = 0, Z = 1, HpPct = 0, Dead = true });
+            yield return ("PartyVitals", vitals, () => new PartyVitals());
         }
 
         public static LootReceived Loot()

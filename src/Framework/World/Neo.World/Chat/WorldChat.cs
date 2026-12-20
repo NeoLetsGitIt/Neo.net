@@ -33,6 +33,9 @@ public static class ChatResultCodes
     public const byte TargetNotFound = 5;
     public const byte Unsupported = 6;
     public const byte NotInZone = 7;
+
+    /// <summary>파티 채팅인데 파티가 없다.</summary>
+    public const byte NoParty = 8;
 }
 
 /// <summary>채팅 설정 (<c>Neo:World:Chat</c>).</summary>
@@ -117,9 +120,9 @@ public sealed class WorldChat
             return;
         }
 
-        if (send.Channel is not (ChatChannels.Say or ChatChannels.Zone or ChatChannels.Whisper))
+        if (send.Channel is not (ChatChannels.Say or ChatChannels.Zone or ChatChannels.Whisper or ChatChannels.Party))
         {
-            Reject(session, send.Channel, ChatResultCodes.Unsupported); // 파티는 파티 기능이 생기면
+            Reject(session, send.Channel, ChatResultCodes.Unsupported);
             return;
         }
 
@@ -137,6 +140,16 @@ public sealed class WorldChat
         if (filtered is null)
         {
             Reject(session, send.Channel, ChatResultCodes.Blocked);
+            return;
+        }
+
+        if (send.Channel == ChatChannels.Party)
+        {
+            if (entry is null || !entry.SendPartyChat(session.Id, speaker, filtered))
+            {
+                Reject(session, send.Channel, ChatResultCodes.NoParty);
+            }
+
             return;
         }
 
