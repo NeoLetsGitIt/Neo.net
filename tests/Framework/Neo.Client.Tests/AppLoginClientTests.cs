@@ -40,6 +40,30 @@ public class AppLoginClientTests : IClassFixture<ClientHostFactory>
     }
 
     [Fact]
+    public async Task Guest_display_name_is_set_on_sign_up_and_can_be_changed()
+    {
+        var devices = new MemoryDeviceCredentialStore();
+        var (client, _) = _factory.NewClient(devices: devices);
+        var signedIn = await client.Auth.LoginAsGuestAsync("새싹");
+        Assert.True(signedIn.IsSuccess, signedIn.Error?.Message);
+        Assert.Equal("새싹", signedIn.Value.User.DisplayName);
+
+        var bad = await client.Auth.ChangeDisplayNameAsync("x");
+        Assert.Equal(400, bad.Error!.Status);
+        Assert.True(bad.Error.FieldErrors.ContainsKey("DisplayName"));
+
+        var changed = await client.Auth.ChangeDisplayNameAsync("용사 1");
+        Assert.True(changed.IsSuccess, changed.Error?.Message);
+        Assert.Equal("용사 1", client.Auth.User!.DisplayName);   // 저장된 사용자 정보도
+        Assert.Equal("용사 1", (await client.Auth.MeAsync()).Value.DisplayName);
+
+        // 다른 설치(같은 기기 자격)로 다시 들어와도 이름은 처음 것이 아니라 바꾼 것 — 가입 때만 쓰인다
+        var (again, _) = _factory.NewClient(devices: devices);
+        var relogin = await again.Auth.LoginAsGuestAsync("다른이름");
+        Assert.Equal("용사 1", relogin.Value.User.DisplayName);
+    }
+
+    [Fact]
     public async Task Upgrade_keeps_the_user_and_clears_the_device_credential()
     {
         var devices = new MemoryDeviceCredentialStore();

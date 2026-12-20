@@ -101,7 +101,7 @@ public sealed class NeoRealtimeConnection : INeoRealtimeConnection
                 if (client.Options.HttpMessageHandler is { } handler) http.HttpMessageHandlerFactory = _ => new NonDisposingHandler(handler);
                 options.ConfigureHttpConnection?.Invoke(http);
             })
-            .AddJsonProtocol(json => json.PayloadSerializerOptions = new System.Text.Json.JsonSerializerOptions(client.Json))
+            .AddJsonProtocol(json => json.PayloadSerializerOptions = PayloadJson(client.Json))
             .WithAutomaticReconnect(options.ReconnectDelays);
         options.ConfigureBuilder?.Invoke(builder);
         _connection = builder.Build();
@@ -242,6 +242,14 @@ public sealed class NeoRealtimeConnection : INeoRealtimeConnection
 
     /// <summary>중복 접속으로 끊겼는지 (다시 StartAsync 하면 지운다).</summary>
     public bool WasKicked => _kicked;
+
+    /// <summary>허브 페이로드 옵션: 프레임워크 실시간 메시지 컨텍스트 → 클라이언트 옵션(사용자 컨텍스트 → 프레임워크 → 허용하면 리플렉션).</summary>
+    internal static System.Text.Json.JsonSerializerOptions PayloadJson(System.Text.Json.JsonSerializerOptions clientJson)
+    {
+        var json = new System.Text.Json.JsonSerializerOptions(clientJson);
+        json.TypeInfoResolver = System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver.Combine(NeoRealtimeJsonContext.Default, clientJson.TypeInfoResolver);
+        return json;
+    }
 
     private void SetState(RealtimeState state)
     {

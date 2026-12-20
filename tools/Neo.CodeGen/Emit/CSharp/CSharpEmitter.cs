@@ -96,6 +96,16 @@ public sealed partial class CSharpEmitter(
             foreach (var file in ProcContractFiles(procs))
                 yield return file;
 
+            // 액션 (§3.6): 입력 · 출력 · 경로 (contracts), 인터페이스 (core / application), 엔드포인트 (web)
+            foreach (var file in ActionContractFiles(domain))
+                yield return file;
+            if (domain.Actions.Count > 0)
+            {
+                yield return File(AppOutput, ActionsInterface(domain), ActionInterfaceFile(domain));
+                yield return File(WebOutput, $"{domain.Name}ActionApi", ActionApiFile(domain));
+            }
+            if (ActionsOnly(domain)) continue;   // 저장소 · 연결 · 등록 파일 없음
+
             // EF: 모든 엔티티의 테이블 매핑 (CRUD 가 없는 엔티티 · 복합 키도 테이블은 필요하다)
             if (IsEf)
             {

@@ -96,8 +96,10 @@ export class NeoAuthSession {
   /**
    * 게스트(기기) 로그인. 기기 자격 증명이 없으면 만들어 **먼저 저장한 뒤** 보낸다 (응답을 잃어도 같은 계정으로 다시 들어온다).
    * 서버가 게스트를 끄면 404(account.guest_disabled), 이 기기가 이미 승격됐으면 409(account.guest_upgraded — 자격 증명을 지운다).
+   * `displayName` 은 이 기기로 **처음 가입할 때만** 쓰인다 (이미 있는 게스트면 무시 — 바꾸려면 {@link changeDisplayName}).
+   * 이름이 서버 규칙(Neo:Identity:DisplayName)에 맞지 않으면 400 (`fieldErrors.DisplayName`).
    */
-  async loginAsGuest(): Promise<ApiResult<TokenResponse>> {
+  async loginAsGuest(displayName?: string): Promise<ApiResult<TokenResponse>> {
     let credential = await this.devices.load();
     if (!credential) {
       credential = createDeviceCredential(this.client.randomBytes);
@@ -105,7 +107,7 @@ export class NeoAuthSession {
     }
     const result = await this.client.post<TokenResponse>(
       AccountRoutes.guest,
-      { ...credential, deviceName: this.client.options.deviceName },
+      { ...credential, deviceName: this.client.options.deviceName, displayName },
       anonymous,
     );
     if (result.isSuccess) await this.signIn(result.value);
@@ -194,6 +196,21 @@ export class NeoAuthSession {
     await this.ensureLoaded();
     if (!this.tokens) return this.notSignedIn();
     const result = await this.client.get<UserDto>(AccountRoutes.me);
+    if (result.isSuccess && this.tokens) {
+      this.tokens = { ...this.tokens, user: result.value };
+      await this.store.save(this.tokens);
+    }
+    return result;
+  }
+
+  /**
+   * 표시 이름 바꾸기 (게스트도 된다). 성공하면 저장된 사용자 정보도 바꾼다.
+   * 400 규칙 · 필터 위반, 409 `account.display_name_taken`(고유성을 켠 서버) · `account.display_name_cooldown`.
+   */
+  async changeDisplayName(displayName: string): Promise<ApiResult<UserDto>> {
+    await this.ensureLoaded();
+    if (!this.tokens) return this.notSignedIn();
+    const result = await this.client.put<UserDto>(AccountRoutes.displayName, { displayName });
     if (result.isSuccess && this.tokens) {
       this.tokens = { ...this.tokens, user: result.value };
       await this.store.save(this.tokens);

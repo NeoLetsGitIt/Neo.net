@@ -449,6 +449,33 @@ describe("NeoAuthSession", () => {
     expect(neo.auth.user?.isGuest).toBe(true);
   });
 
+  it("sends the guest display name and changes it later", async () => {
+    const seen: { url: string; method: string; body: unknown }[] = [];
+    const { neo } = client((r) => {
+      seen.push({ url: path(r), method: r.method, body: bodyOf(r) });
+      if (path(r) === "/api/account/guest") {
+        return {
+          status: 200,
+          body: { ...token("g1"), user: { ...user, displayName: "새싹", isGuest: true } },
+        };
+      }
+      return { status: 200, body: { ...user, displayName: "용사", isGuest: true } };
+    });
+
+    await neo.auth.loginAsGuest("새싹");
+    expect(seen[0]?.body).toMatchObject({ displayName: "새싹" });
+    expect(neo.auth.user?.displayName).toBe("새싹");
+
+    const changed = await neo.auth.changeDisplayName("용사");
+    expect(changed.isSuccess).toBe(true);
+    expect(seen[1]).toMatchObject({
+      url: "/api/account/me/display-name",
+      method: "PUT",
+      body: { displayName: "용사" },
+    });
+    expect(neo.auth.user?.displayName).toBe("용사");
+  });
+
   it("clears the guest credential on upgrade and when the device was already upgraded", async () => {
     const storage = new Map<string, string>();
     const local = {

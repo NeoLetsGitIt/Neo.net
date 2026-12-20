@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Neo.Clicker.Client;
 using Neo.Clicker.Contracts;
 using Neo.Client;
 using Neo.Client.Realtime;
@@ -15,15 +16,24 @@ public sealed class ClickerHost : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseSetting("Clicker:Database", _database);
 
-    /// <summary>게스트 기기 자격을 메모리에 둔 클라이언트 (같은 저장소 = 같은 게스트 계정).</summary>
-    public NeoClient NewClient(IDeviceCredentialStore devices) => new(new NeoClientOptions
+    /// <summary>
+    /// 게스트 기기 자격을 메모리에 둔 클라이언트 (같은 저장소 = 같은 게스트 계정).
+    /// 계약 DTO 는 소스 생성 컨텍스트로만 — 리플렉션을 꺼서 IL2CPP · AOT 와 같은 조건으로 흐름 전체를 돈다.
+    /// </summary>
+    public NeoClient NewClient(IDeviceCredentialStore devices, bool withContracts = true)
     {
-        BaseUrl = Server.BaseAddress,
-        HttpMessageHandler = Server.CreateHandler(),
-        Language = "ko",
-        ClientVersion = "clicker-tests/1.0",
-        DeviceCredentialStore = devices,
-    });
+        var options = new NeoClientOptions
+        {
+            BaseUrl = Server.BaseAddress,
+            HttpMessageHandler = Server.CreateHandler(),
+            Language = "ko",
+            ClientVersion = "clicker-tests/1.0",
+            DeviceCredentialStore = devices,
+            AllowReflectionSerialization = false,
+        };
+        if (withContracts) options.JsonTypeInfoResolvers.Add(ClickerJsonContext.Default);
+        return new NeoClient(options);
+    }
 
     public NeoRealtimeConnection NewHub(NeoClient client) => new(client, ClickerRoutes.Hub, new NeoRealtimeOptions
     {
@@ -69,6 +79,18 @@ public sealed class ClickerHost : WebApplicationFactory<Program>
 
 public class ClickerSampleTests
 {
+    [Fact]
+    public async Task Without_the_contracts_context_and_reflection_the_sdk_says_which_type_is_missing()
+    {
+        await using var host = new ClickerHost();
+        using var neo = host.NewClient(ClickerHost.NewDevice(), withContracts: false);
+        Assert.True((await neo.Auth.LoginAsGuestAsync()).IsSuccess);   // 프레임워크 DTO 는 SDK 컨텍스트에 있다
+
+        var shop = await neo.GetAsync<List<ShopItemDto>>(ClickerRoutes.Shop);
+        Assert.Equal(ApiErrorCodes.InvalidResponse, shop.Error!.Code);   // 응답 형식 오류로 — 메시지에 빠진 타입
+        Assert.Contains("ShopItemDto", shop.Error.Message);
+    }
+
     private static async Task<bool> WaitAsync(Func<bool> condition)
     {
         for (var i = 0; i < 100 && !condition(); i++) await Task.Delay(50);
@@ -82,8 +104,9 @@ public class ClickerSampleTests
         var device = ClickerHost.NewDevice();
         using var neo = host.NewClient(device);
 
-        Assert.True((await neo.Auth.LoginAsGuestAsync()).IsSuccess);
+        Assert.True((await neo.Auth.LoginAsGuestAsync("손님1234")).IsSuccess);
         var me = (await neo.Auth.MeAsync()).Value;
+        Assert.Equal("손님1234", me.DisplayName);
 
         await using var hub = host.NewHub(neo);
         var activities = new ConcurrentQueue<ActivityDto>();
@@ -91,7 +114,7 @@ public class ClickerSampleTests
         hub.On<ActivityDto>(ClickerRoutes.ActivityEvent, activities.Enqueue);
         hub.Kicked += reason => kicked = reason;
         Assert.True((await hub.StartAsync()).IsSuccess);
-        Assert.Contains(await hub.InvokeAsync<List<PlayerDto>>(ClickerRoutes.HubOnlinePlayers), p => p.UserId == me.Id);
+        Assert.Contains(await hub.InvokeAsync<List<PlayerDto>>(ClickerRoutes.HubOnlinePlayers), p => p.UserId == me.Id && p.Name == "손님1234");   // GUID 가 아니라 표시 이름
         Assert.Equal(1, (await neo.Presence.GetOnlineCountAsync()).Value.Count);
 
         // 다른 플레이어가 들어오고 나가면 접속 · 퇴장 알림 (neo.presence) · 목록 · 수가 바뀐다
@@ -115,22 +138,30 @@ public class ClickerSampleTests
             Assert.Equal(1, (await neo.Presence.GetOnlineCountAsync()).Value.Count);
         }
 
-        // 클릭 묶음 — 같은 묶음 재전송은 한 번만
-        var first = await neo.PostAsync<ClickBatchRequest, ClickResultDto>(ClickerRoutes.Clicks, new ClickBatchRequest("b1", 20));
+        // 클릭 묶음 (모델의 액션 → 생성 클라이언트 neo.ClickerActions()) — 같은 묶음 재전송은 한 번만
+        var actions = neo.ClickerActions();
+        var first = await actions.SendClicksAsync(new ClickBatchRequest { BatchId = "b1", Count = 20 });
         Assert.Equal(20, first.Value.Gold);
-        var replay = await neo.PostAsync<ClickBatchRequest, ClickResultDto>(ClickerRoutes.Clicks, new ClickBatchRequest("b1", 20));
+        var replay = await actions.SendClicksAsync(new ClickBatchRequest { BatchId = "b1", Count = 20 });
         Assert.True(replay.Value.Replayed);
         Assert.Equal(20, replay.Value.Gold);
-        Assert.Equal(400, (await neo.PostAsync<ClickBatchRequest, ClickResultDto>(ClickerRoutes.Clicks, new ClickBatchRequest("b2", 500))).Status);
 
-        // 사기 — 멱등 키 필수, 같은 키는 처음 응답 그대로
-        Assert.Equal(400, (await neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerRoutes.Purchases, new PurchaseRequest("sword"))).Status);
-        var key = new RequestOptions { IdempotencyKey = RequestOptions.NewIdempotencyKey() };
-        var bought = await neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerRoutes.Purchases, new PurchaseRequest("sword"), key);
+        // 입력 검증은 모델의 규칙(min · max · notBlank)으로 생성 엔드포인트가 한다 → 400 + 필드 오류
+        var tooMany = await actions.SendClicksAsync(new ClickBatchRequest { BatchId = "b2", Count = 500 });
+        Assert.Equal(400, tooMany.Status);
+        Assert.NotNull(tooMany.Error!.Field("count"));
+        var blank = await actions.SendClicksAsync(new ClickBatchRequest { BatchId = " ", Count = 1 });
+        Assert.NotNull(blank.Error!.Field("batchId"));
+
+        // 사기 — 멱등 키 필수 (없이 보내면 400), 같은 키는 처음 응답 그대로
+        Assert.Equal(400, (await neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerActionRoutes.Purchase, new PurchaseRequest { ItemCode = "sword" })).Status);
+        var key = RequestOptions.NewIdempotencyKey();
+        var bought = await actions.PurchaseAsync(new PurchaseRequest { ItemCode = "sword" }, key);
         Assert.Equal(new PurchaseResultDto("sword", 10, 1), bought.Value);
-        Assert.Equal(new PurchaseResultDto("sword", 10, 1), (await neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerRoutes.Purchases, new PurchaseRequest("sword"), key)).Value);
+        Assert.Equal(new PurchaseResultDto("sword", 10, 1), (await actions.PurchaseAsync(new PurchaseRequest { ItemCode = "sword" }, key)).Value);
+        Assert.Equal(404, (await actions.PurchaseAsync(new PurchaseRequest { ItemCode = "nope" }, RequestOptions.NewIdempotencyKey())).Status);
 
-        var poor = await neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerRoutes.Purchases, new PurchaseRequest("crown"), new RequestOptions { IdempotencyKey = RequestOptions.NewIdempotencyKey() });
+        var poor = await actions.PurchaseAsync(new PurchaseRequest { ItemCode = "crown" }, RequestOptions.NewIdempotencyKey());
         Assert.True(poor.Error!.IsInsufficientBalance);
         Assert.Equal((ClickerRoutes.Gold, 1000L, 10L), (poor.Error.Shortfall!.Code, poor.Error.Shortfall.Required, poor.Error.Shortfall.Available));
 
