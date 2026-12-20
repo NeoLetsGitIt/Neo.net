@@ -18,6 +18,7 @@
   <ItemGroup>
     <!-- 토큰 · 기기 자격 저장소는 clients/godot 애드온을 그대로 쓴다 (노드가 아닌 클래스라 링크로 충분) -->
     <Compile Include="..\..\..\clients\godot\addons\neo_client\FileTokenStore.cs" Link="neo_client\FileTokenStore.cs" />
+    <Compile Include="..\..\..\clients\godot\addons\neo_client\NeoGodot.cs" Link="neo_client\NeoGodot.cs" />
     <Compile Include="..\..\..\clients\godot\addons\neo_client\FileDeviceCredentialStore.cs" Link="neo_client\FileDeviceCredentialStore.cs" />
   </ItemGroup>
 </Project>

@@ -14,22 +14,6 @@ using Neo.Identity.Contracts;
 namespace NeoClicker;
 
 /// <summary>
-/// 백그라운드 콜백(HTTP 응답 · SignalR 수신)을 메인 스레드로 넘기는 큐 — Main._Process 가 비운다.
-/// (애드온의 GodotMainThreadDispatcher 는 노드 스크립트라 Autoload 로 쓰려면 프로젝트 안에 파일을 복사해야 한다 — 샘플은 큐만 둔다)
-/// </summary>
-public sealed class MainThreadQueue : IMainThreadDispatcher
-{
-    private readonly ConcurrentQueue<Action> _queue = new();
-
-    public void Post(Action action) => _queue.Enqueue(action);
-
-    public void Drain(int max = 256)
-    {
-        for (var i = 0; i < max && _queue.TryDequeue(out var action); i++) action();
-    }
-}
-
-/// <summary>
 /// 한 플레이어의 접속: SDK(NeoClient · 실시간 연결)를 감싸 게임이 쓰는 동작만 내놓는다. UI(Main)와 시나리오(Scenario)가 함께 쓴다.
 /// </summary>
 public sealed class ClickerSession : IAsyncDisposable
@@ -49,6 +33,9 @@ public sealed class ClickerSession : IAsyncDisposable
             Dispatcher = dispatcher,
             TokenStore = new FileTokenStore($"user://{tokenProfile ?? profile}_tokens.json"),
             DeviceCredentialStore = new FileDeviceCredentialStore($"user://{profile}_device.json"),   // 같은 파일 = 같은 게스트 계정
+            // 계약 DTO 는 소스 생성 컨텍스트로 (IL2CPP · AOT 에서도 안전). 리플렉션을 꺼 두어 컨텍스트에 빠진 타입이 바로 드러나게 한다
+            JsonTypeInfoResolvers = { ClickerJsonContext.Default },
+            AllowReflectionSerialization = false,
         });
         Hub = new NeoRealtimeConnection(Neo, ClickerRoutes.Hub);
     }
@@ -59,12 +46,12 @@ public sealed class ClickerSession : IAsyncDisposable
 
     public UserDto? User { get; private set; }
 
-    /// <summary>저장된 토큰으로 이어서, 없으면 게스트로 (처음이면 기기 자격을 만들어 가입).</summary>
-    public async Task<ApiResult> SignInAsync()
+    /// <summary>저장된 토큰으로 이어서, 없으면 게스트로 (처음이면 기기 자격을 만들어 가입 — 그때 표시 이름 <paramref name="displayName"/>).</summary>
+    public async Task<ApiResult> SignInAsync(string? displayName = null)
     {
         if (!await Neo.Auth.RestoreAsync())
         {
-            var login = await Neo.Auth.LoginAsGuestAsync();
+            var login = await Neo.Auth.LoginAsGuestAsync(displayName);
             if (login.IsFailure) return login;
         }
 
@@ -73,6 +60,18 @@ public sealed class ClickerSession : IAsyncDisposable
         User = me.Value;
         return ApiResult.Success();
     }
+
+    /// <summary>표시 이름 바꾸기 (SDK Auth.ChangeDisplayNameAsync — 규칙은 서버 Neo:Identity:DisplayName).</summary>
+    public async Task<ApiResult> RenameAsync(string displayName)
+    {
+        var changed = await Neo.Auth.ChangeDisplayNameAsync(displayName);
+        if (changed.IsFailure) return changed;
+        User = changed.Value;
+        return ApiResult.Success();
+    }
+
+    /// <summary>처음 가입할 때 쓸 이름 — "손님" + 네 자리.</summary>
+    public static string NewGuestName() => "손님" + Random.Shared.Next(1000, 10000);
 
     public Task<ApiResult> ConnectAsync() => Hub.StartAsync();
 

@@ -16,15 +16,24 @@ public sealed class ClickerHost : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseSetting("Clicker:Database", _database);
 
-    /// <summary>게스트 기기 자격을 메모리에 둔 클라이언트 (같은 저장소 = 같은 게스트 계정).</summary>
-    public NeoClient NewClient(IDeviceCredentialStore devices) => new(new NeoClientOptions
+    /// <summary>
+    /// 게스트 기기 자격을 메모리에 둔 클라이언트 (같은 저장소 = 같은 게스트 계정).
+    /// 계약 DTO 는 소스 생성 컨텍스트로만 — 리플렉션을 꺼서 IL2CPP · AOT 와 같은 조건으로 흐름 전체를 돈다.
+    /// </summary>
+    public NeoClient NewClient(IDeviceCredentialStore devices, bool withContracts = true)
     {
-        BaseUrl = Server.BaseAddress,
-        HttpMessageHandler = Server.CreateHandler(),
-        Language = "ko",
-        ClientVersion = "clicker-tests/1.0",
-        DeviceCredentialStore = devices,
-    });
+        var options = new NeoClientOptions
+        {
+            BaseUrl = Server.BaseAddress,
+            HttpMessageHandler = Server.CreateHandler(),
+            Language = "ko",
+            ClientVersion = "clicker-tests/1.0",
+            DeviceCredentialStore = devices,
+            AllowReflectionSerialization = false,
+        };
+        if (withContracts) options.JsonTypeInfoResolvers.Add(ClickerJsonContext.Default);
+        return new NeoClient(options);
+    }
 
     public NeoRealtimeConnection NewHub(NeoClient client) => new(client, ClickerRoutes.Hub, new NeoRealtimeOptions
     {
@@ -70,6 +79,18 @@ public sealed class ClickerHost : WebApplicationFactory<Program>
 
 public class ClickerSampleTests
 {
+    [Fact]
+    public async Task Without_the_contracts_context_and_reflection_the_sdk_says_which_type_is_missing()
+    {
+        await using var host = new ClickerHost();
+        using var neo = host.NewClient(ClickerHost.NewDevice(), withContracts: false);
+        Assert.True((await neo.Auth.LoginAsGuestAsync()).IsSuccess);   // 프레임워크 DTO 는 SDK 컨텍스트에 있다
+
+        var shop = await neo.GetAsync<List<ShopItemDto>>(ClickerRoutes.Shop);
+        Assert.Equal(ApiErrorCodes.InvalidResponse, shop.Error!.Code);   // 응답 형식 오류로 — 메시지에 빠진 타입
+        Assert.Contains("ShopItemDto", shop.Error.Message);
+    }
+
     private static async Task<bool> WaitAsync(Func<bool> condition)
     {
         for (var i = 0; i < 100 && !condition(); i++) await Task.Delay(50);
@@ -83,8 +104,9 @@ public class ClickerSampleTests
         var device = ClickerHost.NewDevice();
         using var neo = host.NewClient(device);
 
-        Assert.True((await neo.Auth.LoginAsGuestAsync()).IsSuccess);
+        Assert.True((await neo.Auth.LoginAsGuestAsync("손님1234")).IsSuccess);
         var me = (await neo.Auth.MeAsync()).Value;
+        Assert.Equal("손님1234", me.DisplayName);
 
         await using var hub = host.NewHub(neo);
         var activities = new ConcurrentQueue<ActivityDto>();
@@ -92,7 +114,7 @@ public class ClickerSampleTests
         hub.On<ActivityDto>(ClickerRoutes.ActivityEvent, activities.Enqueue);
         hub.Kicked += reason => kicked = reason;
         Assert.True((await hub.StartAsync()).IsSuccess);
-        Assert.Contains(await hub.InvokeAsync<List<PlayerDto>>(ClickerRoutes.HubOnlinePlayers), p => p.UserId == me.Id);
+        Assert.Contains(await hub.InvokeAsync<List<PlayerDto>>(ClickerRoutes.HubOnlinePlayers), p => p.UserId == me.Id && p.Name == "손님1234");   // GUID 가 아니라 표시 이름
         Assert.Equal(1, (await neo.Presence.GetOnlineCountAsync()).Value.Count);
 
         // 다른 플레이어가 들어오고 나가면 접속 · 퇴장 알림 (neo.presence) · 목록 · 수가 바뀐다

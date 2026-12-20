@@ -31,7 +31,8 @@ public sealed class ClickerHub(ClickerDbContext db) : NeoHub
     public async Task<IReadOnlyList<PlayerDto>> OnlinePlayers()
     {
         var page = await Presence.GetOnlineUsersAsync(take: ClickerRoutes.MaxListedPlayers, cancellationToken: Context.ConnectionAborted);
-        var names = await db.Users.Where(u => page.UserIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.UserName, Context.ConnectionAborted);
+        // 표시 이름 (게스트 로그인 · PUT api/account/me/display-name), 없으면 사용자 이름
+        var names = await db.Users.Where(u => page.UserIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName ?? u.UserName, Context.ConnectionAborted);
         return page.UserIds.Select(id => new PlayerDto(id, names.GetValueOrDefault(id) ?? id)).ToList();
     }
 }
@@ -51,7 +52,7 @@ public static class ClickerApi
 /// 모델(samples/Clicker/model)의 액션 구현. 경로 · 입력 검증(묶음 ID 필수 · 클릭 1~50) · 인증 · 멱등 키 · 요청 제한 · OpenAPI 는
 /// 생성 엔드포인트(MapClickerActions)가 맡고, 여기는 업무만: 원장 반영 · 실시간 알림.
 /// </summary>
-public sealed class ClickerActions(ICurrentUser user, ILedgerService ledger, IRealtimeNotifier realtime) : IClickerActions
+public sealed class ClickerActions(ICurrentUser user, ILedgerService ledger, IRealtimeNotifier realtime, ClickerDbContext db) : IClickerActions
 {
     /// <summary>클릭 묶음 → 골드 지급. 묶음 ID 가 원장 참조 ID 라 같은 묶음은 한 번만.</summary>
     public async Task<Result<ClickResultDto>> SendClicksAsync(ClickBatchRequest request, CancellationToken cancellationToken)
@@ -62,7 +63,7 @@ public sealed class ClickerActions(ICurrentUser user, ILedgerService ledger, IRe
 
         var gold = await ledger.GetBalanceAsync(userId, AssetKinds.Currency, ClickerRoutes.Gold, cancellationToken);
         if (!result.Value.Replayed)
-            await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, user.UserName ?? userId, "click", $"+{request.Count} gold"), cancellationToken);
+            await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, await NameAsync(userId, cancellationToken), "click", $"+{request.Count} gold"), cancellationToken);
         return Result.Success(new ClickResultDto(request.Count, gold, result.Value.Replayed));
     }
 
@@ -79,7 +80,11 @@ public sealed class ClickerActions(ICurrentUser user, ILedgerService ledger, IRe
 
         var gold = result.Value.Entries.Single(e => e.Code == ClickerRoutes.Gold).BalanceAfter;
         var owned = result.Value.Entries.Single(e => e.Code == item.Code).BalanceAfter;
-        await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, user.UserName ?? userId, "purchase", $"bought {item.Name}"), cancellationToken);
+        await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, await NameAsync(userId, cancellationToken), "purchase", $"bought {item.Name}"), cancellationToken);
         return Result.Success(new PurchaseResultDto(item.Code, gold, owned));
     }
+
+    /// <summary>활동에 보일 이름 — 토큰의 이름은 표시 이름을 바꿔도 다음 갱신까지 그대로라 DB 에서 읽는다.</summary>
+    private async Task<string> NameAsync(string userId, CancellationToken ct)
+        => await db.Users.Where(u => u.Id == userId).Select(u => u.DisplayName ?? u.UserName).FirstOrDefaultAsync(ct) ?? userId;
 }

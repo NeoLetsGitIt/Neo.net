@@ -3,6 +3,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Neo.Client.World;
+using Neo.Client;
+using Neo.Client.Godot;
 
 namespace NeoWander;
 
@@ -13,13 +15,13 @@ namespace NeoWander;
 public sealed class Scenario
 {
     private readonly Uri _server;
-    private readonly MainThreadQueue _queue;
+    private readonly QueueDispatcher _queue;
     private readonly bool _webSocket;
     private readonly int _mainThread = System.Environment.CurrentManagedThreadId;
     private int _passed;
     private int _failed;
 
-    public Scenario(Uri server, MainThreadQueue queue, bool webSocket)
+    public Scenario(Uri server, QueueDispatcher queue, bool webSocket)
     {
         _server = server;
         _queue = queue;

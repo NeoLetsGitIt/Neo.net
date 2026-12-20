@@ -95,7 +95,15 @@ public sealed partial class AccountService<TUser>
         var user = await _users.FindByLoginAsync(GuestAccounts.LoginProvider, deviceId).ConfigureAwait(false);
         if (user is null)
         {
-            var created = await CreateGuestAsync(deviceId, secret, cancellationToken).ConfigureAwait(false);
+            string? displayName = null;
+            if (!string.IsNullOrWhiteSpace(request.DisplayName))
+            {
+                var name = await CheckDisplayNameAsync(request.DisplayName, null, nameof(GuestLoginRequest.DisplayName), cancellationToken).ConfigureAwait(false);
+                if (name.IsFailure) return Result.Failure<TokenResponse>(name.Error);
+                displayName = name.Value;
+            }
+
+            var created = await CreateGuestAsync(deviceId, secret, displayName, cancellationToken).ConfigureAwait(false);
             if (created.IsFailure) return Result.Failure<TokenResponse>(created.Error);
             user = created.Value;
         }
@@ -121,11 +129,12 @@ public sealed partial class AccountService<TUser>
         return await IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<Result<TUser>> CreateGuestAsync(string deviceId, string secret, CancellationToken cancellationToken)
+    private async Task<Result<TUser>> CreateGuestAsync(string deviceId, string secret, string? displayName, CancellationToken cancellationToken)
     {
         var user = new TUser
         {
             UserName = GuestAccounts.UserNamePrefix + Guid.NewGuid().ToString("N"),
+            DisplayName = displayName,
             CreatedAtUtc = _clock.UtcNow,
         };
 
