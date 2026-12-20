@@ -24,6 +24,13 @@ import {
   LootReceived,
   MoveAck,
   MoveInput,
+  PartyInvite,
+  PartyInvited,
+  PartyLeave,
+  PartyRespond,
+  PartyResult,
+  PartyState,
+  PartyVitals,
   Ping,
   Pong,
   Progress,
@@ -46,6 +53,7 @@ import {
   WorldSkillResultCodes,
 } from "./combat";
 import { WorldEntityKinds } from "./entities";
+import { WorldPartyActions, WorldPartyLootRules } from "./party";
 import {
   NeoWorld,
   WorldChatChannels,
@@ -170,10 +178,10 @@ class FakeZoneServer {
       const at = corrected ? previous : { x, z };
       socket.push(MoveAck, { seq: move.seq, x: q(at.x), z: q(at.z), corrected });
     } else if (id === ChatSend.id) {
-      // 파티는 거절, 나머지는 보낸 사람에게 돌려준다
+      // 파티는 거절 (파티 없음), 나머지는 보낸 사람에게 돌려준다
       const send = decodeBody(ChatSend, body);
       if (send.channel === WorldChatChannels.party)
-        socket.push(ChatResult, { channel: send.channel, code: WorldChatResultCodes.unsupported });
+        socket.push(ChatResult, { channel: send.channel, code: WorldChatResultCodes.noParty });
       else
         socket.push(ChatMessage, {
           channel: send.channel,
@@ -182,6 +190,27 @@ class FakeZoneServer {
           to: send.target,
           text: send.text,
         });
+    } else if (id === PartyInvite.id) {
+      socket.push(PartyResult, {
+        action: WorldPartyActions.invite,
+        code: 0,
+        name: decodeBody(PartyInvite, body).target,
+      });
+    } else if (id === PartyRespond.id) {
+      const respond = decodeBody(PartyRespond, body);
+      if (respond.accept)
+        socket.push(PartyState, {
+          partyId: "p-1",
+          leaderId: respond.from,
+          lootRule: WorldPartyLootRules.freeForAll,
+          members: [
+            { id: respond.from, name: "Alice" },
+            { id: "me", name: "나" },
+          ],
+        });
+    } else if (id === PartyLeave.id) {
+      socket.push(PartyResult, { action: WorldPartyActions.leave, code: 0, name: "" });
+      socket.push(PartyState, { partyId: "", leaderId: "", lootRule: 0, members: [] });
     } else if (id === TargetSelect.id) {
       const target = decodeBody(TargetSelect, body).targetId;
       socket.push(TargetInfo, {
@@ -377,7 +406,44 @@ describe("NeoWorld / WorldConnection", () => {
     conn.chat(WorldChatChannels.party, "파티");
     await until(() => chats.length === 3 && rejected.length === 1);
     expect(chats).toEqual(["1::안녕", "2::모두", "3:Bob:귓"]);
-    expect(rejected).toEqual([WorldChatResultCodes.unsupported]);
+    expect(rejected).toEqual([WorldChatResultCodes.noParty]);
+
+    // 파티 — 초대 보내기 · 받은 초대 · 수락 · 파티원 위치/HP · 떠남
+    const results: string[] = [];
+    let changed = 0;
+    conn.party.result.on((r) => results.push(`${r.action}:${r.code}:${r.name}`));
+    conn.party.changed.on(() => changed++);
+    expect(conn.inviteToParty("Bob")).toBe(true);
+    zone.last.push(PartyInvited, { fromId: "c-alice", fromName: "Alice" });
+    zone.last.push(PartyInvited, { fromId: "c-alice", fromName: "Alice" }); // 같은 사람의 초대는 하나로
+    expect(conn.party.invites.map((i) => i.fromName)).toEqual(["Alice"]);
+    conn.respondPartyInvite("c-alice", true);
+    expect(conn.party.invites).toEqual([]);
+    await until(() => conn.party.inParty);
+    expect(conn.party.isLeader("c-alice")).toBe(true);
+    expect(conn.party.members.map((m) => m.id)).toEqual(["c-alice", "me"]);
+    zone.last.push(PartyVitals, {
+      members: [
+        {
+          id: "c-alice",
+          level: 3,
+          mapId: 2,
+          channel: 0,
+          instance: 9,
+          entityId: 4,
+          x: 0,
+          z: 0,
+          hpPct: 40,
+          dead: false,
+        },
+      ],
+    });
+    expect(conn.party.vitals("c-alice")?.hpPct).toBe(40);
+    conn.leaveParty();
+    await until(() => !conn.party.inParty);
+    expect(conn.party.vitals("c-alice")).toBeUndefined();
+    expect(results).toEqual(["1:0:Bob", "3:0:"]);
+    expect(changed).toBe(2);
     const s = conn.move(64.5, 64);
     await until(() => acks.includes(s));
     off();

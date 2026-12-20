@@ -7,6 +7,7 @@ export {
   WorldSkillResultCodes,
 } from "./combat";
 export { MovementPredictor, WorldEntities, WorldEntity, WorldEntityKinds } from "./entities";
+export { WorldParty, WorldPartyActions, WorldPartyLootRules, WorldPartyResultCodes } from "./party";
 export {
   isFinalDisconnect,
   NeoWorld,

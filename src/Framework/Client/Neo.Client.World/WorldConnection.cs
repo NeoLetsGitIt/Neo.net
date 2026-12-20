@@ -183,6 +183,10 @@ public sealed class WorldConnection : IAsyncDisposable
         Register<Inventory>();
         Register<EquipResult>();
         Register<Stats>();
+        Register<PartyInvited>();
+        Register<PartyResult>();
+        Register<PartyState>();
+        Register<PartyVitals>();
     }
 
     public string CharacterId { get; }
@@ -206,6 +210,9 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>내 캐릭터의 전투 · 성장 · 가방 (HP · 타깃 · 쿨다운 · 레벨 · 능력치 · 아이템 · 장비, 메인 스레드).</summary>
     public WorldCombat Combat { get; } = new();
+
+    /// <summary>내 파티 (파티원 · 파티장 · 분배 규칙 · 파티원 위치/HP · 받은 초대, 메인 스레드).</summary>
+    public WorldParty Party { get; } = new();
 
     /// <summary>왕복 시간 (부드럽게 한 값, ms). 아직 모르면 -1.</summary>
     public double RoundTripMilliseconds => Volatile.Read(ref _rttMs);
@@ -356,6 +363,31 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>캐릭터 이름으로 귓속말 (다른 존 서버에 있어도).</summary>
     public bool Whisper(string characterName, string text) => Chat(WorldChatChannels.Whisper, text, characterName);
+
+    /// <summary>파티원 모두에게 말한다 (다른 서버의 파티원도). 파티가 없으면 <see cref="ChatRejected"/> 로 NoParty.</summary>
+    public bool SayToParty(string text) => Chat(WorldChatChannels.Party, text);
+
+    /// <summary>캐릭터 이름으로 파티에 초대한다 (파티가 있으면 파티장만). 결과는 <see cref="WorldParty.Result"/> (Invite).</summary>
+    public bool InviteToParty(string characterName) => Send(new PartyInvite { Target = characterName });
+
+    /// <summary>받은 초대(<see cref="WorldParty.Invites"/> 의 <c>FromId</c>)에 답한다. 수락하면 <see cref="WorldParty.Changed"/>.</summary>
+    public bool RespondPartyInvite(string fromId, bool accept)
+    {
+        Party.Forget(fromId);
+        return Send(new PartyRespond { From = fromId, Accept = accept });
+    }
+
+    /// <summary>파티를 떠난다 (파티장이면 다음 사람이 파티장, 둘만 남았으면 해산).</summary>
+    public bool LeaveParty() => Send(new PartyLeave());
+
+    /// <summary>파티원을 내보낸다 (파티장만).</summary>
+    public bool KickFromParty(string characterId) => Send(new PartyKick { MemberId = characterId });
+
+    /// <summary>파티장을 넘긴다 (파티장만).</summary>
+    public bool PromoteToLeader(string characterId) => Send(new PartyPromote { MemberId = characterId });
+
+    /// <summary>분배 규칙(<see cref="WorldPartyLootRules"/>)을 바꾼다 (파티장만).</summary>
+    public bool SetPartyLootRule(byte rule) => Send(new PartySetLoot { Rule = rule });
 
     private void Enqueue(byte[] frame)
     {
@@ -805,6 +837,9 @@ public sealed class WorldConnection : IAsyncDisposable
                 break;
             case TargetInfo or SkillResult or CombatEvent or Vitals or Died or Respawned or Progress or Stats or LootReceived or Inventory or EquipResult:
                 Combat.Handle(message);
+                break;
+            case PartyState or PartyVitals or PartyInvited or PartyResult:
+                Party.Handle(message);
                 break;
         }
 

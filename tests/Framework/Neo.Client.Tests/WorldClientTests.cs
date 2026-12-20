@@ -272,6 +272,73 @@ public sealed class WorldClientTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Party_invite_chat_vitals_and_dungeon_follow_the_party_across_servers()
+    {
+        var dungeon = new ZoneExit { X = 64.2f, Z = 60, Width = 4, Height = 8, TargetMapId = 3, TargetX = 10, TargetZ = 10, Instance = ZoneInstanceMode.Party };
+        await _host.StartZoneAsync("zone-a", [1], exits: [(1, dungeon)]);
+        await _host.StartZoneAsync("zone-b", [3], configure: z =>
+        {
+            z.InstanceOnly = true;
+            z.ReturnMapId = 1;
+        });
+        await _host.StartGatewayAsync();
+        var (_, aliceWorld) = await _host.SignInAsync("alice");
+        var (_, bobWorld) = await _host.SignInAsync("bob");
+        await using var alice = (await aliceWorld.EnterAsync((await aliceWorld.CreateCharacterAsync("Alice")).Value.Id)).Value;
+        await using var bob = (await bobWorld.EnterAsync((await bobWorld.CreateCharacterAsync("Bob")).Value.Id)).Value;
+        var results = new List<PartyResult>();
+        var chat = new List<ChatMessage>();
+        var invited = 0;
+        bob.Party.Invited += _ => invited++;
+        bob.Party.Result += results.Add;
+        alice.ChatReceived += chat.Add;
+        await _host.WaitUntilAsync(() => alice.Zone is not null && bob.Zone is not null);
+
+        // 초대 → 초대함 → 수락 → 둘 다 파티 (파티장 alice)
+        Assert.True(_host.Read(() => alice.InviteToParty("bob")));
+        await _host.WaitUntilAsync(() => _host.Read(() => bob.Party.Invites.Count == 1));
+        Assert.Equal(1, invited);
+        var from = _host.Read(() => bob.Party.Invites[0]);
+        Assert.Equal("Alice", from.FromName);
+        _host.Read(() => bob.RespondPartyInvite(from.FromId, accept: true));
+        await _host.WaitUntilAsync(() => _host.Read(() => alice.Party.Members.Count == 2 && bob.Party.Members.Count == 2));
+        Assert.True(_host.Read(() => alice.Party.IsLeader(alice.CharacterId)));
+        Assert.False(_host.Read(() => bob.Party.IsLeader(bob.CharacterId)));
+        Assert.Empty(_host.Read(() => bob.Party.Invites));
+
+        // 파티 채팅 · 파티원 위치/HP
+        _host.Read(() => bob.SayToParty("가자"));
+        await _host.WaitUntilAsync(() => _host.Read(() => chat.Any(m => m.Channel == WorldChatChannels.Party && m.Text == "가자" && m.From == "Bob")));
+        await _host.WaitUntilAsync(() => _host.Read(() => alice.Party.TryGetVitals(bob.CharacterId, out var v) && v.HpPct == 100 && v.MapId == 1));
+
+        // 파티원이 먼저 던전에 — LeaderFirst, 제자리(맵 1)
+        _host.Read(() => bob.Move(64.3f, 64));
+        await _host.WaitUntilAsync(() => _host.Read(() => results.Any(r => r.Action == WorldPartyActions.Instance && r.Code == WorldPartyResultCodes.LeaderFirst)));
+        Assert.Equal(0, bob.Transfers);
+
+        // 파티장이 열고 (다른 서버 B — 자동 이동), 파티원이 따라 들어가면 같은 인스턴스
+        _host.Read(() => alice.Move(64.3f, 64));
+        await _host.WaitUntilAsync(() => alice.Transfers == 1 && alice.State == WorldConnectionState.Entered && alice.Zone?.MapId == 3);
+        _host.Read(() => bob.Move(63.3f, 64));
+        await _host.WaitUntilAsync(() => _host.Read(() => bob.Movement.Pending == 0));
+        _host.Read(() => bob.Move(64.3f, 64));
+        await _host.WaitUntilAsync(() => bob.Transfers == 1 && bob.State == WorldConnectionState.Entered && bob.Zone?.MapId == 3);
+        Assert.Equal(alice.Zone!.Instance, bob.Zone!.Instance);
+        Assert.NotEqual(0u, alice.Zone.Instance);
+        await _host.WaitUntilAsync(() => _host.Read(() => alice.Party.Members.Count == 2)); // 옮겨 간 서버에서도 파티 그대로
+
+        // 떠나면 둘이라 해산
+        _host.Read(() => bob.LeaveParty());
+        await _host.WaitUntilAsync(() => _host.Read(() => !alice.Party.InParty && !bob.Party.InParty));
+        Assert.Contains(results, r => r.Action == WorldPartyActions.Leave && r.Code == WorldPartyResultCodes.Ok);
+
+        // 클라이언트 상수는 서버와 같은 값
+        Assert.Equal(
+            [Neo.World.Party.PartyActions.Instance, Neo.World.Party.PartyResultCodes.LeaderFirst, Neo.World.Party.PartyResultCodes.NoServer, Neo.World.Party.PartyLootRules.RoundRobin],
+            new[] { WorldPartyActions.Instance, WorldPartyResultCodes.LeaderFirst, WorldPartyResultCodes.NoServer, WorldPartyLootRules.RoundRobin });
+    }
+
+    [Fact]
     public async Task Say_whisper_and_rejections_arrive_as_events()
     {
         await _host.StartZoneAsync("zone-a", [1]);

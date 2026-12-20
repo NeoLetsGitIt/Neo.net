@@ -27,6 +27,16 @@ import {
   LootReceived,
   MoveAck,
   MoveInput,
+  PartyInvite,
+  PartyInvited,
+  PartyKick,
+  PartyLeave,
+  PartyPromote,
+  PartyRespond,
+  PartyResult,
+  PartySetLoot,
+  PartyState,
+  PartyVitals,
   Ping,
   Pong,
   Progress,
@@ -47,6 +57,7 @@ import {
 } from "@neo/world-protocol";
 import { Signal, WorldCombat } from "./combat";
 import { MovementPredictor, WorldEntities } from "./entities";
+import { WorldParty } from "./party";
 
 export { Signal };
 
@@ -249,6 +260,8 @@ export class WorldConnection {
   readonly movement = new MovementPredictor();
   /** 내 캐릭터의 전투 · 성장 · 가방 (HP · 타깃 · 쿨다운 · 레벨 · 능력치 · 아이템 · 장비). */
   readonly combat: WorldCombat;
+  /** 내 파티 (파티원 · 파티장 · 분배 규칙 · 파티원 위치/HP · 받은 초대). */
+  readonly party = new WorldParty();
   /** 왕복 시간 (부드럽게 한 값, ms). 모르면 -1. */
   rttMs = -1;
   bytesSent = 0;
@@ -372,6 +385,42 @@ export class WorldConnection {
   /** 캐릭터 이름으로 귓속말 (다른 존 서버에 있어도). */
   whisper(characterName: string, text: string): boolean {
     return this.chat(WorldChatChannels.whisper, text, characterName);
+  }
+
+  /** 파티원 모두에게 말한다 (다른 서버의 파티원도). 파티가 없으면 chatRejected 로 noParty. */
+  sayToParty(text: string): boolean {
+    return this.chat(WorldChatChannels.party, text);
+  }
+
+  /** 캐릭터 이름으로 파티에 초대한다 (파티가 있으면 파티장만). 결과는 party.result (invite). */
+  inviteToParty(characterName: string): boolean {
+    return this.send(PartyInvite, { target: characterName });
+  }
+
+  /** 받은 초대(party.invites 의 fromId)에 답한다. 수락하면 party.changed. */
+  respondPartyInvite(fromId: string, accept: boolean): boolean {
+    this.party.forget(fromId);
+    return this.send(PartyRespond, { from: fromId, accept });
+  }
+
+  /** 파티를 떠난다 (파티장이면 다음 사람이 파티장, 둘만 남았으면 해산). */
+  leaveParty(): boolean {
+    return this.send(PartyLeave, {});
+  }
+
+  /** 파티원을 내보낸다 (파티장만). */
+  kickFromParty(characterId: string): boolean {
+    return this.send(PartyKick, { memberId: characterId });
+  }
+
+  /** 파티장을 넘긴다 (파티장만). */
+  promoteToLeader(characterId: string): boolean {
+    return this.send(PartyPromote, { memberId: characterId });
+  }
+
+  /** 분배 규칙(WorldPartyLootRules)을 바꾼다 (파티장만). */
+  setPartyLootRule(rule: number): boolean {
+    return this.send(PartySetLoot, { rule });
   }
 
   /** 내 캐릭터를 (x, z) 로 — 예측에 바로 반영하고 MoveInput 을 보낸다. 순번을 돌려준다. */
@@ -709,6 +758,18 @@ export class WorldConnection {
         break;
       case EquipResult.id:
         this.combat.equip(message as EquipResult);
+        break;
+      case PartyState.id:
+        this.party.state(message as PartyState);
+        break;
+      case PartyVitals.id:
+        this.party.memberVitals(message as PartyVitals);
+        break;
+      case PartyInvited.id:
+        this.party.invite(message as PartyInvited);
+        break;
+      case PartyResult.id:
+        this.party.result.emit(message as PartyResult);
         break;
     }
     const set = this.handlers.get(id);
