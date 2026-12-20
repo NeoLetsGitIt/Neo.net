@@ -10,21 +10,6 @@ using Neo.Identity.Contracts;
 
 namespace NeoWander;
 
-/// <summary>
-/// 백그라운드 콜백(HTTP 응답 · 월드 메시지)을 메인 스레드로 넘기는 큐 — Main._Process 가 비운다.
-/// </summary>
-public sealed class MainThreadQueue : IMainThreadDispatcher
-{
-    private readonly ConcurrentQueue<Action> _queue = new();
-
-    public void Post(Action action) => _queue.Enqueue(action);
-
-    public void Drain(int max = 1024)
-    {
-        for (var i = 0; i < max && _queue.TryDequeue(out var action); i++) action();
-    }
-}
-
 /// <summary>샘플 스킬 (서버 기본 스킬과 같다 — Neo:World:Combat:Skills 를 비웠을 때).</summary>
 public sealed record WanderSkill(ushort Id, string Label, float Range)
 {

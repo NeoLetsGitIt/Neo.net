@@ -5,20 +5,8 @@ namespace Neo.Clicker.Contracts;
 /// <summary>상점 물건 하나.</summary>
 public sealed record ShopItemDto(string Code, string Name, long Price);
 
-/// <summary>
-/// 모은 클릭을 한 번에 보낸다. <see cref="BatchId"/> 는 클라이언트가 묶음마다 새로 만든다 — 같은 묶음을 다시 보내도(재시도 · 중복 전송)
-/// 원장의 참조 ID 로 한 번만 반영된다.
-/// </summary>
-public sealed record ClickBatchRequest(string BatchId, int Count);
-
-/// <summary>클릭 반영 결과: 이번에 받은 골드와 지금 골드. <see cref="Replayed"/> 면 이미 반영된 묶음이었다.</summary>
-public sealed record ClickResultDto(long Granted, long Gold, bool Replayed);
-
-/// <summary>물건 사기 — 요청 헤더 Idempotency-Key 가 필요하다 (같은 키로 다시 보내면 처음 응답을 그대로 받는다).</summary>
-public sealed record PurchaseRequest(string ItemCode);
-
-/// <summary>산 결과: 남은 골드와 그 물건의 보유 수.</summary>
-public sealed record PurchaseResultDto(string ItemCode, long Gold, long Owned);
+// 클릭 · 구매(ClickBatchRequest · ClickResultDto · PurchaseRequest · PurchaseResultDto · ClickerActionRoutes)는
+// 모델(samples/Clicker/model/Clicker.entity.xml)의 액션에서 생성한다 — Generated/.
 
 /// <summary>실시간: 누가 무엇을 했다 (모두에게).</summary>
 public sealed record ActivityDto(string UserId, string Name, string Kind, string Text);
@@ -26,12 +14,10 @@ public sealed record ActivityDto(string UserId, string Name, string Kind, string
 /// <summary>실시간: 접속자 한 명.</summary>
 public sealed record PlayerDto(string UserId, string Name);
 
-/// <summary>API 경로 · 허브 · 메서드 이름 — 서버와 클라이언트가 같은 상수를 쓴다.</summary>
+/// <summary>API 경로 · 허브 · 메서드 이름 — 서버와 클라이언트가 같은 상수를 쓴다. 액션 경로는 생성 <see cref="ClickerActionRoutes"/>.</summary>
 public static class ClickerRoutes
 {
     public const string Shop = "api/clicker/shop";
-    public const string Clicks = "api/clicker/clicks";
-    public const string Purchases = "api/clicker/purchases";
 
     /// <summary>실시간 허브 (로그인 필요).</summary>
     public const string Hub = "hubs/clicker";

@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Neo.Chess.Shared;
+using Neo.Client;
+using Neo.Client.Godot;
 
 namespace NeoChess;
 
@@ -15,11 +17,11 @@ namespace NeoChess;
 public sealed class Scenario
 {
     private readonly Uri _server;
-    private readonly MainThreadQueue _queue;
+    private readonly QueueDispatcher _queue;
     private readonly List<string> _failures = [];
     private int _passed;
 
-    public Scenario(Uri server, MainThreadQueue queue)
+    public Scenario(Uri server, QueueDispatcher queue)
     {
         _server = server;
         _queue = queue;

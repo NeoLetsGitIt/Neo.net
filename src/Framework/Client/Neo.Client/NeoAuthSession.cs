@@ -80,7 +80,13 @@ public sealed class NeoAuthSession
     /// 게스트(기기) 로그인. 기기 자격 증명이 없으면 만들어 <b>먼저 저장한 뒤</b> 보낸다 (응답을 잃어도 같은 계정으로 다시 들어온다).
     /// 서버가 게스트를 끄면 404(account.guest_disabled), 이 기기가 이미 승격됐으면 409(account.guest_upgraded — 자격 증명을 지운다).
     /// </summary>
-    public async Task<ApiResult<TokenResponse>> LoginAsGuestAsync(CancellationToken cancellationToken = default)
+    public Task<ApiResult<TokenResponse>> LoginAsGuestAsync(CancellationToken cancellationToken = default) => LoginAsGuestAsync(null, cancellationToken);
+
+    /// <summary>
+    /// 게스트 로그인 — <paramref name="displayName"/> 은 이 기기로 <b>처음 가입할 때만</b> 쓰인다 (이미 있는 게스트면 무시 — 바꾸려면 <see cref="ChangeDisplayNameAsync"/>).
+    /// 이름이 규칙(서버 Neo:Identity:DisplayName)에 맞지 않으면 400 (<see cref="ApiError.FieldErrors"/> 의 DisplayName).
+    /// </summary>
+    public async Task<ApiResult<TokenResponse>> LoginAsGuestAsync(string? displayName, CancellationToken cancellationToken = default)
     {
         var credential = await _devices.LoadAsync(cancellationToken).ConfigureAwait(false);
         if (credential is null)
@@ -89,7 +95,7 @@ public sealed class NeoAuthSession
             await _devices.SaveAsync(credential, cancellationToken).ConfigureAwait(false);
         }
 
-        var request = new GuestLoginRequest { DeviceId = credential.DeviceId, DeviceSecret = credential.DeviceSecret, DeviceName = _client.Options.DeviceName };
+        var request = new GuestLoginRequest { DeviceId = credential.DeviceId, DeviceSecret = credential.DeviceSecret, DeviceName = _client.Options.DeviceName, DisplayName = displayName };
         var result = await _client.SendAsync(HttpMethod.Post, AccountRoutes.Guest, request, typeof(GuestLoginRequest), Anonymous, cancellationToken, NeoClientJsonContext.Default.TokenResponse)
             .ConfigureAwait(false);
         if (result.IsSuccess) await SignInAsync(result.Value, cancellationToken).ConfigureAwait(false);
@@ -173,6 +179,27 @@ public sealed class NeoAuthSession
         if (_tokens is null) return ApiResult<UserDto>.Failure(NotSignedIn());
 
         var result = await _client.SendAsync(HttpMethod.Get, AccountRoutes.Me, null, null, null, cancellationToken, NeoClientJsonContext.Default.UserDto).ConfigureAwait(false);
+        if (result.IsSuccess && _tokens is { } tokens)
+        {
+            tokens.User = result.Value;
+            await _store.SaveAsync(tokens, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 표시 이름 바꾸기 (게스트도 된다). 성공하면 저장된 사용자 정보도 바꾼다.
+    /// 400 규칙 · 필터 위반, 409 <c>account.display_name_taken</c>(고유성을 켠 서버) · <c>account.display_name_cooldown</c>.
+    /// </summary>
+    public async Task<ApiResult<UserDto>> ChangeDisplayNameAsync(string displayName, CancellationToken cancellationToken = default)
+    {
+        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        if (_tokens is null) return ApiResult<UserDto>.Failure(NotSignedIn());
+
+        var request = new ChangeDisplayNameRequest { DisplayName = displayName };
+        var result = await _client.SendAsync(HttpMethod.Put, AccountRoutes.DisplayName, request, typeof(ChangeDisplayNameRequest), null, cancellationToken, NeoClientJsonContext.Default.UserDto)
+            .ConfigureAwait(false);
         if (result.IsSuccess && _tokens is { } tokens)
         {
             tokens.User = result.Value;

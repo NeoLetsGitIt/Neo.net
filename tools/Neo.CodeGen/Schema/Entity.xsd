@@ -163,6 +163,21 @@
     </xs:restriction>
   </xs:simpleType>
 
+  <xs:simpleType name="ActionApi">
+    <xs:annotation><xs:documentation>HTTP 메서드 + 도메인 경로 아래 경로 (예: POST clicks, GET rewards/today). 경로 매개변수 없이</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(GET|POST|PUT|PATCH|DELETE) [a-z0-9][a-z0-9\-]*(/[a-z0-9][a-z0-9\-]*)*" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Idempotency">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="none" />
+      <xs:enumeration value="optional" />
+      <xs:enumeration value="required" />
+    </xs:restriction>
+  </xs:simpleType>
+
   <xs:simpleType name="BindSource">
     <xs:restriction base="xs:string">
       <xs:enumeration value="route" />
@@ -219,6 +234,7 @@
       <xs:element name="Enum" type="EnumType" />
       <xs:element name="Entity" type="EntityType" />
       <xs:element name="Proc" type="ProcType" />
+      <xs:element name="Action" type="ActionType" />
     </xs:choice>
     <xs:attribute name="name" type="PascalName" use="required" />
     <xs:attribute name="schema" type="SqlName" default="dbo" />
@@ -447,6 +463,67 @@
         </xs:restriction>
       </xs:simpleType>
     </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="ActionFieldType">
+    <xs:attribute name="name" type="SnakeName" use="required" />
+    <xs:attribute name="type" type="TypeExpr" use="required" />
+    <xs:attribute name="nullable" type="xs:boolean" default="false" />
+    <xs:attribute name="description" type="xs:string" />
+    <xs:attribute name="notBlank" type="xs:boolean" default="false">
+      <xs:annotation><xs:documentation>입력 문자열: 빈 문자열 · 공백만이면 400</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="minLength" type="xs:nonNegativeInteger" />
+    <xs:attribute name="min" type="xs:decimal">
+      <xs:annotation><xs:documentation>입력 숫자의 최솟값 (이상)</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="max" type="xs:decimal">
+      <xs:annotation><xs:documentation>입력 숫자의 최댓값 (이하)</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="ActionShapeType">
+    <xs:sequence>
+      <xs:element name="Field" type="ActionFieldType" maxOccurs="unbounded" />
+    </xs:sequence>
+    <xs:attribute name="name" type="PascalName" use="required">
+      <xs:annotation><xs:documentation>C# 형식 · TS 인터페이스 이름 (예: PurchaseRequest, PurchaseResultDto)</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="many" type="xs:boolean" default="false">
+      <xs:annotation><xs:documentation>출력만: 목록으로 돌려준다</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="ActionType">
+    <xs:annotation><xs:documentation>손으로 구현하는 업무 API (§3.6). 서버 인터페이스 I&lt;도메인&gt;Actions · 엔드포인트 · C# · TS 클라이언트를 만든다</xs:documentation></xs:annotation>
+    <xs:sequence>
+      <xs:element name="Input" type="ActionShapeType" minOccurs="0" />
+      <xs:element name="Output" type="ActionShapeType" minOccurs="0" />
+      <xs:element name="Returns" minOccurs="0">
+        <xs:complexType>
+          <xs:attribute name="codes" type="CodeList" use="required" />
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="name" type="PascalName" use="required">
+      <xs:annotation><xs:documentation>operationId · 메서드 이름 (C# &lt;이름&gt;Async, TS camelCase)</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="api" type="ActionApi" use="required" />
+    <xs:attribute name="access" type="AccessRule">
+      <xs:annotation><xs:documentation>public · authenticated(기본값) · policy:이름</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="idempotency" type="Idempotency" default="none">
+      <xs:annotation><xs:documentation>Idempotency-Key: optional (오면 처리) · required (없으면 400). GET 에는 쓸 수 없다</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="rateLimit">
+      <xs:annotation><xs:documentation>요청 제한 정책 이름 (Neo:Web:RateLimit:Policies)</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:pattern value="[A-Za-z0-9_.\-]+" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="description" type="xs:string" />
   </xs:complexType>
 
 </xs:schema>

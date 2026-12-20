@@ -54,6 +54,9 @@ public sealed class NeoIdentityOptions
     /// <summary>게스트(기기) 로그인 (Neo:Identity:Guest). 기본은 꺼짐.</summary>
     public GuestLoginOptions Guest { get; set; } = new();
 
+    /// <summary>표시 이름 규칙 (Neo:Identity:DisplayName) — 게스트 로그인의 표시 이름 · 표시 이름 바꾸기.</summary>
+    public DisplayNameOptions DisplayName { get; set; } = new();
+
     /// <summary>
     /// 인증 없이 계정을 만들 수 있는 앱 로그인 엔드포인트(guest · external-token)에 붙일 ASP.NET Core 레이트 리밋 정책 이름.
     /// 정책은 서비스가 AddRateLimiter 로 등록하고 UseRateLimiter 를 켠다. 비우면 붙이지 않는다.
@@ -311,6 +314,11 @@ public static class IdentityExtensions
             => UserId(user) is { } id ? NeoResults.From(await accounts.GetUserAsync(id, ct), http) : Results.Unauthorized())
             .RequireAuthorization()
             .WithName("GetMe").Produces<UserDto>().ProducesProblem(StatusCodes.Status401Unauthorized);
+
+        api.MapPut(AccountRoutes.DisplayName, async (ChangeDisplayNameRequest request, ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.ChangeDisplayNameAsync(id, request, ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("ChangeDisplayName").Produces<UserDto>().ProducesValidationProblem().ProducesProblem(StatusCodes.Status409Conflict);
 
         api.MapPost(AccountRoutes.ConfirmEmail, async (ConfirmEmailRequest request, IAccountService accounts, HttpContext http, CancellationToken ct)
             => NeoResults.From(await accounts.ConfirmEmailAsync(request, ct), http))

@@ -45,6 +45,19 @@ public sealed class GuestLoginRequest
 
     /// <summary>리프레시 토큰에 기록할 기기 이름 (선택).</summary>
     public string? DeviceName { get; set; }
+
+    /// <summary>
+    /// 표시 이름 (선택). 이 기기로 **처음 가입할 때만** 쓰인다 — 이미 있는 게스트면 무시한다 (바꾸려면 <c>PUT api/account/me/display-name</c>).
+    /// 규칙(Neo:Identity:DisplayName)에 맞지 않으면 400.
+    /// </summary>
+    public string? DisplayName { get; set; }
+}
+
+/// <summary>표시 이름 바꾸기 (PUT api/account/me/display-name, 로그인 필요). 게스트도 된다.</summary>
+public sealed class ChangeDisplayNameRequest
+{
+    /// <summary>새 표시 이름 — 앞뒤 공백은 잘라 낸다. 길이 · 글자 · 필터 · (켜면) 고유성은 Neo:Identity:DisplayName.</summary>
+    public string DisplayName { get; set; } = string.Empty;
 }
 
 /// <summary>게스트 승격 (POST guest/upgrade, 로그인 필요): 같은 사용자 ID 를 유지한 채 이메일·비밀번호 계정으로 바꾼다.</summary>
@@ -194,6 +207,9 @@ public static class AccountRoutes
     public const string SignOut = "api/account/logout";
 
     public const string Me = "api/account/me";
+
+    /// <summary>표시 이름 바꾸기 (PUT, 로그인 필요) → 바뀐 <see cref="UserDto"/>.</summary>
+    public const string DisplayName = "api/account/me/display-name";
     public const string ConfirmEmail = "api/account/confirm-email";
     public const string ResendConfirmation = "api/account/resend-confirmation";
     public const string ForgotPassword = "api/account/forgot-password";

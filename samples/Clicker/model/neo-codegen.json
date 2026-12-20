@@ -1,0 +1,14 @@
+{
+  // Neo Clicker 의 업무 API(액션) 모델 → 코드 생성 (docs/ENTITY_CODEGEN.md §3.6 · §11.2). 경로는 root(samples/Clicker) 기준
+  //   생성: dotnet run --project tools/Neo.CodeGen -- generate samples/Clicker/model   (테스트가 --check 로 커밋과 같은지 본다)
+  // 엔티티(테이블)는 없다 — 회원 · 원장은 프레임워크(Neo.Identity · Neo.Economy)가 가진다
+  "layout": "package",
+  "namespace": "Neo.Clicker",
+  "root": "..",
+  "outputs": {
+    "contracts": "Neo.Clicker.Contracts/Generated",
+    "core": "Neo.Clicker.Server/Generated/Actions",
+    "web": "Neo.Clicker.Server/Generated/Web",
+    "client": "Neo.Clicker.Client/Generated"
+  }
+}

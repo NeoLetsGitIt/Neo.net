@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Neo Clicker 액션의 C# 클라이언트 (Godot · .NET 앱 · 봇). Generated/ 는 neo-codegen 의 client 출력 (samples/Clicker/model, docs/ENTITY_CODEGEN.md §3.6):
+    ClickerActionsClient (neo.ClickerActions().SendClicksAsync(…)) · 소스 생성 JSON 컨텍스트 ClickerClientJsonContext.
+  -->
+  <PropertyGroup>
+    <Description>Neo Clicker 액션 C# 클라이언트 (netstandard2.1 — Godot · Unity, net10.0)</Description>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Clicker.Contracts\Neo.Clicker.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+  </ItemGroup>
+
+</Project>
