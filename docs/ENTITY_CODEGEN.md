@@ -232,6 +232,69 @@ using (owners.As(userId)) { … }   // 시드 · 백그라운드 작업 · 예�
 
 **기존 테이블에 소유자 필드를 더할 때** (EF): 마이그레이션은 기존 행의 소유자를 빈 문자열로 채워 아무에게도 보이지 않게 된다. `add-migration.ps1` 이 알려 주고, `-OwnerDefault <회원 ID>` 면 그 행을 그 회원 것으로 바꾸는 `UPDATE` 를 엔진마다 넣는다.
 
+### 3.6 액션 (`<Action>`) — CRUD 가 아닌 업무 API
+
+클릭 반영 · 구매 · 보상 수령처럼 테이블 CRUD 로 나타나지 않는 API 는 **모양만 모델에 적고 동작은 손코드**로 쓴다.
+생성기가 경로 · 입력 검증 · 인증 · 멱등 키 · 요청 제한 · OpenAPI 와 C# · TS 클라이언트를 맞춰 주므로, 손코드는 업무 한 메서드만 남는다.
+엔티티 없이 액션만 있는 도메인도 된다 (예: [`samples/Clicker/model`](../samples/Clicker/model/Clicker.entity.xml) — 저장소 · 연결 · 등록 파일은 만들지 않는다).
+
+```xml
+<Action name="Purchase" api="POST purchases" idempotency="required" rateLimit="purchase" access="authenticated"
+        description="물건 사기 — 골드 차감 + 물건 지급을 한 작업으로">
+  <Input name="PurchaseRequest">
+    <Field name="item_code" type="string(32)" notBlank="true" />
+    <Field name="count"     type="int32" min="1" max="99" />
+  </Input>
+  <Output name="PurchaseResultDto">            <!-- many="true" 면 목록 (IReadOnlyList / 배열) -->
+    <Field name="gold"  type="int64" description="남은 골드" />
+    <Field name="owned" type="int64" />
+  </Output>
+  <Returns codes="3,409" />                    <!-- OpenAPI 문제 응답 (도메인 · 공통 오류 코드) -->
+</Action>
+```
+
+| 속성 · 자식 | 뜻 |
+|---|---|
+| `name` | operationId · 메서드 이름 (C# `PurchaseAsync`, TS `purchase`). 엔티티 operationId 와도 겹치면 안 된다 (`NEO2011`) |
+| `api` | `메서드 경로` — 경로는 도메인 접두어(`api/<도메인>`) 아래, **경로 매개변수 없음** (값은 입력에). `GET` · `DELETE` 의 입력은 쿼리 문자열, 나머지는 JSON 본문 |
+| `access` | `public` · `authenticated` (기본) · `policy:이름` — 엔티티 `<Api>` 와 같다 |
+| `idempotency` | `none` (기본) · `optional` · `required` → `RequireIdempotency` (Neo.Web). 키는 구현 메서드 인자로 온다 (원장 참조 ID 로 쓰기). `GET` 에는 못 쓴다 |
+| `rateLimit` | `Neo:Web:RateLimit:Policies` 의 정책 이름 → `RequireRateLimiting` |
+| `<Input>` · `<Output>` | `name` 이 C# 형식 · TS 인터페이스 이름 (액션마다 따로, 엔티티 Dto 와 겹치면 `NEO2001`). 필드는 `name` (snake_case → C# PascalCase · JSON camelCase) · `type` (§5, `rowversion` 제외) · `nullable` · `description` |
+| 입력 검증 | `notBlank` · `minLength` (문자열) · `min` · `max` (숫자) + 문자열 길이 · enum → DataAnnotations. 엔드포인트가 구현을 부르기 전에 검사해 400 + 필드 오류. 출력에는 쓸 수 없다 (`NEO2026`) |
+
+생성 파일:
+
+| 출력 | 파일 |
+|---|---|
+| `contracts` | 입력 클래스 (`[Required]` · `[StringLength]` · `[Range]` …, 폼 · 쿼리 바인딩을 위해 `get; set;`) · 출력 레코드 · `<도메인>ActionRoutes` (경로 상수) |
+| `application` (서비스) · `core` (패키지) | `I<도메인>Actions` — `Task<Result<출력>> PurchaseAsync(PurchaseRequest request, string idempotencyKey, CancellationToken)` (출력이 없으면 `Task<Result>` → 204) |
+| `web` | `<도메인>ActionApi.Map<도메인>Actions()` — 검증 → 구현 → `NeoResults.From` (Result → ProblemDetails), `WithName` · 인증 · 멱등 키 · 요청 제한 · `Produces` |
+| `client` | `<도메인>ActionsClient` (`neo.<도메인>Actions().PurchaseAsync(req, key)`) — 입력 · 출력을 `<도메인>ClientJsonContext` 에 넣어 리플렉션 없이 (IL2CPP · AOT) |
+| `tsClient` | `<도메인>Actions` · `<도메인>ActionRoutes` 상수 · 입력 · 출력 인터페이스, `create<도메인>Api(neo).actions` |
+
+손코드는 인터페이스를 구현해 등록하고, 엔드포인트를 올린다:
+
+```csharp
+public sealed class ClickerActions(ICurrentUser user, ILedgerService ledger) : IClickerActions
+{
+    public async Task<Result<PurchaseResultDto>> PurchaseAsync(PurchaseRequest request, string idempotencyKey, CancellationToken ct)
+    {
+        var item = ClickerShop.Items.FirstOrDefault(i => i.Code == request.ItemCode);
+        if (item is null) return Error.NotFound("clicker.item", "…");                       // 404
+        var result = await ledger.ApplyAsync(new LedgerOperation(user.UserId!, "clicker.purchase", idempotencyKey, […]), ct);
+        if (result.IsFailure) return result.Error;                                          // 잔액 부족 409
+        return Result.Success(new PurchaseResultDto(…));
+    }
+}
+
+builder.Services.AddScoped<IClickerActions, ClickerActions>();
+app.MapClickerActions();
+```
+
+- 서비스 템플릿 (`-Model`, 예시 포함): `CountNotes` (`GET notes/count`, 공개, 쿼리 입력) 와 구현 `Application/StarterActions.cs` · 테스트가 들어 있다
+- 입력 · 출력 형식은 액션마다 새로 만든다 — 엔티티 Dto 를 그대로 돌려주고 싶으면 손코드 엔드포인트를 쓴다 (다음 단계 후보: `<Output entity="…">`)
+
 ---
 
 ## 4. 이름 규칙
@@ -635,7 +698,7 @@ cd clients; npm run generate -w @neo/config-api                                 
     "mysql":      "database/CommonDB.MySql",
     "mariadb":    "database/CommonDB.MariaDB",
     "client":     "src/Framework/Client/Neo.Config.Client/Generated",  // 선택 — C# API 클라이언트 (§11.6)
-    "tsClient":   "clients/packages/neo-config-api/src/game/generated"  // 선택 — TS API 클라이언트 (§11.7)
+    "tsClient":   "clients/packages/neo-config-api/src/game/generated"  // 선택 — TS API 클라이언트 (§11.7) · 액션 (§3.6) 포함
   }
 }
 ```
@@ -811,6 +874,7 @@ if (saved.error?.isVersionMismatch) { /* 412 — 다시 읽기 */ }
 | 후속 | EF 모드 손코드 확장 지점 (§11.5) — **완료** (생성 구성 `partial` + `ConfigureCustom` 훅, `NeoModelConventions.CurrentProvider` (MySQL · MariaDB 구분), `NEO2022` 메시지가 훅을 안내, 템플릿 `--modelData ef` 에 빈 구현 · 주석 예시, 테스트: 생성기 171개) | 시험 EF 서비스에서 훅으로 엔진별 CHECK 제약 → `add-migration.ps1` 의 4개 엔진 마이그레이션에 각자의 식 (MySQL · MariaDB 도 다름), SqliteMemory + 실제 4개 엔진에서 공백 제목이 CHECK 위반으로 거부됨 |
 | 후속 | C# API 클라이언트 출력 `client` (§11.6) — **완료** (`<엔티티>ApiClient` · 소스 생성 컨텍스트 · 확장 메서드, `NEO2025`, Neo.Client `ApiPage<T>` · `NeoQuery` · 요청 `JsonTypeInfo` `SendAsync`, `Neo.Config.Contracts` netstandard2.1 + 예시 `Neo.Config.Client`, 템플릿 `--client` · `new-service.ps1 -Client`, 테스트: 생성기 221개, `Neo.Config.Tests` 생성 클라이언트 3개) | 실제 엔드포인트로 생성 클라이언트 CRUD · 검색 · 412 · 400 · 401 (Config), 시험 EF 서비스에서 거르기 왕복 (bool · `in` · `range` · `null` · options · 428), `-Client` 서비스 (EF · SP · 예시 없음) 생성 · 빌드(`-warnaserror`) · 테스트, `test-consumer.ps1` 의 EF 서비스가 `-Client` 로 두 대상 빌드 |
 | 후속 | TS API 클라이언트 출력 `tsClient` (§11.7) — **완료** (`<도메인>Api.g.ts`: enum · Dto · 요청 · 거르기 형식 + `@neo/game-client` 기반 `<엔티티>Api`, 예시 `@neo/config-api/game`, 템플릿 `--tsClient` · `new-service.ps1 -TsClient`, `model.lock.json` 비교가 줄 끝 무시 (Windows 체크아웃의 `--check`), 테스트: 생성기 228개 · config-api vitest 3개) | 시험 EF 서비스(`-TsClient`)를 실제 서버로 띄워 생성 TS 클라이언트 왕복 — 거르기(bool · `in` · `range` · `null`) · options · 428 · 412 · 404 · 400 필드 오류, 거르기 많은 모델의 생성 파일 `tsc` 통과, 새 체크아웃에서 `generate --check` 같음 |
+| 후속 | 액션 `<Action>` (§3.6) — **완료** (입력 클래스 · 출력 레코드 · `<도메인>ActionRoutes` · `I<도메인>Actions` · `Map<도메인>Actions` (검증 · 인증 · 멱등 키 · 요청 제한) · C# `<도메인>ActionsClient` · TS `<도메인>Actions`, 액션만 있는 도메인, `NEO2026`, Neo.Client 응답 없는 `SendAsync<TRequest>`, 템플릿 예시 `CountNotes`, 테스트: 생성기 269개) | Neo Clicker 의 클릭 · 구매를 액션으로 바꿔 샘플 테스트 · Godot 시나리오 29/29 (생성 클라이언트 · 400 필드 오류 · 404 · 409 · 멱등 키), 예시 모델이 커밋과 같은지 테스트, `-Model -Data ef -Client -TsClient` · `-Model` (SP) 서비스 생성 · 빌드(`-warnaserror`) · 테스트 (count 액션 포함), 생성 TS `tsc` 통과 |
 
 ---
 

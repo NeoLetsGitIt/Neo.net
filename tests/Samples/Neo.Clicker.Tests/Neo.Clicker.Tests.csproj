@@ -6,6 +6,7 @@
   -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\samples\Clicker\Neo.Clicker.Server\Neo.Clicker.Server.csproj" />
+    <ProjectReference Include="..\..\..\samples\Clicker\Neo.Clicker.Client\Neo.Clicker.Client.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />
   </ItemGroup>

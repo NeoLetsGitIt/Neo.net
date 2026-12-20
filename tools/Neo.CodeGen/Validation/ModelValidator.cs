@@ -105,6 +105,9 @@ public static partial class ModelValidator
                 ValidateProc(domain, proc, entityNames, d);
                 if (proc.ApiMethod is not null && proc.Name is not null) AddOperation(proc.Name, proc.Location);
             }
+
+            ValidateActions(domain, enums, d);
+            foreach (var action in domain.Actions) AddOperation(action.Name, action.Location);
         }
 
         void AddDbObject(string name, SourceLocation location)
@@ -569,6 +572,75 @@ public static partial class ModelValidator
     }
 
     /// <summary>외래 키 (docs/ENTITY_CODEGEN.md §3.3): 같은 도메인 엔티티의 키를 같은 타입 · 같은 개수로 가리킨다.</summary>
+    /// <summary>액션 (§3.6): 이름 · 경로 · 입력 · 출력 형식 · 검증 속성 · 멱등 키 · 오류 코드.</summary>
+    private static void ValidateActions(DomainDef domain, Dictionary<string, EnumDef> enums, DiagnosticBag d)
+    {
+        // 생성 형식 이름: 엔티티 Dto · 요청 · options 와 겹치면 같은 Contracts 에 두 파일이 생긴다
+        var typeNames = new Dictionary<string, SourceLocation>(StringComparer.Ordinal);
+        foreach (var e in domain.Entities)
+        {
+            typeNames.TryAdd($"{e.Name}Dto", e.Location);
+            typeNames.TryAdd($"Save{e.Name}Request", e.Location);
+            typeNames.TryAdd($"{e.Name}Option", e.Location);
+        }
+        foreach (var e in domain.Enums) typeNames.TryAdd(e.Name, e.Location);
+
+        var names = new Dictionary<string, SourceLocation>(StringComparer.Ordinal);
+        var routes = new Dictionary<string, SourceLocation>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in domain.Actions)
+        {
+            var where = $"액션 '{a.Name}'";
+            if (!names.TryAdd(a.Name, a.Location))
+                d.Error(Codes.DuplicateName, $"{where} 이 이미 있습니다 ({names[a.Name]}).", a.Location);
+            if (!routes.TryAdd($"{a.Method} {a.Path}", a.Location))
+                d.Error(Codes.ActionRule, $"{where}: '{a.Method} {a.Path}' 를 다른 액션이 이미 씁니다 ({routes[$"{a.Method} {a.Path}"]}).", a.Location);
+            if (a.Idempotency != IdempotencyMode.None && a.Method == "GET")
+                d.Error(Codes.ActionRule, $"{where}: GET 에는 idempotency 를 쓸 수 없습니다 (읽기는 원래 여러 번 보내도 된다).", a.Location);
+            if (a.Output is { Many: true } && a.Output.Fields.Count == 0)
+                d.Error(Codes.ActionRule, $"{where}: Output 에 Field 가 필요합니다.", a.Output.Location);
+            if (a.Input is { Many: true })
+                d.Error(Codes.ActionRule, $"{where}: Input 에는 many 를 쓸 수 없습니다 (목록이 필요하면 출력에).", a.Input.Location);
+
+            foreach (var code in a.Returns)
+            {
+                if (!CommonErrorCodes.ContainsKey(code) && domain.Errors.All(x => x.Code != code))
+                    d.Error(Codes.ErrorCodeRule, $"{where} Returns 의 오류 코드 {code} 가 도메인에 없습니다.", a.Location);
+            }
+
+            foreach (var shape in new[] { a.Input, a.Output }.OfType<ActionShapeDef>())
+            {
+                if (!typeNames.TryAdd(shape.Name, shape.Location))
+                    d.Error(Codes.DuplicateName, $"{where}: 형식 이름 '{shape.Name}' 을 이미 씁니다 ({typeNames[shape.Name]}) — 입력 · 출력 형식은 액션마다 따로 이름을 준다.", shape.Location);
+
+                var fields = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var f in shape.Fields)
+                {
+                    var fw = $"{where} {shape.Name}.{f.Name}";
+                    if (!fields.Add(f.Name))
+                        d.Error(Codes.DuplicateName, $"{fw}: 필드가 두 번 있습니다.", f.Location);
+                    if (f.Type.Kind == TypeKind.Enum && f.Type.EnumName is { } enumName && !enums.ContainsKey(enumName))
+                        d.Error(Codes.UnknownEnum, $"{fw} 의 enum '{enumName}' 이 정의되어 있지 않습니다.", f.Location);
+                    if (f.Type.Kind == TypeKind.RowVersion)
+                        d.Error(Codes.ActionRule, $"{fw}: rowversion 은 엔티티에만 쓴다 (int64 로).", f.Location);
+
+                    var input = ReferenceEquals(shape, a.Input);
+                    if (!input && (f.NotBlank || f.MinLength is not null || f.Min is not null || f.Max is not null))
+                        d.Error(Codes.ActionRule, $"{fw}: notBlank · minLength · min · max 는 입력(Input) 검증에만 쓴다.", f.Location);
+                    if ((f.NotBlank || f.MinLength is not null) && !f.Type.IsText)
+                        d.Error(Codes.ActionRule, $"{fw}: notBlank · minLength 는 문자열 필드에만 쓴다.", f.Location);
+                    if ((f.Min is not null || f.Max is not null) && !IsNumber(f.Type))
+                        d.Error(Codes.ActionRule, $"{fw}: min · max 는 숫자 필드에만 쓴다.", f.Location);
+                    if (f.Min is { } min && f.Max is { } max && min > max)
+                        d.Error(Codes.ActionRule, $"{fw}: min({min}) 이 max({max}) 보다 큽니다.", f.Location);
+                    if (input && a.InputFromQuery && f.Type.Kind is TypeKind.Binary or TypeKind.Json)
+                        d.Error(Codes.ActionRule, $"{fw}: {a.Method} 의 입력은 쿼리 문자열이라 binary · json 을 쓸 수 없습니다.", f.Location);
+                }
+            }
+        }
+
+        static bool IsNumber(LogicalType t) => t.IsInteger || t.Kind is TypeKind.Float32 or TypeKind.Float64 or TypeKind.Decimal;
+    }
+
     private static void ValidateReferences(EntityModel model, DomainDef domain, EntityDef entity, DiagnosticBag d)
     {
         foreach (var r in entity.References)

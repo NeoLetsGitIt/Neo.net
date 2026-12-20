@@ -54,6 +54,7 @@ app.MapNeoAccountEndpoints();   // /api/account/* (쿠키 로그인·JWT 발급�
 app.MapItemsApi();              // /api/items
 #if (useModel)
 app.MapNoteApi();               // /api/starter/notes — model/Starter 에서 생성 (Generated/)
+app.MapStarterActions();        // /api/starter/notes/count — model/Starter 의 액션 (구현: Application/StarterActions.cs)
 #endif
 #elif (useModel)
 // model/Starter 에 엔티티를 더하고 생성하면 Generated/ 에 <엔티티>Api 가 생긴다. 여기서 등록한다: app.Map<엔티티>Api(); (using Neo.Starter.Web;)

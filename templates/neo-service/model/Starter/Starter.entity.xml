@@ -30,6 +30,19 @@
 
       <Api mode="crud" route="notes" read="public" write="authenticated" />
     </Entity>
+
+    <!--
+      액션: CRUD 가 아닌 업무 API (docs/ENTITY_CODEGEN.md §3.6). 모양만 정하면 입력 · 출력 · 경로(Contracts), IStarterActions(Application),
+      엔드포인트 MapStarterActions(Web — 검증 · 인증 · 멱등 키 · 요청 제한), C# · TS 클라이언트가 생긴다. 동작은 손코드 StarterActions.cs.
+    -->
+    <Action name="CountNotes" api="GET notes/count" access="public" description="메모 수 (검색어가 있으면 제목에 그 말이 든 메모만)">
+      <Input name="NoteCountQuery">
+        <Field name="q" type="string(100)" nullable="true" description="검색어" />
+      </Input>
+      <Output name="NoteCountDto">
+        <Field name="count" type="int64" />
+      </Output>
+    </Action>
 <!--#else -->
     <!--
       엔티티를 여기에 더한다 (docs/ENTITY_CODEGEN.md). 예:

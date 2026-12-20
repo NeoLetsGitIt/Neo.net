@@ -12,6 +12,9 @@ public static class DependencyInjection
 #if (useModel)
         services.AddStarterGeneratedApplication();   // model/Starter 에서 생성한 서비스 (Generated/)
 #endif
+#if (useModel && useSample)
+        services.AddScoped<IStarterActions, StarterActions>();   // model/Starter 의 액션 구현
+#endif
         return services.AddNeoBusiness(typeof(DependencyInjection).Assembly);
     }
 }

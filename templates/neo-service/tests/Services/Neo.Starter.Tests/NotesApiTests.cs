@@ -85,6 +85,20 @@ public class NotesApiTests : IClassFixture<StarterFactory>
         Assert.Equal(title, Assert.Single(page!.Items).Title);
     }
 
+    /// <summary>모델의 액션 (CountNotes → 생성 엔드포인트 · 손코드 StarterActions): 공개 GET, 쿼리 입력 검증 400.</summary>
+    [Fact]
+    public async Task Count_action_uses_the_generated_endpoint()
+    {
+        var client = await LoggedInClientAsync();
+        var title = $"count-{Guid.NewGuid():N}";
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/" + StarterRoutes.Notes, new SaveNoteRequest { Title = title })).StatusCode);
+
+        var anonymous = _factory.CreateClient();
+        var count = await anonymous.GetFromJsonAsync<NoteCountDto>($"/{StarterActionRoutes.CountNotes}?q={title}");
+        Assert.Equal(1, count!.Count);
+        Assert.Equal(HttpStatusCode.BadRequest, (await anonymous.GetAsync($"/{StarterActionRoutes.CountNotes}?q={new string('x', 101)}")).StatusCode);
+    }
+
     [Fact]
     public async Task Delete_checks_etag_then_removes()
     {
