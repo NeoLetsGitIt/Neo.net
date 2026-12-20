@@ -7,6 +7,7 @@
             "database\\CommonDB.PostgreSQL\\CommonDB.PostgreSQL.csproj",
             "samples\\Chess\\Neo.Chess.Server\\Neo.Chess.Server.csproj",
             "samples\\Chess\\Neo.Chess.Shared\\Neo.Chess.Shared.csproj",
+            "samples\\Clicker\\Neo.Clicker.Client\\Neo.Clicker.Client.csproj",
             "samples\\Clicker\\Neo.Clicker.Contracts\\Neo.Clicker.Contracts.csproj",
             "samples\\Clicker\\Neo.Clicker.Server\\Neo.Clicker.Server.csproj",
             "samples\\Drop\\Neo.Drop.Server\\Neo.Drop.Server.csproj",

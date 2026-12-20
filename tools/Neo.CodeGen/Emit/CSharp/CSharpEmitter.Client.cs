@@ -25,10 +25,12 @@ public sealed partial class CSharpEmitter
         foreach (var domain in model.Domains)
         {
             var entities = domain.Entities.Where(HasCrud).Where(HasApi).ToList();
-            if (entities.Count == 0) continue;
+            if (entities.Count == 0 && domain.Actions.Count == 0) continue;
 
             foreach (var entity in entities)
                 yield return File(ClientOutput, ClientClass(entity), ClientFile(domain, entity));
+            if (domain.Actions.Count > 0)
+                yield return File(ClientOutput, ActionsClient(domain), ActionsClientFile(domain));
             yield return File(ClientOutput, JsonContext(domain), ClientJsonContextFile(domain, entities));
             yield return File(ClientOutput, $"{domain.Name}NeoClientExtensions", ClientExtensionsFile(domain, entities));
         }
@@ -169,6 +171,7 @@ public sealed partial class CSharpEmitter
             if (HasOptions(e)) sb.Append($"[JsonSerializable(typeof(IReadOnlyList<{Option(e)}>), TypeInfoPropertyName = \"{Option(e)}List\")]{Nl}");
             if (HasRequest(e) && (ClientCanWrite(e, CrudOp.Insert) || ClientCanWrite(e, CrudOp.Update))) sb.Append($"[JsonSerializable(typeof({Request(e)}))]{Nl}");
         }
+        foreach (var line in ActionJsonSerializable(d)) sb.Append(line).Append(Nl);
         sb.Append($"public sealed partial class {JsonContext(d)} : JsonSerializerContext{Nl}{{{Nl}}}{Nl}");
         return sb.ToString();
     }
@@ -177,9 +180,12 @@ public sealed partial class CSharpEmitter
     {
         var sb = new StringBuilder(Header(d.Location));
         sb.Append($"using Neo.Client;{Nl}{Nl}namespace {ClientNs};{Nl}{Nl}");
-        sb.Append($"/// <summary>NeoClient 에서 {Doc(d.Name)} API 클라이언트를 얻는다: <c>neo.{Plural(entities[0])}().ListAsync()</c>. 클라이언트는 가벼워 매번 만들어도 된다.</summary>{Nl}");
+        var example = entities.Count > 0 ? $"neo.{Plural(entities[0])}().ListAsync()" : $"neo.{d.Name}Actions().{d.Actions[0].Name}Async(…)";
+        sb.Append($"/// <summary>NeoClient 에서 {Doc(d.Name)} API 클라이언트를 얻는다: <c>{example}</c>. 클라이언트는 가벼워 매번 만들어도 된다.</summary>{Nl}");
         sb.Append($"public static class {d.Name}NeoClientExtensions{Nl}{{{Nl}");
-        sb.Append(string.Join(Nl, entities.Select(e => $"    public static {ClientClass(e)} {Plural(e)}(this NeoClient client) => new(client);{Nl}")));
+        var members = entities.Select(e => $"    public static {ClientClass(e)} {Plural(e)}(this NeoClient client) => new(client);{Nl}").ToList();
+        if (d.Actions.Count > 0) members.Add($"    public static {ActionsClient(d)} {d.Name}Actions(this NeoClient client) => new(client);{Nl}");
+        sb.Append(string.Join(Nl, members));
         sb.Append($"}}{Nl}");
         return sb.ToString();
     }

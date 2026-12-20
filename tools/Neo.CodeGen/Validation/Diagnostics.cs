@@ -72,6 +72,7 @@ public static class Codes
     public const string ReferenceRule = "NEO2023";
     public const string OwnerRule = "NEO2024";
     public const string ClientRule = "NEO2025";
+    public const string ActionRule = "NEO2026";
 
     // 잠금 파일 (model.lock.json) 과의 비교
     public const string LockInvalid = "NEO3001";
