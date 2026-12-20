@@ -1,6 +1,6 @@
 # Neo Wander — MMORPG 존 서버 샘플
 
-작은 두 맵(초원 · 숲)을 돌아다니며 바닥의 골드를 줍고 몬스터를 사냥하는 온라인 월드. 다른 플레이어와 NPC 가 움직이는 것을 보고, 맵 끝의 출구로 다른 맵(서버를 나누면 다른 존 서버)으로 옮긴다.
+작은 두 맵(초원 · 숲)과 파티 던전(동굴)을 돌아다니며 바닥의 골드를 줍고 몬스터를 사냥하는 온라인 월드. 다른 플레이어와 NPC 가 움직이는 것을 보고, 맵 끝의 출구로 다른 맵(서버를 나누면 다른 존 서버)으로 옮긴다.
 Neo.net 의 월드 기능(docs/MMORPG_SERVER_DESIGN.md · ARCHITECTURE §5.7)을 한 번에 써 본다:
 
 | 기능 | 프레임워크 | 샘플에서 |
@@ -16,7 +16,9 @@ Neo.net 의 월드 기능(docs/MMORPG_SERVER_DESIGN.md · ARCHITECTURE §5.7)을
 | 재접속 · kick | 재접속 유예 20초 · 같은 계정의 다른 접속은 앞 연결 kick | SDK `Reconnecting` · `Kicked` 이벤트 |
 | 저장 | 캐릭터 지연 저장(30초) · 퇴장 때 저장 | 다시 들어오면 나간 자리에서 |
 | 사냥 (M6) | 탭 타깃 전투 `Neo:World:Combat` — 타깃 · 스킬 · 쿨다운 · 몬스터 AI · 경험치 · 드롭(원장) · 장비 · SDK `Combat` · `SelectTarget` · `UseSkill` · `Equip` | 초원 슬라임(먼저 덤비지 않음) · 숲 늑대(가까이 가면 덤빔), 나무 검 · 가죽 갑옷 · 슬라임 젤리 |
-| 채팅 | `ChatSend` → 주변(시야 반경) · 존 전체 · 귓속말(다른 존 서버도) · SDK `Say` · `SayToZone` · `Whisper` | 샘플 필터 `WanderChatFilter` — `Wander:Chat` 의 가릴 낱말은 별표, 막을 낱말은 거절 |
+| 채팅 | `ChatSend` → 주변(시야 반경) · 존 전체 · 귓속말(다른 존 서버도) · 파티 · SDK `Say` · `SayToZone` · `Whisper` · `SayToParty` | 샘플 필터 `WanderChatFilter` — `Wander:Chat` 의 가릴 낱말은 별표, 막을 낱말은 거절 |
+| 파티 (M7) | `Neo:World:Party` — 이름 초대(다른 존 서버도) · 수락 · 떠남 · 강퇴 · 위임 · 분배 규칙 · 파티원 위치/HP · 경험치 나누기 · SDK `Party` · `InviteToParty` | 오른쪽 아래 파티 패널, `/p` 파티 채팅, 지도에 파티원 초록 테두리 |
+| 던전 (M7) | 출구 `Instance: Party` · 맵 `InstanceOnly` — 파티장이 열고 파티원은 같은 인스턴스, 비면 닫힘 (`Neo:World:Instances`) | 숲 서쪽 도착점 바로 남쪽의 동굴 입구 → 늑대 굴, 나가면(로그아웃 포함) 동굴 입구 앞 |
 
 ```
 samples/World/
@@ -44,7 +46,9 @@ godot --path samples/World/godot -- --server=http://localhost:5090 --profile=pla
 사냥: 몬스터를 클릭하거나 Tab(가장 가까운 몬스터)으로 타깃 → 다가가서 1 공격 · 2 강타 (오른쪽 스킬 바에 쿨다운). 쓰러지면 R 로 부활.
 오른쪽 위는 레벨 · HP · 경험치 · 타깃 HP, 아래는 가방(I) — 아이템을 두 번 누르면 낀다 · 뺀다 (장비는 공격력 · 방어력 · 최대 HP 에 더해진다).
 창을 두 개(`--profile=player1`, `--profile=player2`) 띄우면 서로 움직이는 것이 보인다. `--websocket` 을 주면 TCP 대신 WebSocket.
-왼쪽 아래 채팅 칸: 그냥 쓰면 주변, `/z 내용` 은 존 전체, `/w 이름 내용` 은 귓속말 (서버를 나눴으면 숲에 있는 사람에게도).
+왼쪽 아래 채팅 칸: 그냥 쓰면 주변, `/z 내용` 은 존 전체, `/w 이름 내용` 은 귓속말 (서버를 나눴으면 숲에 있는 사람에게도), `/p 내용` 은 파티.
+파티: 오른쪽 아래에 이름을 넣고 "초대" → 상대 창에 "수락 · 거절". 파티원 줄은 HP · 어느 맵(던전이면 표시)에 있는지, 파티장이 두 번 누르면 파티장을 넘기고 Shift 를 누른 채면 내보낸다.
+던전: 숲 서쪽 도착점 바로 남쪽의 동굴 입구로 들어간다. 파티면 파티장이 먼저(파티원이 먼저 가면 "파티장이 먼저"), 파티가 없으면 혼자 쓰는 동굴.
 
 ### 헤드리스 검증 시나리오
 
@@ -53,14 +57,16 @@ godot --headless --path samples/World/godot -- --scenario --server=http://localh
 godot --headless --path samples/World/godot -- --scenario --websocket --server=http://localhost:5090 # WebSocket
 ```
 
-새 게스트 둘로 아래 항목(42개 — 나무 검이 떨어지지 않으면 41개)을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
+새 게스트 둘로 아래 항목(52개 — 나무 검이 떨어지지 않으면 51개)을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
 게스트 로그인 · 캐릭터 만들기 · 이름 중복 · 짧은 이름 거절 · 목록 · 입장(티켓 → 존 서버) · 맵 · 엔터티 번호 · 서로 보기 · NPC · 골드 ·
 걷기(예측 · 확인) · 다른 플레이어의 이동 수신 · 보간 위치 · 보정 없음 · 왕복 시간 · 골드 줍기 · 원장 반영 · 출구 → 숲 · 도착 위치 ·
 떠난 플레이어가 사라짐 · 주변 채팅(필터가 가림) · 숲의 플레이어에게 귓속말 ·
-사냥(내 HP · 레벨 · 몬스터 보임 · 타깃 HP · 다가가 스킬로 처치 · 경험치 · 골드와 젤리 보상 · 가방에 젤리 · 젤리는 낄 수 없음 · 나무 검을 끼면 공격력 +15) · 같은 기기 자격 = 같은 계정 · 다른 기기 재입장 · 앞 연결 kick · kick 은 재접속 안 함 · 콜백이 메인 스레드에서.
+사냥(내 HP · 레벨 · 몬스터 보임 · 타깃 HP · 다가가 스킬로 처치 · 경험치 · 골드와 젤리 보상 · 가방에 젤리 · 젤리는 낄 수 없음 · 나무 검을 끼면 공격력 +15) ·
+파티(초대 받음 · 거절 알림 · 초대 · 수락 · 파티 채팅이 숲으로 · 초원 파티원의 위치/HP · 파티장이 동굴 던전으로 · 파티원이 던전에 있는 것을 앎 · 떠나면 해산 · 동굴 출구로 입구 앞) · 같은 기기 자격 = 같은 계정 · 다른 기기 재입장 · 앞 연결 kick · kick 은 재접속 안 함 · 콜백이 메인 스레드에서.
 
 **확인한 환경**: Godot 4.7.2 .NET (Windows, 헤드리스) — 서버 한 대 TCP 30/30, 서버 두 대(`SplitMaps`) TCP 30/30 · WebSocket 30/30.
 사냥을 더한 뒤 (M6): 서버 두 대에서 TCP 41/41 · WebSocket 41/41 (두 번 모두 나무 검은 떨어지지 않아 41개).
+파티 · 던전을 더한 뒤 (M7): 서버 두 대(`SplitMaps`)에서 TCP 52/52 · 51/51, WebSocket 51/51 · 51/51 (51개는 나무 검이 떨어지지 않은 경우).
 채팅을 더한 뒤 (32항목): 서버 두 대에서 TCP 4번 · WebSocket 12번 돌렸다. 9번은 32/32 였고, 7번은 실패했다.
 - 실패 내역: WebSocket 존 이동 5번, 다른 기기 재입장 1번, 떠난 플레이어가 사라짐 1번.
 - 존 이동 실패는 서버 로그로 보면, 클라이언트가 두 번째 서버에 붙은 뒤 입장 응답 없이 끊고 게이트웨이로 다시 들어오려다 실패한 경우다.
@@ -98,7 +104,7 @@ $common = @('--Neo:Redis:ConnectionString=localhost:6379', '--Wander:DatabasePro
 Set-Location samples/World/Neo.Wander.Server/bin/Release/net10.0
 dotnet Neo.Wander.Server.dll @common --Wander:Role=Gateway --urls http://localhost:5090
 dotnet Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=1 --urls http://localhost:5091 --Neo:World:TcpPort=7777 --Neo:World:Entry:ServerId=zone-1 --Neo:World:Entry:PublicWebSocketUrl=ws://localhost:5091/world
-dotnet Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=2 --urls http://localhost:5092 --Neo:World:TcpPort=7778 --Neo:World:Entry:ServerId=zone-2 --Neo:World:Entry:PublicWebSocketUrl=ws://localhost:5092/world
+dotnet Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=2 --Wander:Maps:1=3 --urls http://localhost:5092 --Neo:World:TcpPort=7778 --Neo:World:Entry:ServerId=zone-2 --Neo:World:Entry:PublicWebSocketUrl=ws://localhost:5092/world
 ```
 
 봇은 게이트웨이로 붙고, 서버 수치는 프로세스마다 읽는다 (`--stats` 여러 번). 재접속 물결(`--drop-at`)은 들여보낸 뒤 그 시각에 봇 일부의 연결을 갑자기 끊는다.

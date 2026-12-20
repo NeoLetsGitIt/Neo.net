@@ -26,7 +26,7 @@ public sealed class WanderDbContext(DbContextOptions<WanderDbContext> options) :
 
 /// <summary>
 /// 샘플 서버 조립. 테스트 · 부하 측정도 이것으로 띄운다 (<paramref name="configure"/> 로 설정을 더한다).
-/// <c>Wander:SplitMaps = true</c> 면 맵 2(숲)를 같은 프로세스의 두 번째 존 서버(TCP 7778)로 띄운다 — 출구가 서버 간 존 이동(Transfer)이 된다 (개발 · 부하 측정용, 실제로는 프로세스 · 기계를 나누고 Redis 백플레인).
+/// <c>Wander:SplitMaps = true</c> 면 맵 2(숲) · 3(동굴 던전)을 같은 프로세스의 두 번째 존 서버(TCP 7778)로 띄운다 — 출구가 서버 간 존 이동(Transfer)이 된다 (개발 · 부하 측정용, 실제로는 프로세스 · 기계를 나누고 Redis 백플레인).
 /// 프로세스를 나눌 때는 <c>Wander:Role</c>: <c>Gateway</c>(게스트 로그인 · 캐릭터 · 입장 티켓만) · <c>Zone</c>(존 서버만, 맵은 <c>Wander:Maps</c>) — <c>Neo:Redis:ConnectionString</c> 과 서버 DB(<c>Wander:DatabaseProvider = SqlServer</c>)를 함께.
 /// </summary>
 public static class WanderServer

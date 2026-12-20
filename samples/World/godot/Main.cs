@@ -9,7 +9,8 @@ namespace NeoWander;
 /// <summary>
 /// Neo Wander 화면: 게스트 로그인 → 캐릭터 고르기 · 만들기 → 입장. 방향키(WASD)로 걸어 다니고, 노란 점(골드)을 밟으면 줍는다.
 /// 사냥: 빨간 점(몬스터)을 클릭하거나 Tab(가까운 몬스터)으로 타깃 → 1 공격 · 2 강타. 죽으면 R 로 부활. 가방(I)에서 아이템을 두 번 누르면 낀다 · 뺀다.
-/// 채팅: 입력 칸에 그냥 쓰면 주변(시야 반경), <c>/z 내용</c> 은 존 전체, <c>/w 이름 내용</c> 은 귓속말(다른 존 서버에 있어도).
+/// 채팅: 입력 칸에 그냥 쓰면 주변(시야 반경), <c>/z 내용</c> 은 존 전체, <c>/w 이름 내용</c> 은 귓속말(다른 존 서버에 있어도), <c>/p 내용</c> 은 파티.
+/// 파티(오른쪽 아래): 이름으로 초대 · 받은 초대 수락 · 거절 · 떠나기, 파티원 HP · 어느 맵에 있는지. 숲 서쪽 남쪽의 동굴 입구는 파티 던전(파티장이 먼저).
 /// 다른 플레이어(파랑) · NPC(주황)는 서버 틱 사이를 보간해 그린다. 맵 끝의 출구(초원 동쪽 · 숲 서쪽)로 가면 다른 맵(서버를 나눴으면 다른 존 서버)으로 옮긴다.
 /// 실행 인자: <c>-- --server=http://localhost:5090</c> · <c>--profile=이름</c> · <c>--websocket</c> · <c>--scenario</c> (헤드리스 검증 후 종료).
 /// </summary>
@@ -39,6 +40,11 @@ public partial class Main : Control
     private Button[] _skills = null!;
     private ItemList _bag = null!;
     private Label _bagTitle = null!;
+    private Label _partyTitle = null!;
+    private ItemList _party = null!;
+    private LineEdit _inviteName = null!;
+    private HBoxContainer _invitePrompt = null!;
+    private Label _inviteText = null!;
 
     public override async void _Ready()
     {
@@ -170,7 +176,95 @@ public partial class Main : Control
         _bag = new ItemList { CustomMinimumSize = new Vector2(0, 220), SizeFlagsVertical = SizeFlags.ExpandFill };
         _bag.ItemActivated += index => ToggleEquip(_bag.GetItemMetadata((int)index).AsInt32());
         side.AddChild(_bag);
+
+        // 파티
+        _partyTitle = new Label { Text = "파티 없음" };
+        side.AddChild(_partyTitle);
+        _party = new ItemList { CustomMinimumSize = new Vector2(0, 110) };
+        _party.ItemActivated += index => PromoteOrKick(_party.GetItemMetadata((int)index).AsString());
+        side.AddChild(_party);
+        var invite = new HBoxContainer();
+        side.AddChild(invite);
+        _inviteName = new LineEdit { PlaceholderText = "초대할 이름", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _inviteName.TextSubmitted += _ => Invite();
+        invite.AddChild(_inviteName);
+        var inviteButton = new Button { Text = "초대", FocusMode = FocusModeEnum.None };
+        inviteButton.Pressed += Invite;
+        invite.AddChild(inviteButton);
+        var leave = new Button { Text = "떠나기", FocusMode = FocusModeEnum.None };
+        leave.Pressed += () => _session?.Connection?.LeaveParty();
+        invite.AddChild(leave);
+        _invitePrompt = new HBoxContainer { Visible = false };
+        side.AddChild(_invitePrompt);
+        _inviteText = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _invitePrompt.AddChild(_inviteText);
+        var accept = new Button { Text = "수락", FocusMode = FocusModeEnum.None };
+        accept.Pressed += () => AnswerInvite(true);
+        _invitePrompt.AddChild(accept);
+        var decline = new Button { Text = "거절", FocusMode = FocusModeEnum.None };
+        decline.Pressed += () => AnswerInvite(false);
+        _invitePrompt.AddChild(decline);
     }
+
+    private void Invite()
+    {
+        var name = _inviteName.Text.Trim();
+        _inviteName.Clear();
+        _inviteName.ReleaseFocus();
+        if (name.Length > 0) _session?.Connection?.InviteToParty(name);
+    }
+
+    private void AnswerInvite(bool accept)
+    {
+        var c = _session?.Connection;
+        if (c is null || c.Party.Invites.Count == 0) return;
+        c.RespondPartyInvite(c.Party.Invites[^1].FromId, accept);
+        RefreshParty(c);
+    }
+
+    /// <summary>파티원 두 번 누르기: 파티장이면 그 사람에게 파티장을 넘긴다 (Shift 를 누르고 있으면 내보낸다).</summary>
+    private void PromoteOrKick(string characterId)
+    {
+        var c = _session?.Connection;
+        if (c is null || !c.Party.IsLeader(c.CharacterId) || characterId == c.CharacterId) return;
+        if (Input.IsKeyPressed(Key.Shift)) c.KickFromParty(characterId);
+        else c.PromoteToLeader(characterId);
+    }
+
+    private void RefreshParty(WorldConnection c)
+    {
+        var party = c.Party;
+        _partyTitle.Text = party.InParty ? $"파티 {party.Members.Count}명 · 분배 {(party.LootRule == WorldPartyLootRules.RoundRobin ? "차례" : "자유")}" : "파티 없음";
+        _party.Clear();
+        foreach (var member in party.Members)
+        {
+            var where = member.Id == c.CharacterId ? "나"
+                : party.TryGetVitals(member.Id, out var v) ? $"{(v.Dead ? "쓰러짐" : $"HP {v.HpPct}%")} · 맵 {v.MapId}{(v.Instance != 0 ? " (던전)" : "")} · Lv {v.Level}"
+                : "…";
+            var index = _party.AddItem($"{(party.IsLeader(member.Id) ? "★ " : "")}{member.Name} — {where}");
+            _party.SetItemMetadata(index, member.Id);
+        }
+
+        _invitePrompt.Visible = party.Invites.Count > 0;
+        if (party.Invites.Count > 0) _inviteText.Text = $"{party.Invites[^1].FromName} 의 파티 초대";
+    }
+
+    internal static string PartyReason(byte code) => code switch
+    {
+        WorldPartyResultCodes.NotFound => "그 이름은 접속해 있지 않음",
+        WorldPartyResultCodes.AlreadyInParty => "이미 다른 파티",
+        WorldPartyResultCodes.Full => "파티가 가득 참",
+        WorldPartyResultCodes.NotLeader => "파티장만 할 수 있음",
+        WorldPartyResultCodes.NoInvite => "초대가 끝남",
+        WorldPartyResultCodes.NotInParty => "파티에 없음",
+        WorldPartyResultCodes.Declined => "초대를 거절함",
+        WorldPartyResultCodes.Self => "자기 자신",
+        WorldPartyResultCodes.LeaderFirst => "파티장이 먼저 들어가야 함",
+        WorldPartyResultCodes.NeedParty => "파티가 있어야 함",
+        WorldPartyResultCodes.LevelTooLow => "레벨이 모자람",
+        WorldPartyResultCodes.NoServer => "던전을 열 서버가 없음",
+        _ => $"코드 {code}",
+    };
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
@@ -290,6 +384,15 @@ public partial class Main : Control
         c.Combat.LootReceived += loot => _chatLog.AddText($"(얻음: 골드 {loot.Gold}{string.Concat(loot.Items.Select(i => $", {WanderItems.Name(i.ItemId)} ×{i.Count}"))})\n");
         c.Combat.Died += _ => _chatLog.AddText("(쓰러졌습니다 — R 로 부활)\n");
         c.Combat.EquipResult += r => { if (r.Code != WorldEquipResultCodes.Ok) _chatLog.AddText($"(장비 실패: 코드 {r.Code})\n"); };
+        c.Party.Changed += () => RefreshParty(c);
+        c.Party.VitalsChanged += () => RefreshParty(c);
+        c.Party.Invited += i => { _chatLog.AddText($"({i.FromName} 이(가) 파티에 초대했습니다)\n"); RefreshParty(c); };
+        c.Party.Result += r =>
+        {
+            if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Invite) _chatLog.AddText($"({r.Name} 에게 초대를 보냈습니다)\n");
+            else if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Kick) _chatLog.AddText("(파티에서 내보내졌습니다)\n");
+            else if (r.Code != WorldPartyResultCodes.Ok) _chatLog.AddText($"(파티: {(r.Name.Length > 0 ? r.Name + " — " : "")}{PartyReason(r.Code)})\n");
+        };
         c.Combat.SkillResult += r => { if (r.Code is not (WorldSkillResultCodes.Ok or WorldSkillResultCodes.GlobalCooldown or WorldSkillResultCodes.Cooldown)) _status.Text = $"스킬 실패: {SkillReason(r.Code)}"; };
         RefreshWallet();
     }
@@ -309,6 +412,10 @@ public partial class Main : Control
         {
             c.Whisper(name, text);
         }
+        else if (line.StartsWith("/p ", StringComparison.Ordinal))
+        {
+            c.SayToParty(line[3..]);
+        }
         else
         {
             c.Say(line);
@@ -319,6 +426,7 @@ public partial class Main : Control
     {
         WorldChatChannels.Zone => $"[존] {m.From}: {m.Text}",
         WorldChatChannels.Whisper => $"[귓] {m.From} → {m.To}: {m.Text}",
+        WorldChatChannels.Party => $"[파티] {m.From}: {m.Text}",
         _ => $"{m.From}: {m.Text}",
     };
 
@@ -328,6 +436,7 @@ public partial class Main : Control
         WorldChatResultCodes.RateLimited => "너무 자주",
         WorldChatResultCodes.Blocked => "쓸 수 없는 말",
         WorldChatResultCodes.TargetNotFound => "그 이름은 접속해 있지 않음",
+        WorldChatResultCodes.NoParty => "파티가 없음",
         _ => $"코드 {code}",
     };
 
@@ -398,6 +507,11 @@ public partial class MapView : Control
                 DrawRect(new Rect2(top, new Vector2(16 * entity.HpPct / 100f, 3)), new Color(0.3f, 0.9f, 0.3f));
             }
 
+            if (entity.Kind == WorldEntityKinds.Player && IsPartyMember(c, entity.Id))
+            {
+                DrawArc(At(x, z), radius + 2, 0, Mathf.Tau, 24, new Color(0.4f, 1f, 0.6f), 1.5f); // 파티원
+            }
+
             if (entity.Id == c.Combat.TargetId)
             {
                 DrawArc(At(x, z), radius + 4, 0, Mathf.Tau, 24, new Color(1f, 1f, 1f), 1.5f);
@@ -405,5 +519,16 @@ public partial class MapView : Control
         }
 
         DrawCircle(At(c.Movement.X, c.Movement.Z), 6, new Color(0.3f, 1f, 0.4f));
+    }
+
+    /// <summary>같은 존의 파티원 엔터티 (PartyVitals 의 엔터티 번호 · 맵 · 인스턴스로).</summary>
+    private static bool IsPartyMember(WorldConnection c, uint entityId)
+    {
+        foreach (var member in c.Party.Members)
+        {
+            if (c.Party.TryGetVitals(member.Id, out var v) && v.EntityId == entityId && v.MapId == c.Zone!.MapId && v.Instance == c.Zone.Instance && v.Channel == c.Zone.Channel) return true;
+        }
+
+        return false;
     }
 }

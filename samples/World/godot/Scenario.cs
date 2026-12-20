@@ -169,6 +169,28 @@ public sealed class Scenario
         cb.Whisper("ash" + run, "숲은 어때?");
         Check("숲의 A 에게 귓속말 (서버를 나눴으면 다른 존 서버)", await WaitAsync(() => chatA.Any(m => m.Channel == WorldChatChannels.Whisper && m.Text == "숲은 어때?" && m.From == "Birch" + run), 5));
 
+        // 6.5) 파티 — 숲의 A 가 초원의 B 를 이름으로 초대 (서버를 나눴으면 다른 존 서버), 파티 채팅 · 위치/HP, 동굴 던전
+        cb.InviteToParty("ash" + run); // 파티장이 아닌 쪽의 초대도 된다 — 파티가 없으면 누구나
+        Check("A 가 파티 초대를 받음", await WaitAsync(() => ca.Party.Invites.Count == 1, 5));
+        ca.RespondPartyInvite(ca.Party.Invites[0].FromId, accept: false);
+        var declined = new System.Collections.Generic.List<Neo.World.Protocol.PartyResult>();
+        cb.Party.Result += declined.Add;
+        Check("거절하면 B 에게 알림", await WaitAsync(() => declined.Any(r => r.Code == WorldPartyResultCodes.Declined), 5));
+        ca.InviteToParty("birch" + run);
+        Check("B 가 A 의 초대를 받음", await WaitAsync(() => cb.Party.Invites.Count == 1, 5));
+        cb.RespondPartyInvite(cb.Party.Invites[0].FromId, accept: true);
+        Check("수락하면 둘 다 파티 (파티장 A)", await WaitAsync(() => ca.Party.Members.Count == 2 && cb.Party.Members.Count == 2 && ca.Party.IsLeader(ca.CharacterId), 5));
+        cb.SayToParty("파티 좋아");
+        Check("파티 채팅이 숲의 A 에게", await WaitAsync(() => chatA.Any(m => m.Channel == WorldChatChannels.Party && m.Text == "파티 좋아" && m.From == "Birch" + run), 5));
+        Check("A 가 초원의 B 위치 · HP 를 안다 (PartyVitals)", await WaitAsync(() => ca.Party.TryGetVitals(cb.CharacterId, out var v) && v.MapId == 1 && v.HpPct > 0, 5));
+        await WaitAsync(() => a.StepToward(11, 60, 0.05) || ca.Zone?.MapId == 3, 20, stepping: true);
+        Check("파티장이 동굴 입구로 가면 던전(맵 3 인스턴스)", await WaitAsync(() => ca.Zone?.MapId == 3 && ca.Zone.Instance != 0, 5), $"맵 {ca.Zone?.MapId} #{ca.Zone?.Instance}");
+        Check("B 는 A 가 던전에 있는 것을 안다", await WaitAsync(() => cb.Party.TryGetVitals(ca.CharacterId, out var v) && v.MapId == 3 && v.Instance == ca.Zone?.Instance, 5));
+        cb.LeaveParty();
+        Check("B 가 떠나면 해산", await WaitAsync(() => !ca.Party.InParty && !cb.Party.InParty, 5));
+        await WaitAsync(() => a.StepToward(48, 94.5f, 0.05) || ca.Zone?.MapId == 2, 20, stepping: true);
+        Check("동굴 출구로 숲의 입구 앞으로", await WaitAsync(() => ca.Zone?.MapId == 2 && ca.Movement.Z > 62, 5), $"맵 {ca.Zone?.MapId} z {ca.Movement.Z:0.0}");
+
         // 7) 같은 계정이 다른 기기로 들어오면 앞 연결이 끊긴다
         var kicked = false;
         cb.Kicked += _ => kicked = true;
