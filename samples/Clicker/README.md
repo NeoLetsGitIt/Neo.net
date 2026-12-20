@@ -49,10 +49,12 @@ godot --headless --path samples/Clicker/godot -- --scenario --server=http://loca
 
 ## 코드 둘러보기
 
-- 서버 `Neo.Clicker.Server/ClickerGame.cs` — 엔드포인트 두 개가 원장 작업 하나씩이다.
+- 모델 `model/Clicker.entity.xml` — 클릭 · 구매 **액션** 선언 (경로 · 입력 검증 · 출력 · 멱등 키 · 요청 제한, docs/ENTITY_CODEGEN.md §3.6).
+  고친 뒤 `dotnet run --project tools/Neo.CodeGen -- generate samples/Clicker/model` — Contracts · Server(`Generated/`) · `Neo.Clicker.Client` 가 다시 생긴다 (테스트가 커밋과 같은지 본다)
+- 서버 `Neo.Clicker.Server/ClickerGame.cs` — `ClickerActions` (생성 `IClickerActions` 구현) 의 두 메서드가 원장 작업 하나씩이다. 검증 · 인증 · 멱등 키 · 요청 제한은 생성 엔드포인트(`MapClickerActions`)가 한다.
   - 클릭: `LedgerOperation(userId, "clicker.click", batchId, [gold +n])` — 묶음 ID 가 참조 ID 라 재전송은 `Replayed`
-  - 구매: `LedgerOperation(userId, "clicker.purchase", http.GetIdempotencyKey(), [gold -price, item +1])` — 잔액이 모자라면 아무것도 바뀌지 않고 409 + `assetCode` · `required` · `available`
-- 클라이언트 `godot/ClickerSession.cs` — SDK 를 감싼 게임 동작 (`SignInAsync` · `SendClicksAsync` · `BuyAsync` · `WalletAsync`).
+  - 구매: `LedgerOperation(userId, "clicker.purchase", idempotencyKey, [gold -price, item +1])` — 잔액이 모자라면 아무것도 바뀌지 않고 409 + `assetCode` · `required` · `available`
+- 클라이언트 `godot/ClickerSession.cs` — SDK 를 감싼 게임 동작 (`SignInAsync` · `SendClicksAsync` · `BuyAsync` · `WalletAsync`). 클릭 · 구매는 생성 클라이언트 `neo.ClickerActions()`.
   `godot/Main.cs` — 화면: 클릭을 0.5초마다 묶어 보내고, 429 면 Retry-After 만큼 쉬고, 네트워크 오류면 같은 묶음 ID · 같은 멱등 키로 한 번 더.
 - 서버 여러 대: `Neo:Redis:ConnectionString` 을 주면 `AddNeoRedis` 가 프레즌스 · 멱등 키를, `Neo:Web:RateLimit:Store = Redis` 면 요청 제한도 서버 간에 나눈다.
   DB 는 SQL Server · PostgreSQL 등으로 바꾼다 (파일 SQLite 는 한 대용 — 연결 풀은 끈다, ARCHITECTURE §5.6).
@@ -65,7 +67,7 @@ godot --headless --path samples/Clicker/godot -- --scenario --server=http://loca
 | --- | --- | --- | --- |
 | 1 | 프레즌스(`IPresenceTracker`)가 "이 사용자가 접속 중인가"만 알려 주고 **접속자 목록 · 수를 주지 않는다** | 접속자 목록을 게임이 따로 모아야 했다 (서버 메모리 — 서버가 여러 대면 틀림) | ✅ `CountOnlineAsync` · `GetOnlineUsersAsync` (메모리 · Redis, 죽은 서버의 연결은 임대로 정리), `MapNeoPresenceEndpoints` · SDK `neo.Presence`, 접속 · 퇴장 알림 `neo.presence` (ARCHITECTURE §5.3) |
 | 2 | 게스트 계정에 **표시 이름이 없다** (`UserDto.DisplayName` null) | 접속자 목록 · 활동에 GUID 가 보인다 | 제안: 게스트 로그인 요청에 표시 이름, 또는 프로필 이름 변경 API. 계약 · 서버 · SDK 변경 |
-| 3 | CodeGen 클라이언트는 **CRUD 엔티티 전용** — 게임 동작 API(클릭 · 구매)는 생성되지 않는다 | `PostAsync<Req, Res>(경로 문자열)` 를 손으로 쓴다. 샘플은 CodeGen 을 쓰지 않았다 | 제안: Contracts 의 "동작 엔드포인트" 정의(경로 · 요청 · 응답 · 멱등 여부)에서 C# · TS 클라이언트 메서드 생성. 큰 작업 |
+| 3 | CodeGen 클라이언트는 **CRUD 엔티티 전용** — 게임 동작 API(클릭 · 구매)는 생성되지 않는다 | `PostAsync<Req, Res>(경로 문자열)` 를 손으로 쓴다. 샘플은 CodeGen 을 쓰지 않았다 | ✅ 모델 파일의 액션 `<Action>` (docs/ENTITY_CODEGEN.md §3.6) — 클릭 · 구매가 `model/Clicker.entity.xml` 에서 입력 검증 · 엔드포인트 · `IClickerActions` · C# 클라이언트(`Neo.Clicker.Client`)로 생성된다 |
 | 4 | Godot 의 `GodotMainThreadDispatcher` 는 **노드 스크립트**라 Autoload 로 쓰려면 프로젝트 안으로 파일을 복사해야 한다 (링크 · NuGet 으로는 안 됨) | 애드온 버전이 프로젝트마다 갈라진다 | 샘플은 노드가 아닌 큐(`MainThreadQueue`)를 두고 `_Process` 에서 비운다. 제안: SDK 에 노드가 아닌 `QueueDispatcher` 를 두고 엔진 쪽은 `Drain()` 만 부르게 |
 | 5 | 핸들러가 Idempotency-Key 를 원장 참조 ID 로 쓰려면 헤더를 직접 읽어야 했다 | 헤더 이름 · 공백 처리를 매번 | ✅ `HttpContext.GetIdempotencyKey()` 추가 |
 | 6 | 샘플 DTO(Contracts)에 System.Text.Json 소스 생성 컨텍스트가 없다 | Godot 데스크톱은 리플렉션으로 되지만, IL2CPP · AOT(Unity · iOS)에서는 `JsonTypeInfoResolvers` 에 컨텍스트를 넣어야 한다 | 제안: 서비스 템플릿처럼 Contracts 에 `JsonSerializerContext` 를 두는 예시 |

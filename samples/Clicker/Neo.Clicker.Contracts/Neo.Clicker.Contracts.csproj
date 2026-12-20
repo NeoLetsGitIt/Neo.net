@@ -6,4 +6,9 @@
     <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
   </PropertyGroup>
 
+  <!-- netstandard2.1 에는 DataAnnotations (생성 입력 클래스의 [Required] · [Range] 등) 가 없다 -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <PackageReference Include="System.ComponentModel.Annotations" />
+  </ItemGroup>
+
 </Project>

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Neo.Clicker.Client;
 using Neo.Clicker.Contracts;
 using Neo.Client;
 using Neo.Client.Realtime;
@@ -115,22 +116,30 @@ public class ClickerSampleTests
             Assert.Equal(1, (await neo.Presence.GetOnlineCountAsync()).Value.Count);
         }
 
-        // 클릭 묶음 — 같은 묶음 재전송은 한 번만
-        var first = await neo.PostAsync<ClickBatchRequest, ClickResultDto>(ClickerRoutes.Clicks, new ClickBatchRequest("b1", 20));
+        // 클릭 묶음 (모델의 액션 → 생성 클라이언트 neo.ClickerActions()) — 같은 묶음 재전송은 한 번만
+        var actions = neo.ClickerActions();
+        var first = await actions.SendClicksAsync(new ClickBatchRequest { BatchId = "b1", Count = 20 });
         Assert.Equal(20, first.Value.Gold);
-        var replay = await neo.PostAsync<ClickBatchRequest, ClickResultDto>(ClickerRoutes.Clicks, new ClickBatchRequest("b1", 20));
+        var replay = await actions.SendClicksAsync(new ClickBatchRequest { BatchId = "b1", Count = 20 });
         Assert.True(replay.Value.Replayed);
         Assert.Equal(20, replay.Value.Gold);
-        Assert.Equal(400, (await neo.PostAsync<ClickBatchRequest, ClickResultDto>(ClickerRoutes.Clicks, new ClickBatchRequest("b2", 500))).Status);
 
-        // 사기 — 멱등 키 필수, 같은 키는 처음 응답 그대로
-        Assert.Equal(400, (await neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerRoutes.Purchases, new PurchaseRequest("sword"))).Status);
-        var key = new RequestOptions { IdempotencyKey = RequestOptions.NewIdempotencyKey() };
-        var bought = await neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerRoutes.Purchases, new PurchaseRequest("sword"), key);
+        // 입력 검증은 모델의 규칙(min · max · notBlank)으로 생성 엔드포인트가 한다 → 400 + 필드 오류
+        var tooMany = await actions.SendClicksAsync(new ClickBatchRequest { BatchId = "b2", Count = 500 });
+        Assert.Equal(400, tooMany.Status);
+        Assert.NotNull(tooMany.Error!.Field("count"));
+        var blank = await actions.SendClicksAsync(new ClickBatchRequest { BatchId = " ", Count = 1 });
+        Assert.NotNull(blank.Error!.Field("batchId"));
+
+        // 사기 — 멱등 키 필수 (없이 보내면 400), 같은 키는 처음 응답 그대로
+        Assert.Equal(400, (await neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerActionRoutes.Purchase, new PurchaseRequest { ItemCode = "sword" })).Status);
+        var key = RequestOptions.NewIdempotencyKey();
+        var bought = await actions.PurchaseAsync(new PurchaseRequest { ItemCode = "sword" }, key);
         Assert.Equal(new PurchaseResultDto("sword", 10, 1), bought.Value);
-        Assert.Equal(new PurchaseResultDto("sword", 10, 1), (await neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerRoutes.Purchases, new PurchaseRequest("sword"), key)).Value);
+        Assert.Equal(new PurchaseResultDto("sword", 10, 1), (await actions.PurchaseAsync(new PurchaseRequest { ItemCode = "sword" }, key)).Value);
+        Assert.Equal(404, (await actions.PurchaseAsync(new PurchaseRequest { ItemCode = "nope" }, RequestOptions.NewIdempotencyKey())).Status);
 
-        var poor = await neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerRoutes.Purchases, new PurchaseRequest("crown"), new RequestOptions { IdempotencyKey = RequestOptions.NewIdempotencyKey() });
+        var poor = await actions.PurchaseAsync(new PurchaseRequest { ItemCode = "crown" }, RequestOptions.NewIdempotencyKey());
         Assert.True(poor.Error!.IsInsufficientBalance);
         Assert.Equal((ClickerRoutes.Gold, 1000L, 10L), (poor.Error.Shortfall!.Code, poor.Error.Shortfall.Required, poor.Error.Shortfall.Available));
 

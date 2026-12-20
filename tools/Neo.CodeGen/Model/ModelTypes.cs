@@ -121,7 +121,12 @@ public sealed record DomainDef(
     IReadOnlyList<EnumDef> Enums,
     IReadOnlyList<EntityDef> Entities,
     IReadOnlyList<ProcDef> Procs,
-    SourceLocation Location);
+    SourceLocation Location,
+    IReadOnlyList<ActionDef>? ActionList = null)
+{
+    /// <summary>모델 파일의 액션 선언 (§3.6 — 손으로 구현하는 업무 API: 서버 인터페이스 · 엔드포인트 · C# · TS 클라이언트를 만든다).</summary>
+    public IReadOnlyList<ActionDef> Actions => ActionList ?? [];
+}
 
 public sealed record ErrorDef(int Code, ErrorKind Kind, string Key, string? Description, SourceLocation Location);
 
@@ -322,3 +327,56 @@ public sealed record ProcResultDef(string? Name, string? Entity, bool Many, IRea
 public sealed record ProcColumnDef(string Name, LogicalType Type, bool Nullable, string? Description, SourceLocation Location);
 
 public sealed record ProcEngineDef(Engine Engine, string? Name, ProcResultShape? Result, IReadOnlyDictionary<string, string> Map, SourceLocation Location);
+
+/// <summary>Idempotency-Key 처리 (Neo.Web RequireIdempotency).</summary>
+public enum IdempotencyMode
+{
+    /// <summary>처리하지 않는다 (기본).</summary>
+    None,
+
+    /// <summary>키가 오면 같은 키의 재요청에 처음 응답을 돌려준다. 없으면 평소처럼.</summary>
+    Optional,
+
+    /// <summary>키가 없으면 400.</summary>
+    Required,
+}
+
+/// <summary>
+/// 액션: 엔티티 CRUD 로 표현되지 않는 업무 API 한 개 (구매 · 보상 수령 · 클릭 반영 …).
+/// 모델은 모양(경로 · 입력 · 출력 · 인증 · 멱등 키 · 요청 제한)만 정하고, 동작은 손코드가 생성 인터페이스(I&lt;도메인&gt;Actions)를 구현한다.
+/// </summary>
+/// <param name="Method">GET · POST · PUT · PATCH · DELETE. GET · DELETE 의 입력은 쿼리, 나머지는 본문(JSON).</param>
+/// <param name="Path">도메인 경로(api/&lt;도메인&gt;) 아래 상대 경로. 경로 매개변수는 쓰지 않는다 (입력 레코드에 둔다).</param>
+/// <param name="RateLimit">Neo:Web:RateLimit:Policies 의 정책 이름 (.RequireRateLimiting).</param>
+/// <param name="Returns">돌려줄 수 있는 오류 코드 (도메인 · 공통 코드) — OpenAPI 문제 응답.</param>
+public sealed record ActionDef(
+    string Name,
+    string Method,
+    string Path,
+    AccessRule Access,
+    string? Description,
+    IdempotencyMode Idempotency,
+    string? RateLimit,
+    ActionShapeDef? Input,
+    ActionShapeDef? Output,
+    IReadOnlyList<int> Returns,
+    SourceLocation Location)
+{
+    /// <summary>입력을 쿼리 문자열로 받는다 (GET · DELETE).</summary>
+    public bool InputFromQuery => Method is "GET" or "DELETE";
+}
+
+/// <summary>액션의 입력(요청 클래스) 또는 출력(응답 레코드). Many 는 출력만 — 목록으로 돌려준다.</summary>
+public sealed record ActionShapeDef(string Name, bool Many, IReadOnlyList<ActionFieldDef> Fields, SourceLocation Location);
+
+/// <summary>입력 · 출력 필드. name 은 snake_case (C# 은 PascalCase, JSON 은 camelCase). Min · Max · MinLength · NotBlank 는 입력 검증.</summary>
+public sealed record ActionFieldDef(
+    string Name,
+    LogicalType Type,
+    bool Nullable,
+    string? Description,
+    bool NotBlank,
+    int? MinLength,
+    decimal? Min,
+    decimal? Max,
+    SourceLocation Location);
