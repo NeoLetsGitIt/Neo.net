@@ -384,7 +384,7 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
         return provider;
     }
 
-    protected async Task<WebApplication> StartServerAsync(string serverId, ushort[] maps, Action<WorldEntryOptions>? entry = null, (ushort Map, ZoneExit Exit)[]? exits = null)
+    protected async Task<WebApplication> StartServerAsync(string serverId, ushort[] maps, Action<WorldEntryOptions>? entry = null, (ushort Map, ZoneExit Exit)[]? exits = null, Action<WorldOptions>? options = null)
     {
         var port = FreePort();
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
@@ -414,6 +414,8 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
             {
                 o.Zones.First(z => z.MapId == map).Exits.Add(exit);
             }
+
+            options?.Invoke(o);
         });
         UseBackplane(builder.Services);
         ConfigureServer(world);

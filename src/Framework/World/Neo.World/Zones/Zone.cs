@@ -86,6 +86,14 @@ public sealed partial class Zone
 
     public ZoneId Id { get; }
 
+    /// <summary>닫힌 인스턴스 (<see cref="WorldZones.TryClose"/>) — 더는 틱이 돌지 않는다.</summary>
+    internal bool IsClosed { get => Volatile.Read(ref _closed); set => Volatile.Write(ref _closed, value); }
+
+    private bool _closed;
+
+    /// <summary>이 존을 돌리는 틱 워커.</summary>
+    internal TickWorker? Worker { get; set; }
+
     public ZoneDefinition Definition { get; }
 
     /// <summary>지금까지 돈 틱 수.</summary>

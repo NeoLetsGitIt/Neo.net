@@ -56,4 +56,7 @@ public sealed class RedisWorldEntryTests : WorldEntryScenarios
 
     [IntegrationFact("NEO_IT_REDIS")]
     public Task Party_transfer_reconnect_logout() => Party_survives_transfer_and_reconnect_but_not_logout();
+
+    [IntegrationFact("NEO_IT_REDIS")]
+    public Task Party_instance() => Party_instance_is_opened_by_the_leader_shared_by_members_and_closed_when_empty();
 }

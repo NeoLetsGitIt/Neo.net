@@ -58,14 +58,17 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         TimeProvider time,
         ILogger<WorldEntryHost> logger,
         WorldPersistence? persistence = null,
-        Neo.World.Party.IWorldPartyStore? parties = null)
+        Neo.World.Party.IWorldPartyStore? parties = null,
+        IWorldInstanceStore? instances = null)
     {
         _persistence = persistence;
         _partyStore = parties;
+        _instanceStore = instances;
         _world = options.Value;
         _options = _world.Entry;
         _options.Validate();
         _world.Party.Validate();
+        _world.Instances.Validate();
         _zones = zones;
         _directory = directory;
         _tickets = tickets;
@@ -324,6 +327,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         }
 
         var player = new WorldPlayer(ticket.UserId, ticket.CharacterId, Guid.NewGuid().ToString("N"), session, ticket.Zone) { Name = ticket.CharacterName };
+        RememberInstance(ticket.Zone, ticket.InstanceOwner);
         var lease = player.Lease(ServerId);
         float? spawnX = ticket.X, spawnZ = ticket.Z;
         var holder = await _sessions.TryAcquireAsync(lease, _options.SessionLease).ConfigureAwait(false);
@@ -484,11 +488,13 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         // 그러지 않으면 잠금을 넘긴 뒤 옛 맵 위치로 한 번 더 써서, 다음 서버의 저장이 버전 충돌로 막히고 다음 접속이 옛 맵으로 간다.
         if (mapId is { } map)
         {
-            character.Close(map, x ?? -1, z ?? -1); // 존 이동: 도착 맵 · 위치로 저장
+            var (savedMap, savedX, savedZ) = Persisted(map, x ?? -1, z ?? -1);
+            character.Close(savedMap, savedX, savedZ); // 존 이동: 도착 맵 · 위치로 저장 (인스턴스 전용 맵이면 돌아갈 곳)
         }
         else if (at is { } position)
         {
-            character.Close(position.Zone.MapId, position.X, position.Z);
+            var (savedMap, savedX, savedZ) = Persisted(position.Zone.MapId, position.X, position.Z);
+            character.Close(savedMap, savedX, savedZ);
         }
         else
         {
@@ -700,7 +706,32 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 return;
             }
 
-            var placed = await _placement.PlaceAsync(exit.TargetMapId).ConfigureAwait(false);
+            (ZoneId Zone, WorldServerInfo Server)? placed;
+            string? owner = null;
+            if (exit.Instance != ZoneInstanceMode.None)
+            {
+                byte rejected = 0;
+                var instance = await PlaceInstanceAsync(player, exit, code => rejected = code).ConfigureAwait(false);
+                if (instance is not { } chosen)
+                {
+                    // 입장 규칙에 걸렸다 — 출구 바로 바깥으로 되돌리고 알린다
+                    var here = await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
+                    var (backX, backZ) = here is { } h ? Outside(exit, h.X, h.Z) : (-1f, -1f);
+                    _zones.TryJoin(session, player.Zone, here is null ? null : backX, here is null ? null : (float?)backZ);
+                    ApplyStats(player);
+                    ApplyParty(player);
+                    SendPartyResult(player, Neo.World.Party.PartyActions.Instance, rejected, "");
+                    return;
+                }
+
+                placed = (chosen.Zone, chosen.Server);
+                owner = chosen.Owner;
+            }
+            else
+            {
+                placed = await _placement.PlaceAsync(exit.TargetMapId).ConfigureAwait(false);
+            }
+
             if (placed is not { } target)
             {
                 // 갈 곳이 없다 — 지금 존의 입장 위치로 되돌린다
@@ -724,16 +755,18 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 }
 
                 player.Zone = target.Zone;
+                RememberInstance(target.Zone, owner);
                 ApplyStats(player);
                 ApplyParty(player);
-                player.Character?.SetPosition(target.Zone.MapId, exit.TargetX ?? -1, exit.TargetZ ?? -1);
+                var (savedMap, savedX, savedZ) = Persisted(target.Zone.MapId, exit.TargetX ?? -1, exit.TargetZ ?? -1);
+                player.Character?.SetPosition(savedMap, savedX, savedZ);
                 await _sessions.ReplaceAsync(player.Lease(ServerId), ServerId, player.SessionToken, _options.SessionLease).ConfigureAwait(false);
                 Nudge();
                 _logger.LogInformation("존 이동 (같은 서버): {UserId} → {Zone}", player.UserId, target.Zone);
                 return;
             }
 
-            var grant = await _entry.IssueAsync(player.UserId, player.CharacterId, target.Zone, target.Server, exit.TargetX, exit.TargetZ, characterName: player.ChatName).ConfigureAwait(false);
+            var grant = await _entry.IssueAsync(player.UserId, player.CharacterId, target.Zone, target.Server, exit.TargetX, exit.TargetZ, characterName: player.ChatName, instanceOwner: owner).ConfigureAwait(false);
 
             // 저장을 마친 뒤 잠금을 넘기고 Transfer 를 보낸다 — 대상 서버는 이 저장본을 읽는다
             _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
@@ -819,6 +852,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 await RegisterAsync(stopping).ConfigureAwait(false);
 
                 var now = _time.GetUtcNow();
+                await InstanceHousekeepingAsync(now).ConfigureAwait(false);
                 if (_persistence is not null && now - lastSave >= _persistence.Options.SaveInterval)
                 {
                     lastSave = now;
@@ -875,9 +909,13 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         {
             var character = players[i].Character!;
             // 위치를 묻는 동안 퇴장 · 존 이동한 캐릭터는 닫혀 있다 — 건너뛴다
-            if (results[i] is { } at && !character.TrySetPosition(at.Zone.MapId, at.X, at.Z))
+            if (results[i] is { } at)
             {
-                continue;
+                var (savedMap, savedX, savedZ) = Persisted(at.Zone.MapId, at.X, at.Z);
+                if (!character.TrySetPosition(savedMap, savedX, savedZ))
+                {
+                    continue;
+                }
             }
 
             if (!_persistence!.SaveInBackground(character))

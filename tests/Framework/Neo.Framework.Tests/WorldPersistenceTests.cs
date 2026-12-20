@@ -465,6 +465,35 @@ public sealed class WorldPersistenceTests : WorldEntryScenarios
     }
 
     [Fact]
+    public async Task Leaving_from_an_instance_only_map_saves_the_return_point()
+    {
+        _saveInterval = TimeSpan.FromHours(1);
+        var exit = new ZoneExit { X = 64.2f, Z = 60, Width = 4, Height = 8, TargetMapId = 3, TargetX = 5, TargetZ = 5, Instance = ZoneInstanceMode.Solo };
+        await StartServerAsync("zone-a", [1, 3], o => o.ReconnectGrace = TimeSpan.Zero, exits: [(1, exit)], options: o =>
+        {
+            var map = o.Zones.First(z => z.MapId == 3);
+            map.InstanceOnly = true;
+            map.ReturnMapId = 1;
+            map.ReturnX = 20;
+            map.ReturnZ = 30;
+        });
+        var gateway = Gateway();
+        var hero = await CreateAsync(gateway, "ivy", "Ivy");
+        var client = await EnterWorldAsync(gateway, "ivy", hero.CharacterId);
+        var spawn = client.Received<EnterResult>().Single().Spawn;
+
+        // 같은 서버 — 메모리 이동으로 혼자 쓰는 인스턴스에
+        await client.SendAsync(new MoveInput { Seq = 1, X = Q16.Encode(64.3f, 0, 128), Z = spawn.Z });
+        var inside = await client.WaitForAsync<ZoneInfo>(z => z.MapId == 3);
+        Assert.NotEqual(0u, inside.Instance);
+        client.Dispose();
+
+        await WaitUntilAsync(async () => (await Store(gateway).GetAsync(hero.Id))!.Version > hero.Version);
+        var saved = (await Store(gateway).GetAsync(hero.Id))!;
+        Assert.Equal((1, 20f, 30f), (saved.MapId, saved.X, saved.Z));
+    }
+
+    [Fact]
     public async Task Party_members_nearby_share_exp_and_round_robin_splits_gold_and_takes_turns_for_items()
     {
         _world = o =>

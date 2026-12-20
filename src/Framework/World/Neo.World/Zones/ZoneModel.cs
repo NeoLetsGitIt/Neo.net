@@ -72,8 +72,31 @@ public sealed class ZoneDefinition
 
     public float? RespawnZ { get; set; }
 
+    /// <summary>인스턴스 전용 맵 (던전): 출구의 <see cref="ZoneExit.Instance"/> 로만 들어간다. 저장 위치는 <see cref="ReturnMapId"/> 의 돌아갈 곳 — 다시 접속하면 인스턴스 밖에서.</summary>
+    public bool InstanceOnly { get; set; }
+
+    /// <summary>인스턴스 전용 맵에서 나간(로그아웃 · 서버가 사라짐) 캐릭터가 저장되는 맵.</summary>
+    public ushort? ReturnMapId { get; set; }
+
+    public float? ReturnX { get; set; }
+
+    public float? ReturnZ { get; set; }
+
     internal void Validate()
     {
+        if (InstanceOnly && ReturnMapId is null or 0)
+        {
+            throw new InvalidOperationException($"존 {MapId}: InstanceOnly 맵은 ReturnMapId(돌아갈 맵)가 있어야 합니다.");
+        }
+
+        foreach (var exit in Exits)
+        {
+            if (exit.MinLevel < 0 || (exit.RequireParty && exit.Instance != ZoneInstanceMode.Party))
+            {
+                throw new InvalidOperationException($"존 {MapId}: 출구 → {exit.TargetMapId} — MinLevel ≥ 0, RequireParty 는 Instance = Party 일 때만.");
+            }
+        }
+
         if (Width is <= 0 or > 65535 || Height is <= 0 or > 65535)
         {
             throw new InvalidOperationException($"존 {MapId}: Width · Height 는 0~65535m 이어야 합니다.");
@@ -109,7 +132,29 @@ public sealed class ZoneExit
 
     public float? TargetZ { get; set; }
 
+    /// <summary>인스턴스로 들어가는 출구 (던전): 파티(파티장이 만들고 파티원이 같은 곳에) · 혼자. 비우면 공용 채널.</summary>
+    public ZoneInstanceMode Instance { get; set; }
+
+    /// <summary>이 레벨부터 들어간다 (0 = 제한 없음).</summary>
+    public int MinLevel { get; set; }
+
+    /// <summary>파티가 있어야 들어간다 (<see cref="ZoneInstanceMode.Party"/> 만). 끄면 파티가 없는 사람은 혼자 쓰는 인스턴스로.</summary>
+    public bool RequireParty { get; set; }
+
     internal bool Contains(float x, float z) => x >= X && x < X + Width && z >= Z && z < Z + Height;
+}
+
+/// <summary>출구가 여는 인스턴스의 주인.</summary>
+public enum ZoneInstanceMode
+{
+    /// <summary>인스턴스가 아니다 — 공용 채널로 배치.</summary>
+    None = 0,
+
+    /// <summary>파티마다 하나 (파티장이 처음 들어갈 때 만든다, 파티가 없으면 혼자).</summary>
+    Party = 1,
+
+    /// <summary>사람마다 하나.</summary>
+    Solo = 2,
 }
 
 public sealed class ZoneRect

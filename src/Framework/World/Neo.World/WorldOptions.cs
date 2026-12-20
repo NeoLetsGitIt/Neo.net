@@ -72,6 +72,9 @@ public sealed class WorldOptions
     /// <summary>파티 (M7, <c>Neo:World:Party</c>).</summary>
     public Neo.World.Party.WorldPartyOptions Party { get; set; } = new();
 
+    /// <summary>인스턴스 존 (M7 던전, <c>Neo:World:Instances</c>).</summary>
+    public Neo.World.Entry.WorldInstanceOptions Instances { get; set; } = new();
+
     internal void Validate()
     {
         if (MaxInboundFrameLength is < 2 or > WorldFrame.MaxLength)
@@ -91,6 +94,7 @@ public sealed class WorldOptions
 
         Combat.Validate();
         Party.Validate();
+        Instances.Validate();
         foreach (var zone in Zones)
         {
             foreach (var spawn in zone.Monsters)

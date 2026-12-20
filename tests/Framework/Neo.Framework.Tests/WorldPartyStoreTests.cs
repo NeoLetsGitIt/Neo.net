@@ -15,4 +15,7 @@ public sealed class WorldPartyStoreTests : WorldPartyStoreScenarios
 
     [Fact]
     public Task Invites() => Invites_are_taken_once_and_expire();
+
+    [Fact]
+    public Task Instance_claims() => Instance_claims_are_compare_and_set_and_expire();
 }

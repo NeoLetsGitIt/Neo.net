@@ -20,9 +20,6 @@ public sealed class WorldParty
     /// <summary>들어온 순서 (파티장이 떠나면 다음 사람이 파티장).</summary>
     public List<WorldPartyMember> Members { get; set; } = [];
 
-    /// <summary>파티 인스턴스 (맵마다 하나 — 파티장이 처음 들어갈 때 만든다).</summary>
-    public List<WorldPartyInstance> Instances { get; set; } = [];
-
     public WorldPartyMember? Member(string userId) => Members.Find(m => m.UserId == userId);
 
     public WorldPartyMember? MemberByCharacter(string characterId) => Members.Find(m => m.CharacterId == characterId);
@@ -34,7 +31,6 @@ public sealed class WorldParty
         LeaderId = LeaderId,
         LootRule = LootRule,
         Members = [.. Members],
-        Instances = [.. Instances],
     };
 }
 
@@ -42,7 +38,6 @@ public sealed class WorldParty
 public sealed record WorldPartyMember(string UserId, string CharacterId, string Name);
 
 /// <summary>파티 인스턴스: 맵 · 인스턴스 번호 · 그 존이 있는 서버.</summary>
-public sealed record WorldPartyInstance(ushort MapId, uint Instance, string ServerId);
 
 /// <summary>받은 초대 (저장소 <c>party-invite:{받는 사용자}:{보낸 캐릭터}</c>, <see cref="WorldPartyOptions.InviteLifetime"/> 동안 · 한 번만).</summary>
 public sealed record WorldPartyInvite(string FromUserId, string FromCharacterId, string FromName);
@@ -125,11 +120,8 @@ public static class PartyResultCodes
     /// <summary>인스턴스: 레벨이 모자란다.</summary>
     public const byte LevelTooLow = 13;
 
-    /// <summary>인스턴스: 정원이 찼다.</summary>
-    public const byte InstanceFull = 14;
-
     /// <summary>인스턴스를 띄울 서버가 없다.</summary>
-    public const byte NoServer = 15;
+    public const byte NoServer = 14;
 }
 
 /// <summary>파티 설정 (<c>Neo:World:Party</c>).</summary>
