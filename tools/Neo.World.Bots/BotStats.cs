@@ -43,6 +43,12 @@ public sealed class BotStats
     private long _exp;
     private long _items;
     private long _levelUps;
+    private long _partyInvites;
+    private long _partyChats;
+    private long _partyVitals;
+    private long _instances;
+    private readonly ConcurrentBag<double> _partyFormMs = new();
+    private readonly ConcurrentDictionary<string, int> _partyResults = new();
     private readonly ConcurrentDictionary<byte, int> _skillCodes = new();
 
     /// <summary>서버 간 존 이동 하나가 끝났다 (Transfer → 새 서버 입장).</summary>
@@ -79,6 +85,18 @@ public sealed class BotStats
     public void Loot(int items) => Interlocked.Add(ref _items, items);
 
     public void Moved() => Interlocked.Increment(ref _moves);
+
+    public void PartyInvite() => Interlocked.Increment(ref _partyInvites);
+
+    public void PartyFormed(TimeSpan took) => _partyFormMs.Add(took.TotalMilliseconds);
+
+    public void PartyResult(byte action, byte code) => _partyResults.AddOrUpdate($"{action}:{code}", 1, (_, n) => n + 1);
+
+    public void PartyVitals() => Interlocked.Increment(ref _partyVitals);
+
+    public void PartyChat() => Interlocked.Increment(ref _partyChats);
+
+    public void InstanceEntered() => Interlocked.Increment(ref _instances);
 
     public void Gold(uint amount)
     {
@@ -135,6 +153,14 @@ public sealed class BotStats
         {
             text.AppendLine($"전투          스킬 {_skills:N0} ({string.Join(", ", _skillCodes.OrderBy(c => c.Key).Select(c => $"코드 {c.Key} {c.Value}"))}) · 맞힘 {_hits:N0} · 처치 {_kills:N0} · 죽음 {_deaths:N0}");
             text.AppendLine($"보상          경험치 {_exp:N0} · 레벨 업 {_levelUps:N0} · 드롭 아이템 {_items:N0}");
+        }
+
+        if (options.PartyFraction > 0)
+        {
+            var formed = _partyFormMs.OrderBy(x => x).ToList();
+            var parties = (int)(options.Bots * options.PartyFraction) / options.PartySize;
+            text.AppendLine($"파티          {parties}개 × {options.PartySize}명 · 다 모임 {formed.Count} (p50 {Pct(formed, 0.5):0}ms · p99 {Pct(formed, 0.99):0}ms) · 초대 {_partyInvites:N0} · 결과 {string.Join(", ", _partyResults.OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))}");
+            text.AppendLine($"파티 수신      채팅 {_partyChats:N0} · 위치/HP {_partyVitals:N0} · 던전(인스턴스) 입장 {_instances:N0}");
         }
 
         text.AppendLine($"존 이동       {transfersStarted} (새 서버 입장 {transferMs.Count} · p50 {Pct(transferMs, 0.5):0}ms · p99 {Pct(transferMs, 0.99):0}ms) · 재접속 {live.Sum(c => c.Reconnects)}");
@@ -196,6 +222,15 @@ public sealed class BotStats
             RecoverP99Ms = Pct(recoverMs, 0.99),
             RecoverMaxMs = recoverMs.DefaultIfEmpty(0).Max(),
             NotRecovered = notRecovered,
+            Parties = options.PartyFraction > 0 ? (int)(options.Bots * options.PartyFraction) / options.PartySize : 0,
+            PartiesFormed = _partyFormMs.Count,
+            PartyFormP50Ms = Pct(_partyFormMs.OrderBy(x => x).ToList(), 0.5),
+            PartyFormP99Ms = Pct(_partyFormMs.OrderBy(x => x).ToList(), 0.99),
+            PartyInvites = Interlocked.Read(ref _partyInvites),
+            PartyResults = _partyResults.ToDictionary(r => r.Key, r => r.Value),
+            PartyChats = Interlocked.Read(ref _partyChats),
+            PartyVitals = Interlocked.Read(ref _partyVitals),
+            InstanceEntries = Interlocked.Read(ref _instances),
             Servers = servers.Select(s => new { Url = s.Url.ToString(), s.Stats }).ToList(),
         };
         return (text.ToString(), json, failed);
