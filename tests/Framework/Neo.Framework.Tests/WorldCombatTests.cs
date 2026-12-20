@@ -234,7 +234,7 @@ public sealed class WorldCombatTests
     {
         var zone = NewZone(type: new MonsterDefinition { Id = 1, MaxHp = 20, AggroRadius = 0, LeashRadius = 30, RespawnSeconds = 3 });
         var kills = new List<(long Session, int Type, uint Entity)>();
-        zone.MonsterKilled = (_, session, type, entity) => kills.Add((session, type.Id, entity));
+        zone.MonsterKilled = (_, session, type, entity, _) => kills.Add((session, type.Id, entity));
         var monster = Monster(zone);
         var id = zone.Store.Ids[monster];
         var player = Join(zone, 102, 100);

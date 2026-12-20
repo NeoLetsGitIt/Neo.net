@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0xE97A3FFE;
+    public const uint SchemaHash = 0x9AE9FDE4;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -49,6 +49,16 @@ public static partial class WorldMessageIds
     public const ushort Unequip = 0x0605;
     public const ushort EquipResult = 0x0606;
     public const ushort Stats = 0x0607;
+    public const ushort PartyInvite = 0x0701;
+    public const ushort PartyInvited = 0x0702;
+    public const ushort PartyRespond = 0x0703;
+    public const ushort PartyLeave = 0x0704;
+    public const ushort PartyKick = 0x0705;
+    public const ushort PartyPromote = 0x0706;
+    public const ushort PartySetLoot = 0x0707;
+    public const ushort PartyResult = 0x0708;
+    public const ushort PartyState = 0x0709;
+    public const ushort PartyVitals = 0x070A;
 }
 
 /// <summary>스냅샷에 실리는 엔터티 하나의 상태</summary>
@@ -251,6 +261,112 @@ public partial struct EquippedItem : IWorldMessage
     {
         Slot = reader.ReadU8();
         ItemId = reader.ReadU16();
+    }
+}
+
+/// <summary>파티원 한 명 (PartyState)</summary>
+public partial struct PartyMember : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    /// <summary>캐릭터 ID</summary>
+    public string Id { get; set; }
+
+    /// <summary>캐릭터 이름</summary>
+    public string Name { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(Id);
+        size += WorldEncoding.StringSize(Name);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Id);
+        writer.WriteString(Name);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadString();
+        Name = reader.ReadString();
+    }
+}
+
+/// <summary>파티원 한 명의 위치 · HP (PartyVitals) — 접속해 있는(유예 중 아님) 파티원만</summary>
+public partial struct PartyMemberVitals : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    /// <summary>캐릭터 ID</summary>
+    public string Id { get; set; }
+
+    public ushort Level { get; set; }
+
+    public ushort MapId { get; set; }
+
+    public ushort Channel { get; set; }
+
+    public uint Instance { get; set; }
+
+    /// <summary>그 존의 엔터티 ID (같은 존이면 시야의 엔터티와 같다)</summary>
+    public uint EntityId { get; set; }
+
+    /// <summary>위치 (m, 정수 — 미니맵용)</summary>
+    public ushort X { get; set; }
+
+    public ushort Z { get; set; }
+
+    /// <summary>HP 백분율 0~100</summary>
+    public byte HpPct { get; set; }
+
+    public bool Dead { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 16;
+        size += WorldEncoding.StringSize(Id);
+        size += WorldEncoding.VarUIntSize(EntityId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Id);
+        writer.WriteU16(Level);
+        writer.WriteU16(MapId);
+        writer.WriteU16(Channel);
+        writer.WriteU32(Instance);
+        writer.WriteVarUInt(EntityId);
+        writer.WriteU16(X);
+        writer.WriteU16(Z);
+        writer.WriteU8(HpPct);
+        writer.WriteBool(Dead);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadString();
+        Level = reader.ReadU16();
+        MapId = reader.ReadU16();
+        Channel = reader.ReadU16();
+        Instance = reader.ReadU32();
+        EntityId = reader.ReadVarUInt();
+        X = reader.ReadU16();
+        Z = reader.ReadU16();
+        HpPct = reader.ReadU8();
+        Dead = reader.ReadBool();
     }
 }
 
@@ -844,7 +960,7 @@ public sealed partial class ChatSend : IWorldMessage
     /// <inheritdoc />
     public ushort MessageId => TypeId;
 
-    /// <summary>ChatChannels: 1 주변(say, 시야 범위) · 2 존 전체 · 3 귓속말 · 4 파티(아직 없음)</summary>
+    /// <summary>ChatChannels: 1 주변(say, 시야 범위) · 2 존 전체 · 3 귓속말 · 4 파티 (다른 서버의 파티원에게도)</summary>
     public byte Channel { get; set; }
 
     /// <summary>귓속말 받을 캐릭터 이름 (다른 채널은 비운다)</summary>
@@ -942,7 +1058,7 @@ public sealed partial class ChatResult : IWorldMessage
 
     public byte Channel { get; set; }
 
-    /// <summary>ChatResultCodes: 1 빈 본문 · 2 너무 김 · 3 너무 자주 · 4 필터가 막음 · 5 받는 사람 없음(접속 안 함) · 6 지원 안 하는 채널 · 7 존에 없음</summary>
+    /// <summary>ChatResultCodes: 1 빈 본문 · 2 너무 김 · 3 너무 자주 · 4 필터가 막음 · 5 받는 사람 없음(접속 안 함) · 6 지원 안 하는 채널 · 7 존에 없음 · 8 파티 없음(파티 채널)</summary>
     public byte Code { get; set; }
 
     /// <inheritdoc />
@@ -1676,5 +1792,382 @@ public sealed partial class Stats : IWorldMessage
         MaxHp = reader.ReadU32();
         Attack = reader.ReadU16();
         Defense = reader.ReadU16();
+    }
+}
+
+/// <summary>파티 초대 (이름 — 다른 서버의 캐릭터도). 파티가 있으면 파티장만. 결과는 PartyResult(action 1) (0x0701 · c2s)</summary>
+public sealed partial class PartyInvite : IWorldMessage
+{
+    public const ushort TypeId = 0x0701;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>초대할 캐릭터 이름 (대소문자 무시)</summary>
+    public string Target { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(Target);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Target);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Target = reader.ReadString();
+    }
+}
+
+/// <summary>파티 초대를 받았다 — PartyRespond 로 답한다 (Neo:World:Party:InviteLifetime 안에) (0x0702 · s2c)</summary>
+public sealed partial class PartyInvited : IWorldMessage
+{
+    public const ushort TypeId = 0x0702;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>초대한 캐릭터 ID (PartyRespond.from)</summary>
+    public string FromId { get; set; } = string.Empty;
+
+    public string FromName { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(FromId);
+        size += WorldEncoding.StringSize(FromName);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(FromId);
+        writer.WriteString(FromName);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        FromId = reader.ReadString();
+        FromName = reader.ReadString();
+    }
+}
+
+/// <summary>초대에 답한다. 수락하면 초대한 사람의 파티에 들어간다 (없으면 새 파티 — 초대한 사람이 파티장) (0x0703 · c2s)</summary>
+public sealed partial class PartyRespond : IWorldMessage
+{
+    public const ushort TypeId = 0x0703;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>초대한 캐릭터 ID (PartyInvited.fromId)</summary>
+    public string From { get; set; } = string.Empty;
+
+    public bool Accept { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 1;
+        size += WorldEncoding.StringSize(From);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(From);
+        writer.WriteBool(Accept);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        From = reader.ReadString();
+        Accept = reader.ReadBool();
+    }
+}
+
+/// <summary>파티를 떠난다 (파티장이면 다음 사람이 파티장, 둘 남았으면 해산) (0x0704 · c2s)</summary>
+public sealed partial class PartyLeave : IWorldMessage
+{
+    public const ushort TypeId = 0x0704;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+    }
+}
+
+/// <summary>파티장이 파티원을 내보낸다 (0x0705 · c2s)</summary>
+public sealed partial class PartyKick : IWorldMessage
+{
+    public const ushort TypeId = 0x0705;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>캐릭터 ID</summary>
+    public string MemberId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(MemberId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(MemberId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MemberId = reader.ReadString();
+    }
+}
+
+/// <summary>파티장을 넘긴다 (0x0706 · c2s)</summary>
+public sealed partial class PartyPromote : IWorldMessage
+{
+    public const ushort TypeId = 0x0706;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>캐릭터 ID</summary>
+    public string MemberId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(MemberId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(MemberId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MemberId = reader.ReadString();
+    }
+}
+
+/// <summary>파티장이 분배 규칙을 바꾼다 (PartyLootRules: 1 자유 · 2 순서대로) (0x0707 · c2s)</summary>
+public sealed partial class PartySetLoot : IWorldMessage
+{
+    public const ushort TypeId = 0x0707;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public byte Rule { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 1;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Rule);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Rule = reader.ReadU8();
+    }
+}
+
+/// <summary>파티 요청 결과 · 알림 (PartyActions · PartyResultCodes — 0 성공) (0x0708 · s2c)</summary>
+public sealed partial class PartyResult : IWorldMessage
+{
+    public const ushort TypeId = 0x0708;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>PartyActions: 1 초대 · 2 답 · 3 떠남 · 4 강퇴 · 5 위임 · 6 분배 · 7 인스턴스 입장</summary>
+    public byte Action { get; set; }
+
+    /// <summary>PartyResultCodes</summary>
+    public byte Code { get; set; }
+
+    /// <summary>상대 이름 (초대 · 거절 알림)</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        size += WorldEncoding.StringSize(Name);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Action);
+        writer.WriteU8(Code);
+        writer.WriteString(Name);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Action = reader.ReadU8();
+        Code = reader.ReadU8();
+        Name = reader.ReadString();
+    }
+}
+
+/// <summary>파티 전체 (들어갈 때 · 바뀔 때마다). partyId 가 비었으면 파티가 없다 (0x0709 · s2c)</summary>
+public sealed partial class PartyState : IWorldMessage
+{
+    public const ushort TypeId = 0x0709;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string PartyId { get; set; } = string.Empty;
+
+    /// <summary>파티장 캐릭터 ID</summary>
+    public string LeaderId { get; set; } = string.Empty;
+
+    /// <summary>PartyLootRules</summary>
+    public byte LootRule { get; set; }
+
+    public List<PartyMember> Members { get; } = new List<PartyMember>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 1;
+        size += WorldEncoding.StringSize(PartyId);
+        size += WorldEncoding.StringSize(LeaderId);
+        size += WorldEncoding.VarUIntSize((uint)Members.Count);
+        for (var i = 0; i < Members.Count; i++)
+        {
+            size += Members[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(PartyId);
+        writer.WriteString(LeaderId);
+        writer.WriteU8(LootRule);
+        writer.WriteVarUInt((uint)Members.Count);
+        for (var i = 0; i < Members.Count; i++)
+        {
+            Members[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        PartyId = reader.ReadString();
+        LeaderId = reader.ReadString();
+        LootRule = reader.ReadU8();
+        Members.Clear();
+        var membersCount = reader.ReadCount();
+        if (Members.Capacity < membersCount) Members.Capacity = membersCount;
+        for (var i = 0; i < membersCount; i++)
+        {
+            var item = default(PartyMember);
+            item.Read(ref reader);
+            Members.Add(item);
+        }
+    }
+}
+
+/// <summary>파티원 위치 · HP (Neo:World:Party:VitalsInterval 마다, 다른 존 · 서버의 파티원도). 나는 빠진다 (0x070A · s2c)</summary>
+public sealed partial class PartyVitals : IWorldMessage
+{
+    public const ushort TypeId = 0x070A;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public List<PartyMemberVitals> Members { get; } = new List<PartyMemberVitals>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.VarUIntSize((uint)Members.Count);
+        for (var i = 0; i < Members.Count; i++)
+        {
+            size += Members[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt((uint)Members.Count);
+        for (var i = 0; i < Members.Count; i++)
+        {
+            Members[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Members.Clear();
+        var membersCount = reader.ReadCount();
+        if (Members.Capacity < membersCount) Members.Capacity = membersCount;
+        for (var i = 0; i < membersCount; i++)
+        {
+            var item = default(PartyMemberVitals);
+            item.Read(ref reader);
+            Members.Add(item);
+        }
     }
 }

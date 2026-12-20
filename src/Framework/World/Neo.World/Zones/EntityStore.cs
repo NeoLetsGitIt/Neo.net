@@ -43,6 +43,7 @@ internal sealed class EntityStore
         DeadUntil = new uint[Capacity];
         CombatTick = new uint[Capacity];
         Monster = new int[Capacity];
+        Party = new PartyLink?[Capacity];
     }
 
     public int Capacity { get; private set; }
@@ -95,6 +96,9 @@ internal sealed class EntityStore
 
     /// <summary>몬스터: 몬스터 자리 번호 (다른 엔터티 -1).</summary>
     public int[] Monster;
+
+    /// <summary>플레이어: 파티 연결 (없으면 null) — 같은 <see cref="PartyLink.Key"/> 끼리 파티원 (AOI 우선순위 · 경험치 나누기).</summary>
+    public PartyLink?[] Party;
 
     // AOI · 세션
     public int[] Cell;
@@ -150,6 +154,7 @@ internal sealed class EntityStore
         DeadUntil[slot] = 0;
         CombatTick[slot] = 0;
         Monster[slot] = -1;
+        Party[slot] = null;
         _slotById[id] = slot;
         Count++;
         return slot;
@@ -167,6 +172,7 @@ internal sealed class EntityStore
         Session[slot] = null;
         Observer[slot] = null;
         SkillReady[slot] = null;
+        Party[slot] = null;
         _free[_freeCount++] = slot;
         Count--;
     }
@@ -205,6 +211,7 @@ internal sealed class EntityStore
         Array.Resize(ref DeadUntil, size);
         Array.Resize(ref CombatTick, size);
         Array.Resize(ref Monster, size);
+        Array.Resize(ref Party, size);
         Capacity = size;
     }
 }

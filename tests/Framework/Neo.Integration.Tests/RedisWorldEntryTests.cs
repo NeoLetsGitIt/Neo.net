@@ -50,4 +50,10 @@ public sealed class RedisWorldEntryTests : WorldEntryScenarios
 
     [IntegrationFact("NEO_IT_REDIS")]
     public Task Reconnect_grace() => Reconnect_within_grace_reattaches_and_after_grace_the_character_leaves();
+
+    [IntegrationFact("NEO_IT_REDIS")]
+    public Task Party_across_servers() => Party_forms_across_servers_and_routes_chat_vitals_and_leader_changes();
+
+    [IntegrationFact("NEO_IT_REDIS")]
+    public Task Party_transfer_reconnect_logout() => Party_survives_transfer_and_reconnect_but_not_logout();
 }

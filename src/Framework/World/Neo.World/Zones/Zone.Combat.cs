@@ -22,7 +22,11 @@ public sealed partial class Zone
     private readonly Respawned _respawned = new();
 
     /// <summary>플레이어가 몬스터를 잡았다 (존 틱 스레드 — 오래 걸리는 일은 넘긴다): 존, 잡은 세션, 몬스터 종류, 몬스터 엔터티 ID.</summary>
-    internal Action<Zone, long, MonsterDefinition, uint>? MonsterKilled { get; set; }
+    internal Action<Zone, long, MonsterDefinition, uint, IReadOnlyList<long>>? MonsterKilled { get; set; }
+
+    // 몬스터를 잡았을 때 나눌 파티원 (잡은 사람 먼저, 세션 ID) — 틱마다 다시 쓴다 (할당 없음). 받는 쪽은 부른 동안만 읽는다
+    private readonly List<long> _shares = new(8);
+    private readonly float _shareRadius2;
 
     /// <summary>스킬 정의 (설정 순서).</summary>
     public IReadOnlyList<SkillDefinition> Skills => _skills;

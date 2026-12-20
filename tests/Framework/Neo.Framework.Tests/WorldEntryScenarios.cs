@@ -22,7 +22,7 @@ namespace Neo.World.Tests;
 /// 디렉터리 임대 만료, 채널 정원 → 새 채널, 서버 간 존 이동, 재접속 유예 안 · 밖.
 /// 백플레인(디렉터리 · 티켓 · 세션 잠금 · 메시지)은 파생 클래스가 정한다.
 /// </summary>
-public abstract class WorldEntryScenarios : IAsyncDisposable
+public abstract partial class WorldEntryScenarios : IAsyncDisposable
 {
     private readonly List<WebApplication> _servers = [];
     private readonly List<ServiceProvider> _providers = [];
@@ -524,10 +524,10 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
             }
         }
 
-        public async Task<T> WaitForAsync<T>(Func<T, bool>? match = null) where T : IWorldMessage
+        public async Task<T> WaitForAsync<T>(Func<T, bool>? match = null, TimeSpan? within = null) where T : IWorldMessage
         {
             match ??= _ => true;
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var timeout = new CancellationTokenSource(within ?? TimeSpan.FromSeconds(10));
             while (true)
             {
                 lock (_received)
@@ -590,6 +590,10 @@ public abstract class WorldEntryScenarios : IAsyncDisposable
                         Inventory.TypeId => new Inventory(),
                         EquipResult.TypeId => new EquipResult(),
                         Stats.TypeId => new Stats(),
+                        PartyInvited.TypeId => new PartyInvited(),
+                        PartyResult.TypeId => new PartyResult(),
+                        PartyState.TypeId => new PartyState(),
+                        PartyVitals.TypeId => new PartyVitals(),
                         _ => null,
                     };
                     if (message is null)

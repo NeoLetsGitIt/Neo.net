@@ -96,9 +96,6 @@ internal sealed class AoiObserver
     /// <summary>예산 때문에 미룬 입장 · 퇴장이 있으면 다음 틱에 다시 계산한다.</summary>
     public bool Pending;
 
-    /// <summary>파티원 (우선순위 자리 — 파티 기능은 다음 단계). 여기 있는 엔터티는 가장 먼저 보낸다.</summary>
-    public readonly HashSet<uint> Party = [];
-
     // 이동 확인 (틱마다 한 번 MoveAck)
     public bool AckPending;
     public ushort AckSeq;
@@ -167,6 +164,7 @@ internal sealed class AoiSystem
         var cell = store.Cell[observerSlot];
         var ox = store.X[observerSlot];
         var oz = store.Z[observerSlot];
+        var party = store.Party[observerSlot]?.Key ?? 0;
         var sent = 0;
 
         if (observer.AckPending)
@@ -216,7 +214,7 @@ internal sealed class AoiSystem
                             continue;
                         }
 
-                        Push(ref _appear, ref appearCount, new AoiCandidate { Slot = slot, Id = store.Ids[slot], Priority = Priority(observer, store, slot, ox, oz) });
+                        Push(ref _appear, ref appearCount, new AoiCandidate { Slot = slot, Id = store.Ids[slot], Priority = Priority(party, store, slot, ox, oz) });
                     }
                 }
             }
@@ -279,7 +277,7 @@ internal sealed class AoiSystem
             var dx = store.X[slot] - ox;
             var dz = store.Z[slot] - oz;
             var d2 = dx * dx + dz * dz;
-            var interval = d2 <= _near2 ? 1u : d2 <= _radius2 ? (uint)_options.MidInterval : (uint)_options.FarInterval;
+            var interval = d2 <= _near2 || IsPartyMember(party, store, slot) ? 1u : d2 <= _radius2 ? (uint)_options.MidInterval : (uint)_options.FarInterval;
             if (tick - known.LastSentTick < interval)
             {
                 continue;
@@ -291,7 +289,7 @@ internal sealed class AoiSystem
                 continue;
             }
 
-            Push(ref _updates, ref updateCount, new AoiCandidate { Slot = slot, Id = id, Priority = Priority(observer, store, slot, ox, oz) });
+            Push(ref _updates, ref updateCount, new AoiCandidate { Slot = slot, Id = id, Priority = Priority(party, store, slot, ox, oz) });
         }
 
         SortByPriority(_updates.AsSpan(0, updateCount));
@@ -338,14 +336,17 @@ internal sealed class AoiSystem
         return sent;
     }
 
-    /// <summary>작을수록 먼저: 파티원 → 거리.</summary>
-    private float Priority(AoiObserver observer, EntityStore store, int slot, float ox, float oz)
+    /// <summary>작을수록 먼저: 파티원(가까운 순) → 거리.</summary>
+    private static float Priority(long party, EntityStore store, int slot, float ox, float oz)
     {
         var dx = store.X[slot] - ox;
         var dz = store.Z[slot] - oz;
         var d2 = dx * dx + dz * dz;
-        return observer.Party.Count > 0 && observer.Party.Contains(store.Ids[slot]) ? -1f / (1f + d2) : d2;
+        return IsPartyMember(party, store, slot) ? -1f / (1f + d2) : d2;
     }
+
+    /// <summary>관찰자와 같은 파티의 플레이어 (파티원은 거리와 상관없이 매 틱 · 먼저 보낸다).</summary>
+    private static bool IsPartyMember(long party, EntityStore store, int slot) => party != 0 && store.Party[slot] is { } link && link.Key == party;
 
     /// <summary>
     /// 우선순위 오름차순 정렬 (할당 없음). <c>Span.Sort(comparer)</c> 는 구조체 비교자도 상자에 담고 대리자를 만들어서 틱마다 할당한다.

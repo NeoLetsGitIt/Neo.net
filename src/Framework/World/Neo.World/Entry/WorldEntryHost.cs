@@ -30,6 +30,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<WorldEntryHost> _logger;
     private readonly WorldPersistence? _persistence;
+    private readonly Neo.World.Party.IWorldPartyStore? _partyStore;
     private readonly ConcurrentDictionary<string, WorldPlayer> _players = new();
     private readonly ConcurrentDictionary<WorldPlayer, byte> _expiring = new();
     private readonly ConcurrentDictionary<long, WorldPlayer> _bySession = new();
@@ -56,12 +57,15 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         WorldEntryService entry,
         TimeProvider time,
         ILogger<WorldEntryHost> logger,
-        WorldPersistence? persistence = null)
+        WorldPersistence? persistence = null,
+        Neo.World.Party.IWorldPartyStore? parties = null)
     {
         _persistence = persistence;
+        _partyStore = parties;
         _world = options.Value;
         _options = _world.Entry;
         _options.Validate();
+        _world.Party.Validate();
         _zones = zones;
         _directory = directory;
         _tickets = tickets;
@@ -148,6 +152,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         await RegisterAsync(cancellationToken).ConfigureAwait(false);
         _housekeeping = Task.Run(() => HousekeepingAsync(_stopping.Token), CancellationToken.None);
         _transferLoop = Task.Run(() => TransferLoopAsync(_stopping.Token), CancellationToken.None);
+        if (_partyStore is not null)
+        {
+            _vitalsLoop = Task.Run(() => PartyVitalsLoopAsync(_stopping.Token), CancellationToken.None);
+        }
+
         _logger.LogInformation("존 서버 {Server} 디렉터리 등록 ({Host}:{Port}, 맵 {Maps})", ServerId, Info().Host, Info().TcpPort, string.Join(",", _zones.Maps));
     }
 
@@ -155,7 +164,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     {
         await _stopping.CancelAsync().ConfigureAwait(false);
         _transfers.Writer.TryComplete();
-        await Task.WhenAll(new[] { _housekeeping, _transferLoop }.Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
+        await Task.WhenAll(new[] { _housekeeping, _transferLoop, _vitalsLoop }.Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
         if (_crashed)
         {
             return;
@@ -304,6 +313,8 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                         SendInventory(existing);
                     }
 
+                    _ = LoadPartyAsync(existing); // 새 세션에 파티를 다시
+
                     return EnterResultCodes.Ok;
                 }
             }
@@ -376,6 +387,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _bySession[session.Id] = player;
         ApplyStats(player);              // 레벨 · 낀 장비 (가방을 읽으면 갖고 있는 것만으로 다시)
         _ = LoadBagAsync(player);
+        _ = LoadPartyAsync(player);
         Nudge();
         _logger.LogInformation("입장: {UserId} 캐릭터 {Character} 존 {Zone} (서버 {Server})", player.UserId, player.CharacterId, player.Zone, ServerId);
         return EnterResultCodes.Ok;
@@ -414,14 +426,14 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
             if (_options.ReconnectGrace <= TimeSpan.Zero)
             {
-                await RemoveAsync(player).ConfigureAwait(false);
+                await RemoveAsync(player, logout: true).ConfigureAwait(false);
                 return;
             }
 
             var placeholder = SessionRef.NewDetached();
             if (!await _zones.ReattachAsync(session.Id, placeholder).ConfigureAwait(false))
             {
-                await RemoveAsync(player).ConfigureAwait(false);
+                await RemoveAsync(player, logout: true).ConfigureAwait(false);
                 return;
             }
 
@@ -442,8 +454,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         }
     }
 
-    /// <summary>월드에서 내보낸다: 존 퇴장 → 저장 · 골드 반영(기다림) → 잠금 해제. 사용자 잠금 안에서.</summary>
-    private async Task RemoveAsync(WorldPlayer player)
+    /// <summary>
+    /// 월드에서 내보낸다: 존 퇴장 → 저장 · 골드 반영(기다림) → 잠금 해제. 사용자 잠금 안에서.
+    /// <paramref name="logout"/> 이면(유예 끝 · 제재 — 다른 곳에 다시 들어오는 중복 접속이 아님) 파티도 떠난다.
+    /// </summary>
+    private async Task RemoveAsync(WorldPlayer player, bool logout = false)
     {
         _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
         _bySession.TryRemove(player.Session.Id, out _);
@@ -451,6 +466,10 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         await SaveOnLeaveAsync(player, at).ConfigureAwait(false);
         await _sessions.ReleaseAsync(player.UserId, ServerId, player.SessionToken).ConfigureAwait(false);
         Nudge();
+        if (logout)
+        {
+            _ = LeavePartyOnLogoutAsync(player);
+        }
     }
 
     /// <summary>퇴장 저장 — 잠금을 풀거나 넘기기 전에 (다음 서버가 저장본을 읽는다).</summary>
@@ -493,7 +512,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             session.Send(new Kicked { Reason = reason });
         }
 
-        await RemoveAsync(player).ConfigureAwait(false);
+        await RemoveAsync(player, logout: reason == WorldKickReasons.Sanctioned).ConfigureAwait(false);
         session.Close(reason == WorldKickReasons.Sanctioned ? WorldDisconnectReason.Sanctioned : WorldDisconnectReason.Duplicate);
         _logger.LogInformation("kick: {UserId} ({Reason}, 서버 {Server})", player.UserId, reason, ServerId);
     }
@@ -599,6 +618,10 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
                     break;
 
+                case >= WorldBusMessageKind.PartyInvite and <= WorldBusMessageKind.PartyNotice:
+                    await OnPartyBusMessageAsync(message).ConfigureAwait(false);
+                    break;
+
                 case WorldBusMessageKind.Kick:
                     var gate = Gate(message.UserId);
                     await gate.WaitAsync().ConfigureAwait(false);
@@ -685,6 +708,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
                 _zones.TryJoin(session, player.Zone);
                 ApplyStats(player);
+                ApplyParty(player);
                 return;
             }
 
@@ -695,11 +719,13 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 {
                     _zones.TryJoin(session, player.Zone);
                     ApplyStats(player);
+                    ApplyParty(player);
                     return;
                 }
 
                 player.Zone = target.Zone;
                 ApplyStats(player);
+                ApplyParty(player);
                 player.Character?.SetPosition(target.Zone.MapId, exit.TargetX ?? -1, exit.TargetZ ?? -1);
                 await _sessions.ReplaceAsync(player.Lease(ServerId), ServerId, player.SessionToken, _options.SessionLease).ConfigureAwait(false);
                 Nudge();
@@ -910,7 +936,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         {
             if (player.DetachedUntil is { } until && until <= _time.GetUtcNow() && _players.TryGetValue(player.UserId, out var current) && current == player)
             {
-                await RemoveAsync(player).ConfigureAwait(false);
+                await RemoveAsync(player, logout: true).ConfigureAwait(false);
                 _logger.LogInformation("재접속 유예 끝: {UserId} 퇴장", player.UserId);
             }
         }
@@ -972,6 +998,15 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         public long WalletGold { get; set; }
 
         public long GoldEarned;
+
+        private volatile string? _partyId;
+        private volatile Neo.World.Zones.PartyLink? _link;
+
+        /// <summary>파티 ID (없으면 null).</summary>
+        public string? PartyId { get => _partyId; set => _partyId = value; }
+
+        /// <summary>존과의 파티 연결 (파티가 있을 때).</summary>
+        public Neo.World.Zones.PartyLink? Link { get => _link; set => _link = value; }
 
         public WorldSessionLease Lease(string serverId) => new()
         {

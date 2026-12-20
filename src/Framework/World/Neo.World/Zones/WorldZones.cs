@@ -195,7 +195,7 @@ public sealed class WorldZones : IHostedService, IDisposable
     internal event Action<Zone, long, int>? GoldPicked;
 
     /// <summary>플레이어가 몬스터를 잡았다 (존 스레드 — <see cref="Zone.MonsterKilled"/>): 존, 세션, 몬스터 종류, 몬스터 엔터티 ID.</summary>
-    internal event Action<Zone, long, MonsterDefinition, uint>? MonsterKilled;
+    internal event Action<Zone, long, MonsterDefinition, uint, IReadOnlyList<long>>? MonsterKilled;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -252,7 +252,7 @@ public sealed class WorldZones : IHostedService, IDisposable
                 Metrics = _metrics,
                 ExitReached = (z, session, exit) => ExitReached?.Invoke(z, session, exit),
                 GoldPicked = (z, session, amount) => GoldPicked?.Invoke(z, session, amount),
-                MonsterKilled = (z, session, monster, entity) => MonsterKilled?.Invoke(z, session, monster, entity),
+                MonsterKilled = (z, session, monster, entity, shares) => MonsterKilled?.Invoke(z, session, monster, entity, shares),
             };
             _zones[id] = zone;
             if (_workers.Length > 0)
@@ -336,6 +336,15 @@ public sealed class WorldZones : IHostedService, IDisposable
         if (ZoneOf(sessionId) is { } zone)
         {
             Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Stats, Session = new SessionRef(sessionId), Payload = stats });
+        }
+    }
+
+    /// <summary>파티 연결을 바꾼다 (null = 파티 없음). 존에 없으면 아무것도 하지 않는다 — 존에 들어간 뒤 다시 부른다.</summary>
+    public void SetParty(long sessionId, PartyLink? link)
+    {
+        if (ZoneOf(sessionId) is { } zone)
+        {
+            Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Party, Session = new SessionRef(sessionId), Payload = link });
         }
     }
 
@@ -479,6 +488,40 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
                 var unequip = t_unequip ??= new Unequip();
                 unequip.Read(ref body);
                 _entry.Value?.Unequip(session, unequip.Slot);
+                break;
+
+            case WorldMessageIds.PartyInvite:
+                var invite = new PartyInvite();
+                invite.Read(ref body);
+                _entry.Value?.OnPartyInvite(session, invite.Target);
+                break;
+
+            case WorldMessageIds.PartyRespond:
+                var respond = new PartyRespond();
+                respond.Read(ref body);
+                _entry.Value?.OnPartyRespond(session, respond.From, respond.Accept);
+                break;
+
+            case WorldMessageIds.PartyLeave:
+                _entry.Value?.OnPartyLeave(session);
+                break;
+
+            case WorldMessageIds.PartyKick:
+                var kick = new PartyKick();
+                kick.Read(ref body);
+                _entry.Value?.OnPartyKick(session, kick.MemberId);
+                break;
+
+            case WorldMessageIds.PartyPromote:
+                var promote = new PartyPromote();
+                promote.Read(ref body);
+                _entry.Value?.OnPartyPromote(session, promote.MemberId);
+                break;
+
+            case WorldMessageIds.PartySetLoot:
+                var loot = new PartySetLoot();
+                loot.Read(ref body);
+                _entry.Value?.OnPartySetLoot(session, loot.Rule);
                 break;
 
             case WorldMessageIds.ChatSend:

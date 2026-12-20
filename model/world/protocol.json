@@ -44,6 +44,28 @@
         "slot": { "type": "u8", "doc": "EquipSlots: 1 무기 · 2 갑옷 · 3 장신구" },
         "itemId": "u16"
       }
+    },
+    "PartyMember": {
+      "doc": "파티원 한 명 (PartyState)",
+      "fields": {
+        "id": { "type": "string", "doc": "캐릭터 ID" },
+        "name": { "type": "string", "doc": "캐릭터 이름" }
+      }
+    },
+    "PartyMemberVitals": {
+      "doc": "파티원 한 명의 위치 · HP (PartyVitals) — 접속해 있는(유예 중 아님) 파티원만",
+      "fields": {
+        "id": { "type": "string", "doc": "캐릭터 ID" },
+        "level": "u16",
+        "mapId": "u16",
+        "channel": "u16",
+        "instance": "u32",
+        "entityId": { "type": "varint", "doc": "그 존의 엔터티 ID (같은 존이면 시야의 엔터티와 같다)" },
+        "x": { "type": "u16", "doc": "위치 (m, 정수 — 미니맵용)" },
+        "z": "u16",
+        "hpPct": { "type": "u8", "doc": "HP 백분율 0~100" },
+        "dead": "bool"
+      }
     }
   },
   "messages": {
@@ -166,7 +188,7 @@
       "dir": "c2s",
       "doc": "채팅 보내기 — 서버가 길이 · 속도 제한 · 필터(IChatFilter)를 거쳐 받을 사람을 정한다. 거절하면 ChatResult",
       "fields": {
-        "channel": { "type": "u8", "doc": "ChatChannels: 1 주변(say, 시야 범위) · 2 존 전체 · 3 귓속말 · 4 파티(아직 없음)" },
+        "channel": { "type": "u8", "doc": "ChatChannels: 1 주변(say, 시야 범위) · 2 존 전체 · 3 귓속말 · 4 파티 (다른 서버의 파티원에게도)" },
         "target": { "type": "string", "doc": "귓속말 받을 캐릭터 이름 (다른 채널은 비운다)" },
         "text": "string"
       }
@@ -189,7 +211,7 @@
       "doc": "보낸 채팅을 거절했다 (성공은 보내지 않는다 — ChatMessage 가 돌아온다)",
       "fields": {
         "channel": "u8",
-        "code": { "type": "u8", "doc": "ChatResultCodes: 1 빈 본문 · 2 너무 김 · 3 너무 자주 · 4 필터가 막음 · 5 받는 사람 없음(접속 안 함) · 6 지원 안 하는 채널 · 7 존에 없음" }
+        "code": { "type": "u8", "doc": "ChatResultCodes: 1 빈 본문 · 2 너무 김 · 3 너무 자주 · 4 필터가 막음 · 5 받는 사람 없음(접속 안 함) · 6 지원 안 하는 채널 · 7 존에 없음 · 8 파티 없음(파티 채널)" }
       }
     },
     "GoldPickup": {
@@ -330,6 +352,81 @@
       "dir": "s2c",
       "doc": "전투 능력치 (레벨 + 장비) — 입장 · 레벨 업 · 장비를 바꿀 때",
       "fields": { "maxHp": "u32", "attack": "u16", "defense": "u16" }
+    },
+    "PartyInvite": {
+      "id": "0x0701",
+      "dir": "c2s",
+      "doc": "파티 초대 (이름 — 다른 서버의 캐릭터도). 파티가 있으면 파티장만. 결과는 PartyResult(action 1)",
+      "fields": { "target": { "type": "string", "doc": "초대할 캐릭터 이름 (대소문자 무시)" } }
+    },
+    "PartyInvited": {
+      "id": "0x0702",
+      "dir": "s2c",
+      "doc": "파티 초대를 받았다 — PartyRespond 로 답한다 (Neo:World:Party:InviteLifetime 안에)",
+      "fields": {
+        "fromId": { "type": "string", "doc": "초대한 캐릭터 ID (PartyRespond.from)" },
+        "fromName": "string"
+      }
+    },
+    "PartyRespond": {
+      "id": "0x0703",
+      "dir": "c2s",
+      "doc": "초대에 답한다. 수락하면 초대한 사람의 파티에 들어간다 (없으면 새 파티 — 초대한 사람이 파티장)",
+      "fields": {
+        "from": { "type": "string", "doc": "초대한 캐릭터 ID (PartyInvited.fromId)" },
+        "accept": "bool"
+      }
+    },
+    "PartyLeave": {
+      "id": "0x0704",
+      "dir": "c2s",
+      "doc": "파티를 떠난다 (파티장이면 다음 사람이 파티장, 둘 남았으면 해산)",
+      "fields": {}
+    },
+    "PartyKick": {
+      "id": "0x0705",
+      "dir": "c2s",
+      "doc": "파티장이 파티원을 내보낸다",
+      "fields": { "memberId": { "type": "string", "doc": "캐릭터 ID" } }
+    },
+    "PartyPromote": {
+      "id": "0x0706",
+      "dir": "c2s",
+      "doc": "파티장을 넘긴다",
+      "fields": { "memberId": { "type": "string", "doc": "캐릭터 ID" } }
+    },
+    "PartySetLoot": {
+      "id": "0x0707",
+      "dir": "c2s",
+      "doc": "파티장이 분배 규칙을 바꾼다 (PartyLootRules: 1 자유 · 2 순서대로)",
+      "fields": { "rule": "u8" }
+    },
+    "PartyResult": {
+      "id": "0x0708",
+      "dir": "s2c",
+      "doc": "파티 요청 결과 · 알림 (PartyActions · PartyResultCodes — 0 성공)",
+      "fields": {
+        "action": { "type": "u8", "doc": "PartyActions: 1 초대 · 2 답 · 3 떠남 · 4 강퇴 · 5 위임 · 6 분배 · 7 인스턴스 입장" },
+        "code": { "type": "u8", "doc": "PartyResultCodes" },
+        "name": { "type": "string", "doc": "상대 이름 (초대 · 거절 알림)" }
+      }
+    },
+    "PartyState": {
+      "id": "0x0709",
+      "dir": "s2c",
+      "doc": "파티 전체 (들어갈 때 · 바뀔 때마다). partyId 가 비었으면 파티가 없다",
+      "fields": {
+        "partyId": "string",
+        "leaderId": { "type": "string", "doc": "파티장 캐릭터 ID" },
+        "lootRule": { "type": "u8", "doc": "PartyLootRules" },
+        "members": "list<PartyMember>"
+      }
+    },
+    "PartyVitals": {
+      "id": "0x070A",
+      "dir": "s2c",
+      "doc": "파티원 위치 · HP (Neo:World:Party:VitalsInterval 마다, 다른 존 · 서버의 파티원도). 나는 빠진다",
+      "fields": { "members": "list<PartyMemberVitals>" }
     }
   }
 }

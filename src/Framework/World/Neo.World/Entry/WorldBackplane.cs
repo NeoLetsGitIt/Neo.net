@@ -71,7 +71,7 @@ public interface IWorldBus
 /// 디렉터리 · 티켓 · 세션 잠금 · 메시지를 프로세스 메모리에 (서버 1대 · 개발 · 테스트).
 /// 같은 인스턴스를 여러 호스트에 넣으면 한 프로세스 안의 여러 "서버"가 공유한다 (테스트).
 /// </summary>
-public sealed class InMemoryWorldBackplane(TimeProvider? time = null) : IWorldDirectory, IWorldTicketStore, IWorldSessionStore, IWorldBus
+public sealed partial class InMemoryWorldBackplane(TimeProvider? time = null) : IWorldDirectory, IWorldTicketStore, IWorldSessionStore, IWorldBus, Neo.World.Party.IWorldPartyStore
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly object _gate = new();

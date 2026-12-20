@@ -65,7 +65,7 @@ export const WorldChatChannels = {
   zone: 2,
   /** 귓속말 (캐릭터 이름, 다른 존 서버도). */
   whisper: 3,
-  /** 파티 — 서버에 파티 기능이 생기면. 지금은 unsupported 로 거절된다. */
+  /** 파티 — 다른 서버의 파티원에게도 간다. 파티가 없으면 noParty 로 거절된다. */
   party: 4,
 } as const;
 
@@ -78,6 +78,8 @@ export const WorldChatResultCodes = {
   targetNotFound: 5,
   unsupported: 6,
   notInZone: 7,
+  /** 파티 채널인데 파티가 없다. */
+  noParty: 8,
 } as const;
 
 /** 캐릭터 · 입장 오류 코드 (ApiError.code). */

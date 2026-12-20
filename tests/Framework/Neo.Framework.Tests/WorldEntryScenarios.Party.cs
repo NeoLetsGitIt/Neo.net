@@ -1,0 +1,170 @@
+// 파티 시나리오 (M7) — 메모리 백플레인(Neo.Framework.Tests)과 Redis(Neo.Integration.Tests, 링크한 같은 파일)에서 같이 돈다.
+using Microsoft.Extensions.DependencyInjection;
+using Neo.World.Chat;
+using Neo.World.Entry;
+using Neo.World.Party;
+using Neo.World.Protocol;
+using Neo.World.Zones;
+
+namespace Neo.World.Tests;
+
+public abstract partial class WorldEntryScenarios
+{
+    /// <summary>
+    /// 서버 두 대에 걸친 파티: 이름 초대(다른 서버 · 같은 서버) → 수락 → PartyState, 파티장만 초대, 거절 알림,
+    /// 파티 채팅(다른 서버의 파티원에게도), 위치 · HP(다른 맵 · 서버의 파티원도), 위임 · 강퇴 · 떠남 → 해산.
+    /// </summary>
+    protected async Task Party_forms_across_servers_and_routes_chat_vitals_and_leader_changes()
+    {
+        await StartServerAsync("zone-a", [1]);
+        await StartServerAsync("zone-b", [2]);
+        var entry = Gateway().GetRequiredService<WorldEntryService>();
+
+        async Task<EntryClient> Enter(string userId, string characterId)
+        {
+            var grant = await EnterAsync(entry, userId, characterId);
+            var client = await ConnectAsync(grant.Port);
+            Assert.True((await client.EnterAsync(grant.Ticket)).Ok);
+            return client;
+        }
+
+        var alice = await Enter("alice", "alice@1"); // 서버 A
+        var carol = await Enter("carol", "carol@1"); // 서버 A
+        var dana = await Enter("dana", "dana@1");    // 서버 A
+        var bob = await Enter("bob", "bob@2");       // 서버 B
+
+        // 파티가 없으면 파티 채팅은 거절
+        await alice.SendAsync(new ChatSend { Channel = ChatChannels.Party, Text = "아무도 없나" });
+        Assert.Equal(ChatResultCodes.NoParty, (await alice.WaitForAsync<ChatResult>()).Code);
+
+        // 다른 서버의 bob 을 이름으로 (대소문자 무시) — 초대가 bob 에게 간다
+        await alice.SendAsync(new PartyInvite { Target = "BOB@2" });
+        var invited = await bob.WaitForAsync<PartyInvited>();
+        Assert.Equal(("alice@1", "alice@1"), (invited.FromId, invited.FromName));
+        Assert.Equal((PartyActions.Invite, PartyResultCodes.Ok, "bob@2"), Result(await alice.WaitForAsync<PartyResult>()));
+
+        // 수락 → 둘 다 PartyState (파티장 alice)
+        await bob.SendAsync(new PartyRespond { From = invited.FromId, Accept = true });
+        Assert.Equal((PartyActions.Respond, PartyResultCodes.Ok, "alice@1"), Result(await bob.WaitForAsync<PartyResult>()));
+        var state = await alice.WaitForAsync<PartyState>(s => s.Members.Count == 2);
+        Assert.Equal("alice@1", state.LeaderId);
+        Assert.Equal(["alice@1", "bob@2"], state.Members.Select(m => m.Id));
+        Assert.Equal(state.PartyId, (await bob.WaitForAsync<PartyState>(s => s.Members.Count == 2)).PartyId);
+
+        // 같은 초대로 두 번 들어갈 수 없다 (초대는 한 번만)
+        await bob.SendAsync(new PartyRespond { From = invited.FromId, Accept = true });
+        Assert.Equal(PartyResultCodes.NoInvite, (await bob.WaitForAsync<PartyResult>()).Code);
+
+        // 파티장이 아니면 초대할 수 없다 · 없는 이름 · 자기 자신
+        await bob.SendAsync(new PartyInvite { Target = "carol@1" });
+        Assert.Equal(PartyResultCodes.NotLeader, (await bob.WaitForAsync<PartyResult>()).Code);
+        await alice.SendAsync(new PartyInvite { Target = "nobody" });
+        Assert.Equal(PartyResultCodes.NotFound, (await alice.WaitForAsync<PartyResult>()).Code);
+        await alice.SendAsync(new PartyInvite { Target = "Alice@1" });
+        Assert.Equal(PartyResultCodes.Self, (await alice.WaitForAsync<PartyResult>()).Code);
+
+        // 같은 서버의 carol — 수락하면 셋
+        await alice.SendAsync(new PartyInvite { Target = "carol@1" });
+        await carol.SendAsync(new PartyRespond { From = (await carol.WaitForAsync<PartyInvited>()).FromId, Accept = true });
+        Assert.Equal(3, (await bob.WaitForAsync<PartyState>(s => s.Members.Count == 3)).Members.Count);
+
+        // 이미 파티에 있는 사람은 초대할 수 없다 (다른 파티를 만들려는 dana → bob)
+        await dana.SendAsync(new PartyInvite { Target = "bob@2" });
+        Assert.Equal(PartyResultCodes.AlreadyInParty, (await dana.WaitForAsync<PartyResult>()).Code);
+
+        // 거절 → 초대한 사람에게 알림
+        await alice.SendAsync(new PartyInvite { Target = "dana@1" });
+        await dana.SendAsync(new PartyRespond { From = (await dana.WaitForAsync<PartyInvited>()).FromId, Accept = false });
+        Assert.Equal((PartyActions.Invite, PartyResultCodes.Declined, "dana@1"), Result(await alice.WaitForAsync<PartyResult>(r => r.Code == PartyResultCodes.Declined)));
+
+        // 파티 채팅: 다른 서버의 bob 이 보낸 것이 A 의 둘에게 (보낸 사람에게도)
+        await bob.SendAsync(new ChatSend { Channel = ChatChannels.Party, Text = "던전 가자" });
+        Assert.Equal("bob@2", (await alice.WaitForAsync<ChatMessage>(m => m.Channel == ChatChannels.Party)).From);
+        Assert.Equal("던전 가자", (await carol.WaitForAsync<ChatMessage>(m => m.Channel == ChatChannels.Party)).Text);
+        Assert.Equal("던전 가자", (await bob.WaitForAsync<ChatMessage>(m => m.Channel == ChatChannels.Party)).Text);
+        Assert.DoesNotContain(dana.Received<ChatMessage>(), m => m.Channel == ChatChannels.Party);
+
+        // 위치 · HP: alice 는 다른 맵(서버 B)의 bob 과 같은 서버의 carol 을 본다 (자기 것은 없다)
+        // (서버마다 자기 파티원을 묶어 보낸다 — B 의 bob 과 A 의 carol 은 따로 온다)
+        var fromB = await alice.WaitForAsync<PartyVitals>(v => v.Members.Any(m => m.Id == "bob@2"));
+        var bobVitals = fromB.Members.Single(m => m.Id == "bob@2");
+        Assert.Equal((2, 100, false), (bobVitals.MapId, bobVitals.HpPct, bobVitals.Dead));
+        var fromA = await alice.WaitForAsync<PartyVitals>(v => v.Members.Any(m => m.Id == "carol@1"));
+        Assert.Equal(1, fromA.Members.Single(m => m.Id == "carol@1").MapId);
+        Assert.DoesNotContain(alice.Received<PartyVitals>().SelectMany(v => v.Members), m => m.Id == "alice@1");
+
+        // 위임: bob 이 파티장
+        await alice.SendAsync(new PartyPromote { MemberId = "bob@2" });
+        Assert.Equal("bob@2", (await carol.WaitForAsync<PartyState>(s => s.LeaderId == "bob@2")).LeaderId);
+        await alice.SendAsync(new PartySetLoot { Rule = PartyLootRules.RoundRobin });
+        Assert.Equal(PartyResultCodes.NotLeader, (await alice.WaitForAsync<PartyResult>(r => r.Action == PartyActions.LootRule)).Code);
+        await bob.SendAsync(new PartySetLoot { Rule = 9 });
+        Assert.Equal(PartyResultCodes.InvalidRule, (await bob.WaitForAsync<PartyResult>(r => r.Action == PartyActions.LootRule)).Code);
+        await bob.SendAsync(new PartySetLoot { Rule = PartyLootRules.RoundRobin });
+        Assert.Equal(PartyLootRules.RoundRobin, (await alice.WaitForAsync<PartyState>(s => s.LootRule == PartyLootRules.RoundRobin)).LootRule);
+
+        // 강퇴: carol 은 빈 PartyState + 알림, 남은 둘은 둘만
+        await bob.SendAsync(new PartyKick { MemberId = "carol@1" });
+        Assert.Equal(string.Empty, (await carol.WaitForAsync<PartyState>(s => s.PartyId.Length == 0)).PartyId);
+        Assert.Equal((PartyActions.Kick, PartyResultCodes.Ok), (await carol.WaitForAsync<PartyResult>(r => r.Action == PartyActions.Kick)).Let(r => (r.Action, r.Code)));
+        Assert.Equal(2, (await alice.WaitForAsync<PartyState>(s => s.Members.Count == 2)).Members.Count);
+
+        // 파티장이 떠나면 둘이라 해산 — 남은 alice 도 빈 PartyState
+        await bob.SendAsync(new PartyLeave());
+        Assert.Equal((PartyActions.Leave, PartyResultCodes.Ok), (await bob.WaitForAsync<PartyResult>(r => r.Action == PartyActions.Leave)).Let(r => (r.Action, r.Code)));
+        await alice.WaitForAsync<PartyState>(s => s.PartyId.Length == 0);
+        await bob.WaitForAsync<PartyState>(s => s.PartyId.Length == 0);
+        await alice.SendAsync(new PartyLeave());
+        Assert.Equal(PartyResultCodes.NotInParty, (await alice.WaitForAsync<PartyResult>(r => r.Action == PartyActions.Leave)).Code);
+    }
+
+    /// <summary>존 이동(다른 서버) · 재접속 유예로는 파티가 그대로, 유예가 끝나면(로그아웃) 떠난다.</summary>
+    protected async Task Party_survives_transfer_and_reconnect_but_not_logout()
+    {
+        var exit = new ZoneExit { X = 64.2f, Z = 60, Width = 4, Height = 8, TargetMapId = 2, TargetX = 10, TargetZ = 20 };
+        await StartServerAsync("zone-a", [1], o => o.ReconnectGrace = TimeSpan.FromSeconds(2), exits: [(1, exit)]);
+        await StartServerAsync("zone-b", [2], o => o.ReconnectGrace = TimeSpan.FromSeconds(2));
+        var entry = Gateway().GetRequiredService<WorldEntryService>();
+
+        var aliceGrant = await EnterAsync(entry, "alice", "alice@1");
+        var alice = await ConnectAsync(aliceGrant.Port);
+        var spawn = await alice.EnterAsync(aliceGrant.Ticket);
+        var bobGrant = await EnterAsync(entry, "bob", "bob@1");
+        var bob = await ConnectAsync(bobGrant.Port);
+        Assert.True((await bob.EnterAsync(bobGrant.Ticket)).Ok);
+
+        await alice.SendAsync(new PartyInvite { Target = "bob@1" });
+        await bob.SendAsync(new PartyRespond { From = (await bob.WaitForAsync<PartyInvited>()).FromId, Accept = true });
+        var partyId = (await alice.WaitForAsync<PartyState>(s => s.Members.Count == 2)).PartyId;
+
+        // alice 가 출구로 다른 서버(B)에 — 들어가면 파티를 다시 받는다
+        await alice.SendAsync(new MoveInput { Seq = 1, X = Q16.Encode(64.3f, 0, 128), Z = spawn.Spawn.Z });
+        var transfer = await alice.WaitForAsync<Transfer>();
+        var moved = await ConnectAsync(transfer.Port);
+        Assert.True((await moved.EnterAsync(transfer.Ticket)).Ok);
+        Assert.Equal(partyId, (await moved.WaitForAsync<PartyState>()).PartyId);
+
+        // 다른 서버가 된 둘 사이의 채팅
+        await bob.SendAsync(new ChatSend { Channel = ChatChannels.Party, Text = "어디야" });
+        Assert.Equal("어디야", (await moved.WaitForAsync<ChatMessage>(m => m.Channel == ChatChannels.Party)).Text);
+
+        // bob 이 끊겼다 다시 (유예 안) — 파티 그대로
+        bob.Dispose();
+        await Task.Delay(300);
+        var bobAgain = await EnterAsync(entry, "bob", "bob@1");
+        var back = await ConnectAsync(bobAgain.Port);
+        Assert.True((await back.EnterAsync(bobAgain.Ticket)).Ok);
+        Assert.Equal(2, (await back.WaitForAsync<PartyState>()).Members.Count);
+
+        // 다시 끊고 유예가 끝나면 떠난다 — 둘이었으니 해산
+        back.Dispose();
+        Assert.Equal(string.Empty, (await moved.WaitForAsync<PartyState>(s => s.PartyId.Length == 0, TimeSpan.FromSeconds(15))).PartyId);
+    }
+
+    private static (byte Action, byte Code, string Name) Result(PartyResult r) => (r.Action, r.Code, r.Name);
+}
+
+internal static class PartyTestExtensions
+{
+    public static TResult Let<T, TResult>(this T value, Func<T, TResult> map) => map(value);
+}

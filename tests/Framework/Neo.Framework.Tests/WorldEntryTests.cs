@@ -53,6 +53,12 @@ public sealed class WorldEntryTests : WorldEntryScenarios
     public Task Reconnect_grace() => Reconnect_within_grace_reattaches_and_after_grace_the_character_leaves();
 
     [Fact]
+    public Task Party_across_servers() => Party_forms_across_servers_and_routes_chat_vitals_and_leader_changes();
+
+    [Fact]
+    public Task Party_transfer_reconnect_logout() => Party_survives_transfer_and_reconnect_but_not_logout();
+
+    [Fact]
     public void Tickets_are_32_random_bytes_in_base64url()
     {
         var tokens = Enumerable.Range(0, 100).Select(_ => WorldEntryService.NewToken()).ToList();

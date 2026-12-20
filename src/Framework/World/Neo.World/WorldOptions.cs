@@ -69,6 +69,9 @@ public sealed class WorldOptions
     /// <summary>전투 · 스킬 · 몬스터 (M6, <c>Neo:World:Combat</c>).</summary>
     public WorldCombatOptions Combat { get; set; } = new();
 
+    /// <summary>파티 (M7, <c>Neo:World:Party</c>).</summary>
+    public Neo.World.Party.WorldPartyOptions Party { get; set; } = new();
+
     internal void Validate()
     {
         if (MaxInboundFrameLength is < 2 or > WorldFrame.MaxLength)
@@ -87,6 +90,7 @@ public sealed class WorldOptions
         }
 
         Combat.Validate();
+        Party.Validate();
         foreach (var zone in Zones)
         {
             foreach (var spawn in zone.Monsters)

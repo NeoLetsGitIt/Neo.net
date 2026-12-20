@@ -171,6 +171,23 @@ public sealed record WorldBusMessage
 
     /// <summary>귓속말: 필터를 거친 본문.</summary>
     public string Text { get; init; } = "";
+
+    /// <summary>파티 메시지: 파티 ID.</summary>
+    public string PartyId { get; init; } = "";
+
+    /// <summary>파티 메시지: 바뀐 뒤의 버전 (해산이면 지운 버전 + 1) · 초대 응답 · 알림의 결과 코드 · 동작.</summary>
+    public long Version { get; init; }
+
+    public byte Code { get; init; }
+
+    public byte Action { get; init; }
+
+    /// <summary>파티 메시지: 파티 JSON (해산이면 비움) · 위치 묶음 JSON · 초대한 캐릭터 ID.</summary>
+    public string Payload { get; init; } = "";
+
+    /// <summary>파티 메시지: 파티에서 빠진 사용자 ID.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Users { get; init; }
 }
 
 public enum WorldBusMessageKind
@@ -186,6 +203,23 @@ public enum WorldBusMessageKind
 
     /// <summary>귓속말을 전했다.</summary>
     WhisperAck = 4,
+
+    /// <summary>이 이름의 캐릭터가 이 서버에 있으면 파티 초대를 전하고 PartyInviteAck 로 답하라 (모든 서버에).</summary>
+    PartyInvite = 5,
+
+    PartyInviteAck = 6,
+
+    /// <summary>파티가 바뀌었다 (모든 서버에) — 이 서버의 파티원에게 PartyState 를.</summary>
+    PartyChanged = 7,
+
+    /// <summary>파티 채팅 (모든 서버에) — 이 서버의 파티원에게.</summary>
+    PartyChat = 8,
+
+    /// <summary>한 서버의 파티원 위치 · HP 묶음 (모든 서버에).</summary>
+    PartyVitals = 9,
+
+    /// <summary>이 사용자에게 PartyResult 알림 (초대 거절 등).</summary>
+    PartyNotice = 10,
 }
 
 /// <summary>kick 사유 문자열.</summary>

@@ -770,7 +770,7 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
 **월드 채팅** (`Neo.World.Chat`, `AddZones()` 에 함께 등록)
 
 - 프로토콜: `ChatSend`(0x0301, c2s: 채널 · 귓속말 대상 이름 · 본문) → 받아들이면 `ChatMessage`(0x0302, s2c: 채널 · 말한 엔터티 · 보낸 이름 · 받는 이름 · 본문 — 보낸 사람에게도), 거절하면 `ChatResult`(0x0303: 채널 · 사유)
-- 채널 `ChatChannels`: **주변**(1) — 말한 사람 셀의 AOI 3×3 이웃 안에서 시야 반경(`ViewRadius`) 안의 플레이어에게 (존 틱이 고른다), **존**(2) — 그 존(맵 · 채널 · 인스턴스)의 모든 플레이어, **귓속말**(3) — 캐릭터 이름(대소문자 무시)으로, **파티**(4) — 자리만 (파티 기능이 생기면, 지금은 `Unsupported`)
+- 채널 `ChatChannels`: **주변**(1) — 말한 사람 셀의 AOI 3×3 이웃 안에서 시야 반경(`ViewRadius`) 안의 플레이어에게 (존 틱이 고른다), **존**(2) — 그 존(맵 · 채널 · 인스턴스)의 모든 플레이어, **귓속말**(3) — 캐릭터 이름(대소문자 무시)으로, **파티**(4) — 파티원 모두에게 (다른 서버의 파티원도 백플레인 버스로, 파티가 없으면 `NoParty`)
 - 귓속말: 이 서버에 있으면 바로 전하고, 없으면 백플레인 메시지(`WorldBusMessageKind.Whisper`)를 모든 존 서버에 보낸다 → 그 캐릭터가 있는 서버가 전하고 `WhisperAck` → 보낸 사람에게도 돌려준다. `WhisperTimeout`(2초) 안에 답이 없으면 `TargetNotFound` (접속 안 함 · 재접속 유예 중). 메모리 · Redis 백플레인 모두
 - I/O 스레드에서 차례로: 빈 본문 · 길이(`MaxLength` 200) → 세션당 토큰 버킷(`MessagesPerSecond` 1 · `Burst` 5) → 채널 → 필터 `IChatFilter.Filter(in ChatFilterContext)`(가린 본문을 돌려주거나 null 이면 막음 — I/O 스레드라 빨리, 금칙어 목록은 미리 받아 둔다). `AddNeoWorld(...).AddZones().UseChatFilter<T>()` 로 바꾼다 (기본은 그대로 통과)
 - 이름: 입장 티켓에 캐릭터 이름이 실린다(`WorldTicket.CharacterName`, 저장을 켜면 캐릭터 테이블의 이름) — 존 서버가 캐릭터를 읽지 않아도 이름을 안다. 개발용 티켓 세션은 `Player{세션}`
