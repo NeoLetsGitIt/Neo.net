@@ -521,6 +521,7 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
   ```jsonc
   "Neo": { "Identity": {
     "Guest": { "Enabled": true, "MinSecretLength": 32 },          // 기본 Enabled=false
+    "DisplayName": { "MinLength": 2, "MaxLength": 20, "RequireUnique": false, "ChangeCooldown": "00:00:00" },   // 표시 이름 규칙 (기본값)
     "AppLoginRateLimitPolicy": "app-login",                        // 선택
     "External": {
       "Apple":  { "ClientIds": [ "com.example.game" ] },           // iOS 번들 ID (웹 Sign in with Apple 은 Services ID 도)
@@ -528,7 +529,10 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
     } } }
   ```
   `ClientIds` 는 웹 OAuth 의 `ClientId/ClientSecret` 과 따로다 (ID 토큰의 aud 목록). 비우면 그 제공자의 ID 토큰 로그인은 꺼진다. 웹의 Apple 로그인 버튼(OAuth 리디렉션)은 넣지 않았다 — 필요하면 `AddExternalProviders` 에 Apple OAuth 처리기를 더한다
-- 클라이언트: `neo.Auth.LoginAsGuestAsync()` · `UpgradeGuestAsync` · `LoginWithIdTokenAsync` · `LinkIdTokenAsync` (§6.5)
+- **표시 이름**: 게스트 로그인 요청의 `DisplayName`(선택 — 이 기기로 **처음 가입할 때만**, 이미 있는 게스트면 무시)과 `PUT api/account/me/display-name`(로그인 필요, 게스트도) → 바뀐 `UserDto`.
+  규칙 `Neo:Identity:DisplayName`: 앞뒤 공백을 자르고, 길이(`MinLength`~`MaxLength`, 글자 단위 — 한글 · 이모지 한 글자) · 허용 글자(`AllowedPattern`, 기본 모든 언어의 글자 · 숫자 · 한 칸 공백 · `_ - .`) → 400 (필드 `DisplayName`),
+  게임 규칙은 `IDisplayNameFilter`(DI — 금칙어 · 예약어, 사유 키를 돌려주면 400) → `RequireUnique`(대소문자 무시, 409 `account.display_name_taken`) → `ChangeCooldown`(다시 바꾸기까지, 409 `account.display_name_cooldown`)
+- 클라이언트: `neo.Auth.LoginAsGuestAsync(displayName?)` · `ChangeDisplayNameAsync` · `UpgradeGuestAsync` · `LoginWithIdTokenAsync` · `LinkIdTokenAsync` (§6.5)
 
 ## 5.5 게임 · 앱 보호 (멱등 키 · 요청 제한 · 최소 버전 · 제재)
 
@@ -999,8 +1003,8 @@ var started = await hub.StartAsync();                                           
 | `ITokenStore` | 토큰 저장 (기본 메모리). Unity `PlayerPrefsTokenStore`, Godot `FileTokenStore` — 둘 다 암호화되지 않음(README 의 보안 한계) |
 | 게스트 · ID 토큰 (§5.4) | `neo.Auth.LoginAsGuestAsync()` — 기기 자격 증명(`DeviceCredential`: Guid 기기 ID + 32바이트 비밀값)을 `IDeviceCredentialStore` 에서 읽고, 없으면 만들어 **먼저 저장한 뒤** 보낸다 (응답을 잃어도 같은 계정). 로그아웃해도 남는다. `UpgradeGuestAsync(email, pw)` · `LinkIdTokenAsync(provider, idToken, nonce)` 가 승격되면 지운다. `LoginWithIdTokenAsync(provider, idToken, nonce, displayName, twoFactorCode)`. 저장소: Unity `PlayerPrefsDeviceCredentialStore`, Godot `FileDeviceCredentialStore` |
 | 생성 API 클라이언트 | neo-codegen 의 `client` 출력 (ENTITY_CODEGEN §11.6) — 엔티티마다 `<엔티티>ApiClient` (`neo.ConfigServers().ListAsync(q: "web")`, `UpdateAsync(id, req, rowVersion)`), 소스 생성 JSON 컨텍스트. `ApiPage<T>` · `NeoQuery` · 요청 `JsonTypeInfo` 를 받는 `SendAsync` 는 손으로 쓰는 호출에도 쓴다. 예: `Neo.Config.Client`, 서비스 `new-service.ps1 -Client` |
-| `IMainThreadDispatcher` | SDK 이벤트·실시간 콜백을 엔진 메인 스레드로. 기본은 바로 실행, `SynchronizationContextDispatcher` 제공 |
-| JSON | 프레임워크 DTO 는 소스 생성(`NeoClientJsonContext`) — IL2CPP·NativeAOT 안전. 게임 DTO 컨텍스트는 `JsonTypeInfoResolvers` 에 추가, `AllowReflectionSerialization = false` 로 리플렉션 금지 |
+| `IMainThreadDispatcher` | SDK 이벤트·실시간 콜백을 엔진 메인 스레드로. 기본은 바로 실행, `SynchronizationContextDispatcher` · `QueueDispatcher`(엔진 중립 큐 — 프레임 훅에서 `Drain()`, Godot 은 애드온 `NeoGodot.MainThread` 가 `SceneTree.ProcessFrame` 에 걸어 노드 · Autoload 가 필요 없다) 제공 |
+| JSON | 프레임워크 DTO 는 소스 생성(`NeoClientJsonContext`) — IL2CPP·NativeAOT 안전. 게임 DTO 컨텍스트(예: 템플릿 Contracts 의 `StarterJsonContext`, 샘플 `ClickerJsonContext`)는 `JsonTypeInfoResolvers` 에 추가, `AllowReflectionSerialization = false` 로 리플렉션 금지 |
 | `NeoRealtimeConnection` | 세션 토큰 자동 사용(만료 시 갱신), 자동 재연결(`ReconnectDelays`), `On<T>`, `InvokeAsync<T>`, `StateChanged`, `Kicked`(`neo.kicked` — 재연결하지 않음) |
 
 엔진 어댑터 (**엔진 검증** — Unity 6 (6000.0.64f1) Standalone(Mono) · WebGL(IL2CPP), Godot 4.7.2 .NET 에서 실제 Heroes 서버로 로그인 · 갱신 · 게스트 · 실시간 · kick 을 확인. 모바일 빌드는 미검증):
@@ -1078,7 +1082,7 @@ const started = await hub.start();                                              
 | `ApiResult` | `ApiSuccess<T> \| ApiFailure` 판별 공용체 — `isSuccess` 로 좁히면 `value` / `error`. `status` · `etag` · `version`. 네트워크 오류 `network_error`, 시간 초과 `timeout`(`timeoutMs`, 기본 30초). 호출자 `signal` 취소만 예외(AbortError) |
 | `ApiError` | 서버 ProblemDetails → `code` · `message`(요청 언어) · `status` · `fieldErrors` · `traceId`, `field("email")`(대소문자 무시), `isUnauthorized` · `isVersionMismatch` · `isNetworkError`, 게임 API 가 덧붙인 확장 값 `details.extensions` |
 | `neo.auth` (`NeoAuthSession`) | 로그인(2단계 · 복구 코드) · 가입 · `me` · 로그아웃(서버 폐기) · `restore`. 만료 `refreshBeforeExpiryMs`(60초) 전 · 401 때 **한 번만** 갱신(동시 요청은 같은 갱신을 기다림). 거절되면 세션을 지우고 `onSessionEnded("expired")`, 네트워크 오류면 유지 |
-| 게스트 · ID 토큰 (§5.4) | `loginAsGuest()` — 기기 자격 증명(16바이트 ID + 32바이트 비밀값, `crypto.getRandomValues` 또는 `randomBytes` 옵션)을 **먼저 저장한 뒤** 보낸다. `upgradeGuest(email, pw)` · `linkIdToken("Apple" \| "Google", idToken)` 가 승격되면 지운다. `loginWithIdToken(provider, idToken, { nonce, displayName })` |
+| 게스트 · ID 토큰 (§5.4) | `loginAsGuest(displayName?)` · `changeDisplayName(name)`, `loginAsGuest()` — 기기 자격 증명(16바이트 ID + 32바이트 비밀값, `crypto.getRandomValues` 또는 `randomBytes` 옵션)을 **먼저 저장한 뒤** 보낸다. `upgradeGuest(email, pw)` · `linkIdToken("Apple" \| "Google", idToken)` 가 승격되면 지운다. `loginWithIdToken(provider, idToken, { nonce, displayName })` |
 | 저장소 | `TokenStore` · `DeviceCredentialStore` (동기 · 비동기 모두). `MemoryTokenStore`(기본) · `StorageTokenStore(localStorage)`, Cocos 는 `sys.localStorage` (`clients/cocos`) |
 | 전송 | `transport` 로 바꿀 수 있다. 기본은 `fetch`(쿠키 안 보냄, Bearer 만), 없으면 `XMLHttpRequest` (Cocos 네이티브). 머리글: `Accept-Language` · `X-Neo-Client-Version` · `If-Match` · `Idempotency-Key` |
 | `NeoQuery` · `ApiPage<T>` | 쿼리 문자열(배열 · Date → ISO) · 목록 응답 — 생성 클라이언트와 손 코드가 함께 쓴다 |

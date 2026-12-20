@@ -7,12 +7,13 @@
 Godot 4 의 C# 프로젝트(.NET 8, `Godot.NET.Sdk`)는 보통의 csproj 라서 NuGet 패키지를 그대로 받는다. Unity 처럼 DLL 을 모을 필요가 없다.
 net8.0 프로젝트는 SDK 의 netstandard2.1 판을 받는다 (net10.0 판은 .NET 10 앱용).
 
-| 구성                                             | 내용                                                                                      |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| NuGet `Neo.Client` · `Neo.Client.Realtime`       | HTTP API · 회원 세션 · 실시간 연결                                                        |
-| `addons/neo_client/GodotMainThreadDispatcher.cs` | 백그라운드 콜백을 메인 스레드 `_Process` 에서 실행 (Autoload)                             |
-| `addons/neo_client/FileTokenStore.cs`            | 토큰을 `user://neo_tokens.json` 에 저장 — 아래 보안 한계 참고                             |
-| `addons/neo_client/FileDeviceCredentialStore.cs` | 게스트 로그인의 기기 ID · 비밀값을 `user://neo_device.json` 에 저장 (로그아웃해도 남는다) |
+| 구성                                             | 내용                                                                                       |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| NuGet `Neo.Client` · `Neo.Client.Realtime`       | HTTP API · 회원 세션 · 실시간 연결                                                         |
+| `addons/neo_client/NeoGodot.cs`                  | `NeoGodot.MainThread` — 백그라운드 콜백을 메인 스레드에서 실행 (노드 · Autoload 필요 없음) |
+| `addons/neo_client/GodotMainThreadDispatcher.cs` | 예전 방식 (Autoload 노드, `[Obsolete]`) — 그대로 동작한다                                  |
+| `addons/neo_client/FileTokenStore.cs`            | 토큰을 `user://neo_tokens.json` 에 저장 — 아래 보안 한계 참고                              |
+| `addons/neo_client/FileDeviceCredentialStore.cs` | 게스트 로그인의 기기 ID · 비밀값을 `user://neo_device.json` 에 저장 (로그아웃해도 남는다)  |
 
 ## 설치
 
@@ -23,8 +24,17 @@ dotnet add package Neo.Client.Realtime
 
 (로컬 패키지: `./scripts/pack-framework.ps1 -Version 0.1.0-local` 결과 `artifacts/nuget` 을 NuGet 소스로 추가.)
 
-`addons/neo_client` 폴더를 게임 프로젝트의 `addons/` 로 복사하고, **프로젝트 설정 → Globals(Autoload)** 에
-`GodotMainThreadDispatcher.cs` 를 이름 `NeoDispatcher` 로 등록한다.
+`addons/neo_client` 폴더를 게임 프로젝트의 `addons/` 로 복사한다. 노드가 아닌 클래스뿐이라 Autoload 등록은 필요 없고,
+복사 대신 csproj 에서 링크로 가져와도 된다 (여러 프로젝트가 한 벌을 함께 쓸 때 — 저장소의 샘플이 이렇게 한다):
+
+```xml
+<ItemGroup>
+  <Compile Include="..\neo-sdk\addons\neo_client\*.cs" Exclude="..\neo-sdk\addons\neo_client\GodotMainThreadDispatcher.cs" LinkBase="neo_client" />
+</ItemGroup>
+```
+
+`NeoGodot.MainThread` 는 처음 읽을 때(메인 스레드 — 첫 씬의 `_Ready`) `SceneTree.ProcessFrame` 에 걸려 매 프레임 쌓인 콜백을 실행한다 (일시정지 중에도).
+콜백 예외는 `GD.PushError` 로 남기고 다음 콜백을 이어 실행한다. SceneTree 가 아닌 직접 만든 메인 루프면 `new QueueDispatcher()` 를 만들어 루프에서 `Drain()` 을 부른다.
 
 ## 사용
 
@@ -47,7 +57,7 @@ public partial class Main : Node
             Language = TranslationServer.GetLocale().StartsWith("ko") ? "ko" : "en",
             ClientVersion = (string)ProjectSettings.GetSetting("application/config/version"),
             DeviceName = OS.GetModelName(),
-            Dispatcher = GetNode<GodotMainThreadDispatcher>("/root/NeoDispatcher"),   // 이벤트·구독 콜백이 메인 스레드에서 온다
+            Dispatcher = NeoGodot.MainThread,   // 이벤트·구독 콜백이 메인 스레드에서 온다 (노드 · Autoload 필요 없음)
             TokenStore = new FileTokenStore(),
         });
         _neo.Auth.SessionEnded += _ => GetTree().ChangeSceneToFile("res://login.tscn");
