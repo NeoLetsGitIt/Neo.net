@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Neo Clicker 의 업무 API — 액션 선언 (docs/ENTITY_CODEGEN.md §3.6). 모양만 정하고 동작은 손코드(Neo.Clicker.Server/ClickerActions.cs)가
+  생성 인터페이스 IClickerActions 를 구현한다. 생성: 입력 · 출력 · 경로(Contracts), IClickerActions · MapClickerActions(Server),
+  ClickerActionsClient(Neo.Clicker.Client — Godot · 봇). 고친 뒤 다시 생성한다 (neo-codegen.json 의 주석).
+-->
+<Model xmlns="urn:neo:entity:1">
+  <Domain name="Clicker" errorPrefix="CK" description="Neo Clicker 샘플">
+
+    <Action name="SendClicks" api="POST clicks" rateLimit="clicks"
+            description="모은 클릭을 한 번에 보낸다 — 묶음 ID 가 원장 참조 ID 라 같은 묶음을 다시 보내도(재시도 · 중복 전송) 한 번만 반영된다">
+      <Input name="ClickBatchRequest">
+        <Field name="batch_id" type="string(64)" notBlank="true" description="클라이언트가 묶음마다 새로 만든다 (다시 보낼 때는 같은 값)" />
+        <Field name="count"    type="int32" min="1" max="50" description="클릭 수 (ClickerRoutes.MaxClicksPerBatch)" />
+      </Input>
+      <Output name="ClickResultDto">
+        <Field name="granted"  type="int64" description="이번에 받은 골드" />
+        <Field name="gold"     type="int64" description="지금 골드" />
+        <Field name="replayed" type="bool"  description="이미 반영된 묶음이었다" />
+      </Output>
+    </Action>
+
+    <Action name="Purchase" api="POST purchases" idempotency="required"
+            description="물건 사기 — 골드 차감 + 물건 지급을 한 작업으로. 같은 Idempotency-Key 로 다시 보내면 처음 응답을 그대로 받는다">
+      <Input name="PurchaseRequest">
+        <Field name="item_code" type="string(32)" notBlank="true" />
+      </Input>
+      <Output name="PurchaseResultDto">
+        <Field name="item_code" type="string(32)" />
+        <Field name="gold"      type="int64" description="남은 골드" />
+        <Field name="owned"     type="int64" description="그 물건의 보유 수" />
+      </Output>
+      <Returns codes="3,409" />   <!-- 상점에 없는 물건 404 · 골드 부족 409 -->
+    </Action>
+
+  </Domain>
+</Model>

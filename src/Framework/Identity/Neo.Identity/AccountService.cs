@@ -39,6 +39,9 @@ public interface IAccountService
 
     Task<Result<UserDto>> GetUserAsync(string userId, CancellationToken cancellationToken = default);
 
+    /// <summary>표시 이름을 바꾼다 (Neo:Identity:DisplayName 규칙 · <see cref="IDisplayNameFilter"/>). 400 검증 · 409 <c>account.display_name_taken</c> · <c>account.display_name_cooldown</c>.</summary>
+    Task<Result<UserDto>> ChangeDisplayNameAsync(string userId, ChangeDisplayNameRequest request, CancellationToken cancellationToken = default);
+
     // ── 이메일 인증 / 비밀번호 ─────────────────────
     Task<Result> ConfirmEmailAsync(ConfirmEmailRequest request, CancellationToken cancellationToken = default);
 

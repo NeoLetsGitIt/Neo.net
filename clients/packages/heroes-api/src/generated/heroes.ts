@@ -37,6 +37,10 @@ export interface BalanceDto {
   amount: number;
 }
 
+export interface ChangeDisplayNameRequest {
+  displayName: string;
+}
+
 export interface ChangePasswordRequest {
   /** @nullable */
   currentPassword?: string | null;
@@ -95,6 +99,8 @@ export interface GuestLoginRequest {
   deviceSecret: string;
   /** @nullable */
   deviceName?: string | null;
+  /** @nullable */
+  displayName?: string | null;
 }
 
 export interface GuestUpgradeRequest {
@@ -1124,6 +1130,74 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Err
 
 
 
+
+export const getChangeDisplayNameUrl = () => {
+
+
+
+
+  return `/api/account/me/display-name`
+}
+
+export const changeDisplayName = async (changeDisplayNameRequest: ChangeDisplayNameRequest, options?: Parameters<typeof heroesFetch>[1]): Promise<UserDto> => {
+
+  return heroesFetch<UserDto>(getChangeDisplayNameUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(changeDisplayNameRequest)
+  }
+);}
+
+
+
+
+
+export const getChangeDisplayNameMutationKey = () => ['changeDisplayName'] as const;
+
+export const getChangeDisplayNameMutationOptions = <TError = ErrorType<HttpValidationProblemDetails | ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeDisplayName>>, TError,ChangeDisplayNameMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof changeDisplayName>>, TError,ChangeDisplayNameMutationVariables, TContext> => {
+
+const mutationKey = getChangeDisplayNameMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeDisplayName>>, ChangeDisplayNameMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  changeDisplayName(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeDisplayNameMutationResult = NonNullable<Awaited<ReturnType<typeof changeDisplayName>>>
+    export type ChangeDisplayNameMutationBody = ChangeDisplayNameRequest
+    export type ChangeDisplayNameMutationError = ErrorType<HttpValidationProblemDetails | ProblemDetails>
+    export type ChangeDisplayNameMutationVariables = {data: ChangeDisplayNameRequest}
+
+    export const useChangeDisplayName = <TError = ErrorType<HttpValidationProblemDetails | ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeDisplayName>>, TError,ChangeDisplayNameMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeDisplayName>>,
+        TError,
+        ChangeDisplayNameMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeDisplayNameMutationOptions(options), queryClient);
+    }
 
 export const getConfirmEmailUrl = () => {
 

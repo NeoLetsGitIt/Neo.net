@@ -3,6 +3,8 @@ using System.Linq;
 using Godot;
 using Neo.Client.World;
 using Neo.World.Protocol;
+using Neo.Client;
+using Neo.Client.Godot;
 
 namespace NeoWander;
 
@@ -17,7 +19,8 @@ public partial class Main : Control
 {
     private const double SendInterval = 0.05; // 20Hz
 
-    private readonly MainThreadQueue _queue = new();
+    // 백그라운드 콜백(HTTP 응답 · 실시간 수신)을 메인 스레드로 — 애드온 NeoGodot 이 SceneTree.ProcessFrame 에서 비운다 (노드 · _Process 필요 없음)
+    private readonly QueueDispatcher _queue = NeoGodot.MainThread;
     private WanderSession? _session;
     private double _sinceSend;
     private double _sinceWallet;
@@ -68,7 +71,6 @@ public partial class Main : Control
 
     public override void _Process(double delta)
     {
-        _queue.Drain();
         var c = _session?.Connection;
         if (c is null || c.Zone is null)
         {

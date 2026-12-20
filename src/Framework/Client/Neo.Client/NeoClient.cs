@@ -144,6 +144,22 @@ public sealed class NeoClient : IDisposable
         RequestOptions? options = null, CancellationToken cancellationToken = default)
         => SendAsync(method, path, body, requestType.Type, options, cancellationToken, responseType, JsonSerializer.SerializeToUtf8Bytes(body, requestType));
 
+    /// <summary>요청 본문만 소스 생성 정보로 보내고 응답 본문은 읽지 않는다 (204 등 — 생성 C# 클라이언트의 출력 없는 액션).</summary>
+    public async Task<ApiResult> SendAsync<TRequest>(
+        HttpMethod method, string path, TRequest body, JsonTypeInfo<TRequest> requestType,
+        RequestOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var (response, error) = await ExecuteAsync(method, path, JsonSerializer.SerializeToUtf8Bytes(body, requestType), options, cancellationToken).ConfigureAwait(false);
+        if (response is null) return ApiResult.Failure(error!);
+
+        using (response)
+        {
+            return response.IsSuccessStatusCode
+                ? ApiResult.Success((int)response.StatusCode, ETagOf(response))
+                : ApiResult.Failure(await ReadErrorAsync(response).ConfigureAwait(false));
+        }
+    }
+
         /// <summary>본문 없는 응답 (204 등).</summary>
     public async Task<ApiResult> SendAsync(HttpMethod method, string path, object? body, Type? bodyType, RequestOptions? options, CancellationToken cancellationToken)
     {

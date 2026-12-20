@@ -20,6 +20,7 @@ namespace Neo.Client;
 [JsonSerializable(typeof(RefreshTokenRequest))]
 [JsonSerializable(typeof(GuestLoginRequest))]
 [JsonSerializable(typeof(GuestUpgradeRequest))]
+[JsonSerializable(typeof(ChangeDisplayNameRequest))]
 [JsonSerializable(typeof(ExternalTokenRequest))]
 [JsonSerializable(typeof(DeviceCredential))]
 [JsonSerializable(typeof(TwoFactorCodeRequest))]
