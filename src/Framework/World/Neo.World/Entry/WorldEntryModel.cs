@@ -114,6 +114,9 @@ public sealed record WorldTicket
     /// <summary>캐릭터 이름 (채팅 · 귓속말). 존 서버가 캐릭터를 읽지 않아도(저장을 끔) 이름을 안다. 없으면 캐릭터 ID.</summary>
     public string? CharacterName { get; init; }
 
+    /// <summary>인스턴스 주인 (<see cref="IWorldInstanceStore"/>: <c>party:…</c> · <c>user:…</c>) — 띄운 서버가 기록의 임대를 늘리고 닫을 때 지운다.</summary>
+    public string? InstanceOwner { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public ZoneId Zone => new(MapId, Channel, Instance);
 }

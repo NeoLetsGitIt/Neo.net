@@ -59,6 +59,9 @@ public sealed class WorldEntryTests : WorldEntryScenarios
     public Task Party_transfer_reconnect_logout() => Party_survives_transfer_and_reconnect_but_not_logout();
 
     [Fact]
+    public Task Party_instance() => Party_instance_is_opened_by_the_leader_shared_by_members_and_closed_when_empty();
+
+    [Fact]
     public void Tickets_are_32_random_bytes_in_base64url()
     {
         var tokens = Enumerable.Range(0, 100).Select(_ => WorldEntryService.NewToken()).ToList();

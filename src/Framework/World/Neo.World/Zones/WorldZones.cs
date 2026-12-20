@@ -15,6 +15,7 @@ namespace Neo.World.Zones;
 internal sealed class TickWorker
 {
     private readonly ConcurrentQueue<Zone> _incoming = new();
+    private readonly ConcurrentQueue<Zone> _removing = new();
     private readonly List<Scheduled> _zones = [];
     private readonly Thread _thread;
     private readonly WorldMetrics _metrics;
@@ -44,6 +45,9 @@ internal sealed class TickWorker
         _incoming.Enqueue(zone);
     }
 
+    /// <summary>존을 뺀다 (닫힌 인스턴스) — 다음 틱 경계에서.</summary>
+    public void Remove(Zone zone) => _removing.Enqueue(zone);
+
     public void Stop()
     {
         _stopping = true;
@@ -58,6 +62,14 @@ internal sealed class TickWorker
             while (_incoming.TryDequeue(out var added))
             {
                 _zones.Add(new Scheduled(added, frequency / added.Definition.TickRate, Stopwatch.GetTimestamp()));
+            }
+
+            while (_removing.TryDequeue(out var removed))
+            {
+                if (_zones.RemoveAll(z => z.Zone == removed) > 0)
+                {
+                    Interlocked.Decrement(ref _load);
+                }
             }
 
             if (_zones.Count == 0)
@@ -257,7 +269,9 @@ public sealed class WorldZones : IHostedService, IDisposable
             _zones[id] = zone;
             if (_workers.Length > 0)
             {
-                _workers.MinBy(w => w.Load)!.Add(zone);
+                var worker = _workers.MinBy(w => w.Load)!;
+                zone.Worker = worker;
+                worker.Add(zone);
             }
 
             _logger.LogInformation("존 {Zone} 시작 ({Rate}Hz, {Width}×{Height}m, NPC {Npcs}, 골드 {Gold})", id, definition.TickRate, definition.Width, definition.Height, definition.Npcs, definition.GoldPickups);
@@ -277,6 +291,17 @@ public sealed class WorldZones : IHostedService, IDisposable
             return false;
         }
 
+        if (zone.IsClosed)
+        {
+            // 막 닫힌 인스턴스 — 새로 띄운 같은 번호의 존으로
+            _sessionZone.TryRemove(session.Id, out _);
+            zone = GetOrCreate(id);
+            if (zone is null || !_sessionZone.TryAdd(session.Id, zone))
+            {
+                return false;
+            }
+        }
+
         var request = x is null && z is null ? null : new ZoneJoinRequest(x, z);
         if (!zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Join, Session = session, Payload = request }))
         {
@@ -285,6 +310,27 @@ public sealed class WorldZones : IHostedService, IDisposable
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// 빈 인스턴스 존을 닫는다: 세션이 하나도 없고(재접속 유예 중인 캐릭터 포함) 플레이어가 0 이면 틱을 멈추고 뺀다. 닫았으면 true.
+    /// 그 뒤 같은 번호로 들어오면 새 존이 뜬다 (주인 기록은 부르는 쪽이 지운다).
+    /// </summary>
+    public bool TryClose(ZoneId id)
+    {
+        lock (_create)
+        {
+            if (!id.IsInstance || !_zones.TryGetValue(id, out var zone) || zone.PlayerCount > 0 || _sessionZone.Values.Any(z => z == zone))
+            {
+                return false;
+            }
+
+            _zones.TryRemove(id, out _);
+            zone.IsClosed = true;
+            zone.Worker?.Remove(zone);
+            _logger.LogInformation("인스턴스 존 {Zone} 닫음 (비었다)", id);
+            return true;
+        }
     }
 
     /// <summary>세션이 있는 존 (없으면 null).</summary>

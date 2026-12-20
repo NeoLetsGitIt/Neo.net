@@ -33,5 +33,8 @@ public sealed class RedisWorldPartyStoreTests : WorldPartyStoreScenarios, IDispo
     [IntegrationFact("NEO_IT_REDIS")]
     public Task Invites() => Invites_are_taken_once_and_expire();
 
+    [IntegrationFact("NEO_IT_REDIS")]
+    public Task Instance_claims() => Instance_claims_are_compare_and_set_and_expire();
+
     public void Dispose() => _provider?.Dispose();
 }
