@@ -117,6 +117,27 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Walking_right_after_entering_survives_a_late_tick()
+    {
+        // 입장 틱 바로 다음 틱이 밀려(틱 초과 — 따라잡지 않는다) 6m/s 걸음 두 입력이 한 틱에 들어온다.
+        // 예산이 0 에서 시작하면 0.6m > 0.4m 로 보정됐다 (존 이동 직후 샘플 테스트가 드물게 보정 1).
+        var zone = NewZone();
+        var s = new FakeSession();
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Join, Session = s });
+        zone.RunTick();
+        zone.Teleport(s.Id, 20, 20); // 벽(x=60)에서 먼 곳 — 틱은 돌리지 않는다
+        var (x, z) = Position(zone, s);
+        s.Clear();
+
+        Move(zone, s, 1, x + 0.3f, z);
+        Move(zone, s, 2, x + 0.6f, z);
+        zone.RunTick();
+
+        Assert.All(s.Of<MoveAck>(), ack => Assert.False(ack.Corrected));
+        Assert.Equal(x + 0.6f, Position(zone, s).X, 0.01f);
+    }
+
+    [Fact]
     public void Speed_hack_is_rejected_and_corrected_to_the_server_position()
     {
         var zone = NewZone();
