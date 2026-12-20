@@ -305,6 +305,51 @@ public class WanderSampleTests
     }
 
     [Fact]
+    public async Task Party_goes_into_the_cave_dungeon_together_and_leaving_saves_outside()
+    {
+        // 출구 옆에서 시작 → 숲(두 번째 존 서버) 서쪽 → 바로 남쪽의 동굴 입구 (파티 던전)
+        await using var server = await WanderTestServer.StartAsync(split: true, settings: new Dictionary<string, string?> { ["Neo:World:Zones:0:SpawnX"] = "184", ["Neo:World:Zones:0:SpawnZ"] = "96" });
+        var gate = new SerialDispatcher();
+        var (clientA, worldA) = await server.NewPlayerAsync(dispatcher: gate);
+        var (clientB, worldB) = await server.NewPlayerAsync(dispatcher: gate);
+        using var _a = clientA;
+        using var _b = clientB;
+        var suffix = Guid.NewGuid().ToString("N")[..6];
+        var characterA = (await worldA.CreateCharacterAsync("Lead" + suffix)).Value;
+        var a = (await worldA.EnterAsync(characterA.Id)).Value;
+        var b = (await worldB.EnterAsync((await worldB.CreateCharacterAsync("Mate" + suffix)).Value.Id)).Value;
+        await using var _cb = b;
+        var results = new List<PartyResult>();
+        lock (gate.Gate)
+        {
+            b.Party.Result += results.Add;
+            a.InviteToParty("mate" + suffix);
+        }
+
+        Assert.True(await WaitAsync(() => { lock (gate.Gate) return b.Party.Invites.Count == 1; }, 5), "초대가 온다");
+        lock (gate.Gate) b.RespondPartyInvite(b.Party.Invites[0].FromId, accept: true);
+        Assert.True(await WaitAsync(() => { lock (gate.Gate) return a.Party.Members.Count == 2 && b.Party.Members.Count == 2; }, 5), "파티");
+
+        Assert.True(await WalkAsync(a, gate, 190.5f, 96, () => a.Zone?.MapId == 2, 15), "A 숲으로");
+        Assert.True(await WalkAsync(b, gate, 190.5f, 96, () => b.Zone?.MapId == 2, 15), "B 숲으로");
+
+        // 파티원이 먼저 — 파티장이 먼저 열어야 한다
+        Assert.True(await WalkAsync(b, gate, 11, 60, () => { lock (gate.Gate) return results.Any(r => r.Action == WorldPartyActions.Instance); }, 15), "B 동굴 입구로");
+        lock (gate.Gate) Assert.Equal(WorldPartyResultCodes.LeaderFirst, results.Last(r => r.Action == WorldPartyActions.Instance).Code);
+        Assert.Equal(2, b.Zone!.MapId);
+
+        Assert.True(await WalkAsync(a, gate, 11, 60, () => a.Zone?.MapId == 3, 15), "A 동굴(던전)로");
+        Assert.NotEqual(0u, a.Zone!.Instance);
+        Assert.True(await WalkAsync(b, gate, 11, 64), "입구 바깥에서 한 발 물러섰다가");
+        Assert.True(await WalkAsync(b, gate, 11, 60, () => b.Zone?.MapId == 3, 15), "B 도 동굴로");
+        Assert.Equal(a.Zone.Instance, b.Zone!.Instance);
+
+        // 던전에서 나가면 동굴 입구 앞(숲)으로 저장된다
+        await a.DisposeAsync();
+        Assert.True(await WaitAsync(() => worldA.ListCharactersAsync().GetAwaiter().GetResult().Value.Single().MapId == 2, 10), "숲으로 저장");
+    }
+
+    [Fact]
     public async Task Stats_endpoint_reports_tick_percentiles()
     {
         await using var server = await WanderTestServer.StartAsync();
