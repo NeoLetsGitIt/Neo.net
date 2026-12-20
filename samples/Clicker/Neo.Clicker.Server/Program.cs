@@ -1,7 +1,9 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Neo.Clicker;
 using Neo.Clicker.Contracts;
 using Neo.Clicker.Server;
+using Neo.Clicker.Web;
 using Neo.Data;
 using Neo.Data.EntityFramework;
 using Neo.Economy;
@@ -28,6 +30,7 @@ if (builder.Configuration["Neo:Redis:ConnectionString"] is { Length: > 0 })
 builder.Services.AddNeoIdentity<NeoUser, ClickerDbContext>(builder.Configuration);
 builder.Services.AddNeoRealtime<ClickerHub>(builder.Configuration);
 builder.Services.AddNeoEconomy<ClickerDbContext>(builder.Configuration);
+builder.Services.AddScoped<IClickerActions, ClickerActions>();   // 모델의 액션 구현 (samples/Clicker/model)
 
 var app = builder.Build();
 
@@ -39,7 +42,8 @@ app.MapNeoAccountEndpoints();    // 게스트 로그인 · 토큰 갱신 · 내 
 app.MapNeoEconomyEndpoints();    // 내 지갑 · 원장
 app.MapNeoHub<ClickerHub>("/" + ClickerRoutes.Hub);
 app.MapNeoPresenceEndpoints();   // 접속자 목록 · 수 (서버가 여러 대여도 같은 값)
-app.MapClickerApi();             // 상점 · 클릭 · 구매
+app.MapClickerApi();             // 상점 (손코드)
+app.MapClickerActions();         // 클릭 · 구매 (모델의 액션 → 생성 엔드포인트)
 
 app.Run();
 

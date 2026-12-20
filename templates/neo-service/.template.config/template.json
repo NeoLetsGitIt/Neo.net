@@ -292,6 +292,7 @@
           "condition": "(!useModel)",
           "exclude": [
             "model/**",
+            "src/Services/Starter/Neo.Starter.Application/StarterActions.cs",
             "tests/Services/Neo.Starter.Tests/NotesApiTests.cs"
           ]
         },
@@ -309,6 +310,7 @@
             "src/Services/Starter/Neo.Starter.Domain/**",
             "src/Services/Starter/Neo.Starter.Contracts/ItemContracts.cs",
             "src/Services/Starter/Neo.Starter.Application/ItemService.cs",
+            "src/Services/Starter/Neo.Starter.Application/StarterActions.cs",
             "src/Services/Starter/Neo.Starter.Infrastructure/NoteEntityConfiguration.cs",
             "src/Services/Starter/Neo.Starter.Web/Api/**",
             "src/Services/Starter/Neo.Starter.Web/Components/Pages/Items.razor",

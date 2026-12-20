@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Neo.Clicker.Client;
 using Neo.Clicker.Contracts;
 using Neo.Client;
 using Neo.Client.Godot;
@@ -86,16 +87,15 @@ public sealed class ClickerSession : IAsyncDisposable
     public Task<ApiResult<List<ShopItemDto>>> ShopAsync() => Neo.GetAsync<List<ShopItemDto>>(ClickerRoutes.Shop);
 
     /// <summary>모은 클릭을 묶음 하나로 보낸다. 묶음 ID 는 새로 만들거나, 재전송이면 같은 ID 를 준다.</summary>
+    /// <remarks>클릭 · 구매는 모델(samples/Clicker/model)의 액션 — 생성 클라이언트 neo.ClickerActions() 가 경로 · JSON(소스 생성) · 멱등 키를 맞춘다.</remarks>
     public Task<ApiResult<ClickResultDto>> SendClicksAsync(int count, string? batchId = null)
-        => Neo.PostAsync<ClickBatchRequest, ClickResultDto>(ClickerRoutes.Clicks,
-            new ClickBatchRequest(batchId ?? NewBatchId(), count));
+        => Neo.ClickerActions().SendClicksAsync(new ClickBatchRequest { BatchId = batchId ?? NewBatchId(), Count = count });
 
     public string NewBatchId() => $"{User?.Id}-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Interlocked.Increment(ref _batch)}";
 
     /// <summary>산다. 멱등 키는 "사려는 한 번"마다 하나 — 네트워크 오류로 다시 보낼 때는 같은 키를 준다.</summary>
     public Task<ApiResult<PurchaseResultDto>> BuyAsync(string itemCode, string idempotencyKey)
-        => Neo.PostAsync<PurchaseRequest, PurchaseResultDto>(ClickerRoutes.Purchases, new PurchaseRequest(itemCode),
-            new RequestOptions { IdempotencyKey = idempotencyKey });
+        => Neo.ClickerActions().PurchaseAsync(new PurchaseRequest { ItemCode = itemCode }, idempotencyKey);
 
     public Task<ApiResult<WalletDto>> WalletAsync() => Neo.Economy.GetWalletAsync();
 

@@ -1,14 +1,13 @@
-using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Neo.Clicker;
 using Neo.Clicker.Contracts;
+using Neo.Core.Abstractions;
 using Neo.Core.Results;
 using Neo.Economy;
 using Neo.Economy.Contracts;
 using Neo.Identity;
 using Neo.Infrastructure.Realtime;
 using Neo.Realtime;
-using Neo.Web.Errors;
-using Neo.Web.Idempotency;
 
 namespace Neo.Clicker.Server;
 
@@ -38,55 +37,54 @@ public sealed class ClickerHub(ClickerDbContext db) : NeoHub
     }
 }
 
+/// <summary>손으로 쓴 엔드포인트: 상점 목록 (클릭 · 구매는 모델의 액션 — <see cref="ClickerActions"/>).</summary>
 public static class ClickerApi
 {
     public static IEndpointRouteBuilder MapClickerApi(this IEndpointRouteBuilder endpoints)
     {
         var api = endpoints.MapGroup(string.Empty).WithTags("Clicker").RequireAuthorization();
-
         api.MapGet(ClickerRoutes.Shop, () => Results.Ok(ClickerShop.Items)).WithName("GetShop").Produces<ShopItemDto[]>();
-
-        // 클릭 묶음 → 골드 지급. 묶음 ID 가 원장 참조 ID 라 같은 묶음은 한 번만. 토큰 버킷으로 너무 잦은 전송을 막는다.
-        api.MapPost(ClickerRoutes.Clicks, async (ClickBatchRequest request, ClaimsPrincipal user, ILedgerService ledger, IRealtimeNotifier realtime, ClickerDbContext db, HttpContext http, CancellationToken ct) =>
-        {
-            if (UserId(user) is not { } userId) return Results.Unauthorized();
-            if (request.Count is < 1 or > ClickerRoutes.MaxClicksPerBatch || string.IsNullOrWhiteSpace(request.BatchId))
-                return NeoResults.Problem(Error.Validation($"Count 는 1~{ClickerRoutes.MaxClicksPerBatch}, BatchId 가 필요합니다."), http);
-
-            var result = await ledger.ApplyAsync(new LedgerOperation(userId, "clicker.click", request.BatchId, [AssetChange.Currency(ClickerRoutes.Gold, request.Count)]), ct);
-            if (result.IsFailure) return NeoResults.Problem(result.Error, http);
-
-            var gold = await ledger.GetBalanceAsync(userId, AssetKinds.Currency, ClickerRoutes.Gold, ct);
-            if (!result.Value.Replayed)
-                await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, await NameAsync(db, userId, ct), "click", $"+{request.Count} gold"), ct);
-            return Results.Ok(new ClickResultDto(request.Count, gold, result.Value.Replayed));
-        }).RequireRateLimiting("clicks").WithName("SendClicks").Produces<ClickResultDto>().ProducesValidationProblem();
-
-        // 구매 → 골드 차감 + 물건 지급을 한 작업으로. Idempotency-Key 가 필수 — 같은 키로 다시 보내면 처음 응답을 그대로 (두 번 사지 않는다).
-        api.MapPost(ClickerRoutes.Purchases, async (PurchaseRequest request, ClaimsPrincipal user, ILedgerService ledger, IRealtimeNotifier realtime, ClickerDbContext db, HttpContext http, CancellationToken ct) =>
-        {
-            if (UserId(user) is not { } userId) return Results.Unauthorized();
-            var item = ClickerShop.Items.FirstOrDefault(i => i.Code == request.ItemCode);
-            if (item is null) return NeoResults.Problem(Error.NotFound("clicker.item", $"상점에 '{request.ItemCode}' 가 없습니다."), http);
-
-            // 참조 ID: 멱등 키 (같은 키의 재요청은 미들웨어가 먼저 막지만, 원장도 한 번만 반영한다)
-            var reference = http.GetIdempotencyKey()!;   // RequireIdempotency(required: true) 라 늘 있다
-            var result = await ledger.ApplyAsync(new LedgerOperation(userId, "clicker.purchase", reference,
-                [AssetChange.Currency(ClickerRoutes.Gold, -item.Price), AssetChange.Item(item.Code, 1)]), ct);
-            if (result.IsFailure) return NeoResults.Problem(result.Error, http);   // 잔액 부족 → 409 + 부족한 자산 · 필요량 · 보유량
-
-            var gold = result.Value.Entries.Single(e => e.Code == ClickerRoutes.Gold).BalanceAfter;
-            var owned = result.Value.Entries.Single(e => e.Code == item.Code).BalanceAfter;
-            await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, await NameAsync(db, userId, ct), "purchase", $"bought {item.Name}"), ct);
-            return Results.Ok(new PurchaseResultDto(item.Code, gold, owned));
-        }).RequireIdempotency(required: true).WithName("Purchase").Produces<PurchaseResultDto>().ProducesProblem(StatusCodes.Status409Conflict);
-
         return endpoints;
+    }
+}
+
+/// <summary>
+/// 모델(samples/Clicker/model)의 액션 구현. 경로 · 입력 검증(묶음 ID 필수 · 클릭 1~50) · 인증 · 멱등 키 · 요청 제한 · OpenAPI 는
+/// 생성 엔드포인트(MapClickerActions)가 맡고, 여기는 업무만: 원장 반영 · 실시간 알림.
+/// </summary>
+public sealed class ClickerActions(ICurrentUser user, ILedgerService ledger, IRealtimeNotifier realtime, ClickerDbContext db) : IClickerActions
+{
+    /// <summary>클릭 묶음 → 골드 지급. 묶음 ID 가 원장 참조 ID 라 같은 묶음은 한 번만.</summary>
+    public async Task<Result<ClickResultDto>> SendClicksAsync(ClickBatchRequest request, CancellationToken cancellationToken)
+    {
+        var userId = user.UserId!;   // RequireAuthorization
+        var result = await ledger.ApplyAsync(new LedgerOperation(userId, "clicker.click", request.BatchId, [AssetChange.Currency(ClickerRoutes.Gold, request.Count)]), cancellationToken);
+        if (result.IsFailure) return result.Error;
+
+        var gold = await ledger.GetBalanceAsync(userId, AssetKinds.Currency, ClickerRoutes.Gold, cancellationToken);
+        if (!result.Value.Replayed)
+            await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, await NameAsync(userId, cancellationToken), "click", $"+{request.Count} gold"), cancellationToken);
+        return Result.Success(new ClickResultDto(request.Count, gold, result.Value.Replayed));
+    }
+
+    /// <summary>구매 → 골드 차감 + 물건 지급을 한 작업으로. 참조 ID 는 멱등 키 (재요청은 미들웨어가 먼저 막지만, 원장도 한 번만 반영한다).</summary>
+    public async Task<Result<PurchaseResultDto>> PurchaseAsync(PurchaseRequest request, string idempotencyKey, CancellationToken cancellationToken)
+    {
+        var userId = user.UserId!;
+        var item = ClickerShop.Items.FirstOrDefault(i => i.Code == request.ItemCode);
+        if (item is null) return Error.NotFound("clicker.item", $"상점에 '{request.ItemCode}' 가 없습니다.");
+
+        var result = await ledger.ApplyAsync(new LedgerOperation(userId, "clicker.purchase", idempotencyKey,
+            [AssetChange.Currency(ClickerRoutes.Gold, -item.Price), AssetChange.Item(item.Code, 1)]), cancellationToken);
+        if (result.IsFailure) return result.Error;   // 잔액 부족 → 409 + 부족한 자산 · 필요량 · 보유량
+
+        var gold = result.Value.Entries.Single(e => e.Code == ClickerRoutes.Gold).BalanceAfter;
+        var owned = result.Value.Entries.Single(e => e.Code == item.Code).BalanceAfter;
+        await realtime.BroadcastAsync(ClickerRoutes.ActivityEvent, new ActivityDto(userId, await NameAsync(userId, cancellationToken), "purchase", $"bought {item.Name}"), cancellationToken);
+        return Result.Success(new PurchaseResultDto(item.Code, gold, owned));
     }
 
     /// <summary>활동에 보일 이름 — 토큰의 이름은 표시 이름을 바꿔도 다음 갱신까지 그대로라 DB 에서 읽는다.</summary>
-    private static async Task<string> NameAsync(ClickerDbContext db, string userId, CancellationToken ct)
+    private async Task<string> NameAsync(string userId, CancellationToken ct)
         => await db.Users.Where(u => u.Id == userId).Select(u => u.DisplayName ?? u.UserName).FirstOrDefaultAsync(ct) ?? userId;
-
-    private static string? UserId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
 }

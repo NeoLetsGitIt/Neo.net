@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />
     <ProjectReference Include="..\Neo.Clicker.Contracts\Neo.Clicker.Contracts.csproj" />
+    <ProjectReference Include="..\Neo.Clicker.Client\Neo.Clicker.Client.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- 토큰 · 기기 자격 저장소는 clients/godot 애드온을 그대로 쓴다 (노드가 아닌 클래스라 링크로 충분) -->

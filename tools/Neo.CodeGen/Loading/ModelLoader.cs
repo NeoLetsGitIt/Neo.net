@@ -173,8 +173,49 @@ public static class ModelLoader
                 [.. e.Elements(Ns + "Enum").Select(Enum)],
                 [.. e.Elements(Ns + "Entity").Select(Entity)],
                 [.. e.Elements(Ns + "Proc").Select(Proc)],
+                Loc(e),
+                [.. e.Elements(Ns + "Action").Select(Action)]);
+        }
+
+        private ActionDef Action(XElement e)
+        {
+            var api = Req(e, "api");
+            var space = api.IndexOf(' ');
+            return new ActionDef(
+                Req(e, "name"),
+                api[..space],
+                api[(space + 1)..].Trim(),
+                Access(Attr(e, "access")),
+                Attr(e, "description"),
+                Attr(e, "idempotency") switch
+                {
+                    "optional" => IdempotencyMode.Optional,
+                    "required" => IdempotencyMode.Required,
+                    _ => IdempotencyMode.None,
+                },
+                Attr(e, "rateLimit"),
+                e.Element(Ns + "Input") is { } input ? Shape(input) : null,
+                e.Element(Ns + "Output") is { } output ? Shape(output) : null,
+                e.Element(Ns + "Returns") is { } returns
+                    ? [.. List(Req(returns, "codes")).Select(c => int.Parse(c, CultureInfo.InvariantCulture))]
+                    : [],
                 Loc(e));
         }
+
+        private ActionShapeDef Shape(XElement e) => new(
+            Req(e, "name"),
+            Bool(e, "many"),
+            [.. e.Elements(Ns + "Field").Select(f => new ActionFieldDef(
+                Req(f, "name"),
+                Type(f, "type"),
+                Bool(f, "nullable"),
+                Attr(f, "description"),
+                Bool(f, "notBlank"),
+                Attr(f, "minLength") is { } minLength ? int.Parse(minLength, CultureInfo.InvariantCulture) : null,
+                Attr(f, "min") is { } min ? decimal.Parse(min, CultureInfo.InvariantCulture) : null,
+                Attr(f, "max") is { } max ? decimal.Parse(max, CultureInfo.InvariantCulture) : null,
+                Loc(f)))],
+            Loc(e));
 
         private ErrorDef Error(XElement e) => new(
             Int(e, "code"),
