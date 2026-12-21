@@ -66,6 +66,12 @@ import {
   Respawned,
   SkillResult,
   Stats,
+  StorageCatalog,
+  StorageContents,
+  StorageDeposit,
+  StorageOpen,
+  StorageResult,
+  StorageWithdraw,
   TargetInfo,
   TargetSelect,
   TradeCancel,
@@ -382,6 +388,28 @@ const samples: [string, WorldMessageCodec<any>, unknown][] = [
   ["GuildPresence", GuildPresence, { id: "c-2", online: true }],
   ["GuildBank", GuildBank, { gold: 1200, by: "Bob", delta: -300 }],
   ["GuildResult", GuildResult, { action: 10, code: 12, name: "사자 길드" }],
+  [
+    "StorageCatalog",
+    StorageCatalog,
+    { npcs: [{ id: 50, name: "창고지기", mapId: 1, x: 64, z: 66 }], slots: 50 },
+  ],
+  ["StorageOpen", StorageOpen, { npcId: 50 }],
+  [
+    "StorageContents",
+    StorageContents,
+    {
+      npcId: 50,
+      gold: 70000,
+      items: [
+        { itemId: 1001, count: 1 },
+        { itemId: 7, count: 300 },
+      ],
+      slots: 50,
+    },
+  ],
+  ["StorageDeposit", StorageDeposit, { gold: 40, items: [{ itemId: 20, count: 1 }] }],
+  ["StorageWithdraw", StorageWithdraw, { gold: 0, items: [{ itemId: 7, count: 3 }] }],
+  ["StorageResult", StorageResult, { action: 2, code: 7, itemId: 21 }],
 ];
 
 describe("골든 바이트 (C# 와 같음)", () => {

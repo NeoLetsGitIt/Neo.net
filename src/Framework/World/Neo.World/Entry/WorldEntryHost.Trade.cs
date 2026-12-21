@@ -264,7 +264,7 @@ public sealed partial class WorldEntryHost
 
             var item = Combat.FindItem(stack.ItemId);
             code = item is null ? TradeResultCodes.UnknownItem
-                : !item.Tradable ? TradeResultCodes.NotTradable
+                : !item.CanTrade ? TradeResultCodes.NotTradable
                 : stack.Count == 0 || items.Exists(i => i.Item.Id == item.Id) ? TradeResultCodes.InvalidOffer
                 : TradeResultCodes.Ok;
             if (code == TradeResultCodes.Ok)

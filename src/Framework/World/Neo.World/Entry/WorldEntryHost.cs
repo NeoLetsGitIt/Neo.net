@@ -326,6 +326,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                         ApplyStats(existing);
                         SendInventory(existing);
                         SendQuests(existing);
+                        SendStorageCatalog(existing);
                     }
 
                     _ = LoadPartyAsync(existing); // 새 세션에 파티를 다시
@@ -1070,6 +1071,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
         /// <summary>길드 ID (없거나 아직 모르면 null, M9).</summary>
         public string? GuildId { get => _guildId; set => _guildId = value; }
+
+        private int _storageNpc;
+
+        /// <summary>열어 둔 계정 창고의 NPC (없으면 null, M9). 재접속 · 입장 때 닫힌다.</summary>
+        public ushort? StorageNpc { get => Volatile.Read(ref _storageNpc) is var n and > 0 ? (ushort)n : null; set => Volatile.Write(ref _storageNpc, value ?? 0); }
 
         /// <summary>열린 거래 (신청 · 창 · 주고받는 중, M8). <c>_tradeGate</c> 안에서 바꾼다.</summary>
         public TradeSession? Trade { get => _trade; set => _trade = value; }

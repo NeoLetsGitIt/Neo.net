@@ -84,6 +84,9 @@ public sealed class WorldOptions
     /// <summary>길드 (M9, <c>Neo:World:Guild</c>) — 만들기 비용 · 정원 · 등급별 권한.</summary>
     public Neo.World.Guild.WorldGuildOptions Guild { get; set; } = new();
 
+    /// <summary>계정 창고 (M9, <c>Neo:World:Storage</c>) — 창고 NPC · 칸.</summary>
+    public Neo.World.Storage.WorldStorageOptions Storage { get; set; } = new();
+
     internal void Validate()
     {
         if (MaxInboundFrameLength is < 2 or > WorldFrame.MaxLength)
@@ -107,6 +110,7 @@ public sealed class WorldOptions
         Trade.Validate();
         Quests.Validate(Combat);
         Guild.Validate();
+        Storage.Validate();
         foreach (var zone in Zones)
         {
             foreach (var spawn in zone.Monsters)

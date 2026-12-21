@@ -55,6 +55,9 @@ public static class WorldLedgerReasons
 
     /// <summary>길드 만들기 비용 · 금고 넣기 · 꺼내기 (M9).</summary>
     public const string Guild = "world.guild";
+
+    /// <summary>계정 창고 넣기 · 꺼내기 (M9).</summary>
+    public const string Storage = "world.storage";
 }
 
 /// <summary>
