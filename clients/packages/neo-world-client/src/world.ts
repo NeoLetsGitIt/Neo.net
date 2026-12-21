@@ -40,6 +40,16 @@ import {
   Ping,
   Pong,
   Progress,
+  QuestAbandon,
+  QuestAccept,
+  QuestCatalog,
+  QuestCompleted,
+  QuestDialog,
+  QuestLog,
+  QuestResult,
+  QuestTalk,
+  QuestTurnIn,
+  QuestUpdated,
   q16,
   Respawn,
   Respawned,
@@ -48,6 +58,16 @@ import {
   Stats,
   TargetInfo,
   TargetSelect,
+  TradeCancel,
+  TradeClosed,
+  TradeConfirm,
+  TradeLock,
+  TradeOffer,
+  TradeRequest,
+  TradeRequested,
+  TradeRespond,
+  TradeResult,
+  TradeState,
   Transfer,
   Unequip,
   UseSkill,
@@ -58,6 +78,8 @@ import {
 import { Signal, WorldCombat } from "./combat";
 import { MovementPredictor, WorldEntities } from "./entities";
 import { WorldParty } from "./party";
+import { WorldQuests } from "./quests";
+import { WorldTrade } from "./trade";
 
 export { Signal };
 
@@ -262,6 +284,10 @@ export class WorldConnection {
   readonly combat: WorldCombat;
   /** 내 파티 (파티원 · 파티장 · 분배 규칙 · 파티원 위치/HP · 받은 초대). */
   readonly party = new WorldParty();
+  /** 내 거래 (받은 신청 · 열린 창). 같은 존의 캐릭터와만. */
+  readonly trade = new WorldTrade();
+  /** 내 퀘스트 (정의 · NPC · 진행 중 · 끝낸 것 · 대화). */
+  readonly quests = new WorldQuests();
   /** 왕복 시간 (부드럽게 한 값, ms). 모르면 -1. */
   rttMs = -1;
   bytesSent = 0;
@@ -421,6 +447,57 @@ export class WorldConnection {
   /** 분배 규칙(WorldPartyLootRules)을 바꾼다 (파티장만). */
   setPartyLootRule(rule: number): boolean {
     return this.send(PartySetLoot, { rule });
+  }
+
+  /** 캐릭터 이름으로 거래를 신청한다 (같은 존 · 가까이). 결과는 trade.result (request), 상대가 받으면 trade.changed. */
+  requestTrade(characterName: string): boolean {
+    return this.send(TradeRequest, { target: characterName });
+  }
+
+  /** 받은 신청(trade.requests 의 tradeId)에 답한다. 수락하면 창이 열린다. */
+  respondTrade(tradeId: string, accept: boolean): boolean {
+    this.trade.forget(tradeId);
+    return this.send(TradeRespond, { tradeId, accept });
+  }
+
+  /** 내 제안 전체를 바꾼다 (골드 · 아이템). 상대의 잠금 · 양쪽 확정이 풀린다. 잠근 뒤에는 locked. */
+  offerTrade(gold: number, items: { itemId: number; count: number }[] = []): boolean {
+    return this.send(TradeOffer, { gold, items });
+  }
+
+  /** 내 제안을 잠근다 — 둘 다 잠그면 확정할 수 있다. */
+  lockTrade(): boolean {
+    return this.send(TradeLock, {});
+  }
+
+  /** 확정한다 — 둘 다 확정하면 서버가 원장 작업 하나로 주고받는다 (trade.closed completed). */
+  confirmTrade(): boolean {
+    return this.send(TradeConfirm, {});
+  }
+
+  /** 신청 · 창을 닫는다 (주고받는 중이면 settling). */
+  cancelTrade(): boolean {
+    return this.send(TradeCancel, {});
+  }
+
+  /** 퀘스트 NPC 에게 말한다 (같은 맵 · 가까이): 대화 목표가 오르고 quests.dialogOpened. */
+  talkToNpc(npcId: number): boolean {
+    return this.send(QuestTalk, { npcId });
+  }
+
+  /** 퀘스트를 받는다 (주는 NPC 근처). 결과는 quests.result (accept). */
+  acceptQuest(questId: number): boolean {
+    return this.send(QuestAccept, { questId });
+  }
+
+  /** 진행 중인 퀘스트를 버린다. */
+  abandonQuest(questId: number): boolean {
+    return this.send(QuestAbandon, { questId });
+  }
+
+  /** 반납한다 (반납 NPC 근처, 목표를 다 채웠을 때) — 모은 아이템을 내고 보상을 받는다 (quests.questCompleted). */
+  turnInQuest(questId: number): boolean {
+    return this.send(QuestTurnIn, { questId });
   }
 
   /** 내 캐릭터를 (x, z) 로 — 예측에 바로 반영하고 MoveInput 을 보낸다. 순번을 돌려준다. */
@@ -679,6 +756,7 @@ export class WorldConnection {
           this.spawn = result.spawn;
           this.entities.clear();
           this.combat.reset();
+          this.trade.reset(); // 서버는 끊김 · 존 이동 때 거래를 닫았다
           this.entered.emit(result);
           if (this.enterWaiter) this.enterOk = result; // ZoneInfo 가 바로 뒤에 온다 — 둘 다 적용한 뒤 입장을 끝낸다
         } else {
@@ -770,6 +848,36 @@ export class WorldConnection {
         break;
       case PartyResult.id:
         this.party.result.emit(message as PartyResult);
+        break;
+      case TradeRequested.id:
+        this.trade.request(message as TradeRequested);
+        break;
+      case TradeState.id:
+        this.trade.state(message as TradeState);
+        break;
+      case TradeResult.id:
+        this.trade.result.emit(message as TradeResult);
+        break;
+      case TradeClosed.id:
+        this.trade.close(message as TradeClosed);
+        break;
+      case QuestCatalog.id:
+        this.quests.catalog(message as QuestCatalog);
+        break;
+      case QuestLog.id:
+        this.quests.log(message as QuestLog);
+        break;
+      case QuestUpdated.id:
+        this.quests.update(message as QuestUpdated);
+        break;
+      case QuestDialog.id:
+        this.quests.openDialog(message as QuestDialog);
+        break;
+      case QuestResult.id:
+        this.quests.result.emit(message as QuestResult);
+        break;
+      case QuestCompleted.id:
+        this.quests.questCompleted.emit(message as QuestCompleted);
         break;
     }
     const set = this.handlers.get(id);

@@ -34,11 +34,28 @@ import {
   Ping,
   Pong,
   Progress,
+  QuestAccept,
+  QuestCatalog,
+  QuestCompleted,
+  QuestDialog,
+  QuestLog,
+  QuestResult,
+  QuestTalk,
+  QuestTurnIn,
+  QuestUpdated,
   q16,
   SkillResult,
   Stats,
   TargetInfo,
   TargetSelect,
+  TradeClosed,
+  TradeConfirm,
+  TradeLock,
+  TradeOffer,
+  TradeRequest,
+  TradeRequested,
+  TradeRespond,
+  TradeState,
   Transfer,
   UseSkill,
   Vitals,
@@ -54,6 +71,13 @@ import {
 } from "./combat";
 import { WorldEntityKinds } from "./entities";
 import { WorldPartyActions, WorldPartyLootRules } from "./party";
+import {
+  WorldQuestActions,
+  WorldQuestObjectiveKinds,
+  WorldQuestResultCodes,
+  WorldQuestStates,
+} from "./quests";
+import { WorldTradeCloseReasons } from "./trade";
 import {
   NeoWorld,
   WorldChatChannels,
@@ -122,6 +146,9 @@ class FakeZoneServer {
   readonly sockets: FakeSocket[] = [];
   readonly tickets: string[] = [];
   readonly moves: { seq: number; x: number; z: number }[] = [];
+  /** 받은 메시지 ID (차례대로). */
+  readonly received: number[] = [];
+  readonly offers: TradeOffer[] = [];
   tick = 100;
   skillUses = 0;
   /** ZoneInfo 를 EnterResult 보다 늦게 보낸다 (다른 WebSocket 메시지로). */
@@ -140,6 +167,8 @@ class FakeZoneServer {
   }
 
   receive(socket: FakeSocket, id: number, body: Uint8Array): void {
+    this.received.push(id);
+    if (id === TradeOffer.id) this.offers.push(decodeBody(TradeOffer, body));
     if (id === Enter.id) {
       const enter = decodeBody(Enter, body);
       this.tickets.push(enter.ticket);
@@ -596,6 +625,212 @@ describe("NeoWorld / WorldConnection", () => {
     await until(() => equips.length === 2);
     expect(equips).toEqual([WorldEquipResultCodes.notOwned, WorldEquipResultCodes.ok]);
     expect(conn.combat.equipped.get(WorldEquipSlots.weapon)).toBe(1001);
+    conn.close();
+  });
+
+  it("tracks trade requests, the latest window and its close, and sends trade actions", async () => {
+    const zone = new FakeZoneServer("a", 1);
+    const { world } = setup([zone]);
+    const conn = await enter(world);
+    const closed: number[] = [];
+    let changed = 0;
+    conn.trade.closed.on((c) => closed.push(c.reason));
+    conn.trade.changed.on(() => changed++);
+
+    zone.last.push(TradeRequested, { tradeId: "t-1", fromId: "c-2", fromName: "Bo" });
+    zone.last.push(TradeRequested, { tradeId: "t-1", fromId: "c-2", fromName: "Bo" });
+    expect(conn.trade.requests.map((r) => r.fromName)).toEqual(["Bo"]);
+    expect(conn.respondTrade("t-1", true)).toBe(true);
+    expect(conn.trade.requests).toEqual([]);
+
+    const state = {
+      tradeId: "t-1",
+      partnerId: "c-2",
+      partnerName: "Bo",
+      version: 2,
+      myGold: 0,
+      myItems: [],
+      myLocked: true,
+      myConfirmed: false,
+      theirGold: 5,
+      theirItems: [{ itemId: 7, count: 2 }],
+      theirLocked: true,
+      theirConfirmed: false,
+    };
+    zone.last.push(TradeState, state);
+    zone.last.push(TradeState, { ...state, version: 1, theirGold: 99 }); // 오래된 상태는 버린다
+    expect([conn.trade.tradeId, conn.trade.current?.theirGold, conn.trade.canConfirm]).toEqual([
+      "t-1",
+      5,
+      true,
+    ]);
+
+    conn.requestTrade("Bo");
+    conn.offerTrade(10, [{ itemId: 1001, count: 1 }]);
+    conn.lockTrade();
+    conn.confirmTrade();
+    await until(() => zone.received.includes(TradeConfirm.id));
+    expect(zone.received.filter((id) => id >= TradeRequest.id && id <= TradeConfirm.id)).toEqual([
+      TradeRespond.id,
+      TradeRequest.id,
+      TradeOffer.id,
+      TradeLock.id,
+      TradeConfirm.id,
+    ]);
+    expect(zone.offers[0]).toEqual({ gold: 10, items: [{ itemId: 1001, count: 1 }] });
+
+    zone.last.push(TradeClosed, {
+      tradeId: "t-9",
+      reason: WorldTradeCloseReasons.expired,
+      byMe: false,
+    });
+    expect(conn.trade.isOpen).toBe(true);
+    zone.last.push(TradeClosed, {
+      tradeId: "t-1",
+      reason: WorldTradeCloseReasons.completed,
+      byMe: false,
+    });
+    expect([conn.trade.isOpen, conn.trade.tradeId]).toEqual([false, ""]);
+    expect(closed).toEqual([WorldTradeCloseReasons.expired, WorldTradeCloseReasons.completed]);
+    expect(changed).toBe(2);
+
+    // 다시 들어오면 (서버는 끊길 때 닫았다) 비운다
+    zone.last.push(TradeState, { ...state, tradeId: "t-2" });
+    zone.last.close();
+    await until(() => conn.reconnects === 1 && conn.state === "entered");
+    expect(conn.trade.isOpen).toBe(false);
+    conn.close();
+  });
+
+  it("builds quest definitions and follows the log, progress, dialog and turn-in", async () => {
+    const zone = new FakeZoneServer("a", 1);
+    const { world } = setup([zone]);
+    const conn = await enter(world);
+    const events: string[] = [];
+    conn.quests.updated.on((u) => events.push(`updated:${u.id}:${u.state}`));
+    conn.quests.dialogOpened.on((d) => events.push(`dialog:${d.npcId}`));
+    conn.quests.result.on((r) => events.push(`result:${r.action}:${r.code}`));
+    conn.quests.questCompleted.on((c) => events.push(`completed:${c.questId}:${c.gold}`));
+
+    zone.last.push(QuestCatalog, {
+      quests: [
+        {
+          id: 1,
+          name: "늑대 사냥",
+          giver: 10,
+          turnIn: 10,
+          minLevel: 1,
+          repeatable: false,
+          exp: 150,
+          gold: 30,
+        },
+        {
+          id: 2,
+          name: "보고",
+          giver: 10,
+          turnIn: 11,
+          minLevel: 2,
+          repeatable: false,
+          exp: 0,
+          gold: 5,
+        },
+      ],
+      objectives: [
+        { questId: 1, index: 1, kind: WorldQuestObjectiveKinds.collect, target: 7, count: 3 },
+        { questId: 1, index: 0, kind: WorldQuestObjectiveKinds.kill, target: 1, count: 5 },
+        { questId: 2, index: 0, kind: WorldQuestObjectiveKinds.talk, target: 11, count: 1 },
+      ],
+      rewards: [{ questId: 1, itemId: 1001, count: 1 }],
+      npcs: [
+        { id: 10, name: "장로", mapId: 1, x: 64, z: 70 },
+        { id: 11, name: "정찰병", mapId: 2, x: 10, z: 10 },
+      ],
+    });
+    expect(conn.quests.find(1)?.objectives.map((o) => o.kind)).toEqual([
+      WorldQuestObjectiveKinds.kill,
+      WorldQuestObjectiveKinds.collect,
+    ]);
+    expect(conn.quests.find(1)?.rewards.map((r) => r.itemId)).toEqual([1001]);
+    expect(conn.quests.npcsOn(1).map((n) => n.name)).toEqual(["장로"]);
+    expect(conn.quests.findNpc(11)?.name).toBe("정찰병");
+
+    zone.last.push(QuestLog, {
+      active: [{ id: 1, state: WorldQuestStates.active, p0: 2, p1: 1, p2: 0, p3: 0 }],
+      completed: [{ id: 2, times: 1 }],
+    });
+    expect(conn.quests.active.get(1)?.counts).toEqual([2, 1, 0, 0]);
+    expect([conn.quests.stateOf(2), conn.quests.stateOf(3)]).toEqual([
+      WorldQuestStates.completed,
+      WorldQuestStates.none,
+    ]);
+
+    conn.talkToNpc(10);
+    conn.acceptQuest(2);
+    conn.turnInQuest(1);
+    await until(() => zone.received.includes(QuestTurnIn.id));
+    expect(zone.received.filter((id) => id >= QuestTalk.id && id <= QuestTurnIn.id)).toEqual([
+      QuestTalk.id,
+      QuestAccept.id,
+      QuestTurnIn.id,
+    ]);
+
+    zone.last.push(QuestUpdated, {
+      id: 1,
+      state: WorldQuestStates.ready,
+      p0: 5,
+      p1: 3,
+      p2: 0,
+      p3: 0,
+    });
+    zone.last.push(QuestDialog, { npcId: 10, offers: [], turnIns: [1] });
+    zone.last.push(QuestCompleted, {
+      questId: 1,
+      exp: 150,
+      gold: 30,
+      items: [{ itemId: 1001, count: 1 }],
+    });
+    zone.last.push(QuestUpdated, {
+      id: 1,
+      state: WorldQuestStates.completed,
+      p0: 0,
+      p1: 0,
+      p2: 0,
+      p3: 0,
+    });
+    zone.last.push(QuestResult, {
+      action: WorldQuestActions.turnIn,
+      code: WorldQuestResultCodes.ok,
+      questId: 1,
+    });
+    expect(conn.quests.dialog?.turnIns).toEqual([1]);
+    expect(conn.quests.active.has(1)).toBe(false);
+    expect(conn.quests.timesCompleted(1)).toBe(1);
+    zone.last.push(QuestUpdated, {
+      id: 2,
+      state: WorldQuestStates.active,
+      p0: 0,
+      p1: 0,
+      p2: 0,
+      p3: 0,
+    });
+    zone.last.push(QuestUpdated, {
+      id: 2,
+      state: WorldQuestStates.none,
+      p0: 0,
+      p1: 0,
+      p2: 0,
+      p3: 0,
+    });
+    expect(conn.quests.active.size).toBe(0);
+    expect(events).toEqual([
+      "updated:1:2",
+      "dialog:10",
+      "completed:1:30",
+      "updated:1:3",
+      `result:${WorldQuestActions.turnIn}:0`,
+      "updated:2:1",
+      "updated:2:0",
+    ]);
     conn.close();
   });
 

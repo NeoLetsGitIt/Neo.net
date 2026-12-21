@@ -9,6 +9,21 @@ export {
 export { MovementPredictor, WorldEntities, WorldEntity, WorldEntityKinds } from "./entities";
 export { WorldParty, WorldPartyActions, WorldPartyLootRules, WorldPartyResultCodes } from "./party";
 export {
+  WorldQuestActions,
+  type WorldQuestDefinition,
+  WorldQuestObjectiveKinds,
+  type WorldQuestProgress,
+  WorldQuestResultCodes,
+  WorldQuestStates,
+  WorldQuests,
+} from "./quests";
+export {
+  WorldTrade,
+  WorldTradeActions,
+  WorldTradeCloseReasons,
+  WorldTradeResultCodes,
+} from "./trade";
+export {
   isFinalDisconnect,
   NeoWorld,
   Signal,
