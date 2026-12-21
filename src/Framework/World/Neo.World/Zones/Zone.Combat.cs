@@ -291,7 +291,7 @@ public sealed partial class Zone
         _store.Hp[slot] = _store.MaxHp[slot];
         _store.Anim[slot] = EntityAnim.Idle;
         _store.CombatTick[slot] = 0;
-        _store.MoveBudget[slot] = 0;
+        _store.MoveBudget[slot] = _budgetCap; // 입장과 같이 — 부활 직후 틱이 밀려도 정상 걸음은 보정되지 않는다
         _store.X[slot] = x;
         _store.Z[slot] = z;
 

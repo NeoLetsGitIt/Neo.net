@@ -295,6 +295,9 @@ public sealed partial class Zone
         }
 
         var slot = _store.Spawn(EntityKind.Player, sx, sz);
+        // 서 있던 플레이어처럼 예산을 채워 두고 시작한다. 0 에서 시작하면 입장 직후 틱 하나가 밀려
+        // 입력 두 개(0.6m)가 한 틱에 들어올 때 정상 속도인데도 보정된다 (존 이동 직후 걷기에서 드물게 보정 1).
+        _store.MoveBudget[slot] = _budgetCap;
         InitPlayerCombat(slot);
         _store.Session[slot] = session;
         _store.Observer[slot] = new AoiObserver();
