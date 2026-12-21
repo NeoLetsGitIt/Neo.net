@@ -375,6 +375,31 @@ public sealed class WorldProtocolTests
             yield return ("TradeState", trade, () => new TradeState());
             yield return ("TradeResult", new TradeResult { Action = 1, Code = 4, Name = "dana" }, () => new TradeResult());
             yield return ("TradeClosed", new TradeClosed { TradeId = "t-1", Reason = 5, ByMe = true }, () => new TradeClosed());
+            var catalog = new QuestCatalog();
+            catalog.Quests.Add(new QuestInfo { Id = 1, Name = "늑대 사냥", Giver = 10, TurnIn = 11, MinLevel = 2, Repeatable = true, Exp = 150, Gold = 30 });
+            catalog.Objectives.Add(new QuestObjectiveInfo { QuestId = 1, Index = 0, Kind = 1, Target = 3, Count = 5 });
+            catalog.Objectives.Add(new QuestObjectiveInfo { QuestId = 1, Index = 1, Kind = 2, Target = 7, Count = 300 });
+            catalog.Rewards.Add(new QuestRewardInfo { QuestId = 1, ItemId = 1001, Count = 1 });
+            catalog.Npcs.Add(new QuestNpcInfo { Id = 10, Name = "장로", MapId = 1, X = 64, Z = 70 });
+            yield return ("QuestCatalog", catalog, () => new QuestCatalog());
+            var log = new QuestLog();
+            log.Active.Add(new QuestEntry { Id = 1, State = 1, P0 = 3, P1 = 300, P2 = 0, P3 = 0 });
+            log.Completed.Add(new QuestDone { Id = 2, Times = 4 });
+            yield return ("QuestLog", log, () => new QuestLog());
+            yield return ("QuestTalk", new QuestTalk { NpcId = 10 }, () => new QuestTalk());
+            var dialog = new QuestDialog { NpcId = 10 };
+            dialog.Offers.Add(1);
+            dialog.Offers.Add(3);
+            dialog.TurnIns.Add(2);
+            yield return ("QuestDialog", dialog, () => new QuestDialog());
+            yield return ("QuestAccept", new QuestAccept { QuestId = 1 }, () => new QuestAccept());
+            yield return ("QuestAbandon", new QuestAbandon { QuestId = 1 }, () => new QuestAbandon());
+            yield return ("QuestTurnIn", new QuestTurnIn { QuestId = 1 }, () => new QuestTurnIn());
+            yield return ("QuestUpdated", new QuestUpdated { Id = 1, State = 2, P0 = 5, P1 = 300, P2 = 0, P3 = 0 }, () => new QuestUpdated());
+            yield return ("QuestResult", new QuestResult { Action = 3, Code = 9, QuestId = 1 }, () => new QuestResult());
+            var completed = new QuestCompleted { QuestId = 1, Exp = 150, Gold = 30 };
+            completed.Items.Add(new ItemStack { ItemId = 1001, Count = 1 });
+            yield return ("QuestCompleted", completed, () => new QuestCompleted());
         }
 
         public static LootReceived Loot()

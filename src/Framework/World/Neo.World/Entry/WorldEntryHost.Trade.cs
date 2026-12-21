@@ -393,6 +393,7 @@ public sealed partial class WorldEntryHost
             {
                 ApplyStats(player);
                 SendInventory(player);
+                RefreshCollectQuests(player);
             }
         }
     }

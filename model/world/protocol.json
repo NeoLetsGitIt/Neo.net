@@ -66,6 +66,58 @@
         "hpPct": { "type": "u8", "doc": "HP 백분율 0~100" },
         "dead": "bool"
       }
+    },
+    "QuestInfo": {
+      "doc": "퀘스트 정의 하나 (QuestCatalog)",
+      "fields": {
+        "id": "u16",
+        "name": "string",
+        "giver": { "type": "u16", "doc": "주는 NPC ID" },
+        "turnIn": { "type": "u16", "doc": "반납 NPC ID" },
+        "minLevel": "u16",
+        "repeatable": "bool",
+        "exp": { "type": "u32", "doc": "보상 경험치" },
+        "gold": { "type": "u32", "doc": "보상 골드" }
+      }
+    },
+    "QuestObjectiveInfo": {
+      "doc": "퀘스트 목표 하나 (QuestCatalog) — 퀘스트마다 index 0~3",
+      "fields": {
+        "questId": "u16",
+        "index": "u8",
+        "kind": { "type": "u8", "doc": "QuestObjectiveKinds: 1 처치 · 2 모으기 · 3 대화" },
+        "target": { "type": "u16", "doc": "몬스터 종류 ID · 아이템 ID · NPC ID" },
+        "count": "u16"
+      }
+    },
+    "QuestRewardInfo": {
+      "doc": "보상 아이템 하나 (QuestCatalog)",
+      "fields": { "questId": "u16", "itemId": "u16", "count": "u32" }
+    },
+    "QuestNpcInfo": {
+      "doc": "퀘스트 NPC (QuestCatalog) — 클라이언트가 자기 맵의 것을 그린다",
+      "fields": {
+        "id": "u16",
+        "name": "string",
+        "mapId": "u16",
+        "x": { "type": "u16", "doc": "위치 (m, 정수)" },
+        "z": "u16"
+      }
+    },
+    "QuestEntry": {
+      "doc": "진행 중인 퀘스트 하나 — 목표마다 지금 개수 (모으기는 가방에 있는 수, 목표 수까지)",
+      "fields": {
+        "id": "u16",
+        "state": { "type": "u8", "doc": "QuestStates: 1 진행 · 2 반납할 수 있음" },
+        "p0": "u16",
+        "p1": "u16",
+        "p2": "u16",
+        "p3": "u16"
+      }
+    },
+    "QuestDone": {
+      "doc": "끝낸 퀘스트와 횟수",
+      "fields": { "id": "u16", "times": "u16" }
     }
   },
   "messages": {
@@ -517,6 +569,94 @@
         "tradeId": "string",
         "reason": { "type": "u8", "doc": "TradeCloseReasons: 1 완료 · 2 취소 · 3 거절 · 4 시간 초과 · 5 멀어짐 · 6 상대가 떠남(끊김 · 존 이동) · 7 실패(원장) · 8 가방이 가득 참 · 9 갖고 있지 않음" },
         "byMe": { "type": "bool", "doc": "내 동작 · 내 쪽 사유로 끝났다 (취소 · 떠남 · 가방 · 갖고 있지 않음)" }
+      }
+    },
+    "QuestCatalog": {
+      "id": "0x0901",
+      "dir": "s2c",
+      "doc": "퀘스트 · NPC 정의 전체 (입장 때 한 번 — Neo:World:Quests)",
+      "fields": {
+        "quests": "list<QuestInfo>",
+        "objectives": "list<QuestObjectiveInfo>",
+        "rewards": "list<QuestRewardInfo>",
+        "npcs": "list<QuestNpcInfo>"
+      }
+    },
+    "QuestLog": {
+      "id": "0x0902",
+      "dir": "s2c",
+      "doc": "내 퀘스트 전체 (입장 때) — 그 뒤로는 QuestUpdated",
+      "fields": {
+        "active": "list<QuestEntry>",
+        "completed": "list<QuestDone>"
+      }
+    },
+    "QuestTalk": {
+      "id": "0x0903",
+      "dir": "c2s",
+      "doc": "NPC 에게 말을 건다 (Neo:World:Quests:TalkRange 안). 대화 목표가 오르고 QuestDialog 가 온다",
+      "fields": { "npcId": "u16" }
+    },
+    "QuestDialog": {
+      "id": "0x0904",
+      "dir": "s2c",
+      "doc": "NPC 가 줄 수 있는 퀘스트 · 지금 반납할 수 있는 퀘스트",
+      "fields": {
+        "npcId": "u16",
+        "offers": "list<u16>",
+        "turnIns": "list<u16>"
+      }
+    },
+    "QuestAccept": {
+      "id": "0x0905",
+      "dir": "c2s",
+      "doc": "퀘스트를 받는다 (주는 NPC 근처). 결과는 QuestResult(action 1)",
+      "fields": { "questId": "u16" }
+    },
+    "QuestAbandon": {
+      "id": "0x0906",
+      "dir": "c2s",
+      "doc": "진행 중인 퀘스트를 버린다",
+      "fields": { "questId": "u16" }
+    },
+    "QuestTurnIn": {
+      "id": "0x0907",
+      "dir": "c2s",
+      "doc": "반납한다 (반납 NPC 근처, 목표를 다 채움). 모은 아이템을 내고 보상을 원장 작업 하나로 받는다 → QuestCompleted",
+      "fields": { "questId": "u16" }
+    },
+    "QuestUpdated": {
+      "id": "0x0908",
+      "dir": "s2c",
+      "doc": "퀘스트 하나가 바뀌었다 (받음 · 진행 · 반납 가능 · 버림(0) · 끝냄(3))",
+      "fields": {
+        "id": "u16",
+        "state": { "type": "u8", "doc": "QuestStates: 0 없음(버림) · 1 진행 · 2 반납할 수 있음 · 3 끝냄" },
+        "p0": "u16",
+        "p1": "u16",
+        "p2": "u16",
+        "p3": "u16"
+      }
+    },
+    "QuestResult": {
+      "id": "0x0909",
+      "dir": "s2c",
+      "doc": "퀘스트 요청 결과 (QuestActions · QuestResultCodes — 0 성공)",
+      "fields": {
+        "action": { "type": "u8", "doc": "QuestActions: 1 받기 · 2 버리기 · 3 반납 · 4 대화" },
+        "code": { "type": "u8", "doc": "QuestResultCodes" },
+        "questId": "u16"
+      }
+    },
+    "QuestCompleted": {
+      "id": "0x090A",
+      "dir": "s2c",
+      "doc": "퀘스트를 끝내고 받은 보상 (Progress · Inventory 가 뒤따른다)",
+      "fields": {
+        "questId": "u16",
+        "exp": "u32",
+        "gold": "u32",
+        "items": "list<ItemStack>"
       }
     }
   }

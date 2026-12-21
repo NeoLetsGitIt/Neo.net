@@ -398,7 +398,7 @@ public sealed partial class WorldPersistenceTests
         // 놓아준다: 첫 번째는 반영되고 응답을 잃는다 → 같은 거래 ID 로 다시 → 원장은 이미 한 것을 돌려준다 → 완료
         hook.Hold.SetResult();
         Assert.Equal(TradeCloseReasons.Completed, (await b.WaitForAsync<TradeClosed>(t => t.TradeId == tradeId)).Reason);
-        Assert.Equal(2, hook.TradeCalls);
+        Assert.Equal(2, hook.Calls);
         Assert.Equal((0L, 25L), (await Ledger(gateway).GetBalanceAsync(pia.CharacterId, AssetKinds.Item, "item.7"), await Ledger(gateway).GetBalanceAsync(pia.CharacterId, AssetKinds.Currency, "gold")));
         Assert.Equal((4L, 0L), (await Ledger(gateway).GetBalanceAsync(bo.CharacterId, AssetKinds.Item, "item.7"), await Ledger(gateway).GetBalanceAsync(bo.CharacterId, AssetKinds.Currency, "gold")));
         Assert.Equal(TradeCloseReasons.Completed, Assert.Single(outcomes).Reason);
@@ -417,19 +417,22 @@ public sealed partial class WorldPersistenceTests
 
         public volatile bool LoseNextReply;
 
-        public int TradeCalls;
+        public int Calls;
+
+        /// <summary>가로챌 원장 작업 사유.</summary>
+        public string Reason { get; set; } = WorldLedgerReasons.Trade;
     }
 
     private sealed class HookedLedger(ILedgerService inner, LedgerHook hook) : ILedgerService
     {
         public async Task<Neo.Core.Results.Result<LedgerReceiptDto>> ApplyAsync(LedgerOperation operation, CancellationToken cancellationToken = default)
         {
-            if (operation.Reason != WorldLedgerReasons.Trade)
+            if (operation.Reason != hook.Reason)
             {
                 return await inner.ApplyAsync(operation, cancellationToken);
             }
 
-            Interlocked.Increment(ref hook.TradeCalls);
+            Interlocked.Increment(ref hook.Calls);
             hook.Entered.TrySetResult();
             if (hook.Hold is { } hold)
             {

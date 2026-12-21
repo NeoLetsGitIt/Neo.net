@@ -600,6 +600,30 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
                 _entry.Value?.OnTradeCancel(session);
                 break;
 
+            case WorldMessageIds.QuestTalk:
+                var questTalk = new QuestTalk();
+                questTalk.Read(ref body);
+                _entry.Value?.OnQuestTalk(session, questTalk.NpcId);
+                break;
+
+            case WorldMessageIds.QuestAccept:
+                var questAccept = new QuestAccept();
+                questAccept.Read(ref body);
+                _entry.Value?.OnQuestAccept(session, questAccept.QuestId);
+                break;
+
+            case WorldMessageIds.QuestAbandon:
+                var questAbandon = new QuestAbandon();
+                questAbandon.Read(ref body);
+                _entry.Value?.OnQuestAbandon(session, questAbandon.QuestId);
+                break;
+
+            case WorldMessageIds.QuestTurnIn:
+                var questTurnIn = new QuestTurnIn();
+                questTurnIn.Read(ref body);
+                _entry.Value?.OnQuestTurnIn(session, questTurnIn.QuestId);
+                break;
+
             case WorldMessageIds.ChatSend:
                 var send = new ChatSend();
                 send.Read(ref body);

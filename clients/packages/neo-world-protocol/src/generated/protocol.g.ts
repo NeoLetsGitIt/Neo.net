@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0x0F83BB5D;
+export const SCHEMA_HASH = 0xDE12D843;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -69,6 +69,16 @@ export const MessageIds = {
   TradeState: 0x0808,
   TradeResult: 0x0809,
   TradeClosed: 0x080A,
+  QuestCatalog: 0x0901,
+  QuestLog: 0x0902,
+  QuestTalk: 0x0903,
+  QuestDialog: 0x0904,
+  QuestAccept: 0x0905,
+  QuestAbandon: 0x0906,
+  QuestTurnIn: 0x0907,
+  QuestUpdated: 0x0908,
+  QuestResult: 0x0909,
+  QuestCompleted: 0x090A,
 } as const;
 
 /** 스냅샷에 실리는 엔터티 하나의 상태 */
@@ -269,6 +279,181 @@ export const PartyMemberVitals: WorldStructCodec<PartyMemberVitals> = {
     z: r.readU16(),
     hpPct: r.readU8(),
     dead: r.readBool(),
+  }),
+};
+
+/** 퀘스트 정의 하나 (QuestCatalog) */
+export interface QuestInfo {
+  id: number;
+  name: string;
+  /** 주는 NPC ID */
+  giver: number;
+  /** 반납 NPC ID */
+  turnIn: number;
+  minLevel: number;
+  repeatable: boolean;
+  /** 보상 경험치 */
+  exp: number;
+  /** 보상 골드 */
+  gold: number;
+}
+
+export const QuestInfo: WorldStructCodec<QuestInfo> = {
+  size: (m) => {
+    let size = 17;
+    size += stringSize(m.name);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU16(m.id);
+    w.writeString(m.name);
+    w.writeU16(m.giver);
+    w.writeU16(m.turnIn);
+    w.writeU16(m.minLevel);
+    w.writeBool(m.repeatable);
+    w.writeU32(m.exp);
+    w.writeU32(m.gold);
+  },
+  read: (r) => ({
+    id: r.readU16(),
+    name: r.readString(),
+    giver: r.readU16(),
+    turnIn: r.readU16(),
+    minLevel: r.readU16(),
+    repeatable: r.readBool(),
+    exp: r.readU32(),
+    gold: r.readU32(),
+  }),
+};
+
+/** 퀘스트 목표 하나 (QuestCatalog) — 퀘스트마다 index 0~3 */
+export interface QuestObjectiveInfo {
+  questId: number;
+  index: number;
+  /** QuestObjectiveKinds: 1 처치 · 2 모으기 · 3 대화 */
+  kind: number;
+  /** 몬스터 종류 ID · 아이템 ID · NPC ID */
+  target: number;
+  count: number;
+}
+
+export const QuestObjectiveInfo: WorldStructCodec<QuestObjectiveInfo> = {
+  size: () => 8,
+  write: (w, m) => {
+    w.writeU16(m.questId);
+    w.writeU8(m.index);
+    w.writeU8(m.kind);
+    w.writeU16(m.target);
+    w.writeU16(m.count);
+  },
+  read: (r) => ({
+    questId: r.readU16(),
+    index: r.readU8(),
+    kind: r.readU8(),
+    target: r.readU16(),
+    count: r.readU16(),
+  }),
+};
+
+/** 보상 아이템 하나 (QuestCatalog) */
+export interface QuestRewardInfo {
+  questId: number;
+  itemId: number;
+  count: number;
+}
+
+export const QuestRewardInfo: WorldStructCodec<QuestRewardInfo> = {
+  size: () => 8,
+  write: (w, m) => {
+    w.writeU16(m.questId);
+    w.writeU16(m.itemId);
+    w.writeU32(m.count);
+  },
+  read: (r) => ({
+    questId: r.readU16(),
+    itemId: r.readU16(),
+    count: r.readU32(),
+  }),
+};
+
+/** 퀘스트 NPC (QuestCatalog) — 클라이언트가 자기 맵의 것을 그린다 */
+export interface QuestNpcInfo {
+  id: number;
+  name: string;
+  mapId: number;
+  /** 위치 (m, 정수) */
+  x: number;
+  z: number;
+}
+
+export const QuestNpcInfo: WorldStructCodec<QuestNpcInfo> = {
+  size: (m) => {
+    let size = 8;
+    size += stringSize(m.name);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU16(m.id);
+    w.writeString(m.name);
+    w.writeU16(m.mapId);
+    w.writeU16(m.x);
+    w.writeU16(m.z);
+  },
+  read: (r) => ({
+    id: r.readU16(),
+    name: r.readString(),
+    mapId: r.readU16(),
+    x: r.readU16(),
+    z: r.readU16(),
+  }),
+};
+
+/** 진행 중인 퀘스트 하나 — 목표마다 지금 개수 (모으기는 가방에 있는 수, 목표 수까지) */
+export interface QuestEntry {
+  id: number;
+  /** QuestStates: 1 진행 · 2 반납할 수 있음 */
+  state: number;
+  p0: number;
+  p1: number;
+  p2: number;
+  p3: number;
+}
+
+export const QuestEntry: WorldStructCodec<QuestEntry> = {
+  size: () => 11,
+  write: (w, m) => {
+    w.writeU16(m.id);
+    w.writeU8(m.state);
+    w.writeU16(m.p0);
+    w.writeU16(m.p1);
+    w.writeU16(m.p2);
+    w.writeU16(m.p3);
+  },
+  read: (r) => ({
+    id: r.readU16(),
+    state: r.readU8(),
+    p0: r.readU16(),
+    p1: r.readU16(),
+    p2: r.readU16(),
+    p3: r.readU16(),
+  }),
+};
+
+/** 끝낸 퀘스트와 횟수 */
+export interface QuestDone {
+  id: number;
+  times: number;
+}
+
+export const QuestDone: WorldStructCodec<QuestDone> = {
+  size: () => 4,
+  write: (w, m) => {
+    w.writeU16(m.id);
+    w.writeU16(m.times);
+  },
+  read: (r) => ({
+    id: r.readU16(),
+    times: r.readU16(),
   }),
 };
 
@@ -1656,6 +1841,266 @@ export const TradeClosed: WorldMessageCodec<TradeClosed> = {
   }),
 };
 
+/** 퀘스트 · NPC 정의 전체 (입장 때 한 번 — Neo:World:Quests) (0x0901 · s2c) */
+export interface QuestCatalog {
+  quests: QuestInfo[];
+  objectives: QuestObjectiveInfo[];
+  rewards: QuestRewardInfo[];
+  npcs: QuestNpcInfo[];
+}
+
+export const QuestCatalog: WorldMessageCodec<QuestCatalog> = {
+  id: 0x0901,
+  name: "QuestCatalog",
+  size: (m) => {
+    let size = 0;
+    size += varUIntSize(m.quests.length);
+    for (const item of m.quests) size += QuestInfo.size(item);
+    size += varUIntSize(m.objectives.length);
+    for (const item of m.objectives) size += QuestObjectiveInfo.size(item);
+    size += varUIntSize(m.rewards.length);
+    for (const item of m.rewards) size += QuestRewardInfo.size(item);
+    size += varUIntSize(m.npcs.length);
+    for (const item of m.npcs) size += QuestNpcInfo.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.quests.length);
+    for (const item of m.quests) QuestInfo.write(w, item);
+    w.writeVarUInt(m.objectives.length);
+    for (const item of m.objectives) QuestObjectiveInfo.write(w, item);
+    w.writeVarUInt(m.rewards.length);
+    for (const item of m.rewards) QuestRewardInfo.write(w, item);
+    w.writeVarUInt(m.npcs.length);
+    for (const item of m.npcs) QuestNpcInfo.write(w, item);
+  },
+  read: (r) => ({
+    quests: r.readList(() => QuestInfo.read(r)),
+    objectives: r.readList(() => QuestObjectiveInfo.read(r)),
+    rewards: r.readList(() => QuestRewardInfo.read(r)),
+    npcs: r.readList(() => QuestNpcInfo.read(r)),
+  }),
+};
+
+/** 내 퀘스트 전체 (입장 때) — 그 뒤로는 QuestUpdated (0x0902 · s2c) */
+export interface QuestLog {
+  active: QuestEntry[];
+  completed: QuestDone[];
+}
+
+export const QuestLog: WorldMessageCodec<QuestLog> = {
+  id: 0x0902,
+  name: "QuestLog",
+  size: (m) => {
+    let size = 0;
+    size += varUIntSize(m.active.length);
+    for (const item of m.active) size += QuestEntry.size(item);
+    size += varUIntSize(m.completed.length);
+    for (const item of m.completed) size += QuestDone.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.active.length);
+    for (const item of m.active) QuestEntry.write(w, item);
+    w.writeVarUInt(m.completed.length);
+    for (const item of m.completed) QuestDone.write(w, item);
+  },
+  read: (r) => ({
+    active: r.readList(() => QuestEntry.read(r)),
+    completed: r.readList(() => QuestDone.read(r)),
+  }),
+};
+
+/** NPC 에게 말을 건다 (Neo:World:Quests:TalkRange 안). 대화 목표가 오르고 QuestDialog 가 온다 (0x0903 · c2s) */
+export interface QuestTalk {
+  npcId: number;
+}
+
+export const QuestTalk: WorldMessageCodec<QuestTalk> = {
+  id: 0x0903,
+  name: "QuestTalk",
+  size: () => 2,
+  write: (w, m) => {
+    w.writeU16(m.npcId);
+  },
+  read: (r) => ({
+    npcId: r.readU16(),
+  }),
+};
+
+/** NPC 가 줄 수 있는 퀘스트 · 지금 반납할 수 있는 퀘스트 (0x0904 · s2c) */
+export interface QuestDialog {
+  npcId: number;
+  offers: number[];
+  turnIns: number[];
+}
+
+export const QuestDialog: WorldMessageCodec<QuestDialog> = {
+  id: 0x0904,
+  name: "QuestDialog",
+  size: (m) => {
+    let size = 2;
+    size += varUIntSize(m.offers.length);
+    size += m.offers.length * 2;
+    size += varUIntSize(m.turnIns.length);
+    size += m.turnIns.length * 2;
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU16(m.npcId);
+    w.writeVarUInt(m.offers.length);
+    for (const item of m.offers) w.writeU16(item);
+    w.writeVarUInt(m.turnIns.length);
+    for (const item of m.turnIns) w.writeU16(item);
+  },
+  read: (r) => ({
+    npcId: r.readU16(),
+    offers: r.readList(() => r.readU16()),
+    turnIns: r.readList(() => r.readU16()),
+  }),
+};
+
+/** 퀘스트를 받는다 (주는 NPC 근처). 결과는 QuestResult(action 1) (0x0905 · c2s) */
+export interface QuestAccept {
+  questId: number;
+}
+
+export const QuestAccept: WorldMessageCodec<QuestAccept> = {
+  id: 0x0905,
+  name: "QuestAccept",
+  size: () => 2,
+  write: (w, m) => {
+    w.writeU16(m.questId);
+  },
+  read: (r) => ({
+    questId: r.readU16(),
+  }),
+};
+
+/** 진행 중인 퀘스트를 버린다 (0x0906 · c2s) */
+export interface QuestAbandon {
+  questId: number;
+}
+
+export const QuestAbandon: WorldMessageCodec<QuestAbandon> = {
+  id: 0x0906,
+  name: "QuestAbandon",
+  size: () => 2,
+  write: (w, m) => {
+    w.writeU16(m.questId);
+  },
+  read: (r) => ({
+    questId: r.readU16(),
+  }),
+};
+
+/** 반납한다 (반납 NPC 근처, 목표를 다 채움). 모은 아이템을 내고 보상을 원장 작업 하나로 받는다 → QuestCompleted (0x0907 · c2s) */
+export interface QuestTurnIn {
+  questId: number;
+}
+
+export const QuestTurnIn: WorldMessageCodec<QuestTurnIn> = {
+  id: 0x0907,
+  name: "QuestTurnIn",
+  size: () => 2,
+  write: (w, m) => {
+    w.writeU16(m.questId);
+  },
+  read: (r) => ({
+    questId: r.readU16(),
+  }),
+};
+
+/** 퀘스트 하나가 바뀌었다 (받음 · 진행 · 반납 가능 · 버림(0) · 끝냄(3)) (0x0908 · s2c) */
+export interface QuestUpdated {
+  id: number;
+  /** QuestStates: 0 없음(버림) · 1 진행 · 2 반납할 수 있음 · 3 끝냄 */
+  state: number;
+  p0: number;
+  p1: number;
+  p2: number;
+  p3: number;
+}
+
+export const QuestUpdated: WorldMessageCodec<QuestUpdated> = {
+  id: 0x0908,
+  name: "QuestUpdated",
+  size: () => 11,
+  write: (w, m) => {
+    w.writeU16(m.id);
+    w.writeU8(m.state);
+    w.writeU16(m.p0);
+    w.writeU16(m.p1);
+    w.writeU16(m.p2);
+    w.writeU16(m.p3);
+  },
+  read: (r) => ({
+    id: r.readU16(),
+    state: r.readU8(),
+    p0: r.readU16(),
+    p1: r.readU16(),
+    p2: r.readU16(),
+    p3: r.readU16(),
+  }),
+};
+
+/** 퀘스트 요청 결과 (QuestActions · QuestResultCodes — 0 성공) (0x0909 · s2c) */
+export interface QuestResult {
+  /** QuestActions: 1 받기 · 2 버리기 · 3 반납 · 4 대화 */
+  action: number;
+  /** QuestResultCodes */
+  code: number;
+  questId: number;
+}
+
+export const QuestResult: WorldMessageCodec<QuestResult> = {
+  id: 0x0909,
+  name: "QuestResult",
+  size: () => 4,
+  write: (w, m) => {
+    w.writeU8(m.action);
+    w.writeU8(m.code);
+    w.writeU16(m.questId);
+  },
+  read: (r) => ({
+    action: r.readU8(),
+    code: r.readU8(),
+    questId: r.readU16(),
+  }),
+};
+
+/** 퀘스트를 끝내고 받은 보상 (Progress · Inventory 가 뒤따른다) (0x090A · s2c) */
+export interface QuestCompleted {
+  questId: number;
+  exp: number;
+  gold: number;
+  items: ItemStack[];
+}
+
+export const QuestCompleted: WorldMessageCodec<QuestCompleted> = {
+  id: 0x090A,
+  name: "QuestCompleted",
+  size: (m) => {
+    let size = 10;
+    size += varUIntSize(m.items.length);
+    for (const item of m.items) size += ItemStack.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU16(m.questId);
+    w.writeU32(m.exp);
+    w.writeU32(m.gold);
+    w.writeVarUInt(m.items.length);
+    for (const item of m.items) ItemStack.write(w, item);
+  },
+  read: (r) => ({
+    questId: r.readU16(),
+    exp: r.readU32(),
+    gold: r.readU32(),
+    items: r.readList(() => ItemStack.read(r)),
+  }),
+};
+
 /** 메시지 ID → 코덱. */
 export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new Map<number, WorldMessageCodec<unknown>>([
   [0x0001, Ping as WorldMessageCodec<unknown>],
@@ -1710,4 +2155,14 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0808, TradeState as WorldMessageCodec<unknown>],
   [0x0809, TradeResult as WorldMessageCodec<unknown>],
   [0x080A, TradeClosed as WorldMessageCodec<unknown>],
+  [0x0901, QuestCatalog as WorldMessageCodec<unknown>],
+  [0x0902, QuestLog as WorldMessageCodec<unknown>],
+  [0x0903, QuestTalk as WorldMessageCodec<unknown>],
+  [0x0904, QuestDialog as WorldMessageCodec<unknown>],
+  [0x0905, QuestAccept as WorldMessageCodec<unknown>],
+  [0x0906, QuestAbandon as WorldMessageCodec<unknown>],
+  [0x0907, QuestTurnIn as WorldMessageCodec<unknown>],
+  [0x0908, QuestUpdated as WorldMessageCodec<unknown>],
+  [0x0909, QuestResult as WorldMessageCodec<unknown>],
+  [0x090A, QuestCompleted as WorldMessageCodec<unknown>],
 ]);

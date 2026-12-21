@@ -49,8 +49,11 @@ public sealed class NeoWorldCharacter
 /// </summary>
 public sealed class CharacterProgress
 {
-    /// <summary>퀘스트 ID → 단계 (완료 = 게임이 정한 값).</summary>
+    /// <summary>퀘스트 ID → 단계 (완료 = 게임이 정한 값). M8 퀘스트 정의(<c>Neo:World:Quests</c>)가 있는 퀘스트는 끝낸 횟수.</summary>
     public Dictionary<string, int> Quests { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>진행 중인 퀘스트 ID → 목표별 진행 수 (M8, 처치 · 대화 — 모으기는 가방에서 센다).</summary>
+    public Dictionary<string, List<int>> ActiveQuests { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>스킬 ID → 레벨.</summary>
     public Dictionary<string, int> Skills { get; set; } = new(StringComparer.Ordinal);

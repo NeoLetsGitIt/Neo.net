@@ -78,6 +78,9 @@ public sealed class WorldOptions
     /// <summary>플레이어 간 거래 (M8).</summary>
     public Neo.World.Trade.WorldTradeOptions Trade { get; set; } = new();
 
+    /// <summary>퀘스트 (M8, <c>Neo:World:Quests</c>) — NPC · 퀘스트 정의.</summary>
+    public Neo.World.Quest.WorldQuestOptions Quests { get; set; } = new();
+
     internal void Validate()
     {
         if (MaxInboundFrameLength is < 2 or > WorldFrame.MaxLength)
@@ -99,6 +102,7 @@ public sealed class WorldOptions
         Party.Validate();
         Instances.Validate();
         Trade.Validate();
+        Quests.Validate(Combat);
         foreach (var zone in Zones)
         {
             foreach (var spawn in zone.Monsters)

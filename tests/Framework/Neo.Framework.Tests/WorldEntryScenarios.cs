@@ -600,6 +600,12 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
                         TradeState.TypeId => new TradeState(),
                         TradeResult.TypeId => new TradeResult(),
                         TradeClosed.TypeId => new TradeClosed(),
+                        QuestCatalog.TypeId => new QuestCatalog(),
+                        QuestLog.TypeId => new QuestLog(),
+                        QuestDialog.TypeId => new QuestDialog(),
+                        QuestUpdated.TypeId => new QuestUpdated(),
+                        QuestResult.TypeId => new QuestResult(),
+                        QuestCompleted.TypeId => new QuestCompleted(),
                         _ => null,
                     };
                     if (message is null)
