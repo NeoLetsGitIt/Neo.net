@@ -400,6 +400,24 @@ public sealed class WorldProtocolTests
             var completed = new QuestCompleted { QuestId = 1, Exp = 150, Gold = 30 };
             completed.Items.Add(new ItemStack { ItemId = 1001, Count = 1 });
             yield return ("QuestCompleted", completed, () => new QuestCompleted());
+            yield return ("GuildCreate", new GuildCreate { Name = "사자 길드" }, () => new GuildCreate());
+            yield return ("GuildInvite", new GuildInvite { Target = "밥" }, () => new GuildInvite());
+            yield return ("GuildInvited", new GuildInvited { GuildId = "g-1", GuildName = "사자 길드", FromName = "앨리스" }, () => new GuildInvited());
+            yield return ("GuildRespond", new GuildRespond { GuildId = "g-1", Accept = true }, () => new GuildRespond());
+            yield return ("GuildLeave", new GuildLeave(), () => new GuildLeave());
+            yield return ("GuildKick", new GuildKick { MemberId = "c-2" }, () => new GuildKick());
+            yield return ("GuildSetRank", new GuildSetRank { MemberId = "c-2", Rank = 2 }, () => new GuildSetRank());
+            yield return ("GuildTransfer", new GuildTransfer { MemberId = "c-2" }, () => new GuildTransfer());
+            yield return ("GuildDisband", new GuildDisband(), () => new GuildDisband());
+            yield return ("GuildDeposit", new GuildDeposit { Gold = 300 }, () => new GuildDeposit());
+            yield return ("GuildWithdraw", new GuildWithdraw { Gold = 70000 }, () => new GuildWithdraw());
+            var guild = new GuildState { GuildId = "g-1", Name = "사자 길드", Bank = 1500 };
+            guild.Members.Add(new GuildMemberInfo { Id = "c-1", Name = "앨리스", Rank = 1, Online = true });
+            guild.Members.Add(new GuildMemberInfo { Id = "c-2", Name = "Bob", Rank = 3, Online = false });
+            yield return ("GuildState", guild, () => new GuildState());
+            yield return ("GuildPresence", new GuildPresence { Id = "c-2", Online = true }, () => new GuildPresence());
+            yield return ("GuildBank", new GuildBank { Gold = 1200, By = "Bob", Delta = -300 }, () => new GuildBank());
+            yield return ("GuildResult", new GuildResult { Action = 10, Code = 12, Name = "사자 길드" }, () => new GuildResult());
         }
 
         public static LootReceived Loot()

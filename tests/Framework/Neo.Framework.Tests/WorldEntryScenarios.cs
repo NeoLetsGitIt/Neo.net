@@ -606,6 +606,11 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
                         QuestUpdated.TypeId => new QuestUpdated(),
                         QuestResult.TypeId => new QuestResult(),
                         QuestCompleted.TypeId => new QuestCompleted(),
+                        GuildInvited.TypeId => new GuildInvited(),
+                        GuildState.TypeId => new GuildState(),
+                        GuildPresence.TypeId => new GuildPresence(),
+                        GuildBank.TypeId => new GuildBank(),
+                        GuildResult.TypeId => new GuildResult(),
                         _ => null,
                     };
                     if (message is null)

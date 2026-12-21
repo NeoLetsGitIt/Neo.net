@@ -157,6 +157,9 @@ public static class WorldCharacterErrors
     /// <summary>409 — 월드에 접속해 있는 캐릭터는 지울 수 없다.</summary>
     public const string Online = "world.character_online";
 
+    /// <summary>409 — 길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다 — 길드장은 넘기거나 해산, M9).</summary>
+    public const string InGuild = "world.character_in_guild";
+
     /// <summary>404 — 없거나 이 계정의 캐릭터가 아니다.</summary>
     public const string NotFound = "world.character_not_found";
 }

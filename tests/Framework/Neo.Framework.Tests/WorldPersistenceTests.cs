@@ -18,6 +18,7 @@ using Neo.Economy;
 using Neo.Economy.Contracts;
 using Neo.World;
 using Neo.World.Characters;
+using Neo.World.Guild;
 using Neo.World.Entry;
 using Neo.World.Protocol;
 using Neo.World.Tests;
@@ -46,12 +47,14 @@ public sealed partial class WorldPersistenceTests : WorldEntryScenarios
     {
         AddDatabase(services);
         services.AddNeoWorldCharacters<WorldDbTestContext>();
+        services.AddNeoWorldGuilds<WorldDbTestContext>();
     }
 
     protected override void ConfigureServer(WorldBuilder world)
     {
         AddDatabase(world.Services);
         world.Services.AddNeoWorldCharacters<WorldDbTestContext>();
+        world.Services.AddNeoWorldGuilds<WorldDbTestContext>();
         if (_ledgerHook is { } hook)
         {
             // 존 서버의 원장 호출을 가로챈다 (거래 반영을 붙잡거나 응답을 잃게) — 원장 구현은 그대로

@@ -31,6 +31,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     private readonly ILogger<WorldEntryHost> _logger;
     private readonly WorldPersistence? _persistence;
     private readonly Neo.World.Party.IWorldPartyStore? _partyStore;
+    private readonly Neo.World.Guild.IWorldGuildStore? _guildStore;
     private readonly ConcurrentDictionary<string, WorldPlayer> _players = new();
     private readonly ConcurrentDictionary<WorldPlayer, byte> _expiring = new();
     private readonly ConcurrentDictionary<long, WorldPlayer> _bySession = new();
@@ -59,15 +60,18 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         ILogger<WorldEntryHost> logger,
         WorldPersistence? persistence = null,
         Neo.World.Party.IWorldPartyStore? parties = null,
-        IWorldInstanceStore? instances = null)
+        IWorldInstanceStore? instances = null,
+        Neo.World.Guild.IWorldGuildStore? guilds = null)
     {
         _persistence = persistence;
+        _guildStore = guilds;
         _partyStore = parties;
         _instanceStore = instances;
         _world = options.Value;
         _options = _world.Entry;
         _options.Validate();
         _world.Party.Validate();
+        _world.Guild.Validate();
         _world.Instances.Validate();
         _world.Trade.Validate();
         _world.Quests.Validate(_world.Combat);
@@ -325,6 +329,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                     }
 
                     _ = LoadPartyAsync(existing); // 새 세션에 파티를 다시
+                    _ = LoadGuildAsync(existing, announce: false);
 
                     return EnterResultCodes.Ok;
                 }
@@ -400,6 +405,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         ApplyStats(player);              // 레벨 · 낀 장비 (가방을 읽으면 갖고 있는 것만으로 다시)
         _ = LoadBagAsync(player);
         _ = LoadPartyAsync(player);
+        _ = LoadGuildAsync(player, announce: true);
         Nudge();
         _logger.LogInformation("입장: {UserId} 캐릭터 {Character} 존 {Zone} (서버 {Server})", player.UserId, player.CharacterId, player.Zone, ServerId);
         return EnterResultCodes.Ok;
@@ -483,6 +489,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         if (logout)
         {
             _ = LeavePartyOnLogoutAsync(player);
+            _ = GuildLogoutAsync(player);
         }
     }
 
@@ -636,6 +643,10 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
                 case >= WorldBusMessageKind.PartyInvite and <= WorldBusMessageKind.PartyNotice:
                     await OnPartyBusMessageAsync(message).ConfigureAwait(false);
+                    break;
+
+                case >= WorldBusMessageKind.GuildInvite and <= WorldBusMessageKind.GuildNotice:
+                    await OnGuildBusMessageAsync(message).ConfigureAwait(false);
                     break;
 
                 case WorldBusMessageKind.Kick:
@@ -1054,6 +1065,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
         /// <summary>파티 ID (없으면 null).</summary>
         public string? PartyId { get => _partyId; set => _partyId = value; }
+
+        private volatile string? _guildId;
+
+        /// <summary>길드 ID (없거나 아직 모르면 null, M9).</summary>
+        public string? GuildId { get => _guildId; set => _guildId = value; }
 
         /// <summary>열린 거래 (신청 · 창 · 주고받는 중, M8). <c>_tradeGate</c> 안에서 바꾼다.</summary>
         public TradeSession? Trade { get => _trade; set => _trade = value; }

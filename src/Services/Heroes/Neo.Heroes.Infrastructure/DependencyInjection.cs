@@ -70,6 +70,7 @@ public static class DependencyInjection
         // 월드 게이트웨이 (Neo:World) — 캐릭터 목록 · 만들기 · 지우기, 입장 티켓. 존 서버가 여러 대면 Redis 백플레인
         services.AddNeoWorldGateway(configuration);
         services.AddNeoWorldCharacters<HeroesDbContext>();
+        services.AddNeoWorldGuilds<HeroesDbContext>();   // 길드에 있는 캐릭터는 지우지 않는다
 
         if (configuration.GetSection(RedisOptions.SectionName).Exists())
         {

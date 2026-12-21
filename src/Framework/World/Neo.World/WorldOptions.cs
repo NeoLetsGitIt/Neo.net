@@ -81,6 +81,9 @@ public sealed class WorldOptions
     /// <summary>퀘스트 (M8, <c>Neo:World:Quests</c>) — NPC · 퀘스트 정의.</summary>
     public Neo.World.Quest.WorldQuestOptions Quests { get; set; } = new();
 
+    /// <summary>길드 (M9, <c>Neo:World:Guild</c>) — 만들기 비용 · 정원 · 등급별 권한.</summary>
+    public Neo.World.Guild.WorldGuildOptions Guild { get; set; } = new();
+
     internal void Validate()
     {
         if (MaxInboundFrameLength is < 2 or > WorldFrame.MaxLength)
@@ -103,6 +106,7 @@ public sealed class WorldOptions
         Instances.Validate();
         Trade.Validate();
         Quests.Validate(Combat);
+        Guild.Validate();
         foreach (var zone in Zones)
         {
             foreach (var spawn in zone.Monsters)

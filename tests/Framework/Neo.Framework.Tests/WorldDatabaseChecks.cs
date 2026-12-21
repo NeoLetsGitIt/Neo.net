@@ -6,6 +6,7 @@ using Neo.Core.Results;
 using Neo.Economy;
 using Neo.Economy.Contracts;
 using Neo.World.Characters;
+using Neo.World.Guild;
 
 namespace Neo.World.Tests;
 
@@ -15,6 +16,7 @@ public sealed class WorldDbTestContext(DbContextOptions<WorldDbTestContext> opti
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.AddNeoWorldCharacters();
+        modelBuilder.AddNeoWorldGuilds();
         modelBuilder.AddNeoEconomy();
     }
 }
@@ -116,6 +118,92 @@ public static class WorldDatabaseChecks
         var loot = (await ledger.GetLedgerAsync("c")).Entries;
         Assert.Equal(4, loot.Count);
         Assert.All(loot, e => Assert.Matches("^z1:c:[0-9a-f]{8}\\.[0-9]+$", e.ReferenceId));
+
+        await GuildChecksAsync(services, ledger, drops);
+    }
+
+    /// <summary>길드 (M9): 이름 고유(대소문자 무시) · 한 캐릭터 한 길드 · 버전 위에서만 쓰기 · 동시 쓰기는 하나만 · 해산, 금고(여러 소유자 한 작업 · 재시도 한 번만).</summary>
+    private static async Task GuildChecksAsync(IServiceProvider services, ILedgerService ledger, LedgerWorldEconomy economy)
+    {
+        var guilds = new EfGuildStore<WorldDbTestContext>(services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        static WorldGuild New(string name, string master) => new()
+        {
+            GuildId = Guid.NewGuid().ToString("N"), Name = name, Version = 1,
+            Members = [new WorldGuildMember(master, "u-" + master, master, GuildRanks.Master)],
+        };
+
+        var red = New("Red 길드", "m1");
+        Assert.Equal(GuildCreateResult.Created, await guilds.CreateAsync(red));
+        Assert.Equal(GuildCreateResult.NameTaken, await guilds.CreateAsync(New("RED 길드", "m2")));
+        Assert.Equal(GuildCreateResult.AlreadyInGuild, await guilds.CreateAsync(New("Blue", "m1")));
+        var blue = New("Blue", "m2");
+        Assert.Equal(GuildCreateResult.Created, await guilds.CreateAsync(blue));
+        Assert.Equal(red.GuildId, await guilds.FindAsync("m1"));
+        Assert.Null(await guilds.FindAsync("nobody"));
+
+        // 들이기 · 등급 — 버전 위에서만
+        var next = (await guilds.GetAsync(red.GuildId))!;
+        Assert.Equal("Red 길드", next.Name);
+        next.Version = 2;
+        next.Members.Add(new WorldGuildMember("a1", "u-a1", "a1", GuildRanks.Member));
+        next.Members.Add(new WorldGuildMember("a2", "u-a2", "a2", GuildRanks.Member));
+        Assert.Equal(GuildWriteResult.Ok, await guilds.WriteAsync(next, 1));
+        Assert.Equal(GuildWriteResult.Conflict, await guilds.WriteAsync(next, 1)); // 이미 2
+        var stored = (await guilds.GetAsync(red.GuildId))!;
+        Assert.Equal(["m1", "a1", "a2"], stored.Members.Select(m => m.CharacterId));
+        Assert.Equal(red.GuildId, await guilds.FindAsync("a2"));
+
+        // 다른 길드에 있는 캐릭터는 못 들인다
+        var steal = (await guilds.GetAsync(blue.GuildId))!;
+        steal.Version = 2;
+        steal.Members.Add(new WorldGuildMember("a1", "u-a1", "a1", GuildRanks.Member));
+        Assert.Equal(GuildWriteResult.Taken, await guilds.WriteAsync(steal, 1));
+        Assert.Equal(["m2"], (await guilds.GetAsync(blue.GuildId))!.Members.Select(m => m.CharacterId));
+
+        // 같은 버전에서 동시에 쓰면 하나만 (한쪽은 충돌 — 다시 읽고 다시)
+        var writers = Enumerable.Range(0, 4).Select(async i =>
+        {
+            var copy = stored.Copy();
+            copy.Version = 3;
+            copy.Members.Add(new WorldGuildMember($"c{i}", $"u-c{i}", $"c{i}", GuildRanks.Member));
+            return await guilds.WriteAsync(copy, 2);
+        }).ToArray();
+        var results = await Task.WhenAll(writers);
+        Assert.Equal(1, results.Count(r => r == GuildWriteResult.Ok));
+        var after = (await guilds.GetAsync(red.GuildId))!;
+        Assert.Equal(3, after.Version);
+        Assert.Equal(4, after.Members.Count);
+
+        // 빼기 · 등급 바꾸기
+        var trimmed = after.Copy();
+        trimmed.Version = 4;
+        trimmed.Members.RemoveAll(m => m.CharacterId == "a1");
+        trimmed.Members[trimmed.Members.FindIndex(m => m.CharacterId == "a2")] = new WorldGuildMember("a2", "u-a2", "a2", GuildRanks.Officer);
+        Assert.Equal(GuildWriteResult.Ok, await guilds.WriteAsync(trimmed, 3));
+        Assert.Null(await guilds.FindAsync("a1"));
+        Assert.Equal(GuildRanks.Officer, (await guilds.GetAsync(red.GuildId))!.Member("a2")!.Rank);
+
+        // 금고: 캐릭터 → 길드 한 작업, 모자라면 아무것도, 응답을 잃은 재시도는 한 번만
+        var bank = WorldGuild.BankOwner(red.GuildId);
+        var gold = new[] { AssetChange.Currency("gold", 10) };
+        Assert.True((await economy.MoveAsync(WorldLedgerReasons.Guild, "c:guild-deposit:1", "c", bank, gold)).IsSuccess);
+        Assert.True((await economy.MoveAsync(WorldLedgerReasons.Guild, "c:guild-deposit:1", "c", bank, gold)).IsSuccess); // 같은 참조 — 한 번만
+        Assert.Equal(7, await ledger.GetBalanceAsync("c", AssetKinds.Currency, "gold"));
+        Assert.Equal(10, await ledger.GetBalanceAsync(bank, AssetKinds.Currency, "gold"));
+        var overdraw = await economy.MoveAsync(WorldLedgerReasons.Guild, "c:guild-withdraw:2", bank, "c", [AssetChange.Currency("gold", 11)]);
+        Assert.Equal(EconomyErrorCodes.InsufficientBalance, overdraw.Error.Code);
+        Assert.Equal(10, await ledger.GetBalanceAsync(bank, AssetKinds.Currency, "gold"));
+        Assert.True((await economy.MoveAsync(WorldLedgerReasons.Guild, "c:guild-withdraw:3", bank, "c", gold)).IsSuccess);
+        Assert.Equal(0, await ledger.GetBalanceAsync(bank, AssetKinds.Currency, "gold"));
+        Assert.Equal(17, await ledger.GetBalanceAsync("c", AssetKinds.Currency, "gold"));
+
+        // 해산 — 버전이 같을 때만, 길드원도
+        Assert.False(await guilds.DeleteAsync(red.GuildId, 3));
+        Assert.True(await guilds.DeleteAsync(red.GuildId, 4));
+        Assert.Null(await guilds.GetAsync(red.GuildId));
+        Assert.Null(await guilds.FindAsync("m1"));
+        Assert.Null(await guilds.FindAsync("a2"));
+        Assert.Equal(GuildCreateResult.Created, await guilds.CreateAsync(New("red 길드", "m1"))); // 이름 · 캐릭터가 풀렸다
     }
 
     private static async Task AssertBalancesAsync(ILedgerService ledger, string owner, long gold, long sword, long gem)

@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0xDE12D843;
+export const SCHEMA_HASH = 0x00664AB6;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -79,6 +79,21 @@ export const MessageIds = {
   QuestUpdated: 0x0908,
   QuestResult: 0x0909,
   QuestCompleted: 0x090A,
+  GuildCreate: 0x0A01,
+  GuildInvite: 0x0A02,
+  GuildInvited: 0x0A03,
+  GuildRespond: 0x0A04,
+  GuildLeave: 0x0A05,
+  GuildKick: 0x0A06,
+  GuildSetRank: 0x0A07,
+  GuildTransfer: 0x0A08,
+  GuildDisband: 0x0A09,
+  GuildDeposit: 0x0A0A,
+  GuildWithdraw: 0x0A0B,
+  GuildState: 0x0A0C,
+  GuildPresence: 0x0A0D,
+  GuildBank: 0x0A0E,
+  GuildResult: 0x0A0F,
 } as const;
 
 /** 스냅샷에 실리는 엔터티 하나의 상태 */
@@ -454,6 +469,38 @@ export const QuestDone: WorldStructCodec<QuestDone> = {
   read: (r) => ({
     id: r.readU16(),
     times: r.readU16(),
+  }),
+};
+
+/** 길드원 한 명 (GuildState) */
+export interface GuildMemberInfo {
+  /** 캐릭터 ID */
+  id: string;
+  name: string;
+  /** GuildRanks: 1 길드장 · 2 간부 · 3 길드원 */
+  rank: number;
+  /** 월드에 접속해 있다 (어느 존 서버든, 재접속 유예 포함) */
+  online: boolean;
+}
+
+export const GuildMemberInfo: WorldStructCodec<GuildMemberInfo> = {
+  size: (m) => {
+    let size = 2;
+    size += stringSize(m.id);
+    size += stringSize(m.name);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.id);
+    w.writeString(m.name);
+    w.writeU8(m.rank);
+    w.writeBool(m.online);
+  },
+  read: (r) => ({
+    id: r.readString(),
+    name: r.readString(),
+    rank: r.readU8(),
+    online: r.readBool(),
   }),
 };
 
@@ -2101,6 +2148,345 @@ export const QuestCompleted: WorldMessageCodec<QuestCompleted> = {
   }),
 };
 
+/** 길드를 만든다 (이름 — 월드 전체에서 고유, Neo:World:Guild:CreateCost 골드를 원장에서 낸다). 결과는 GuildResult(action 1) (0x0A01 · c2s) */
+export interface GuildCreate {
+  name: string;
+}
+
+export const GuildCreate: WorldMessageCodec<GuildCreate> = {
+  id: 0x0A01,
+  name: "GuildCreate",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.name);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.name);
+  },
+  read: (r) => ({
+    name: r.readString(),
+  }),
+};
+
+/** 이름으로 길드에 초대 (간부 이상 — Neo:World:Guild:InviteRank, 다른 존 서버의 캐릭터도). 결과는 GuildResult(action 2) (0x0A02 · c2s) */
+export interface GuildInvite {
+  target: string;
+}
+
+export const GuildInvite: WorldMessageCodec<GuildInvite> = {
+  id: 0x0A02,
+  name: "GuildInvite",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.target);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.target);
+  },
+  read: (r) => ({
+    target: r.readString(),
+  }),
+};
+
+/** 길드 초대를 받았다 — GuildRespond 로 답한다 (Neo:World:Guild:InviteLifetime 안에) (0x0A03 · s2c) */
+export interface GuildInvited {
+  guildId: string;
+  guildName: string;
+  /** 초대한 캐릭터 이름 */
+  fromName: string;
+}
+
+export const GuildInvited: WorldMessageCodec<GuildInvited> = {
+  id: 0x0A03,
+  name: "GuildInvited",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.guildId);
+    size += stringSize(m.guildName);
+    size += stringSize(m.fromName);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.guildId);
+    w.writeString(m.guildName);
+    w.writeString(m.fromName);
+  },
+  read: (r) => ({
+    guildId: r.readString(),
+    guildName: r.readString(),
+    fromName: r.readString(),
+  }),
+};
+
+/** 길드 초대에 답한다. 거절하면 초대한 사람에게 GuildResult(2, 7 거절) (0x0A04 · c2s) */
+export interface GuildRespond {
+  guildId: string;
+  accept: boolean;
+}
+
+export const GuildRespond: WorldMessageCodec<GuildRespond> = {
+  id: 0x0A04,
+  name: "GuildRespond",
+  size: (m) => {
+    let size = 1;
+    size += stringSize(m.guildId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.guildId);
+    w.writeBool(m.accept);
+  },
+  read: (r) => ({
+    guildId: r.readString(),
+    accept: r.readBool(),
+  }),
+};
+
+/** 길드를 떠난다 (길드장은 다른 길드원이 있으면 먼저 넘겨야 한다 — 혼자면 해산과 같다) (0x0A05 · c2s) */
+export interface GuildLeave {
+}
+
+export const GuildLeave: WorldMessageCodec<GuildLeave> = {
+  id: 0x0A05,
+  name: "GuildLeave",
+  size: () => 0,
+  write: () => {},
+  read: () => ({}),
+};
+
+/** 길드원을 내보낸다 (자기보다 낮은 등급만 — 길드장은 누구나, 간부는 길드원만) (0x0A06 · c2s) */
+export interface GuildKick {
+  /** 캐릭터 ID */
+  memberId: string;
+}
+
+export const GuildKick: WorldMessageCodec<GuildKick> = {
+  id: 0x0A06,
+  name: "GuildKick",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.memberId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.memberId);
+  },
+  read: (r) => ({
+    memberId: r.readString(),
+  }),
+};
+
+/** 등급을 바꾼다 (길드장만 — 간부 2 · 길드원 3) (0x0A07 · c2s) */
+export interface GuildSetRank {
+  memberId: string;
+  rank: number;
+}
+
+export const GuildSetRank: WorldMessageCodec<GuildSetRank> = {
+  id: 0x0A07,
+  name: "GuildSetRank",
+  size: (m) => {
+    let size = 1;
+    size += stringSize(m.memberId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.memberId);
+    w.writeU8(m.rank);
+  },
+  read: (r) => ({
+    memberId: r.readString(),
+    rank: r.readU8(),
+  }),
+};
+
+/** 길드장을 넘긴다 (길드장만 — 이전 길드장은 간부가 된다) (0x0A08 · c2s) */
+export interface GuildTransfer {
+  memberId: string;
+}
+
+export const GuildTransfer: WorldMessageCodec<GuildTransfer> = {
+  id: 0x0A08,
+  name: "GuildTransfer",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.memberId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.memberId);
+  },
+  read: (r) => ({
+    memberId: r.readString(),
+  }),
+};
+
+/** 길드를 해산한다 (길드장만, 길드 금고가 비어 있어야 한다) (0x0A09 · c2s) */
+export interface GuildDisband {
+}
+
+export const GuildDisband: WorldMessageCodec<GuildDisband> = {
+  id: 0x0A09,
+  name: "GuildDisband",
+  size: () => 0,
+  write: () => {},
+  read: () => ({}),
+};
+
+/** 길드 금고에 골드를 넣는다 (길드원 누구나) — 캐릭터 → 길드, 원장 작업 하나 (0x0A0A · c2s) */
+export interface GuildDeposit {
+  gold: number;
+}
+
+export const GuildDeposit: WorldMessageCodec<GuildDeposit> = {
+  id: 0x0A0A,
+  name: "GuildDeposit",
+  size: () => 4,
+  write: (w, m) => {
+    w.writeU32(m.gold);
+  },
+  read: (r) => ({
+    gold: r.readU32(),
+  }),
+};
+
+/** 길드 금고에서 골드를 꺼낸다 (간부 이상 — Neo:World:Guild:WithdrawRank) — 길드 → 캐릭터, 원장 작업 하나 (0x0A0B · c2s) */
+export interface GuildWithdraw {
+  gold: number;
+}
+
+export const GuildWithdraw: WorldMessageCodec<GuildWithdraw> = {
+  id: 0x0A0B,
+  name: "GuildWithdraw",
+  size: () => 4,
+  write: (w, m) => {
+    w.writeU32(m.gold);
+  },
+  read: (r) => ({
+    gold: r.readU32(),
+  }),
+};
+
+/** 내 길드 전체 (입장 · 바뀔 때). guildId 가 비면 길드가 없다 (떠남 · 강퇴 · 해산) (0x0A0C · s2c) */
+export interface GuildState {
+  guildId: string;
+  name: string;
+  members: GuildMemberInfo[];
+  /** 길드 금고 골드 (원장 — 소유자 guild:{guildId}) */
+  bank: number;
+}
+
+export const GuildState: WorldMessageCodec<GuildState> = {
+  id: 0x0A0C,
+  name: "GuildState",
+  size: (m) => {
+    let size = 4;
+    size += stringSize(m.guildId);
+    size += stringSize(m.name);
+    size += varUIntSize(m.members.length);
+    for (const item of m.members) size += GuildMemberInfo.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.guildId);
+    w.writeString(m.name);
+    w.writeVarUInt(m.members.length);
+    for (const item of m.members) GuildMemberInfo.write(w, item);
+    w.writeU32(m.bank);
+  },
+  read: (r) => ({
+    guildId: r.readString(),
+    name: r.readString(),
+    members: r.readList(() => GuildMemberInfo.read(r)),
+    bank: r.readU32(),
+  }),
+};
+
+/** 길드원 한 명이 접속 · 퇴장했다 (GuildState 의 online 을 고친다) (0x0A0D · s2c) */
+export interface GuildPresence {
+  id: string;
+  online: boolean;
+}
+
+export const GuildPresence: WorldMessageCodec<GuildPresence> = {
+  id: 0x0A0D,
+  name: "GuildPresence",
+  size: (m) => {
+    let size = 1;
+    size += stringSize(m.id);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.id);
+    w.writeBool(m.online);
+  },
+  read: (r) => ({
+    id: r.readString(),
+    online: r.readBool(),
+  }),
+};
+
+/** 길드 금고가 바뀌었다 (넣기 · 꺼내기 뒤, 모든 길드원에게) (0x0A0E · s2c) */
+export interface GuildBank {
+  gold: number;
+  /** 넣거나 꺼낸 캐릭터 이름 */
+  by: string;
+  /** 바뀐 양 (+ 넣음 · - 꺼냄) */
+  delta: number;
+}
+
+export const GuildBank: WorldMessageCodec<GuildBank> = {
+  id: 0x0A0E,
+  name: "GuildBank",
+  size: (m) => {
+    let size = 8;
+    size += stringSize(m.by);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU32(m.gold);
+    w.writeString(m.by);
+    w.writeI32(m.delta);
+  },
+  read: (r) => ({
+    gold: r.readU32(),
+    by: r.readString(),
+    delta: r.readI32(),
+  }),
+};
+
+/** 길드 요청 결과 (GuildActions · GuildResultCodes — 0 성공) (0x0A0F · s2c) */
+export interface GuildResult {
+  /** GuildActions: 1 만들기 · 2 초대 · 3 답 · 4 떠남 · 5 강퇴 · 6 등급 · 7 넘기기 · 8 해산 · 9 넣기 · 10 꺼내기 */
+  action: number;
+  /** GuildResultCodes */
+  code: number;
+  /** 상대 이름 · 길드 이름 (있으면) */
+  name: string;
+}
+
+export const GuildResult: WorldMessageCodec<GuildResult> = {
+  id: 0x0A0F,
+  name: "GuildResult",
+  size: (m) => {
+    let size = 2;
+    size += stringSize(m.name);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU8(m.action);
+    w.writeU8(m.code);
+    w.writeString(m.name);
+  },
+  read: (r) => ({
+    action: r.readU8(),
+    code: r.readU8(),
+    name: r.readString(),
+  }),
+};
+
 /** 메시지 ID → 코덱. */
 export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new Map<number, WorldMessageCodec<unknown>>([
   [0x0001, Ping as WorldMessageCodec<unknown>],
@@ -2165,4 +2551,19 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0908, QuestUpdated as WorldMessageCodec<unknown>],
   [0x0909, QuestResult as WorldMessageCodec<unknown>],
   [0x090A, QuestCompleted as WorldMessageCodec<unknown>],
+  [0x0A01, GuildCreate as WorldMessageCodec<unknown>],
+  [0x0A02, GuildInvite as WorldMessageCodec<unknown>],
+  [0x0A03, GuildInvited as WorldMessageCodec<unknown>],
+  [0x0A04, GuildRespond as WorldMessageCodec<unknown>],
+  [0x0A05, GuildLeave as WorldMessageCodec<unknown>],
+  [0x0A06, GuildKick as WorldMessageCodec<unknown>],
+  [0x0A07, GuildSetRank as WorldMessageCodec<unknown>],
+  [0x0A08, GuildTransfer as WorldMessageCodec<unknown>],
+  [0x0A09, GuildDisband as WorldMessageCodec<unknown>],
+  [0x0A0A, GuildDeposit as WorldMessageCodec<unknown>],
+  [0x0A0B, GuildWithdraw as WorldMessageCodec<unknown>],
+  [0x0A0C, GuildState as WorldMessageCodec<unknown>],
+  [0x0A0D, GuildPresence as WorldMessageCodec<unknown>],
+  [0x0A0E, GuildBank as WorldMessageCodec<unknown>],
+  [0x0A0F, GuildResult as WorldMessageCodec<unknown>],
 ]);
