@@ -22,7 +22,7 @@ namespace Neo.World.Entry;
 /// </summary>
 public sealed partial class WorldEntryHost
 {
-    private const int GuildAttempts = 5;
+    private const int GuildAttempts = 8;
     private static readonly JsonSerializerOptions GuildJson = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<string, WorldGuild> _guilds = new();
     private readonly ConcurrentDictionary<string, long> _guildVersions = new();
@@ -177,6 +177,13 @@ public sealed partial class WorldEntryHost
             return player.Items is null ? null : player.WalletGold + Interlocked.Read(ref player.GoldEarned);
         }
     }
+
+    /// <summary>
+    /// 버전 충돌 뒤 잠깐 쉰다 (10~40ms × 몇 번째, 무작위) — 같은 길드에 동시에 여럿이 쓰면(길드원 아홉이 한꺼번에 수락 등) 쉬지 않고 다시 읽을 때
+    /// 같은 쪽끼리 계속 부딪혀 시도를 다 쓴다 (봇 1,000 부하에서 수락 48건이 Busy 였다). 엇갈려 다시 하면 차례로 들어간다.
+    /// </summary>
+    private static Task BackOffAsync(int attempt)
+        => Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(10, 40) * (attempt + 1)));
 
     /// <summary>
     /// 캐릭터의 골드를 쓰는 원장 작업: 모아 둔 골드를 먼저 반영하고 → 작업(응답을 못 받으면 같은 참조 ID 로 <see cref="WorldGuildOptions.LedgerAttempts"/> 번).
@@ -524,6 +531,7 @@ public sealed partial class WorldEntryHost
                     return GuildResultCodes.Ok;
                 }
 
+                await BackOffAsync(attempt).ConfigureAwait(false);
                 continue;
             }
 
@@ -533,6 +541,8 @@ public sealed partial class WorldEntryHost
                 await GuildChangedAsync(guildId, next.Version, next, left, action).ConfigureAwait(false);
                 return GuildResultCodes.Ok;
             }
+
+            await BackOffAsync(attempt).ConfigureAwait(false);
         }
 
         return GuildResultCodes.Busy;
