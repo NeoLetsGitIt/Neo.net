@@ -19,7 +19,14 @@ public sealed record ServerStats(
     double CpuPercent,
     int Cores,
     long WorkingSetMb,
-    long GcHeapMb);
+    long GcHeapMb,
+    int TradesSettled = 0,
+    double TradeSettleP50Ms = 0,
+    double TradeSettleP95Ms = 0,
+    double TradeSettleP99Ms = 0,
+    double TradeSettleMaxMs = 0,
+    Dictionary<string, long>? TradesClosed = null,
+    long QuestsCompleted = 0);
 
 /// <summary>봇 수치 (여러 스레드에서 센다).</summary>
 public sealed class BotStats
@@ -50,6 +57,47 @@ public sealed class BotStats
     private readonly ConcurrentBag<double> _partyFormMs = new();
     private readonly ConcurrentDictionary<string, int> _partyResults = new();
     private readonly ConcurrentDictionary<byte, int> _skillCodes = new();
+    private long _tradeRequests;
+    private readonly ConcurrentDictionary<string, int> _tradeResults = new();
+    private readonly ConcurrentDictionary<byte, int> _tradeClosed = new();
+    private readonly ConcurrentBag<double> _tradeOpenMs = [];
+    private readonly ConcurrentBag<double> _tradeSettleMs = [];
+    private long _questAccepting;
+    private readonly ConcurrentDictionary<string, int> _questResults = new();
+    private readonly ConcurrentDictionary<ushort, int> _questsCompleted = new();
+    private readonly ConcurrentBag<double> _turnInMs = [];
+
+    public void TradeRequested() => Interlocked.Increment(ref _tradeRequests);
+
+    /// <summary>거래 결과 — 성공(0)이 아닌 것만 센다 (신청 거절 TooFar 등).</summary>
+    public void TradeResult(byte action, byte code)
+    {
+        if (code != 0) _tradeResults.AddOrUpdate($"{action}:{code}", 1, (_, n) => n + 1);
+    }
+
+    /// <summary>거래가 닫혔다 (신청한 쪽만 센다). <paramref name="open"/> = 창이 열린 뒤 닫히기까지, <paramref name="settle"/> = 확정을 보낸 뒤 닫히기까지 (봇에서 본 반영 시간).</summary>
+    public void TradeClosed(byte reason, TimeSpan? open, TimeSpan? settle)
+    {
+        _tradeClosed.AddOrUpdate(reason, 1, (_, n) => n + 1);
+        if (reason == WorldTradeCloseReasons.Completed)
+        {
+            if (open is { } o) _tradeOpenMs.Add(o.TotalMilliseconds);
+            if (settle is { } s) _tradeSettleMs.Add(s.TotalMilliseconds);
+        }
+    }
+
+    public void QuestAccepting() => Interlocked.Increment(ref _questAccepting);
+
+    public void QuestResult(byte action, byte code)
+    {
+        if (code != WorldQuestResultCodes.Ok) _questResults.AddOrUpdate($"{action}:{code}", 1, (_, n) => n + 1);
+    }
+
+    public void QuestCompleted(ushort questId, TimeSpan? turnIn)
+    {
+        _questsCompleted.AddOrUpdate(questId, 1, (_, n) => n + 1);
+        if (turnIn is { } t) _turnInMs.Add(t.TotalMilliseconds);
+    }
 
     /// <summary>서버 간 존 이동 하나가 끝났다 (Transfer → 새 서버 입장).</summary>
     public void Transferred(TimeSpan took) => _transferMs.Add(took.TotalMilliseconds);
@@ -163,6 +211,22 @@ public sealed class BotStats
             text.AppendLine($"파티 수신      채팅 {_partyChats:N0} · 위치/HP {_partyVitals:N0} · 던전(인스턴스) 입장 {_instances:N0}");
         }
 
+        if (options.TradeFraction > 0)
+        {
+            var open = _tradeOpenMs.OrderBy(x => x).ToList();
+            var settle = _tradeSettleMs.OrderBy(x => x).ToList();
+            text.AppendLine($"거래          짝 {(int)(options.Bots * options.TradeFraction) / 2} · 신청 {_tradeRequests:N0} · 닫힘 {string.Join(", ", _tradeClosed.OrderBy(c => c.Key).Select(c => $"사유 {c.Key} {c.Value}"))}");
+            text.AppendLine($"거래 시간      창 열림→완료 p50 {Pct(open, 0.5):0}ms · p99 {Pct(open, 0.99):0}ms · 확정→반영(봇) p50 {Pct(settle, 0.5):0}ms · p99 {Pct(settle, 0.99):0}ms · 최대 {settle.DefaultIfEmpty(0).Max():0}ms");
+            text.AppendLine($"거래 거절      {string.Join(", ", _tradeResults.OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))}");
+        }
+
+        if (options.QuestFraction > 0)
+        {
+            var turnIn = _turnInMs.OrderBy(x => x).ToList();
+            text.AppendLine($"퀘스트        봇 {(int)(options.Bots * options.QuestFraction)} · 받기 시도 {_questAccepting:N0} · 완료 {string.Join(", ", _questsCompleted.OrderBy(q => q.Key).Select(q => $"#{q.Key} {q.Value}"))} · 반납→완료 p50 {Pct(turnIn, 0.5):0}ms · p99 {Pct(turnIn, 0.99):0}ms");
+            text.AppendLine($"퀘스트 거절    {string.Join(", ", _questResults.OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))}");
+        }
+
         text.AppendLine($"존 이동       {transfersStarted} (새 서버 입장 {transferMs.Count} · p50 {Pct(transferMs, 0.5):0}ms · p99 {Pct(transferMs, 0.99):0}ms) · 재접속 {live.Sum(c => c.Reconnects)}");
         if (_dropped > 0)
         {
@@ -181,6 +245,11 @@ public sealed class BotStats
         {
             text.AppendLine($"── 서버 {url}");
             text.AppendLine($"서버 틱        p50 {server.TickP50Ms:0.000}ms · p95 {server.TickP95Ms:0.000}ms · p99 {server.TickP99Ms:0.000}ms · 최대 {server.TickMaxMs:0.0}ms ({server.Ticks:N0}틱, 밀림 {server.TickOverruns})");
+            if (server.TradesSettled > 0 || server.QuestsCompleted > 0)
+            {
+                text.AppendLine($"서버 거래 반영  {server.TradesSettled:N0}건 (측정 구간) · p50 {server.TradeSettleP50Ms:0.0}ms · p95 {server.TradeSettleP95Ms:0.0}ms · p99 {server.TradeSettleP99Ms:0.0}ms · 최대 {server.TradeSettleMaxMs:0.0}ms · 닫힘 {string.Join(", ", (server.TradesClosed ?? []).Select(c => $"사유 {c.Key} {c.Value}"))} · 퀘스트 완료 {server.QuestsCompleted:N0}");
+            }
+
             text.AppendLine($"서버 CPU      {server.CpuPercent:0}% (코어 {server.Cores}개 — 100% = 코어 하나) · 메모리 {server.WorkingSetMb}MB (GC 힙 {server.GcHeapMb}MB)");
             text.AppendLine($"서버 송신      {server.BytesSent / (double)sessions / elapsed / 1024:0.00} KB/s/세션 (전체 {server.BytesSent / 1024.0 / 1024:0.0}MB)");
         }
@@ -231,6 +300,21 @@ public sealed class BotStats
             PartyChats = Interlocked.Read(ref _partyChats),
             PartyVitals = Interlocked.Read(ref _partyVitals),
             InstanceEntries = Interlocked.Read(ref _instances),
+            TradePairs = (int)(options.Bots * options.TradeFraction) / 2,
+            TradeRequests = Interlocked.Read(ref _tradeRequests),
+            TradesClosed = _tradeClosed.ToDictionary(c => c.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), c => c.Value),
+            TradeResults = _tradeResults.ToDictionary(r => r.Key, r => r.Value),
+            TradeOpenP50Ms = Pct(_tradeOpenMs.OrderBy(x => x).ToList(), 0.5),
+            TradeOpenP99Ms = Pct(_tradeOpenMs.OrderBy(x => x).ToList(), 0.99),
+            TradeSettleP50Ms = Pct(_tradeSettleMs.OrderBy(x => x).ToList(), 0.5),
+            TradeSettleP99Ms = Pct(_tradeSettleMs.OrderBy(x => x).ToList(), 0.99),
+            TradeSettleMaxMs = _tradeSettleMs.DefaultIfEmpty(0).Max(),
+            Questers = (int)(options.Bots * options.QuestFraction),
+            QuestAccepting = Interlocked.Read(ref _questAccepting),
+            QuestsCompleted = _questsCompleted.ToDictionary(q => q.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), q => q.Value),
+            QuestResults = _questResults.ToDictionary(r => r.Key, r => r.Value),
+            TurnInP50Ms = Pct(_turnInMs.OrderBy(x => x).ToList(), 0.5),
+            TurnInP99Ms = Pct(_turnInMs.OrderBy(x => x).ToList(), 0.99),
             Servers = servers.Select(s => new { Url = s.Url.ToString(), s.Stats }).ToList(),
         };
         return (text.ToString(), json, failed);

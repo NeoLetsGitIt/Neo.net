@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Neo.World;
 using Neo.World.Entry;
+using Neo.World.Trade;
 
 namespace Neo.Wander.Server;
 
@@ -21,6 +22,9 @@ public sealed class WanderStats : IDisposable
     private long _sent;
     private long _received;
     private long _overruns;
+    private readonly List<(long At, double Ms)> _settles = [];
+    private readonly long[] _tradeClosed = new long[16];
+    private long _questsCompleted;
     private TimeSpan _cpuMark;
     private long _cpuMarkAt;
 
@@ -64,6 +68,25 @@ public sealed class WanderStats : IDisposable
         _cpuMarkAt = Stopwatch.GetTimestamp();
     }
 
+    /// <summary>존 서버(<see cref="WorldEntryHost"/>)의 거래 · 퀘스트 이벤트를 듣는다 (M8 — 거래 반영 시간 · 닫힌 사유 · 퀘스트 완료).</summary>
+    public void Watch(WorldEntryHost host)
+    {
+        host.TradeClosed += OnTradeClosed;
+        host.QuestCompleted += (_, _) => Interlocked.Increment(ref _questsCompleted);
+    }
+
+    private void OnTradeClosed(WorldTradeOutcome outcome)
+    {
+        Interlocked.Increment(ref _tradeClosed[Math.Min(outcome.Reason, (byte)15)]);
+        if (outcome.Reason == TradeCloseReasons.Completed)
+        {
+            lock (_gate)
+            {
+                _settles.Add((Stopwatch.GetTimestamp(), outcome.SettleMilliseconds));
+            }
+        }
+    }
+
     /// <summary>최근 <paramref name="seconds"/> 초의 요약. CPU 는 지난 호출 이후 평균 (코어 하나 = 100%).</summary>
     public WanderStatsDto Snapshot(double seconds, int players)
     {
@@ -83,6 +106,22 @@ public sealed class WanderStats : IDisposable
         }
 
         window.Sort();
+        List<double> settles;
+        lock (_gate)
+        {
+            settles = _settles.Where(s => s.At >= since).Select(s => s.Ms).ToList();
+        }
+
+        settles.Sort();
+        var closed = new Dictionary<string, long>();
+        for (var reason = 1; reason < _tradeClosed.Length; reason++)
+        {
+            if (Interlocked.Read(ref _tradeClosed[reason]) is > 0 and var count)
+            {
+                closed[reason.ToString(System.Globalization.CultureInfo.InvariantCulture)] = count;
+            }
+        }
+
         _process.Refresh();
         var now = Stopwatch.GetTimestamp();
         var cpu = _process.TotalProcessorTime;
@@ -103,7 +142,14 @@ public sealed class WanderStats : IDisposable
             Math.Round(cpuPercent, 1),
             Environment.ProcessorCount,
             _process.WorkingSet64 / (1024 * 1024),
-            GC.GetTotalMemory(false) / (1024 * 1024));
+            GC.GetTotalMemory(false) / (1024 * 1024),
+            settles.Count,
+            Percentile(settles, 0.50),
+            Percentile(settles, 0.95),
+            Percentile(settles, 0.99),
+            settles.Count == 0 ? 0 : Math.Round(settles[^1], 3),
+            closed,
+            Interlocked.Read(ref _questsCompleted));
     }
 
     private static double Percentile(List<double> sorted, double p)
@@ -112,7 +158,7 @@ public sealed class WanderStats : IDisposable
     public void Dispose() => _listener.Dispose();
 }
 
-/// <summary>서버 수치 요약.</summary>
+/// <summary>서버 수치 요약. 거래: 측정 구간에 완료된 거래의 확정 → 원장 반영 시간, 닫힌 사유별 수(시작부터 — 키는 TradeCloseReasons), 퀘스트 완료 수(시작부터).</summary>
 public sealed record WanderStatsDto(
     int Players,
     int Ticks,
@@ -126,7 +172,14 @@ public sealed record WanderStatsDto(
     double CpuPercent,
     int Cores,
     long WorkingSetMb,
-    long GcHeapMb);
+    long GcHeapMb,
+    int TradesSettled = 0,
+    double TradeSettleP50Ms = 0,
+    double TradeSettleP95Ms = 0,
+    double TradeSettleP99Ms = 0,
+    double TradeSettleMaxMs = 0,
+    IReadOnlyDictionary<string, long>? TradesClosed = null,
+    long QuestsCompleted = 0);
 
 public static class WanderStatsEndpoints
 {

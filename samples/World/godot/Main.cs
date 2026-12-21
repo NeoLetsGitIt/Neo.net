@@ -12,6 +12,7 @@ namespace NeoWander;
 /// Neo Wander 화면: 게스트 로그인 → 캐릭터 고르기 · 만들기 → 입장. 방향키(WASD)로 걸어 다니고, 노란 점(골드)을 밟으면 줍는다.
 /// 사냥: 빨간 점(몬스터)을 클릭하거나 Tab(가까운 몬스터)으로 타깃 → 1 공격 · 2 강타. 죽으면 R 로 부활. 가방(I)에서 아이템을 두 번 누르면 낀다 · 뺀다.
 /// 채팅: 입력 칸에 그냥 쓰면 주변(시야 반경), <c>/z 내용</c> 은 존 전체, <c>/w 이름 내용</c> 은 귓속말(다른 존 서버에 있어도), <c>/p 내용</c> 은 파티.
+/// 퀘스트 · 거래(오른쪽 끝, M8): 보라 네모가 퀘스트 NPC — 가까이 가서 T 로 말하면 받기 · 반납, 추적기에 목표별 진행. 이름으로 거래 신청 → 제안(골드 · 가방에서 고른 아이템) · 잠금 · 확정.
 /// 파티(오른쪽 아래): 이름으로 초대 · 받은 초대 수락 · 거절 · 떠나기, 파티원 HP · 어느 맵에 있는지. 숲 서쪽 남쪽의 동굴 입구는 파티 던전(파티장이 먼저).
 /// 다른 플레이어(파랑) · NPC(주황)는 서버 틱 사이를 보간해 그린다. 맵 끝의 출구(초원 동쪽 · 숲 서쪽)로 가면 다른 맵(서버를 나눴으면 다른 존 서버)으로 옮긴다.
 /// 실행 인자: <c>-- --server=http://localhost:5090</c> · <c>--profile=이름</c> · <c>--websocket</c> · <c>--scenario</c> (헤드리스 검증 후 종료).
@@ -48,6 +49,7 @@ public partial class Main : Control
     private LineEdit _inviteName = null!;
     private HBoxContainer _invitePrompt = null!;
     private Label _inviteText = null!;
+    private TradeQuestPanel _tradeQuest = null!;
 
     public override async void _Ready()
     {
@@ -206,6 +208,10 @@ public partial class Main : Control
         var decline = new Button { Text = "거절", FocusMode = FocusModeEnum.None };
         decline.Pressed += () => AnswerInvite(false);
         _invitePrompt.AddChild(decline);
+
+        // 퀘스트 · 거래 (오른쪽 끝, M8)
+        _tradeQuest = new TradeQuestPanel();
+        root.AddChild(_tradeQuest);
     }
 
     private void Invite()
@@ -291,6 +297,9 @@ public partial class Main : Control
                 break;
             case Key.I:
                 _bag.Visible = !_bag.Visible;
+                break;
+            case Key.T:
+                _tradeQuest.TalkToNearest();
                 break;
             default:
                 return;
@@ -396,6 +405,7 @@ public partial class Main : Control
             else if (r.Code != WorldPartyResultCodes.Ok) _chatLog.AddText($"(파티: {(r.Name.Length > 0 ? r.Name + " — " : "")}{PartyReason(r.Code)})\n");
         };
         c.Combat.SkillResult += r => { if (r.Code is not (WorldSkillResultCodes.Ok or WorldSkillResultCodes.GlobalCooldown or WorldSkillResultCodes.Cooldown)) _status.Text = $"스킬 실패: {SkillReason(r.Code)}"; };
+        _tradeQuest.Attach(c, () => _bag.GetSelectedItems() is { Length: > 0 } picked ? _bag.GetItemMetadata(picked[0]).AsInt32() : null, line => _chatLog.AddText(line + "\n"));
         RefreshWallet();
     }
 
@@ -518,6 +528,16 @@ public partial class MapView : Control
             {
                 DrawArc(At(x, z), radius + 4, 0, Mathf.Tau, 24, new Color(1f, 1f, 1f), 1.5f);
             }
+        }
+
+        // 퀘스트 NPC (엔터티가 아니라 정의의 자리 — QuestCatalog): 보라 네모 + 이름, 반납할 퀘스트가 있으면 노란 테두리
+        foreach (var npc in c.Quests.NpcsOn(c.Zone.MapId))
+        {
+            var at = At(npc.X, npc.Z);
+            DrawRect(new Rect2(at - new Vector2(5, 5), new Vector2(10, 10)), new Color(0.7f, 0.4f, 1f));
+            var ready = c.Quests.Active.Values.Any(p => p.IsReady && c.Quests.Find(p.Id)?.Info.TurnIn == npc.Id);
+            if (ready) DrawRect(new Rect2(at - new Vector2(7, 7), new Vector2(14, 14)), new Color(1f, 0.9f, 0.2f), filled: false, width: 2);
+            DrawString(ThemeDB.FallbackFont, at + new Vector2(8, 4), npc.Name, HorizontalAlignment.Left, -1, 12, new Color(0.9f, 0.8f, 1f));
         }
 
         DrawCircle(At(c.Movement.X, c.Movement.Z), 6, new Color(0.3f, 1f, 0.4f));

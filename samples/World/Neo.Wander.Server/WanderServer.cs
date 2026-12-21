@@ -58,7 +58,7 @@ public static class WanderServer
         {
             // 이 서버는 맵 1 만, 맵 2 는 두 번째 존 서버가
             builder.Services.PostConfigure<WorldOptions>(o => o.Zones.RemoveAll(z => z.MapId != 1));
-            builder.Services.AddHostedService(sp => new SecondZoneServer(builder.Configuration, builder.Environment, backplane, sp.GetRequiredService<ILogger<SecondZoneServer>>()));
+            builder.Services.AddHostedService(sp => new SecondZoneServer(builder.Configuration, builder.Environment, backplane, sp.GetRequiredService<WanderStats>(), sp.GetRequiredService<ILogger<SecondZoneServer>>()));
         }
 
         var app = builder.Build();
@@ -73,7 +73,12 @@ public static class WanderServer
             await UseWriteAheadLogAsync(app.Services);
         }
 
-        app.Services.GetRequiredService<WanderStats>().Start();
+        var stats = app.Services.GetRequiredService<WanderStats>();
+        stats.Start();
+        if (app.Services.GetService<WorldEntryHost>() is { } host)
+        {
+            stats.Watch(host); // 거래 반영 시간 · 퀘스트 완료 (M8)
+        }
 
         app.UseNeoWeb();
         if (role != WanderRole.Gateway)
@@ -163,7 +168,7 @@ public enum WanderRole
 }
 
 /// <summary>같은 프로세스의 두 번째 존 서버 (맵 2, TCP <c>Wander:SecondTcpPort</c> · WebSocket <c>Wander:SecondHttpUrl</c>).</summary>
-internal sealed class SecondZoneServer(IConfiguration configuration, IHostEnvironment environment, InMemoryWorldBackplane backplane, ILogger<SecondZoneServer> logger) : IHostedService
+internal sealed class SecondZoneServer(IConfiguration configuration, IHostEnvironment environment, InMemoryWorldBackplane backplane, WanderStats stats, ILogger<SecondZoneServer> logger) : IHostedService
 {
     private WebApplication? _app;
 
@@ -183,6 +188,7 @@ internal sealed class SecondZoneServer(IConfiguration configuration, IHostEnviro
         builder.Services.PostConfigure<WorldOptions>(o => o.Zones.RemoveAll(z => z.MapId == 1));
         _app = builder.Build();
         _app.UseNeoWorld();
+        stats.Watch(_app.Services.GetRequiredService<WorldEntryHost>()); // 이 서버의 거래 · 퀘스트도 같은 수치에
         await _app.StartAsync(cancellationToken);
         logger.LogInformation("두 번째 존 서버(맵 2) 시작: TCP {Port}, {Http}", configuration["Wander:SecondTcpPort"] ?? "7778", http);
     }
