@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0xDE12D843;
+    public const uint SchemaHash = 0x00664AB6;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -79,6 +79,21 @@ public static partial class WorldMessageIds
     public const ushort QuestUpdated = 0x0908;
     public const ushort QuestResult = 0x0909;
     public const ushort QuestCompleted = 0x090A;
+    public const ushort GuildCreate = 0x0A01;
+    public const ushort GuildInvite = 0x0A02;
+    public const ushort GuildInvited = 0x0A03;
+    public const ushort GuildRespond = 0x0A04;
+    public const ushort GuildLeave = 0x0A05;
+    public const ushort GuildKick = 0x0A06;
+    public const ushort GuildSetRank = 0x0A07;
+    public const ushort GuildTransfer = 0x0A08;
+    public const ushort GuildDisband = 0x0A09;
+    public const ushort GuildDeposit = 0x0A0A;
+    public const ushort GuildWithdraw = 0x0A0B;
+    public const ushort GuildState = 0x0A0C;
+    public const ushort GuildPresence = 0x0A0D;
+    public const ushort GuildBank = 0x0A0E;
+    public const ushort GuildResult = 0x0A0F;
 }
 
 /// <summary>스냅샷에 실리는 엔터티 하나의 상태</summary>
@@ -657,6 +672,51 @@ public partial struct QuestDone : IWorldMessage
     {
         Id = reader.ReadU16();
         Times = reader.ReadU16();
+    }
+}
+
+/// <summary>길드원 한 명 (GuildState)</summary>
+public partial struct GuildMemberInfo : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    /// <summary>캐릭터 ID</summary>
+    public string Id { get; set; }
+
+    public string Name { get; set; }
+
+    /// <summary>GuildRanks: 1 길드장 · 2 간부 · 3 길드원</summary>
+    public byte Rank { get; set; }
+
+    /// <summary>월드에 접속해 있다 (어느 존 서버든, 재접속 유예 포함)</summary>
+    public bool Online { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 2;
+        size += WorldEncoding.StringSize(Id);
+        size += WorldEncoding.StringSize(Name);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Id);
+        writer.WriteString(Name);
+        writer.WriteU8(Rank);
+        writer.WriteBool(Online);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadString();
+        Name = reader.ReadString();
+        Rank = reader.ReadU8();
+        Online = reader.ReadBool();
     }
 }
 
@@ -3404,5 +3464,534 @@ public sealed partial class QuestCompleted : IWorldMessage
             item.Read(ref reader);
             Items.Add(item);
         }
+    }
+}
+
+/// <summary>길드를 만든다 (이름 — 월드 전체에서 고유, Neo:World:Guild:CreateCost 골드를 원장에서 낸다). 결과는 GuildResult(action 1) (0x0A01 · c2s)</summary>
+public sealed partial class GuildCreate : IWorldMessage
+{
+    public const ushort TypeId = 0x0A01;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string Name { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(Name);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Name);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Name = reader.ReadString();
+    }
+}
+
+/// <summary>이름으로 길드에 초대 (간부 이상 — Neo:World:Guild:InviteRank, 다른 존 서버의 캐릭터도). 결과는 GuildResult(action 2) (0x0A02 · c2s)</summary>
+public sealed partial class GuildInvite : IWorldMessage
+{
+    public const ushort TypeId = 0x0A02;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string Target { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(Target);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Target);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Target = reader.ReadString();
+    }
+}
+
+/// <summary>길드 초대를 받았다 — GuildRespond 로 답한다 (Neo:World:Guild:InviteLifetime 안에) (0x0A03 · s2c)</summary>
+public sealed partial class GuildInvited : IWorldMessage
+{
+    public const ushort TypeId = 0x0A03;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string GuildId { get; set; } = string.Empty;
+
+    public string GuildName { get; set; } = string.Empty;
+
+    /// <summary>초대한 캐릭터 이름</summary>
+    public string FromName { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(GuildId);
+        size += WorldEncoding.StringSize(GuildName);
+        size += WorldEncoding.StringSize(FromName);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(GuildId);
+        writer.WriteString(GuildName);
+        writer.WriteString(FromName);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        GuildId = reader.ReadString();
+        GuildName = reader.ReadString();
+        FromName = reader.ReadString();
+    }
+}
+
+/// <summary>길드 초대에 답한다. 거절하면 초대한 사람에게 GuildResult(2, 7 거절) (0x0A04 · c2s)</summary>
+public sealed partial class GuildRespond : IWorldMessage
+{
+    public const ushort TypeId = 0x0A04;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string GuildId { get; set; } = string.Empty;
+
+    public bool Accept { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 1;
+        size += WorldEncoding.StringSize(GuildId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(GuildId);
+        writer.WriteBool(Accept);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        GuildId = reader.ReadString();
+        Accept = reader.ReadBool();
+    }
+}
+
+/// <summary>길드를 떠난다 (길드장은 다른 길드원이 있으면 먼저 넘겨야 한다 — 혼자면 해산과 같다) (0x0A05 · c2s)</summary>
+public sealed partial class GuildLeave : IWorldMessage
+{
+    public const ushort TypeId = 0x0A05;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+    }
+}
+
+/// <summary>길드원을 내보낸다 (자기보다 낮은 등급만 — 길드장은 누구나, 간부는 길드원만) (0x0A06 · c2s)</summary>
+public sealed partial class GuildKick : IWorldMessage
+{
+    public const ushort TypeId = 0x0A06;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>캐릭터 ID</summary>
+    public string MemberId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(MemberId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(MemberId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MemberId = reader.ReadString();
+    }
+}
+
+/// <summary>등급을 바꾼다 (길드장만 — 간부 2 · 길드원 3) (0x0A07 · c2s)</summary>
+public sealed partial class GuildSetRank : IWorldMessage
+{
+    public const ushort TypeId = 0x0A07;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string MemberId { get; set; } = string.Empty;
+
+    public byte Rank { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 1;
+        size += WorldEncoding.StringSize(MemberId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(MemberId);
+        writer.WriteU8(Rank);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MemberId = reader.ReadString();
+        Rank = reader.ReadU8();
+    }
+}
+
+/// <summary>길드장을 넘긴다 (길드장만 — 이전 길드장은 간부가 된다) (0x0A08 · c2s)</summary>
+public sealed partial class GuildTransfer : IWorldMessage
+{
+    public const ushort TypeId = 0x0A08;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string MemberId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(MemberId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(MemberId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MemberId = reader.ReadString();
+    }
+}
+
+/// <summary>길드를 해산한다 (길드장만, 길드 금고가 비어 있어야 한다) (0x0A09 · c2s)</summary>
+public sealed partial class GuildDisband : IWorldMessage
+{
+    public const ushort TypeId = 0x0A09;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+    }
+}
+
+/// <summary>길드 금고에 골드를 넣는다 (길드원 누구나) — 캐릭터 → 길드, 원장 작업 하나 (0x0A0A · c2s)</summary>
+public sealed partial class GuildDeposit : IWorldMessage
+{
+    public const ushort TypeId = 0x0A0A;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint Gold { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU32(Gold);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Gold = reader.ReadU32();
+    }
+}
+
+/// <summary>길드 금고에서 골드를 꺼낸다 (간부 이상 — Neo:World:Guild:WithdrawRank) — 길드 → 캐릭터, 원장 작업 하나 (0x0A0B · c2s)</summary>
+public sealed partial class GuildWithdraw : IWorldMessage
+{
+    public const ushort TypeId = 0x0A0B;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint Gold { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU32(Gold);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Gold = reader.ReadU32();
+    }
+}
+
+/// <summary>내 길드 전체 (입장 · 바뀔 때). guildId 가 비면 길드가 없다 (떠남 · 강퇴 · 해산) (0x0A0C · s2c)</summary>
+public sealed partial class GuildState : IWorldMessage
+{
+    public const ushort TypeId = 0x0A0C;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string GuildId { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public List<GuildMemberInfo> Members { get; } = new List<GuildMemberInfo>();
+
+    /// <summary>길드 금고 골드 (원장 — 소유자 guild:{guildId})</summary>
+    public uint Bank { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.StringSize(GuildId);
+        size += WorldEncoding.StringSize(Name);
+        size += WorldEncoding.VarUIntSize((uint)Members.Count);
+        for (var i = 0; i < Members.Count; i++)
+        {
+            size += Members[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(GuildId);
+        writer.WriteString(Name);
+        writer.WriteVarUInt((uint)Members.Count);
+        for (var i = 0; i < Members.Count; i++)
+        {
+            Members[i].Write(ref writer);
+        }
+        writer.WriteU32(Bank);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        GuildId = reader.ReadString();
+        Name = reader.ReadString();
+        Members.Clear();
+        var membersCount = reader.ReadCount();
+        if (Members.Capacity < membersCount) Members.Capacity = membersCount;
+        for (var i = 0; i < membersCount; i++)
+        {
+            var item = default(GuildMemberInfo);
+            item.Read(ref reader);
+            Members.Add(item);
+        }
+        Bank = reader.ReadU32();
+    }
+}
+
+/// <summary>길드원 한 명이 접속 · 퇴장했다 (GuildState 의 online 을 고친다) (0x0A0D · s2c)</summary>
+public sealed partial class GuildPresence : IWorldMessage
+{
+    public const ushort TypeId = 0x0A0D;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string Id { get; set; } = string.Empty;
+
+    public bool Online { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 1;
+        size += WorldEncoding.StringSize(Id);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Id);
+        writer.WriteBool(Online);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadString();
+        Online = reader.ReadBool();
+    }
+}
+
+/// <summary>길드 금고가 바뀌었다 (넣기 · 꺼내기 뒤, 모든 길드원에게) (0x0A0E · s2c)</summary>
+public sealed partial class GuildBank : IWorldMessage
+{
+    public const ushort TypeId = 0x0A0E;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint Gold { get; set; }
+
+    /// <summary>넣거나 꺼낸 캐릭터 이름</summary>
+    public string By { get; set; } = string.Empty;
+
+    /// <summary>바뀐 양 (+ 넣음 · - 꺼냄)</summary>
+    public int Delta { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 8;
+        size += WorldEncoding.StringSize(By);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU32(Gold);
+        writer.WriteString(By);
+        writer.WriteI32(Delta);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Gold = reader.ReadU32();
+        By = reader.ReadString();
+        Delta = reader.ReadI32();
+    }
+}
+
+/// <summary>길드 요청 결과 (GuildActions · GuildResultCodes — 0 성공) (0x0A0F · s2c)</summary>
+public sealed partial class GuildResult : IWorldMessage
+{
+    public const ushort TypeId = 0x0A0F;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>GuildActions: 1 만들기 · 2 초대 · 3 답 · 4 떠남 · 5 강퇴 · 6 등급 · 7 넘기기 · 8 해산 · 9 넣기 · 10 꺼내기</summary>
+    public byte Action { get; set; }
+
+    /// <summary>GuildResultCodes</summary>
+    public byte Code { get; set; }
+
+    /// <summary>상대 이름 · 길드 이름 (있으면)</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        size += WorldEncoding.StringSize(Name);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Action);
+        writer.WriteU8(Code);
+        writer.WriteString(Name);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Action = reader.ReadU8();
+        Code = reader.ReadU8();
+        Name = reader.ReadString();
     }
 }

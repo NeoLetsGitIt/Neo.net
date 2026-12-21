@@ -191,6 +191,14 @@ public sealed record WorldBusMessage
     /// <summary>파티 메시지: 파티에서 빠진 사용자 ID.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Users { get; init; }
+
+    /// <summary>길드 메시지: 길드 ID.</summary>
+    public string GuildId { get; init; } = "";
+
+    /// <summary>길드 금고: 바뀐 뒤 골드 · 바뀐 양.</summary>
+    public long Amount { get; init; }
+
+    public long Delta { get; init; }
 }
 
 public enum WorldBusMessageKind
@@ -223,6 +231,26 @@ public enum WorldBusMessageKind
 
     /// <summary>이 사용자에게 PartyResult 알림 (초대 거절 등).</summary>
     PartyNotice = 10,
+
+    /// <summary>이 이름의 캐릭터가 이 서버에 있으면 길드 초대를 전하고 GuildInviteAck 로 답하라 (모든 서버에, M9).</summary>
+    GuildInvite = 11,
+
+    GuildInviteAck = 12,
+
+    /// <summary>길드가 바뀌었다 (모든 서버에) — 이 서버의 길드원에게 GuildState 를.</summary>
+    GuildChanged = 13,
+
+    /// <summary>길드 채팅 (모든 서버에).</summary>
+    GuildChat = 14,
+
+    /// <summary>길드원이 접속 · 퇴장했다 (모든 서버에).</summary>
+    GuildPresence = 15,
+
+    /// <summary>길드 금고가 바뀌었다 (모든 서버에).</summary>
+    GuildBank = 16,
+
+    /// <summary>이 사용자에게 GuildResult 알림 (초대 거절 등).</summary>
+    GuildNotice = 17,
 }
 
 /// <summary>kick 사유 문자열.</summary>

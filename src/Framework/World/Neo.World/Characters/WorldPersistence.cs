@@ -90,7 +90,7 @@ public sealed class WorldPersistence
 }
 
 /// <summary>게이트웨이의 캐릭터 목록 · 만들기 · 지우기 (<c>MapNeoWorldCharacterEndpoints</c>).</summary>
-public sealed class WorldCharacterService(ICharacterStore store, IWorldSessionStore sessions, IOptions<WorldOptions> options)
+public sealed class WorldCharacterService(ICharacterStore store, IWorldSessionStore sessions, IOptions<WorldOptions> options, Neo.World.Guild.IWorldGuildStore? guilds = null)
 {
     private readonly WorldOptions _world = options.Value;
 
@@ -123,6 +123,11 @@ public sealed class WorldCharacterService(ICharacterStore store, IWorldSessionSt
         if (lease is not null && lease.CharacterId == id.ToString("N"))
         {
             return Error.Conflict(WorldCharacterErrors.Online, "월드에 접속해 있는 캐릭터는 지울 수 없습니다.");
+        }
+
+        if (guilds is not null && await guilds.FindAsync(id.ToString("N"), cancellationToken).ConfigureAwait(false) is not null)
+        {
+            return Error.Conflict(WorldCharacterErrors.InGuild, "길드에 있는 캐릭터는 지울 수 없습니다. 먼저 길드를 떠나세요.");
         }
 
         return await store.DeleteAsync(userId, id, cancellationToken).ConfigureAwait(false)

@@ -624,6 +624,62 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
                 _entry.Value?.OnQuestTurnIn(session, questTurnIn.QuestId);
                 break;
 
+            case WorldMessageIds.GuildCreate:
+                var guildCreate = new GuildCreate();
+                guildCreate.Read(ref body);
+                _entry.Value?.OnGuildCreate(session, guildCreate.Name);
+                break;
+
+            case WorldMessageIds.GuildInvite:
+                var guildInvite = new GuildInvite();
+                guildInvite.Read(ref body);
+                _entry.Value?.OnGuildInvite(session, guildInvite.Target);
+                break;
+
+            case WorldMessageIds.GuildRespond:
+                var guildRespond = new GuildRespond();
+                guildRespond.Read(ref body);
+                _entry.Value?.OnGuildRespond(session, guildRespond.GuildId, guildRespond.Accept);
+                break;
+
+            case WorldMessageIds.GuildLeave:
+                _entry.Value?.OnGuildLeave(session);
+                break;
+
+            case WorldMessageIds.GuildKick:
+                var guildKick = new GuildKick();
+                guildKick.Read(ref body);
+                _entry.Value?.OnGuildKick(session, guildKick.MemberId);
+                break;
+
+            case WorldMessageIds.GuildSetRank:
+                var guildRank = new GuildSetRank();
+                guildRank.Read(ref body);
+                _entry.Value?.OnGuildSetRank(session, guildRank.MemberId, guildRank.Rank);
+                break;
+
+            case WorldMessageIds.GuildTransfer:
+                var guildTransfer = new GuildTransfer();
+                guildTransfer.Read(ref body);
+                _entry.Value?.OnGuildTransfer(session, guildTransfer.MemberId);
+                break;
+
+            case WorldMessageIds.GuildDisband:
+                _entry.Value?.OnGuildDisband(session);
+                break;
+
+            case WorldMessageIds.GuildDeposit:
+                var guildDeposit = new GuildDeposit();
+                guildDeposit.Read(ref body);
+                _entry.Value?.OnGuildDeposit(session, guildDeposit.Gold);
+                break;
+
+            case WorldMessageIds.GuildWithdraw:
+                var guildWithdraw = new GuildWithdraw();
+                guildWithdraw.Read(ref body);
+                _entry.Value?.OnGuildWithdraw(session, guildWithdraw.Gold);
+                break;
+
             case WorldMessageIds.ChatSend:
                 var send = new ChatSend();
                 send.Read(ref body);

@@ -21,6 +21,9 @@ public static class ChatChannels
 
     /// <summary>파티 — 자리만 잡아 두었다 (파티 기능이 생기면). 지금은 <see cref="ChatResultCodes.Unsupported"/>.</summary>
     public const byte Party = 4;
+
+    /// <summary>길드 — 서버 여러 대에 걸친 길드원 모두 (M9).</summary>
+    public const byte Guild = 5;
 }
 
 /// <summary>채팅 거절 사유 (<c>ChatResult.code</c>).</summary>
@@ -36,6 +39,9 @@ public static class ChatResultCodes
 
     /// <summary>파티 채팅인데 파티가 없다.</summary>
     public const byte NoParty = 8;
+
+    /// <summary>길드 채팅인데 길드가 없다.</summary>
+    public const byte NoGuild = 9;
 }
 
 /// <summary>채팅 설정 (<c>Neo:World:Chat</c>).</summary>
@@ -120,7 +126,7 @@ public sealed class WorldChat
             return;
         }
 
-        if (send.Channel is not (ChatChannels.Say or ChatChannels.Zone or ChatChannels.Whisper or ChatChannels.Party))
+        if (send.Channel is not (ChatChannels.Say or ChatChannels.Zone or ChatChannels.Whisper or ChatChannels.Party or ChatChannels.Guild))
         {
             Reject(session, send.Channel, ChatResultCodes.Unsupported);
             return;
@@ -148,6 +154,16 @@ public sealed class WorldChat
             if (entry is null || !entry.SendPartyChat(session.Id, speaker, filtered))
             {
                 Reject(session, send.Channel, ChatResultCodes.NoParty);
+            }
+
+            return;
+        }
+
+        if (send.Channel == ChatChannels.Guild)
+        {
+            if (entry is null || !entry.SendGuildChat(session.Id, speaker, filtered))
+            {
+                Reject(session, send.Channel, ChatResultCodes.NoGuild);
             }
 
             return;

@@ -28,6 +28,12 @@ public interface IWorldEconomy
     Task<Result<LedgerReceiptDto>> TradeAsync(WorldTrade trade, CancellationToken cancellationToken = default);
 
     Task<WalletDto> GetWalletAsync(string characterId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 한 소유자에서 다른 소유자로 옮긴다 (길드 금고 · 계정 창고, M9): <paramref name="from"/> 에서 빼고 <paramref name="to"/> 에 더하는 원장 작업 하나 (여러 소유자 — 모두 되거나 하나도 안 된다).
+    /// <paramref name="assets"/> 는 옮길 양(0 보다 큰). 참조 ID 로 한 번만 — 응답을 못 받았으면 같은 참조 ID 로 다시.
+    /// </summary>
+    Task<Result<LedgerReceiptDto>> MoveAsync(string reason, string referenceId, string from, string to, IReadOnlyList<AssetChange> assets, CancellationToken cancellationToken = default);
 }
 
 /// <summary>거래 한쪽이 내놓는 것.</summary>
@@ -46,6 +52,9 @@ public static class WorldLedgerReasons
 
     /// <summary>퀘스트 반납 (모은 아이템을 내고 보상을 받는다).</summary>
     public const string Quest = "world.quest";
+
+    /// <summary>길드 만들기 비용 · 금고 넣기 · 꺼내기 (M9).</summary>
+    public const string Guild = "world.guild";
 }
 
 /// <summary>
@@ -266,6 +275,22 @@ internal sealed class LedgerWorldEconomy(ILedgerService ledger, WorldPersistence
 
     public Task<WalletDto> GetWalletAsync(string characterId, CancellationToken cancellationToken = default)
         => ledger.GetWalletAsync(characterId, cancellationToken);
+
+    public Task<Result<LedgerReceiptDto>> MoveAsync(string reason, string referenceId, string from, string to, IReadOnlyList<AssetChange> assets, CancellationToken cancellationToken = default)
+    {
+        if (from == to || assets.Count == 0 || assets.Any(a => a.Delta <= 0))
+        {
+            return Task.FromResult<Result<LedgerReceiptDto>>(Error.Validation("옮길 것이 없거나 수량이 0 이하입니다."));
+        }
+
+        var operation = new LedgerOperation(from, reason, referenceId, assets.Select(a => new AssetChange(a.Kind, a.Code, -a.Delta)));
+        foreach (var asset in assets)
+        {
+            operation.OtherOwnerChanges.Add(new OwnedAssetChange(to, asset));
+        }
+
+        return ledger.ApplyAsync(operation, cancellationToken);
+    }
 
     private async Task LoopAsync(CancellationToken stopping)
     {
