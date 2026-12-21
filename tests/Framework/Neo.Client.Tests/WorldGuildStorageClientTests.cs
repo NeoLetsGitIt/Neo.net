@@ -87,7 +87,7 @@ public sealed class WorldGuildStorageClientTests
         storage.Handle(contents);
         storage.Reset(); // 다시 입장 · 존 이동
         Assert.False(storage.IsOpen);
-        Assert.Equal(1, storage.Npcs.Count); // NPC 목록은 남는다
+        Assert.Single(storage.Npcs); // NPC 목록은 남는다
         Assert.Equal((1, 2), (catalogs, changes));
     }
 
