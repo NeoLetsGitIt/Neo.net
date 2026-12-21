@@ -150,6 +150,7 @@ public sealed partial class WorldPersistenceTests : WorldEntryScenarios
         var client = await EnterWorldAsync(gateway, "bo", hero.CharacterId);
 
         Assert.True(Host(a).TryGetCharacter("bo", out var state));
+        var before = Host(a).Persistence!.SaveCount;
         state.Update(c =>
         {
             c.Level = 5;
@@ -158,6 +159,8 @@ public sealed partial class WorldPersistenceTests : WorldEntryScenarios
             c.Progress.Bound["potion.small"] = 2;
         });
         await WaitUntilAsync(async () => (await Store(gateway).GetAsync(hero.Id))!.Level == 5);
+        // 저장 수는 DB 에 쓴 뒤에 오른다 — DB 에 보여도 아직 안 셌을 수 있다 (기다리지 않으면 아래의 "쓰지 않는다" 가 그 한 번을 센다)
+        await WaitUntilAsync(() => Task.FromResult(Host(a).Persistence!.SaveCount > before && !state.IsDirty));
         var saved = (await Store(gateway).GetAsync(hero.Id))!;
         Assert.Equal(900, saved.Exp);
         Assert.Equal(3, CharacterProgress.FromJson(saved.Progress).Quests["intro"]);
