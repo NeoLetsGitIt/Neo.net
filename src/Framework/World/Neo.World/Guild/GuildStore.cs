@@ -160,51 +160,78 @@ public sealed class EfGuildStore<TContext>(IServiceScopeFactory scopes, TimeProv
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<TContext>();
-        var row = await db.Set<NeoWorldGuild>().FirstOrDefaultAsync(g => g.Id == id, cancellationToken).ConfigureAwait(false);
-        if (row is null || row.Version != expectedVersion)
-        {
-            return GuildWriteResult.Conflict;
-        }
-
-        var now = time.GetUtcNow().UtcDateTime;
-        var members = await db.Set<NeoWorldGuildMember>().Where(m => m.GuildId == id).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var next = guild.Members.ToDictionary(m => m.CharacterId, StringComparer.Ordinal);
-        foreach (var existing in members)
-        {
-            if (!next.TryGetValue(existing.CharacterId, out var member))
-            {
-                db.Remove(existing);
-            }
-            else
-            {
-                existing.Rank = member.Rank;
-                existing.Name = member.Name;
-            }
-        }
-
-        var seq = members.Count == 0 ? 0 : members.Max(m => m.Seq) + 1;
-        foreach (var member in guild.Members.Where(m => !members.Exists(e => e.CharacterId == m.CharacterId)))
-        {
-            db.Set<NeoWorldGuildMember>().Add(new NeoWorldGuildMember { CharacterId = member.CharacterId, GuildId = id, UserId = member.UserId, Name = member.Name, Rank = member.Rank, Seq = seq++, JoinedAtUtc = now });
-        }
-
-        // 버전은 동시성 토큰 — UPDATE ... WHERE Version = 읽은 버전. 길드원 쓰기와 한 트랜잭션 (SaveChanges)
-        row.Version = guild.Version;
-        row.Name = guild.Name;
-        row.UpdatedAtUtc = now;
+        var strategy = db.Database.CreateExecutionStrategy();
         try
         {
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            return GuildWriteResult.Ok;
+            return await strategy.ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+                // 버전을 먼저 올린다 (UPDATE … WHERE Version = 읽은 버전) — 길드 행을 잠가 같은 길드의 쓰기를 줄 세운다.
+                // 진 쪽은 잠금을 기다렸다가 0 행 → 충돌 (길드원 행을 함께 고치다 교착되지 않게, MySQL InnoDB)
+                var now = time.GetUtcNow().UtcDateTime;
+                var updated = await db.Set<NeoWorldGuild>()
+                    .Where(g => g.Id == id && g.Version == expectedVersion)
+                    .ExecuteUpdateAsync(u => u.SetProperty(g => g.Version, guild.Version).SetProperty(g => g.Name, guild.Name).SetProperty(g => g.UpdatedAtUtc, now), cancellationToken)
+                    .ConfigureAwait(false);
+                if (updated == 0)
+                {
+                    return GuildWriteResult.Conflict;
+                }
+
+                var members = await db.Set<NeoWorldGuildMember>().Where(m => m.GuildId == id).ToListAsync(cancellationToken).ConfigureAwait(false);
+                var next = guild.Members.ToDictionary(m => m.CharacterId, StringComparer.Ordinal);
+                foreach (var existing in members)
+                {
+                    if (!next.TryGetValue(existing.CharacterId, out var member))
+                    {
+                        db.Remove(existing);
+                    }
+                    else
+                    {
+                        existing.Rank = member.Rank;
+                        existing.Name = member.Name;
+                    }
+                }
+
+                var seq = members.Count == 0 ? 0 : members.Max(m => m.Seq) + 1;
+                foreach (var member in guild.Members.Where(m => !members.Exists(e => e.CharacterId == m.CharacterId)))
+                {
+                    db.Set<NeoWorldGuildMember>().Add(new NeoWorldGuildMember { CharacterId = member.CharacterId, GuildId = id, UserId = member.UserId, Name = member.Name, Rank = member.Rank, Seq = seq++, JoinedAtUtc = now });
+                }
+
+                try
+                {
+                    await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (DbUpdateException ex) when (EfStore.IsDuplicateKey(ex))
+                {
+                    return GuildWriteResult.Taken; // 들어올 캐릭터가 그 사이 다른 길드에 들어갔다 (길드원 키) — 버전도 되돌린다
+                }
+
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return GuildWriteResult.Ok;
+            }).ConfigureAwait(false);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (Exception ex) when (IsDeadlock(ex))
         {
-            return GuildWriteResult.Conflict;
+            return GuildWriteResult.Conflict; // DB 가 한쪽을 골라 되돌렸다 — 다시 읽고 다시
         }
-        catch (DbUpdateException ex) when (EfStore.IsDuplicateKey(ex))
+    }
+
+    /// <summary>DB 가 교착을 풀려고 이 트랜잭션을 되돌렸다 (MySQL · MariaDB "Deadlock found", SQL Server "deadlocked", PostgreSQL "deadlock detected").</summary>
+    private static bool IsDeadlock(Exception? exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
         {
-            return GuildWriteResult.Taken; // 들어올 캐릭터가 그 사이 다른 길드에 들어갔다 (길드원 키)
+            if (e.Message.Contains("deadlock", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
         }
+
+        return false;
     }
 
     public async Task<bool> DeleteAsync(string guildId, long expectedVersion, CancellationToken cancellationToken = default)
