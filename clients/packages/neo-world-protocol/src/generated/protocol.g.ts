@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0x9AE9FDE4;
+export const SCHEMA_HASH = 0x0F83BB5D;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -59,6 +59,16 @@ export const MessageIds = {
   PartyResult: 0x0708,
   PartyState: 0x0709,
   PartyVitals: 0x070A,
+  TradeRequest: 0x0801,
+  TradeRequested: 0x0802,
+  TradeRespond: 0x0803,
+  TradeOffer: 0x0804,
+  TradeLock: 0x0805,
+  TradeConfirm: 0x0806,
+  TradeCancel: 0x0807,
+  TradeState: 0x0808,
+  TradeResult: 0x0809,
+  TradeClosed: 0x080A,
 } as const;
 
 /** 스냅샷에 실리는 엔터티 하나의 상태 */
@@ -1384,6 +1394,268 @@ export const PartyVitals: WorldMessageCodec<PartyVitals> = {
   }),
 };
 
+/** 거래 신청 (이름 — 같은 존 · Neo:World:Trade:Range 안의 캐릭터). 결과는 TradeResult(action 1) (0x0801 · c2s) */
+export interface TradeRequest {
+  /** 거래할 캐릭터 이름 (대소문자 무시) */
+  target: string;
+}
+
+export const TradeRequest: WorldMessageCodec<TradeRequest> = {
+  id: 0x0801,
+  name: "TradeRequest",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.target);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.target);
+  },
+  read: (r) => ({
+    target: r.readString(),
+  }),
+};
+
+/** 거래 신청을 받았다 — TradeRespond 로 답한다 (Neo:World:Trade:RequestLifetime 안에) (0x0802 · s2c) */
+export interface TradeRequested {
+  tradeId: string;
+  /** 신청한 캐릭터 ID */
+  fromId: string;
+  fromName: string;
+}
+
+export const TradeRequested: WorldMessageCodec<TradeRequested> = {
+  id: 0x0802,
+  name: "TradeRequested",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.tradeId);
+    size += stringSize(m.fromId);
+    size += stringSize(m.fromName);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.tradeId);
+    w.writeString(m.fromId);
+    w.writeString(m.fromName);
+  },
+  read: (r) => ({
+    tradeId: r.readString(),
+    fromId: r.readString(),
+    fromName: r.readString(),
+  }),
+};
+
+/** 거래 신청에 답한다. 수락하면 거래 창이 열린다 (TradeState) (0x0803 · c2s) */
+export interface TradeRespond {
+  /** TradeRequested.tradeId */
+  tradeId: string;
+  accept: boolean;
+}
+
+export const TradeRespond: WorldMessageCodec<TradeRespond> = {
+  id: 0x0803,
+  name: "TradeRespond",
+  size: (m) => {
+    let size = 1;
+    size += stringSize(m.tradeId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.tradeId);
+    w.writeBool(m.accept);
+  },
+  read: (r) => ({
+    tradeId: r.readString(),
+    accept: r.readBool(),
+  }),
+};
+
+/** 내가 내놓는 것 전체를 바꾼다 (잠그기 전에만). 바꾸면 상대의 잠금 · 양쪽 확인이 풀린다 (0x0804 · c2s) */
+export interface TradeOffer {
+  gold: number;
+  items: ItemStack[];
+}
+
+export const TradeOffer: WorldMessageCodec<TradeOffer> = {
+  id: 0x0804,
+  name: "TradeOffer",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.items.length);
+    for (const item of m.items) size += ItemStack.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU32(m.gold);
+    w.writeVarUInt(m.items.length);
+    for (const item of m.items) ItemStack.write(w, item);
+  },
+  read: (r) => ({
+    gold: r.readU32(),
+    items: r.readList(() => ItemStack.read(r)),
+  }),
+};
+
+/** 내 제안을 잠근다 (더 바꿀 수 없다). 둘 다 잠근 뒤에 확인할 수 있다 (0x0805 · c2s) */
+export interface TradeLock {
+}
+
+export const TradeLock: WorldMessageCodec<TradeLock> = {
+  id: 0x0805,
+  name: "TradeLock",
+  size: () => 0,
+  write: () => {},
+  read: () => ({}),
+};
+
+/** 거래를 확정한다 (둘 다 잠근 뒤). 둘 다 확정하면 원장 작업 하나로 주고받는다 → TradeClosed(1) (0x0806 · c2s) */
+export interface TradeConfirm {
+}
+
+export const TradeConfirm: WorldMessageCodec<TradeConfirm> = {
+  id: 0x0806,
+  name: "TradeConfirm",
+  size: () => 0,
+  write: () => {},
+  read: () => ({}),
+};
+
+/** 거래 신청 · 창을 닫는다 (주고받는 중이면 TradeResult 코드 Settling) (0x0807 · c2s) */
+export interface TradeCancel {
+}
+
+export const TradeCancel: WorldMessageCodec<TradeCancel> = {
+  id: 0x0807,
+  name: "TradeCancel",
+  size: () => 0,
+  write: () => {},
+  read: () => ({}),
+};
+
+/** 거래 창 전체 (열릴 때 · 바뀔 때마다). 내 쪽 · 상대 쪽 (0x0808 · s2c) */
+export interface TradeState {
+  tradeId: string;
+  /** 상대 캐릭터 ID */
+  partnerId: string;
+  partnerName: string;
+  /** 바뀔 때마다 1씩 오른다 */
+  version: number;
+  myGold: number;
+  myItems: ItemStack[];
+  myLocked: boolean;
+  myConfirmed: boolean;
+  theirGold: number;
+  theirItems: ItemStack[];
+  theirLocked: boolean;
+  theirConfirmed: boolean;
+}
+
+export const TradeState: WorldMessageCodec<TradeState> = {
+  id: 0x0808,
+  name: "TradeState",
+  size: (m) => {
+    let size = 16;
+    size += stringSize(m.tradeId);
+    size += stringSize(m.partnerId);
+    size += stringSize(m.partnerName);
+    size += varUIntSize(m.myItems.length);
+    for (const item of m.myItems) size += ItemStack.size(item);
+    size += varUIntSize(m.theirItems.length);
+    for (const item of m.theirItems) size += ItemStack.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.tradeId);
+    w.writeString(m.partnerId);
+    w.writeString(m.partnerName);
+    w.writeU32(m.version);
+    w.writeU32(m.myGold);
+    w.writeVarUInt(m.myItems.length);
+    for (const item of m.myItems) ItemStack.write(w, item);
+    w.writeBool(m.myLocked);
+    w.writeBool(m.myConfirmed);
+    w.writeU32(m.theirGold);
+    w.writeVarUInt(m.theirItems.length);
+    for (const item of m.theirItems) ItemStack.write(w, item);
+    w.writeBool(m.theirLocked);
+    w.writeBool(m.theirConfirmed);
+  },
+  read: (r) => ({
+    tradeId: r.readString(),
+    partnerId: r.readString(),
+    partnerName: r.readString(),
+    version: r.readU32(),
+    myGold: r.readU32(),
+    myItems: r.readList(() => ItemStack.read(r)),
+    myLocked: r.readBool(),
+    myConfirmed: r.readBool(),
+    theirGold: r.readU32(),
+    theirItems: r.readList(() => ItemStack.read(r)),
+    theirLocked: r.readBool(),
+    theirConfirmed: r.readBool(),
+  }),
+};
+
+/** 거래 요청 결과 (TradeActions · TradeResultCodes — 0 성공) (0x0809 · s2c) */
+export interface TradeResult {
+  /** TradeActions: 1 신청 · 2 답 · 3 제안 · 4 잠금 · 5 확정 · 6 취소 */
+  action: number;
+  /** TradeResultCodes */
+  code: number;
+  /** 상대 이름 */
+  name: string;
+}
+
+export const TradeResult: WorldMessageCodec<TradeResult> = {
+  id: 0x0809,
+  name: "TradeResult",
+  size: (m) => {
+    let size = 2;
+    size += stringSize(m.name);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU8(m.action);
+    w.writeU8(m.code);
+    w.writeString(m.name);
+  },
+  read: (r) => ({
+    action: r.readU8(),
+    code: r.readU8(),
+    name: r.readString(),
+  }),
+};
+
+/** 거래가 끝났다 (양쪽에). 완료(1)면 Inventory 가 뒤따른다 (0x080A · s2c) */
+export interface TradeClosed {
+  tradeId: string;
+  /** TradeCloseReasons: 1 완료 · 2 취소 · 3 거절 · 4 시간 초과 · 5 멀어짐 · 6 상대가 떠남(끊김 · 존 이동) · 7 실패(원장) · 8 가방이 가득 참 · 9 갖고 있지 않음 */
+  reason: number;
+  /** 내 동작 · 내 쪽 사유로 끝났다 (취소 · 떠남 · 가방 · 갖고 있지 않음) */
+  byMe: boolean;
+}
+
+export const TradeClosed: WorldMessageCodec<TradeClosed> = {
+  id: 0x080A,
+  name: "TradeClosed",
+  size: (m) => {
+    let size = 2;
+    size += stringSize(m.tradeId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.tradeId);
+    w.writeU8(m.reason);
+    w.writeBool(m.byMe);
+  },
+  read: (r) => ({
+    tradeId: r.readString(),
+    reason: r.readU8(),
+    byMe: r.readBool(),
+  }),
+};
+
 /** 메시지 ID → 코덱. */
 export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new Map<number, WorldMessageCodec<unknown>>([
   [0x0001, Ping as WorldMessageCodec<unknown>],
@@ -1428,4 +1700,14 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0708, PartyResult as WorldMessageCodec<unknown>],
   [0x0709, PartyState as WorldMessageCodec<unknown>],
   [0x070A, PartyVitals as WorldMessageCodec<unknown>],
+  [0x0801, TradeRequest as WorldMessageCodec<unknown>],
+  [0x0802, TradeRequested as WorldMessageCodec<unknown>],
+  [0x0803, TradeRespond as WorldMessageCodec<unknown>],
+  [0x0804, TradeOffer as WorldMessageCodec<unknown>],
+  [0x0805, TradeLock as WorldMessageCodec<unknown>],
+  [0x0806, TradeConfirm as WorldMessageCodec<unknown>],
+  [0x0807, TradeCancel as WorldMessageCodec<unknown>],
+  [0x0808, TradeState as WorldMessageCodec<unknown>],
+  [0x0809, TradeResult as WorldMessageCodec<unknown>],
+  [0x080A, TradeClosed as WorldMessageCodec<unknown>],
 ]);

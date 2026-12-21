@@ -50,6 +50,9 @@ public sealed class WorldCombatOptions
 
     public int DefensePerLevel { get; set; } = 1;
 
+    /// <summary>가방 칸 수 — 한 캐릭터가 가질 수 있는 아이템 종류 수 (0 = 제한 없음). 거래 · 퀘스트 보상이 넘기지 않는다 (몬스터 드롭은 막지 않는다).</summary>
+    public int BagSlots { get; set; }
+
     /// <summary>아이템 정의 (장비 · 드롭). 원장 코드는 <see cref="ItemDefinition.Code"/> (기본 <c>item.{Id}</c>).</summary>
     public List<ItemDefinition> Items { get; set; } = [];
 
@@ -224,6 +227,9 @@ public sealed class ItemDefinition
     public int Defense { get; set; }
 
     public int MaxHp { get; set; }
+
+    /// <summary>다른 플레이어와 거래할 수 있다 (퀘스트 아이템 등은 false).</summary>
+    public bool Tradable { get; set; } = true;
 
     public string ResolvedCode => string.IsNullOrWhiteSpace(Code) ? $"item.{Id}" : Code;
 }

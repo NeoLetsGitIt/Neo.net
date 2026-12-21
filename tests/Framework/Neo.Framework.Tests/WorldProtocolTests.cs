@@ -358,6 +358,23 @@ public sealed class WorldProtocolTests
             vitals.Members.Add(new PartyMemberVitals { Id = "c-2", Level = 12, MapId = 3, Channel = 0, Instance = 70000, EntityId = 16384, X = 512, Z = 65535, HpPct = 40, Dead = false });
             vitals.Members.Add(new PartyMemberVitals { Id = "c-3", Level = 1, MapId = 1, Channel = 2, Instance = 0, EntityId = 5, X = 0, Z = 1, HpPct = 0, Dead = true });
             yield return ("PartyVitals", vitals, () => new PartyVitals());
+            yield return ("TradeRequest", new TradeRequest { Target = "밥" }, () => new TradeRequest());
+            yield return ("TradeRequested", new TradeRequested { TradeId = "t-1", FromId = "c-1", FromName = "앨리스" }, () => new TradeRequested());
+            yield return ("TradeRespond", new TradeRespond { TradeId = "t-1", Accept = true }, () => new TradeRespond());
+            var offer = new TradeOffer { Gold = 1500 };
+            offer.Items.Add(new ItemStack { ItemId = 1001, Count = 1 });
+            offer.Items.Add(new ItemStack { ItemId = 7, Count = 300 });
+            yield return ("TradeOffer", offer, () => new TradeOffer());
+            yield return ("TradeLock", new TradeLock(), () => new TradeLock());
+            yield return ("TradeConfirm", new TradeConfirm(), () => new TradeConfirm());
+            yield return ("TradeCancel", new TradeCancel(), () => new TradeCancel());
+            var trade = new TradeState { TradeId = "t-1", PartnerId = "c-2", PartnerName = "Bob", Version = 4, MyGold = 1500, MyLocked = true, MyConfirmed = false, TheirGold = 0, TheirLocked = true, TheirConfirmed = true };
+            trade.MyItems.Add(new ItemStack { ItemId = 1001, Count = 1 });
+            trade.TheirItems.Add(new ItemStack { ItemId = 7, Count = 3 });
+            trade.TheirItems.Add(new ItemStack { ItemId = 8, Count = 70000 });
+            yield return ("TradeState", trade, () => new TradeState());
+            yield return ("TradeResult", new TradeResult { Action = 1, Code = 4, Name = "dana" }, () => new TradeResult());
+            yield return ("TradeClosed", new TradeClosed { TradeId = "t-1", Reason = 5, ByMe = true }, () => new TradeClosed());
         }
 
         public static LootReceived Loot()

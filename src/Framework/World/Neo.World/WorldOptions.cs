@@ -75,6 +75,9 @@ public sealed class WorldOptions
     /// <summary>인스턴스 존 (M7 던전, <c>Neo:World:Instances</c>).</summary>
     public Neo.World.Entry.WorldInstanceOptions Instances { get; set; } = new();
 
+    /// <summary>플레이어 간 거래 (M8).</summary>
+    public Neo.World.Trade.WorldTradeOptions Trade { get; set; } = new();
+
     internal void Validate()
     {
         if (MaxInboundFrameLength is < 2 or > WorldFrame.MaxLength)
@@ -95,6 +98,7 @@ public sealed class WorldOptions
         Combat.Validate();
         Party.Validate();
         Instances.Validate();
+        Trade.Validate();
         foreach (var zone in Zones)
         {
             foreach (var spawn in zone.Monsters)

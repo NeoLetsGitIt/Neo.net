@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0x9AE9FDE4;
+    public const uint SchemaHash = 0x0F83BB5D;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -59,6 +59,16 @@ public static partial class WorldMessageIds
     public const ushort PartyResult = 0x0708;
     public const ushort PartyState = 0x0709;
     public const ushort PartyVitals = 0x070A;
+    public const ushort TradeRequest = 0x0801;
+    public const ushort TradeRequested = 0x0802;
+    public const ushort TradeRespond = 0x0803;
+    public const ushort TradeOffer = 0x0804;
+    public const ushort TradeLock = 0x0805;
+    public const ushort TradeConfirm = 0x0806;
+    public const ushort TradeCancel = 0x0807;
+    public const ushort TradeState = 0x0808;
+    public const ushort TradeResult = 0x0809;
+    public const ushort TradeClosed = 0x080A;
 }
 
 /// <summary>스냅샷에 실리는 엔터티 하나의 상태</summary>
@@ -2169,5 +2179,440 @@ public sealed partial class PartyVitals : IWorldMessage
             item.Read(ref reader);
             Members.Add(item);
         }
+    }
+}
+
+/// <summary>거래 신청 (이름 — 같은 존 · Neo:World:Trade:Range 안의 캐릭터). 결과는 TradeResult(action 1) (0x0801 · c2s)</summary>
+public sealed partial class TradeRequest : IWorldMessage
+{
+    public const ushort TypeId = 0x0801;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>거래할 캐릭터 이름 (대소문자 무시)</summary>
+    public string Target { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(Target);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Target);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Target = reader.ReadString();
+    }
+}
+
+/// <summary>거래 신청을 받았다 — TradeRespond 로 답한다 (Neo:World:Trade:RequestLifetime 안에) (0x0802 · s2c)</summary>
+public sealed partial class TradeRequested : IWorldMessage
+{
+    public const ushort TypeId = 0x0802;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string TradeId { get; set; } = string.Empty;
+
+    /// <summary>신청한 캐릭터 ID</summary>
+    public string FromId { get; set; } = string.Empty;
+
+    public string FromName { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(TradeId);
+        size += WorldEncoding.StringSize(FromId);
+        size += WorldEncoding.StringSize(FromName);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(TradeId);
+        writer.WriteString(FromId);
+        writer.WriteString(FromName);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        TradeId = reader.ReadString();
+        FromId = reader.ReadString();
+        FromName = reader.ReadString();
+    }
+}
+
+/// <summary>거래 신청에 답한다. 수락하면 거래 창이 열린다 (TradeState) (0x0803 · c2s)</summary>
+public sealed partial class TradeRespond : IWorldMessage
+{
+    public const ushort TypeId = 0x0803;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>TradeRequested.tradeId</summary>
+    public string TradeId { get; set; } = string.Empty;
+
+    public bool Accept { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 1;
+        size += WorldEncoding.StringSize(TradeId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(TradeId);
+        writer.WriteBool(Accept);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        TradeId = reader.ReadString();
+        Accept = reader.ReadBool();
+    }
+}
+
+/// <summary>내가 내놓는 것 전체를 바꾼다 (잠그기 전에만). 바꾸면 상대의 잠금 · 양쪽 확인이 풀린다 (0x0804 · c2s)</summary>
+public sealed partial class TradeOffer : IWorldMessage
+{
+    public const ushort TypeId = 0x0804;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint Gold { get; set; }
+
+    public List<ItemStack> Items { get; } = new List<ItemStack>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            size += Items[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU32(Gold);
+        writer.WriteVarUInt((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            Items[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Gold = reader.ReadU32();
+        Items.Clear();
+        var itemsCount = reader.ReadCount();
+        if (Items.Capacity < itemsCount) Items.Capacity = itemsCount;
+        for (var i = 0; i < itemsCount; i++)
+        {
+            var item = default(ItemStack);
+            item.Read(ref reader);
+            Items.Add(item);
+        }
+    }
+}
+
+/// <summary>내 제안을 잠근다 (더 바꿀 수 없다). 둘 다 잠근 뒤에 확인할 수 있다 (0x0805 · c2s)</summary>
+public sealed partial class TradeLock : IWorldMessage
+{
+    public const ushort TypeId = 0x0805;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+    }
+}
+
+/// <summary>거래를 확정한다 (둘 다 잠근 뒤). 둘 다 확정하면 원장 작업 하나로 주고받는다 → TradeClosed(1) (0x0806 · c2s)</summary>
+public sealed partial class TradeConfirm : IWorldMessage
+{
+    public const ushort TypeId = 0x0806;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+    }
+}
+
+/// <summary>거래 신청 · 창을 닫는다 (주고받는 중이면 TradeResult 코드 Settling) (0x0807 · c2s)</summary>
+public sealed partial class TradeCancel : IWorldMessage
+{
+    public const ushort TypeId = 0x0807;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+    }
+}
+
+/// <summary>거래 창 전체 (열릴 때 · 바뀔 때마다). 내 쪽 · 상대 쪽 (0x0808 · s2c)</summary>
+public sealed partial class TradeState : IWorldMessage
+{
+    public const ushort TypeId = 0x0808;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string TradeId { get; set; } = string.Empty;
+
+    /// <summary>상대 캐릭터 ID</summary>
+    public string PartnerId { get; set; } = string.Empty;
+
+    public string PartnerName { get; set; } = string.Empty;
+
+    /// <summary>바뀔 때마다 1씩 오른다</summary>
+    public uint Version { get; set; }
+
+    public uint MyGold { get; set; }
+
+    public List<ItemStack> MyItems { get; } = new List<ItemStack>();
+
+    public bool MyLocked { get; set; }
+
+    public bool MyConfirmed { get; set; }
+
+    public uint TheirGold { get; set; }
+
+    public List<ItemStack> TheirItems { get; } = new List<ItemStack>();
+
+    public bool TheirLocked { get; set; }
+
+    public bool TheirConfirmed { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 16;
+        size += WorldEncoding.StringSize(TradeId);
+        size += WorldEncoding.StringSize(PartnerId);
+        size += WorldEncoding.StringSize(PartnerName);
+        size += WorldEncoding.VarUIntSize((uint)MyItems.Count);
+        for (var i = 0; i < MyItems.Count; i++)
+        {
+            size += MyItems[i].GetSize();
+        }
+        size += WorldEncoding.VarUIntSize((uint)TheirItems.Count);
+        for (var i = 0; i < TheirItems.Count; i++)
+        {
+            size += TheirItems[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(TradeId);
+        writer.WriteString(PartnerId);
+        writer.WriteString(PartnerName);
+        writer.WriteU32(Version);
+        writer.WriteU32(MyGold);
+        writer.WriteVarUInt((uint)MyItems.Count);
+        for (var i = 0; i < MyItems.Count; i++)
+        {
+            MyItems[i].Write(ref writer);
+        }
+        writer.WriteBool(MyLocked);
+        writer.WriteBool(MyConfirmed);
+        writer.WriteU32(TheirGold);
+        writer.WriteVarUInt((uint)TheirItems.Count);
+        for (var i = 0; i < TheirItems.Count; i++)
+        {
+            TheirItems[i].Write(ref writer);
+        }
+        writer.WriteBool(TheirLocked);
+        writer.WriteBool(TheirConfirmed);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        TradeId = reader.ReadString();
+        PartnerId = reader.ReadString();
+        PartnerName = reader.ReadString();
+        Version = reader.ReadU32();
+        MyGold = reader.ReadU32();
+        MyItems.Clear();
+        var myItemsCount = reader.ReadCount();
+        if (MyItems.Capacity < myItemsCount) MyItems.Capacity = myItemsCount;
+        for (var i = 0; i < myItemsCount; i++)
+        {
+            var item = default(ItemStack);
+            item.Read(ref reader);
+            MyItems.Add(item);
+        }
+        MyLocked = reader.ReadBool();
+        MyConfirmed = reader.ReadBool();
+        TheirGold = reader.ReadU32();
+        TheirItems.Clear();
+        var theirItemsCount = reader.ReadCount();
+        if (TheirItems.Capacity < theirItemsCount) TheirItems.Capacity = theirItemsCount;
+        for (var i = 0; i < theirItemsCount; i++)
+        {
+            var item = default(ItemStack);
+            item.Read(ref reader);
+            TheirItems.Add(item);
+        }
+        TheirLocked = reader.ReadBool();
+        TheirConfirmed = reader.ReadBool();
+    }
+}
+
+/// <summary>거래 요청 결과 (TradeActions · TradeResultCodes — 0 성공) (0x0809 · s2c)</summary>
+public sealed partial class TradeResult : IWorldMessage
+{
+    public const ushort TypeId = 0x0809;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>TradeActions: 1 신청 · 2 답 · 3 제안 · 4 잠금 · 5 확정 · 6 취소</summary>
+    public byte Action { get; set; }
+
+    /// <summary>TradeResultCodes</summary>
+    public byte Code { get; set; }
+
+    /// <summary>상대 이름</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        size += WorldEncoding.StringSize(Name);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Action);
+        writer.WriteU8(Code);
+        writer.WriteString(Name);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Action = reader.ReadU8();
+        Code = reader.ReadU8();
+        Name = reader.ReadString();
+    }
+}
+
+/// <summary>거래가 끝났다 (양쪽에). 완료(1)면 Inventory 가 뒤따른다 (0x080A · s2c)</summary>
+public sealed partial class TradeClosed : IWorldMessage
+{
+    public const ushort TypeId = 0x080A;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string TradeId { get; set; } = string.Empty;
+
+    /// <summary>TradeCloseReasons: 1 완료 · 2 취소 · 3 거절 · 4 시간 초과 · 5 멀어짐 · 6 상대가 떠남(끊김 · 존 이동) · 7 실패(원장) · 8 가방이 가득 참 · 9 갖고 있지 않음</summary>
+    public byte Reason { get; set; }
+
+    /// <summary>내 동작 · 내 쪽 사유로 끝났다 (취소 · 떠남 · 가방 · 갖고 있지 않음)</summary>
+    public bool ByMe { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        size += WorldEncoding.StringSize(TradeId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(TradeId);
+        writer.WriteU8(Reason);
+        writer.WriteBool(ByMe);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        TradeId = reader.ReadString();
+        Reason = reader.ReadU8();
+        ByMe = reader.ReadBool();
     }
 }

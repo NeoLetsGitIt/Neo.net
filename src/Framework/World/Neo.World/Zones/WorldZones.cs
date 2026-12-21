@@ -570,6 +570,36 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
                 _entry.Value?.OnPartySetLoot(session, loot.Rule);
                 break;
 
+            case WorldMessageIds.TradeRequest:
+                var request = new TradeRequest();
+                request.Read(ref body);
+                _entry.Value?.OnTradeRequest(session, request.Target);
+                break;
+
+            case WorldMessageIds.TradeRespond:
+                var answer = new TradeRespond();
+                answer.Read(ref body);
+                _entry.Value?.OnTradeRespond(session, answer.TradeId, answer.Accept);
+                break;
+
+            case WorldMessageIds.TradeOffer:
+                var offer = new TradeOffer();
+                offer.Read(ref body);
+                _entry.Value?.OnTradeOffer(session, offer.Gold, offer.Items);
+                break;
+
+            case WorldMessageIds.TradeLock:
+                _entry.Value?.OnTradeLock(session);
+                break;
+
+            case WorldMessageIds.TradeConfirm:
+                _entry.Value?.OnTradeConfirm(session);
+                break;
+
+            case WorldMessageIds.TradeCancel:
+                _entry.Value?.OnTradeCancel(session);
+                break;
+
             case WorldMessageIds.ChatSend:
                 var send = new ChatSend();
                 send.Read(ref body);
