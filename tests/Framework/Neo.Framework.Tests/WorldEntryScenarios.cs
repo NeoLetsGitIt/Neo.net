@@ -68,7 +68,8 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
     {
         var a = await StartServerAsync("zone-a", [1]);
         var b = await StartServerAsync("zone-b", [2]);
-        var gateway = Gateway(o => o.TicketLifetime = TimeSpan.FromSeconds(1));
+        // 수명은 넉넉히 — 느린 CI 에서 서버 둘을 띄우고 붙는 동안 앞 티켓들이 만료되지 않게
+        var gateway = Gateway(o => o.TicketLifetime = TimeSpan.FromSeconds(3));
         var entry = gateway.GetRequiredService<WorldEntryService>();
 
         // 정상 입장
@@ -88,7 +89,7 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
 
         // 만료
         var late = await EnterAsync(entry, "carol");
-        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        await Task.Delay(TimeSpan.FromSeconds(3.5));
         var expired = await ConnectAsync(late.Port);
         Assert.Equal(EnterResultCodes.InvalidTicket, (await expired.EnterAsync(late.Ticket)).Code);
     }
