@@ -19,6 +19,21 @@ import {
   encodeFrame,
   FrameDecoder,
   GoldPickup,
+  GuildBank,
+  GuildCreate,
+  GuildDeposit,
+  GuildDisband,
+  GuildInvite,
+  GuildInvited,
+  GuildKick,
+  GuildLeave,
+  GuildPresence,
+  GuildRespond,
+  GuildResult,
+  GuildSetRank,
+  GuildState,
+  GuildTransfer,
+  GuildWithdraw,
   Inventory,
   Kicked,
   LootReceived,
@@ -46,6 +61,12 @@ import {
   q16,
   SkillResult,
   Stats,
+  StorageCatalog,
+  StorageContents,
+  StorageDeposit,
+  StorageOpen,
+  StorageResult,
+  StorageWithdraw,
   TargetInfo,
   TargetSelect,
   TradeClosed,
@@ -70,6 +91,7 @@ import {
   WorldSkillResultCodes,
 } from "./combat";
 import { WorldEntityKinds } from "./entities";
+import { WorldGuildActions, WorldGuildRanks, WorldGuildResultCodes } from "./guild";
 import { WorldPartyActions, WorldPartyLootRules } from "./party";
 import {
   WorldQuestActions,
@@ -77,6 +99,7 @@ import {
   WorldQuestResultCodes,
   WorldQuestStates,
 } from "./quests";
+import { WorldStorageActions, WorldStorageResultCodes } from "./storage";
 import { WorldTradeCloseReasons } from "./trade";
 import {
   NeoWorld,
@@ -149,6 +172,7 @@ class FakeZoneServer {
   /** 받은 메시지 ID (차례대로). */
   readonly received: number[] = [];
   readonly offers: TradeOffer[] = [];
+  readonly deposits: StorageDeposit[] = [];
   tick = 100;
   skillUses = 0;
   /** ZoneInfo 를 EnterResult 보다 늦게 보낸다 (다른 WebSocket 메시지로). */
@@ -169,6 +193,7 @@ class FakeZoneServer {
   receive(socket: FakeSocket, id: number, body: Uint8Array): void {
     this.received.push(id);
     if (id === TradeOffer.id) this.offers.push(decodeBody(TradeOffer, body));
+    if (id === StorageDeposit.id) this.deposits.push(decodeBody(StorageDeposit, body));
     if (id === Enter.id) {
       const enter = decodeBody(Enter, body);
       this.tickets.push(enter.ticket);
@@ -699,6 +724,150 @@ describe("NeoWorld / WorldConnection", () => {
     zone.last.close();
     await until(() => conn.reconnects === 1 && conn.state === "entered");
     expect(conn.trade.isOpen).toBe(false);
+    conn.close();
+  });
+
+  it("follows the guild state, presence, bank and invites and sends guild actions", async () => {
+    const zone = new FakeZoneServer("a", 1);
+    const { world } = setup([zone]);
+    const conn = await enter(world);
+    const events: string[] = [];
+    conn.guild.changed.on(() => events.push(`changed:${conn.guild.members.length}`));
+    conn.guild.presenceChanged.on((p) => events.push(`presence:${p.id}:${p.online}`));
+    conn.guild.bankChanged.on((b) => events.push(`bank:${b.gold}:${b.delta}`));
+    conn.guild.result.on((r) => events.push(`result:${r.action}:${r.code}`));
+
+    zone.last.push(GuildInvited, { guildId: "g-1", guildName: "사자", fromName: "Pia" });
+    zone.last.push(GuildInvited, { guildId: "g-1", guildName: "사자", fromName: "Pia" });
+    expect(conn.guild.invites.map((i) => i.guildName)).toEqual(["사자"]);
+    expect(conn.respondGuildInvite("g-1", true)).toBe(true);
+    expect(conn.guild.invites).toEqual([]);
+
+    zone.last.push(GuildState, {
+      guildId: "g-1",
+      name: "사자",
+      members: [
+        { id: "c-1", name: "Pia", rank: WorldGuildRanks.master, online: true },
+        { id: "me", name: "나", rank: WorldGuildRanks.member, online: true },
+        { id: "c-3", name: "Cy", rank: WorldGuildRanks.officer, online: false },
+      ],
+      bank: 30,
+    });
+    expect([
+      conn.guild.inGuild,
+      conn.guild.name,
+      conn.guild.bank,
+      conn.guild.rankOf("c-1"),
+    ]).toEqual([true, "사자", 30, WorldGuildRanks.master]);
+    zone.last.push(GuildPresence, { id: "c-3", online: true });
+    expect(conn.guild.member("c-3")?.online).toBe(true);
+    zone.last.push(GuildBank, { gold: 20, by: "Pia", delta: -10 });
+    expect(conn.guild.bank).toBe(20);
+    zone.last.push(GuildResult, {
+      action: WorldGuildActions.deposit,
+      code: WorldGuildResultCodes.notEnoughGold,
+      name: "",
+    });
+
+    conn.createGuild("곰");
+    conn.inviteToGuild("Bo");
+    conn.leaveGuild();
+    conn.kickFromGuild("c-3");
+    conn.setGuildRank("c-3", WorldGuildRanks.member);
+    conn.transferGuild("c-1");
+    conn.disbandGuild();
+    conn.depositToGuild(5);
+    conn.withdrawFromGuild(5);
+    await until(() => zone.received.includes(GuildWithdraw.id));
+    expect(zone.received.filter((id) => id >= GuildCreate.id && id <= GuildWithdraw.id)).toEqual([
+      GuildRespond.id,
+      GuildCreate.id,
+      GuildInvite.id,
+      GuildLeave.id,
+      GuildKick.id,
+      GuildSetRank.id,
+      GuildTransfer.id,
+      GuildDisband.id,
+      GuildDeposit.id,
+      GuildWithdraw.id,
+    ]);
+
+    // 빈 GuildState = 길드가 없다
+    zone.last.push(GuildState, { guildId: "", name: "", members: [], bank: 0 });
+    expect(conn.guild.inGuild).toBe(false);
+    expect(events).toEqual([
+      "changed:3",
+      "presence:c-3:true",
+      "bank:20:-10",
+      `result:${WorldGuildActions.deposit}:${WorldGuildResultCodes.notEnoughGold}`,
+      "changed:0",
+    ]);
+    conn.close();
+  });
+
+  it("opens the account storage, follows its contents and closes it on reconnect", async () => {
+    const zone = new FakeZoneServer("a", 1);
+    const { world } = setup([zone]);
+    const conn = await enter(world);
+    const results: number[] = [];
+    conn.storage.result.on((r) => results.push(r.code));
+
+    zone.last.push(StorageCatalog, {
+      npcs: [
+        { id: 50, name: "창고지기", mapId: 1, x: 64, z: 66 },
+        { id: 51, name: "숲 창고지기", mapId: 2, x: 10, z: 10 },
+      ],
+      slots: 50,
+    });
+    expect([
+      conn.storage.npcsOn(1).map((n) => n.name),
+      conn.storage.slots,
+      conn.storage.isOpen,
+    ]).toEqual([["창고지기"], 50, false]);
+    conn.openStorage(50);
+    zone.last.push(StorageContents, {
+      npcId: 50,
+      gold: 40,
+      items: [{ itemId: 7, count: 3 }],
+      slots: 50,
+    });
+    expect([
+      conn.storage.openNpcId,
+      conn.storage.gold,
+      conn.storage.countOf(7),
+      conn.storage.countOf(8),
+    ]).toEqual([50, 40, 3, 0]);
+
+    conn.depositToStorage(10, [{ itemId: 1001, count: 1 }]);
+    conn.withdrawFromStorage(0, [{ itemId: 7, count: 3 }]);
+    await until(() => zone.received.includes(StorageWithdraw.id));
+    expect(zone.received.filter((id) => id >= StorageOpen.id && id <= StorageWithdraw.id)).toEqual([
+      StorageOpen.id,
+      StorageDeposit.id,
+      StorageWithdraw.id,
+    ]);
+    expect(zone.deposits[0]).toEqual({ gold: 10, items: [{ itemId: 1001, count: 1 }] });
+
+    // 넣기가 멀어서 거절되면 닫혔다 · 열기 거절은 그대로
+    zone.last.push(StorageResult, {
+      action: WorldStorageActions.open,
+      code: WorldStorageResultCodes.tooFar,
+      itemId: 0,
+    });
+    expect(conn.storage.isOpen).toBe(true);
+    zone.last.push(StorageResult, {
+      action: WorldStorageActions.deposit,
+      code: WorldStorageResultCodes.tooFar,
+      itemId: 0,
+    });
+    expect(conn.storage.isOpen).toBe(false);
+    expect(results).toEqual([WorldStorageResultCodes.tooFar, WorldStorageResultCodes.tooFar]);
+
+    // 다시 들어오면 닫힌다 (NPC 목록은 남는다)
+    zone.last.push(StorageContents, { npcId: 50, gold: 1, items: [], slots: 50 });
+    zone.last.close();
+    await until(() => conn.reconnects === 1 && conn.state === "entered");
+    expect([conn.storage.isOpen, conn.storage.npcs.length]).toEqual([false, 2]);
     conn.close();
   });
 

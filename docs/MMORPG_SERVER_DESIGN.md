@@ -538,6 +538,13 @@ SDK (`feature/world-m8-sdk`):
 - 프로토콜 0x0Bxx: `StorageCatalog` · `StorageOpen` · `StorageContents` · `StorageDeposit` · `StorageWithdraw` · `StorageResult` (골든 파일)
 - 테스트: 실제 존 서버 + SQLite 원장 — NPC 목록 · 열지 않음 · 모르는 NPC · 다른 맵의 NPC, 캐릭터 귀속 · 갖고 있지 않음 · 0 · 겹침 · 모르는 아이템, 낀 검 · 골드 · 돌 · 계정 반지를 한 작업으로(원장 기록 넷 = 작업 하나, 장비 빠짐), 칸 가득 · 이미 있는 종류는 칸을 더 쓰지 않음, 같은 계정의 다른 캐릭터가 꺼냄 · 모자람. **복사 방지**: 넣기의 원장 응답을 잃음 → 한 번만, 꺼내기를 붙잡은 동안 같은 계정의 다음 요청은 `Busy`, 붙잡힌 채 같은 계정이 다른 캐릭터로 **다른 서버에 입장** → 앞 세션 쫓겨남 → 앞 꺼내기는 반영 → 새 캐릭터는 빈 창고 · 같은 것을 다시 꺼낼 수 없음 · 합계 보존
 
+SDK (`feature/world-m9-sdk`):
+
+- C# `WorldConnection.Guild` (`WorldGuild`) · `Storage` (`WorldStorage`), TS `connection.guild` · `connection.storage` — 파티 · 거래와 같은 모양: 메인 스레드에서 채우는 상태 + 이벤트 + 보내기 도우미 (`CreateGuild` · `InviteToGuild` · `RespondGuildInvite` · `LeaveGuild` · `KickFromGuild` · `SetGuildRank` · `TransferGuild` · `DisbandGuild` · `DepositToGuild` · `WithdrawFromGuild` · `SayToGuild`, `OpenStorage` · `DepositToStorage` · `WithdrawFromStorage`). 채널 `WorldChatChannels.Guild` · 거절 `NoGuild`, 오류 코드 `world.character_in_guild`
+- 길드는 서버의 `GuildState` 하나를 그대로 들고 `GuildPresence` 로 접속 상태를, `GuildBank` 로 금고를 고친다 (빈 `GuildState` = 길드 없음). 길드는 DB 에 남으므로 다시 들어와도 서버가 다시 보낸다
+- 창고는 `StorageCatalog`(NPC · 칸) 를 남기고, 열어 둔 창고(`StorageContents`)는 다시 들어오면 · 멀어져 거절되면 닫는다 (서버도 닫는다)
+- 테스트: C# 상태 단위 테스트 3개 — **코드 표는 리플렉션으로 서버 상수 표와 이름 · 값까지 같은지** 본다 (서버에 코드가 늘면 SDK 도), TS 가짜 존 서버 2개(받은 메시지 · 보낸 메시지 순서 · 재접속 뒤 창고 닫힘)
+
 ## 11. 결정할 것
 
 | # | 질문 | 선택지 | 추천 | 결정 |
