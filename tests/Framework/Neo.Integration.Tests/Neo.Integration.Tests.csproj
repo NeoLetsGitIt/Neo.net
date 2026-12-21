@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);NEO_INTEGRATION_TESTS</DefineConstants>
+  </PropertyGroup>
+
   <!--
     프레임워크 실제 서버(SQL Server, MariaDB, PostgreSQL, MySQL, Redis, RabbitMQ, MinIO, Azurite, Mailpit) 통합 테스트.
+    Redis: 캐시 · 잠금 · 프레즌스 · 멱등 · 요청 제한, 실시간(SignalR 백플레인 · 서버 두 대), 월드 백플레인(입장 · 파티 · 저장 · 길드 · 창고 · 거래).
     샘플 서비스를 참조하지 않는다 (DB 는 테스트 전용 DbContext 를 EnsureCreated 로 만든다).
     환경 변수가 없으면 건너뛴다. 로컬 실행:
       docker compose up -d sqlserver mariadb postgres mysql redis rabbitmq minio azurite mailpit
@@ -21,6 +26,7 @@
     <ProjectReference Include="..\..\..\src\Framework\Testing\Neo.Testing\Neo.Testing.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Economy\Neo.Economy\Neo.Economy.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\World\Neo.World\Neo.World.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Presentation\Neo.Realtime\Neo.Realtime.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -29,10 +35,16 @@
     <Compile Include="..\Neo.Framework.Tests\WorldEntryScenarios.Party.cs" Link="WorldEntryScenarios.Party.cs" />
     <Compile Include="..\Neo.Framework.Tests\WorldPartyStoreScenarios.cs" Link="WorldPartyStoreScenarios.cs" />
     <Compile Include="..\Neo.Framework.Tests\WorldDatabaseChecks.cs" Link="WorldDatabaseChecks.cs" />
+    <!-- 월드 저장 · 길드 · 창고 · 거래 시나리오 (RedisWorldPersistenceTests): internal 로 컴파일된다 -->
+    <Compile Include="..\Neo.Framework.Tests\WorldPersistenceTests*.cs" LinkBase="WorldPersistence" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <!-- 실시간 (RedisRealtimeTests): 서버 두 대에 붙는 SignalR 클라이언트 -->
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <!-- 월드 저장 시나리오의 SQLite 파일 DB -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
 
 </Project>

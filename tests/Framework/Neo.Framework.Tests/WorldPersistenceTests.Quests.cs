@@ -13,7 +13,7 @@ namespace Neo.Framework.Tests;
 /// <summary>
 /// 퀘스트 (M8) — 실제 존 서버 · SQLite 원장. 진행은 캐릭터 진행(JSON 열)에, 반납은 원장 작업 하나(모은 아이템을 내고 보상을 받는다, 참조 ID 로 한 번만).
 /// </summary>
-public sealed partial class WorldPersistenceTests
+partial class WorldPersistenceTests
 {
     private const ushort Elder = 1;
     private const ushort Scout = 2;

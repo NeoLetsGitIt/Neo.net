@@ -16,7 +16,7 @@ namespace Neo.Framework.Tests;
 /// 길드 (M9) — 실제 존 서버 두 대 · SQLite 길드 저장소 · 원장. 길드는 DB 에, 금고 골드는 원장(소유자 guild:{ID})에 —
 /// 서버 여러 대에 걸친 초대 · 채팅 · 접속 상태, 등급별 권한, 동시 수락 · 동시 꺼내기, 응답을 잃은 원장 작업.
 /// </summary>
-public sealed partial class WorldPersistenceTests
+partial class WorldPersistenceTests
 {
     private static async Task<CharacterRecord> CreateOnMapAsync(ServiceProvider gateway, string userId, string name, int mapId)
     {

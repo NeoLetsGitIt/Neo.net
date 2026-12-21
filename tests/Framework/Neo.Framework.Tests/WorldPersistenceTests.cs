@@ -30,9 +30,16 @@ namespace Neo.Framework.Tests;
 /// 월드 저장 · 원장 (M4) — SQLite 파일 DB 하나를 게이트웨이 · 존 서버들이 같이 쓴다 (실제 Kestrel · TCP).
 /// 입장 때 읽기, 주기 · 퇴장 · 존 이동 · kick · 유예 끝 · 정상 종료 저장, 크래시(저장 없이 죽음) 뒤 손실 범위와 골드 복사 없음.
 /// </summary>
-public sealed partial class WorldPersistenceTests : WorldEntryScenarios
+#if NEO_INTEGRATION_TESTS
+// Neo.Integration.Tests 는 이 파일을 함께 컴파일해 Redis 백플레인으로 돌린다 — 거기서는 internal 이라 xUnit 이 메모리 그대로 다시 찾지 않는다
+#pragma warning disable xUnit1000 // 일부러 internal — 테스트 클래스가 아니다
+internal
+#else
+public
+#endif
+partial class WorldPersistenceTests : WorldEntryScenarios
 {
-    private readonly InMemoryWorldBackplane _backplane = new();
+    private readonly InMemoryWorldBackplane _memory = new();
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"neo-world-{Guid.NewGuid():N}.db");
     private TimeSpan _saveInterval = TimeSpan.FromMilliseconds(300);
     private TimeSpan _goldInterval = TimeSpan.FromMilliseconds(200);
@@ -41,7 +48,14 @@ public sealed partial class WorldPersistenceTests : WorldEntryScenarios
 
     private string Connection => new SqliteConnectionStringBuilder { DataSource = _path, DefaultTimeout = 60, Pooling = false }.ToString();
 
-    protected override void UseBackplane(IServiceCollection services) => services.UseWorldBackplane(_backplane);
+    /// <summary>게이트웨이 · 존 서버가 함께 쓰는 백플레인 (기본은 프로세스 메모리 — Neo.Integration.Tests 는 같은 시나리오를 실제 Redis 로 돌린다).</summary>
+    protected override void UseBackplane(IServiceCollection services) => services.UseWorldBackplane(_memory);
+
+    /// <summary>테스트가 직접 들여다보는 세션 잠금 · 디렉터리 (<see cref="UseBackplane"/> 와 같은 저장소).</summary>
+    protected virtual IWorldSessionStore Sessions => _memory;
+
+    /// <inheritdoc cref="Sessions"/>
+    protected virtual IWorldDirectory Directory => _memory;
 
     protected override void ConfigureGateway(IServiceCollection services)
     {
@@ -263,8 +277,8 @@ public sealed partial class WorldPersistenceTests : WorldEntryScenarios
 
         // 임대가 끝나면 다른 서버로 들어간다 — 마지막 저장본 (레벨 3) · 원장(골드 10, 5 는 잃고 복사는 없다)
         var b = await StartServerAsync("zone-b", [1]);
-        await WaitUntilAsync(async () => await _backplane.GetAsync("eo") is null
-            && !(await _backplane.GetServersAsync()).Any(s => s.ServerId == "zone-a"));
+        await WaitUntilAsync(async () => await Sessions.GetAsync("eo") is null
+            && !(await Directory.GetServersAsync()).Any(s => s.ServerId == "zone-a"));
         var onB = await EnterWorldAsync(gateway, "eo", hero.CharacterId);
         Assert.True(Host(b).TryGetCharacter("eo", out var recovered));
         Assert.Equal(3, recovered.Level);
@@ -292,7 +306,7 @@ public sealed partial class WorldPersistenceTests : WorldEntryScenarios
         Assert.True(Host(a).TryGetCharacter("fy", out var state));
         state.Update(c => c.Level = 2);
         leaving.Dispose();
-        await WaitUntilAsync(async () => await _backplane.GetAsync("fy") is null);
+        await WaitUntilAsync(async () => await Sessions.GetAsync("fy") is null);
         Assert.Equal(2, (await Store(gateway).GetAsync(hero.Id))!.Level);
 
         // 정상 종료 — 접속 중인 캐릭터 저장 · 골드 반영 · 잠금 해제
@@ -303,7 +317,7 @@ public sealed partial class WorldPersistenceTests : WorldEntryScenarios
         await a.StopAsync();
         Assert.Equal(6, (await Store(gateway).GetAsync(other.Id))!.Level);
         Assert.Equal(4, await Ledger(gateway).GetBalanceAsync(other.CharacterId, AssetKinds.Currency, "gold"));
-        Assert.Null(await _backplane.GetAsync("gu"));
+        Assert.Null(await Sessions.GetAsync("gu"));
         GC.KeepAlive(staying);
     }
 
@@ -335,7 +349,7 @@ public sealed partial class WorldPersistenceTests : WorldEntryScenarios
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddNeoWorldGateway(builder.Configuration);
         builder.Services.PostConfigure<WorldOptions>(o => o.Persistence.MaxCharactersPerAccount = 2);
-        builder.Services.UseWorldBackplane(_backplane);
+        UseBackplane(builder.Services);
         AddDatabase(builder.Services);
         builder.Services.AddNeoWorldCharacters<WorldDbTestContext>();
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, HeaderAuthentication>("test", null);
@@ -371,9 +385,9 @@ public sealed partial class WorldPersistenceTests : WorldEntryScenarios
         Assert.Equal(12, Assert.Single(wallet.Currencies).Amount);
 
         // 접속 중(세션 잠금)이면 지울 수 없다
-        await _backplane.TryAcquireAsync(new WorldSessionLease { UserId = "ivy", ServerId = "z", SessionId = "s", CharacterId = ivy.Id }, TimeSpan.FromMinutes(1));
+        await Sessions.TryAcquireAsync(new WorldSessionLease { UserId = "ivy", ServerId = "z", SessionId = "s", CharacterId = ivy.Id }, TimeSpan.FromMinutes(1));
         await AssertProblemAsync(await http.DeleteAsync("/" + WorldCharacterRoutes.Of(ivy.Id)), HttpStatusCode.Conflict, WorldCharacterErrors.Online);
-        await _backplane.ReleaseAsync("ivy", "z", null);
+        await Sessions.ReleaseAsync("ivy", "z", null);
         Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync("/" + WorldCharacterRoutes.Of(ivy.Id))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await http.DeleteAsync("/" + WorldCharacterRoutes.Of(ivy.Id))).StatusCode);
 
