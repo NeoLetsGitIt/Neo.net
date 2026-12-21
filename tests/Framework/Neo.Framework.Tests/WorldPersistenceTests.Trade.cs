@@ -261,6 +261,14 @@ public sealed partial class WorldPersistenceTests
         Assert.Equal(TradeResultCodes.PartnerBusy, await ResultAsync(c, TradeActions.Request));
         await a.SendAsync(new TradeRequest { Target = "cy" });
         Assert.Equal(TradeResultCodes.AlreadyTrading, await ResultAsync(a, TradeActions.Request));
+
+        // 둘 다 아무것도 올리지 않았다 — 잠글 수는 있지만 확정은 InvalidOffer
+        await a.SendAsync(new TradeLock());
+        Assert.Equal(TradeResultCodes.Ok, await ResultAsync(a, TradeActions.Lock));
+        await b.SendAsync(new TradeLock());
+        Assert.Equal(TradeResultCodes.Ok, await ResultAsync(b, TradeActions.Lock));
+        await a.SendAsync(new TradeConfirm());
+        Assert.Equal(TradeResultCodes.InvalidOffer, await ResultAsync(a, TradeActions.Confirm));
         await b.SendAsync(new TradeCancel());
         Assert.Equal(TradeResultCodes.Ok, await ResultAsync(b, TradeActions.Cancel));
         Assert.Equal((TradeCloseReasons.Cancelled, false), (await a.WaitForAsync<TradeClosed>(t => t.TradeId == cancelled)).Let(t => (t.Reason, t.ByMe)));
