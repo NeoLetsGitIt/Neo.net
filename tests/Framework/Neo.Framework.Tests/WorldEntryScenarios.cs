@@ -596,6 +596,10 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
                         PartyResult.TypeId => new PartyResult(),
                         PartyState.TypeId => new PartyState(),
                         PartyVitals.TypeId => new PartyVitals(),
+                        TradeRequested.TypeId => new TradeRequested(),
+                        TradeState.TypeId => new TradeState(),
+                        TradeResult.TypeId => new TradeResult(),
+                        TradeClosed.TypeId => new TradeClosed(),
                         _ => null,
                     };
                     if (message is null)

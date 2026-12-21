@@ -69,6 +69,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _options.Validate();
         _world.Party.Validate();
         _world.Instances.Validate();
+        _world.Trade.Validate();
         _zones = zones;
         _directory = directory;
         _tickets = tickets;
@@ -160,6 +161,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             _vitalsLoop = Task.Run(() => PartyVitalsLoopAsync(_stopping.Token), CancellationToken.None);
         }
 
+        if (TradeEnabled)
+        {
+            _tradeLoop = Task.Run(() => TradeLoopAsync(_stopping.Token), CancellationToken.None);
+        }
+
         _logger.LogInformation("존 서버 {Server} 디렉터리 등록 ({Host}:{Port}, 맵 {Maps})", ServerId, Info().Host, Info().TcpPort, string.Join(",", _zones.Maps));
     }
 
@@ -167,7 +173,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     {
         await _stopping.CancelAsync().ConfigureAwait(false);
         _transfers.Writer.TryComplete();
-        await Task.WhenAll(new[] { _housekeeping, _transferLoop, _vitalsLoop }.Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
+        await Task.WhenAll(new[] { _housekeeping, _transferLoop, _vitalsLoop, _tradeLoop }.Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
         if (_crashed)
         {
             return;
@@ -413,6 +419,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             return false;
         }
 
+        LeaveTrade(player); // 끊기면 거래는 닫는다 (재접속 유예와 상관없이)
         _ = DetachAsync(player, session);
         return true;
     }
@@ -464,6 +471,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     /// </summary>
     private async Task RemoveAsync(WorldPlayer player, bool logout = false)
     {
+        LeaveTrade(player);
         _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
         _bySession.TryRemove(player.Session.Id, out _);
         var at = await _zones.LeaveAsync(player.Session.Id).ConfigureAwait(false);
@@ -705,6 +713,8 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             {
                 return;
             }
+
+            LeaveTrade(player); // 출구에 들어가면 (같은 서버 · 다른 서버 · 되돌려져도) 거래는 닫는다
 
             (ZoneId Zone, WorldServerInfo Server)? placed;
             string? owner = null;
@@ -1042,6 +1052,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
         /// <summary>파티 ID (없으면 null).</summary>
         public string? PartyId { get => _partyId; set => _partyId = value; }
+
+        /// <summary>열린 거래 (신청 · 창 · 주고받는 중, M8). <c>_tradeGate</c> 안에서 바꾼다.</summary>
+        public TradeSession? Trade { get => _trade; set => _trade = value; }
+
+        private volatile TradeSession? _trade;
 
         /// <summary>존과의 파티 연결 (파티가 있을 때).</summary>
         public Neo.World.Zones.PartyLink? Link { get => _link; set => _link = value; }

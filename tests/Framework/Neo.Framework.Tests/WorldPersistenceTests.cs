@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Neo.Core.Results;
@@ -28,7 +29,7 @@ namespace Neo.Framework.Tests;
 /// 월드 저장 · 원장 (M4) — SQLite 파일 DB 하나를 게이트웨이 · 존 서버들이 같이 쓴다 (실제 Kestrel · TCP).
 /// 입장 때 읽기, 주기 · 퇴장 · 존 이동 · kick · 유예 끝 · 정상 종료 저장, 크래시(저장 없이 죽음) 뒤 손실 범위와 골드 복사 없음.
 /// </summary>
-public sealed class WorldPersistenceTests : WorldEntryScenarios
+public sealed partial class WorldPersistenceTests : WorldEntryScenarios
 {
     private readonly InMemoryWorldBackplane _backplane = new();
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"neo-world-{Guid.NewGuid():N}.db");
@@ -51,6 +52,13 @@ public sealed class WorldPersistenceTests : WorldEntryScenarios
     {
         AddDatabase(world.Services);
         world.Services.AddNeoWorldCharacters<WorldDbTestContext>();
+        if (_ledgerHook is { } hook)
+        {
+            // 존 서버의 원장 호출을 가로챈다 (거래 반영을 붙잡거나 응답을 잃게) — 원장 구현은 그대로
+            var inner = world.Services.Last(d => d.ServiceType == typeof(ILedgerService));
+            world.Services.Replace(ServiceDescriptor.Singleton<ILedgerService>(sp => new HookedLedger((ILedgerService)ActivatorUtilities.CreateInstance(sp, inner.ImplementationType!), hook)));
+        }
+
         world.AddPersistence();
         var save = _saveInterval;
         var gold = _goldInterval;

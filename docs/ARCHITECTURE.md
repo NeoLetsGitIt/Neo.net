@@ -825,6 +825,22 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
 } }
 ```
 
+**플레이어 간 거래 (M8)** — 같은 존(= 같은 존 서버)의 두 캐릭터, 저장 · 원장(`AddPersistence`)을 켠 존 서버에서만. 서버 간 메시지는 없다
+
+- 프로토콜 (0x08xx): `TradeRequest{이름}` → `TradeRequested{tradeId}` → `TradeRespond{accept}` → 둘에게 `TradeState`(버전 · 내 쪽 · 상대 쪽 골드 · 아이템 · 잠금 · 확정), `TradeOffer{gold, items}`(내 제안 전체를 바꾼다) · `TradeLock` · `TradeConfirm` · `TradeCancel`, 결과 `TradeResult{동작, 코드}` (1 없음 · 2 자기 · 3 상대가 거래 중 · 4 멂 · 5 거래 없음 · 6 잠금 뒤 · 7 둘 다 잠그지 않음 · 8 갖고 있지 않음 · 9 모르는 아이템 · 10 거래 불가 아이템 · 11 잘못된 제안(확정 때 둘 다 비었으면 포함) · 12 가방 읽는 중 · 13 이미 거래 중 · 14 이 서버는 거래 안 함 · 15 주고받는 중 · 16 가방 가득), 끝나면 둘에게 `TradeClosed{사유, byMe}` (1 완료 · 2 취소 · 3 거절 · 4 시간 초과 · 5 멀어짐 · 6 떠남 · 7 원장 실패 · 8 가방 가득 · 9 갖고 있지 않음)
+- 흐름: 신청 · 수락 · 확정 때 `Range`(8m) 안, 창이 열린 동안 `KeepRange`(12m) 밖이면 닫힌다 (`CheckInterval` 0.5초마다 존 틱에 위치를 한꺼번에 묻는다). 답이 없으면 `RequestLifetime`(30초), 창은 `Timeout`(3분). 끊김(재접속 유예여도) · 존 이동(출구) · 퇴장 · kick 이면 바로 닫힌다. 한 사람은 거래 하나만 (신청을 받은 것도 거래 중)
+- 제안 검증: 아이템 정의가 있고 `Tradable`(기본 true — 퀘스트 아이템 등은 false), 종류 `MaxItems`(8) 까지 · 같은 아이템 한 번 · 1개 이상, 가방(원장 잔액)에 그만큼, 골드 ≤ 원장 + 아직 반영 안 된 골드. 바꾸면 상대의 잠금 · 양쪽 확정이 풀린다. 잠근 쪽은 바꿀 수 없다, 둘 다 잠가야 확정
+- **주고받기**: 둘 다 확정하면 한 번만(상태 `Settling` — 확정이 동시에 여러 번 와도) → 둘 다 있는지 · 거리 · 갖고 있는지 · 받는 쪽 가방 칸(`Combat:BagSlots`, 아이템 종류 수, 0 = 제한 없음)을 다시 보고 → 내놓는 골드가 있으면 모아 둔 골드를 먼저 원장에 반영(`FlushGoldAsync`) → `IWorldEconomy.TradeAsync` **원장 작업 하나**(여러 소유자, 소유자 = 캐릭터 ID, 사유 `world.trade`, 참조 ID = 거래 ID `{서버}:trade:{guid}`). 응답을 못 받거나 `economy.busy` 면 같은 거래 ID 로 다시(`SettleAttempts` 3 — 원장이 한 번만 반영), 잔액 부족이면 `NotOwned`(9) 로 닫고 아무것도 바뀌지 않는다. 주고받는 중에는 취소 · 멀어짐 · 끊김으로 닫지 않는다 (원장 작업이 모두 되거나 하나도 안 되므로 — 보내기 전에 떠났으면 `Left`)
+- 완료 뒤: 두 사람의 메모리 가방 · 골드를 고치고, 넘겨 더 갖고 있지 않은 장비는 장비 칸에서 뺀다 → `Stats` · `Inventory`. 이벤트 `WorldEntryHost.TradeClosed(WorldTradeOutcome)` (사유 · 확정 → 원장 반영 시간 ms)
+- 이중 사용: 메모리 가방 확인을 비켜 간 것(다른 서버에서 같은 캐릭터 · 상점 등이 잠근 뒤 써 버림)은 원장의 잔액 0 이상 검사가 막는다. 같은 서버에서 아이템을 쓰는 곳(퀘스트 반납 등)은 `OfferedInTrade` 만큼 빼고 본다
+
+```jsonc
+"Neo": { "World": {
+  "Trade": { "Enabled": true, "Range": 8, "KeepRange": 12, "RequestLifetime": "00:00:30", "Timeout": "00:03:00", "MaxItems": 8, "SettleAttempts": 3 },
+  "Combat": { "BagSlots": 30, "Items": [ { "Id": 2001, "Name": "늑대 송곳니", "Tradable": false } ] }
+} }
+```
+
 > `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 코드로 Listen 한 주소만 쓰고 `urls` · `ASPNETCORE_URLS` 를 무시한다 — 그래서 `AddNeoWorld` 가 `urls` 의 `http://` 주소(`localhost` · IP · `*`)도 함께 Listen 한다 (`dotnet run --urls` 가 그대로 통한다). HTTPS 등 다른 엔드포인트는 `Kestrel:Endpoints` 설정으로.
 
 ---
