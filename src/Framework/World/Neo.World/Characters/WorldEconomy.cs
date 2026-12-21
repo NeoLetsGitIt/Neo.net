@@ -43,6 +43,9 @@ public static class WorldLedgerReasons
     public const string Loot = "world.loot";
 
     public const string Trade = "world.trade";
+
+    /// <summary>퀘스트 반납 (모은 아이템을 내고 보상을 받는다).</summary>
+    public const string Quest = "world.quest";
 }
 
 /// <summary>

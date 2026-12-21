@@ -43,6 +43,8 @@ public sealed partial class WorldEntryHost
                 GrantExp(member, member.Character!, monster.Exp > 0 ? Math.Max(1, exp) : 0);
             }
 
+            CreditKill(group, monster.Id);
+
             var gold = monster.GoldMax > 0 ? Random.Shared.Next(monster.GoldMin, monster.GoldMax + 1) : 0;
             List<(ItemDefinition Item, int Count)>? items = null;
             foreach (var drop in monster.Drops)
@@ -170,6 +172,7 @@ public sealed partial class WorldEntryHost
 
                     SendLoot(player, entityId, gold, items);
                     SendInventory(player);
+                    RefreshCollectQuests(player);
                     return;
                 }
 
@@ -218,6 +221,7 @@ public sealed partial class WorldEntryHost
 
         ApplyStats(player);
         SendInventory(player);
+        SendQuests(player); // 모으기 목표는 가방에서 센다 — 가방을 읽은 뒤에
     }
 
     /// <summary>레벨 + 낀 장비(갖고 있는 것만)로 능력치를 정해 존에 보낸다 (존 입력 큐 — 입장 명령 뒤에 처리된다).</summary>

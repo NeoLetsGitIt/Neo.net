@@ -70,6 +70,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _world.Party.Validate();
         _world.Instances.Validate();
         _world.Trade.Validate();
+        _world.Quests.Validate(_world.Combat);
         _zones = zones;
         _directory = directory;
         _tickets = tickets;
@@ -320,6 +321,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                         SendProgress(existing, character, 0); // 새 세션에 레벨 · 능력치 · 가방을 다시
                         ApplyStats(existing);
                         SendInventory(existing);
+                        SendQuests(existing);
                     }
 
                     _ = LoadPartyAsync(existing); // 새 세션에 파티를 다시

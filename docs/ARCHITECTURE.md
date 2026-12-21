@@ -841,6 +841,23 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
 } }
 ```
 
+**퀘스트 (M8)** — 데이터로 정의한다 (`Neo:World:Quests`), 저장 · 원장을 켠 존 서버에서만. 진행은 캐릭터 진행 JSON 열(`CharacterProgress.ActiveQuests` 퀘스트 ID → 목표별 수, 끝낸 횟수 `Quests`) — 마이그레이션 없음, 주기 · 퇴장 저장
+
+- 정의: NPC(`Id` · `Name` · `MapId` · `X` · `Z` — 엔터티가 아니라 맵 위의 자리, 클라이언트가 그린다), 퀘스트(`Giver` · `TurnIn`(0 = 주는 NPC) · `MinLevel` · `Requires`(선행) · `Repeatable`, 목표 1~4개 — 1 처치(몬스터 종류) · 2 모으기(아이템, 반납 때 낸다) · 3 대화(NPC), 보상 `Exp` · `Gold` · `Items`). 시작할 때 몬스터 · 아이템 · NPC 가 정의돼 있는지 검증
+- 프로토콜 (0x09xx): 입장 · 재접속 때(가방을 읽은 뒤) `QuestCatalog`(정의 전체) · `QuestLog`(진행 중 · 끝낸 횟수), `QuestTalk{npcId}` → `QuestDialog{받을 수 있는 것, 반납할 수 있는 것}`, `QuestAccept` · `QuestAbandon` · `QuestTurnIn`, 진행이 바뀌면 `QuestUpdated{state, p0..p3}`(0 없음 · 1 진행 · 2 반납 가능 · 3 끝냄), 반납하면 `QuestCompleted{exp, gold, items}`, 결과 `QuestResult{동작, 코드}` (1 모르는 퀘스트 · 2 모르는 NPC · 3 멂 · 4 레벨 · 5 선행 · 6 이미 진행 · 7 이미 끝냄 · 8 진행 중 아님 · 9 아직 · 10 목록 가득 · 11 가방 가득 · 12 가방 읽는 중 · 13 실패 · 14 이 서버는 퀘스트 안 함 · 15 갖고 있지 않음 · 16 반납 중)
+- 받기 · 대화 · 반납은 NPC 와 같은 맵 · `TalkRange`(5m) 안 (존 틱에 위치를 묻는다). 처치 목표는 잡은 사람과 경험치를 나눈 근처 파티원, 모으기는 가방(원장 잔액)에서 센다 — 열린 거래 창에 올린 것은 빼고
+- **반납 = 원장 작업 하나**: 모은 아이템 −, 보상 골드 · 아이템 + (사유 `world.quest`, 참조 ID `{캐릭터}:quest:{ID}:{몇 번째}` — 응답을 잃어 다시 보내도 한 번만, 반복 퀘스트는 번호가 다르다). 받는 아이템이 `Combat:BagSlots` 를 넘으면 `BagFull`. 같은 퀘스트 반납이 동시에 두 번 오면 하나는 `Busy`. 경험치는 원장 밖(캐릭터 진행). 이벤트 `WorldEntryHost.QuestCompleted(사용자, 퀘스트)`
+
+```jsonc
+"Neo": { "World": { "Quests": {
+  "TalkRange": 5, "MaxActive": 10,
+  "Npcs": [ { "Id": 1, "Name": "장로", "MapId": 1, "X": 64, "Z": 70 } ],
+  "Quests": [ { "Id": 1, "Name": "늑대 사냥", "Giver": 1, "Requires": [], "Repeatable": false,
+    "Objectives": [ { "Kind": 1, "Target": 1, "Count": 5 }, { "Kind": 2, "Target": 2001, "Count": 3 } ],
+    "Reward": { "Exp": 200, "Gold": 50, "Items": [ { "Item": 1001, "Count": 1 } ] } } ]
+} } }
+```
+
 > `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 코드로 Listen 한 주소만 쓰고 `urls` · `ASPNETCORE_URLS` 를 무시한다 — 그래서 `AddNeoWorld` 가 `urls` 의 `http://` 주소(`localhost` · IP · `*`)도 함께 Listen 한다 (`dotnet run --urls` 가 그대로 통한다). HTTPS 등 다른 엔드포인트는 `Kestrel:Endpoints` 설정으로.
 
 ---

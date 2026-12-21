@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0x0F83BB5D;
+    public const uint SchemaHash = 0xDE12D843;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -69,6 +69,16 @@ public static partial class WorldMessageIds
     public const ushort TradeState = 0x0808;
     public const ushort TradeResult = 0x0809;
     public const ushort TradeClosed = 0x080A;
+    public const ushort QuestCatalog = 0x0901;
+    public const ushort QuestLog = 0x0902;
+    public const ushort QuestTalk = 0x0903;
+    public const ushort QuestDialog = 0x0904;
+    public const ushort QuestAccept = 0x0905;
+    public const ushort QuestAbandon = 0x0906;
+    public const ushort QuestTurnIn = 0x0907;
+    public const ushort QuestUpdated = 0x0908;
+    public const ushort QuestResult = 0x0909;
+    public const ushort QuestCompleted = 0x090A;
 }
 
 /// <summary>스냅샷에 실리는 엔터티 하나의 상태</summary>
@@ -377,6 +387,276 @@ public partial struct PartyMemberVitals : IWorldMessage
         Z = reader.ReadU16();
         HpPct = reader.ReadU8();
         Dead = reader.ReadBool();
+    }
+}
+
+/// <summary>퀘스트 정의 하나 (QuestCatalog)</summary>
+public partial struct QuestInfo : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    public ushort Id { get; set; }
+
+    public string Name { get; set; }
+
+    /// <summary>주는 NPC ID</summary>
+    public ushort Giver { get; set; }
+
+    /// <summary>반납 NPC ID</summary>
+    public ushort TurnIn { get; set; }
+
+    public ushort MinLevel { get; set; }
+
+    public bool Repeatable { get; set; }
+
+    /// <summary>보상 경험치</summary>
+    public uint Exp { get; set; }
+
+    /// <summary>보상 골드</summary>
+    public uint Gold { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 17;
+        size += WorldEncoding.StringSize(Name);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Id);
+        writer.WriteString(Name);
+        writer.WriteU16(Giver);
+        writer.WriteU16(TurnIn);
+        writer.WriteU16(MinLevel);
+        writer.WriteBool(Repeatable);
+        writer.WriteU32(Exp);
+        writer.WriteU32(Gold);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadU16();
+        Name = reader.ReadString();
+        Giver = reader.ReadU16();
+        TurnIn = reader.ReadU16();
+        MinLevel = reader.ReadU16();
+        Repeatable = reader.ReadBool();
+        Exp = reader.ReadU32();
+        Gold = reader.ReadU32();
+    }
+}
+
+/// <summary>퀘스트 목표 하나 (QuestCatalog) — 퀘스트마다 index 0~3</summary>
+public partial struct QuestObjectiveInfo : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    public ushort QuestId { get; set; }
+
+    public byte Index { get; set; }
+
+    /// <summary>QuestObjectiveKinds: 1 처치 · 2 모으기 · 3 대화</summary>
+    public byte Kind { get; set; }
+
+    /// <summary>몬스터 종류 ID · 아이템 ID · NPC ID</summary>
+    public ushort Target { get; set; }
+
+    public ushort Count { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 8;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(QuestId);
+        writer.WriteU8(Index);
+        writer.WriteU8(Kind);
+        writer.WriteU16(Target);
+        writer.WriteU16(Count);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        QuestId = reader.ReadU16();
+        Index = reader.ReadU8();
+        Kind = reader.ReadU8();
+        Target = reader.ReadU16();
+        Count = reader.ReadU16();
+    }
+}
+
+/// <summary>보상 아이템 하나 (QuestCatalog)</summary>
+public partial struct QuestRewardInfo : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    public ushort QuestId { get; set; }
+
+    public ushort ItemId { get; set; }
+
+    public uint Count { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 8;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(QuestId);
+        writer.WriteU16(ItemId);
+        writer.WriteU32(Count);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        QuestId = reader.ReadU16();
+        ItemId = reader.ReadU16();
+        Count = reader.ReadU32();
+    }
+}
+
+/// <summary>퀘스트 NPC (QuestCatalog) — 클라이언트가 자기 맵의 것을 그린다</summary>
+public partial struct QuestNpcInfo : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    public ushort Id { get; set; }
+
+    public string Name { get; set; }
+
+    public ushort MapId { get; set; }
+
+    /// <summary>위치 (m, 정수)</summary>
+    public ushort X { get; set; }
+
+    public ushort Z { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 8;
+        size += WorldEncoding.StringSize(Name);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Id);
+        writer.WriteString(Name);
+        writer.WriteU16(MapId);
+        writer.WriteU16(X);
+        writer.WriteU16(Z);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadU16();
+        Name = reader.ReadString();
+        MapId = reader.ReadU16();
+        X = reader.ReadU16();
+        Z = reader.ReadU16();
+    }
+}
+
+/// <summary>진행 중인 퀘스트 하나 — 목표마다 지금 개수 (모으기는 가방에 있는 수, 목표 수까지)</summary>
+public partial struct QuestEntry : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    public ushort Id { get; set; }
+
+    /// <summary>QuestStates: 1 진행 · 2 반납할 수 있음</summary>
+    public byte State { get; set; }
+
+    public ushort P0 { get; set; }
+
+    public ushort P1 { get; set; }
+
+    public ushort P2 { get; set; }
+
+    public ushort P3 { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 11;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Id);
+        writer.WriteU8(State);
+        writer.WriteU16(P0);
+        writer.WriteU16(P1);
+        writer.WriteU16(P2);
+        writer.WriteU16(P3);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadU16();
+        State = reader.ReadU8();
+        P0 = reader.ReadU16();
+        P1 = reader.ReadU16();
+        P2 = reader.ReadU16();
+        P3 = reader.ReadU16();
+    }
+}
+
+/// <summary>끝낸 퀘스트와 횟수</summary>
+public partial struct QuestDone : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    public ushort Id { get; set; }
+
+    public ushort Times { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 4;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Id);
+        writer.WriteU16(Times);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadU16();
+        Times = reader.ReadU16();
     }
 }
 
@@ -2614,5 +2894,515 @@ public sealed partial class TradeClosed : IWorldMessage
         TradeId = reader.ReadString();
         Reason = reader.ReadU8();
         ByMe = reader.ReadBool();
+    }
+}
+
+/// <summary>퀘스트 · NPC 정의 전체 (입장 때 한 번 — Neo:World:Quests) (0x0901 · s2c)</summary>
+public sealed partial class QuestCatalog : IWorldMessage
+{
+    public const ushort TypeId = 0x0901;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public List<QuestInfo> Quests { get; } = new List<QuestInfo>();
+
+    public List<QuestObjectiveInfo> Objectives { get; } = new List<QuestObjectiveInfo>();
+
+    public List<QuestRewardInfo> Rewards { get; } = new List<QuestRewardInfo>();
+
+    public List<QuestNpcInfo> Npcs { get; } = new List<QuestNpcInfo>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.VarUIntSize((uint)Quests.Count);
+        for (var i = 0; i < Quests.Count; i++)
+        {
+            size += Quests[i].GetSize();
+        }
+        size += WorldEncoding.VarUIntSize((uint)Objectives.Count);
+        for (var i = 0; i < Objectives.Count; i++)
+        {
+            size += Objectives[i].GetSize();
+        }
+        size += WorldEncoding.VarUIntSize((uint)Rewards.Count);
+        for (var i = 0; i < Rewards.Count; i++)
+        {
+            size += Rewards[i].GetSize();
+        }
+        size += WorldEncoding.VarUIntSize((uint)Npcs.Count);
+        for (var i = 0; i < Npcs.Count; i++)
+        {
+            size += Npcs[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt((uint)Quests.Count);
+        for (var i = 0; i < Quests.Count; i++)
+        {
+            Quests[i].Write(ref writer);
+        }
+        writer.WriteVarUInt((uint)Objectives.Count);
+        for (var i = 0; i < Objectives.Count; i++)
+        {
+            Objectives[i].Write(ref writer);
+        }
+        writer.WriteVarUInt((uint)Rewards.Count);
+        for (var i = 0; i < Rewards.Count; i++)
+        {
+            Rewards[i].Write(ref writer);
+        }
+        writer.WriteVarUInt((uint)Npcs.Count);
+        for (var i = 0; i < Npcs.Count; i++)
+        {
+            Npcs[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Quests.Clear();
+        var questsCount = reader.ReadCount();
+        if (Quests.Capacity < questsCount) Quests.Capacity = questsCount;
+        for (var i = 0; i < questsCount; i++)
+        {
+            var item = default(QuestInfo);
+            item.Read(ref reader);
+            Quests.Add(item);
+        }
+        Objectives.Clear();
+        var objectivesCount = reader.ReadCount();
+        if (Objectives.Capacity < objectivesCount) Objectives.Capacity = objectivesCount;
+        for (var i = 0; i < objectivesCount; i++)
+        {
+            var item = default(QuestObjectiveInfo);
+            item.Read(ref reader);
+            Objectives.Add(item);
+        }
+        Rewards.Clear();
+        var rewardsCount = reader.ReadCount();
+        if (Rewards.Capacity < rewardsCount) Rewards.Capacity = rewardsCount;
+        for (var i = 0; i < rewardsCount; i++)
+        {
+            var item = default(QuestRewardInfo);
+            item.Read(ref reader);
+            Rewards.Add(item);
+        }
+        Npcs.Clear();
+        var npcsCount = reader.ReadCount();
+        if (Npcs.Capacity < npcsCount) Npcs.Capacity = npcsCount;
+        for (var i = 0; i < npcsCount; i++)
+        {
+            var item = default(QuestNpcInfo);
+            item.Read(ref reader);
+            Npcs.Add(item);
+        }
+    }
+}
+
+/// <summary>내 퀘스트 전체 (입장 때) — 그 뒤로는 QuestUpdated (0x0902 · s2c)</summary>
+public sealed partial class QuestLog : IWorldMessage
+{
+    public const ushort TypeId = 0x0902;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public List<QuestEntry> Active { get; } = new List<QuestEntry>();
+
+    public List<QuestDone> Completed { get; } = new List<QuestDone>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.VarUIntSize((uint)Active.Count);
+        for (var i = 0; i < Active.Count; i++)
+        {
+            size += Active[i].GetSize();
+        }
+        size += WorldEncoding.VarUIntSize((uint)Completed.Count);
+        for (var i = 0; i < Completed.Count; i++)
+        {
+            size += Completed[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt((uint)Active.Count);
+        for (var i = 0; i < Active.Count; i++)
+        {
+            Active[i].Write(ref writer);
+        }
+        writer.WriteVarUInt((uint)Completed.Count);
+        for (var i = 0; i < Completed.Count; i++)
+        {
+            Completed[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Active.Clear();
+        var activeCount = reader.ReadCount();
+        if (Active.Capacity < activeCount) Active.Capacity = activeCount;
+        for (var i = 0; i < activeCount; i++)
+        {
+            var item = default(QuestEntry);
+            item.Read(ref reader);
+            Active.Add(item);
+        }
+        Completed.Clear();
+        var completedCount = reader.ReadCount();
+        if (Completed.Capacity < completedCount) Completed.Capacity = completedCount;
+        for (var i = 0; i < completedCount; i++)
+        {
+            var item = default(QuestDone);
+            item.Read(ref reader);
+            Completed.Add(item);
+        }
+    }
+}
+
+/// <summary>NPC 에게 말을 건다 (Neo:World:Quests:TalkRange 안). 대화 목표가 오르고 QuestDialog 가 온다 (0x0903 · c2s)</summary>
+public sealed partial class QuestTalk : IWorldMessage
+{
+    public const ushort TypeId = 0x0903;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort NpcId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(NpcId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        NpcId = reader.ReadU16();
+    }
+}
+
+/// <summary>NPC 가 줄 수 있는 퀘스트 · 지금 반납할 수 있는 퀘스트 (0x0904 · s2c)</summary>
+public sealed partial class QuestDialog : IWorldMessage
+{
+    public const ushort TypeId = 0x0904;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort NpcId { get; set; }
+
+    public List<ushort> Offers { get; } = new List<ushort>();
+
+    public List<ushort> TurnIns { get; } = new List<ushort>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        size += WorldEncoding.VarUIntSize((uint)Offers.Count);
+        size += Offers.Count * 2;
+        size += WorldEncoding.VarUIntSize((uint)TurnIns.Count);
+        size += TurnIns.Count * 2;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(NpcId);
+        writer.WriteVarUInt((uint)Offers.Count);
+        for (var i = 0; i < Offers.Count; i++)
+        {
+            writer.WriteU16(Offers[i]);
+        }
+        writer.WriteVarUInt((uint)TurnIns.Count);
+        for (var i = 0; i < TurnIns.Count; i++)
+        {
+            writer.WriteU16(TurnIns[i]);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        NpcId = reader.ReadU16();
+        Offers.Clear();
+        var offersCount = reader.ReadCount();
+        if (Offers.Capacity < offersCount) Offers.Capacity = offersCount;
+        for (var i = 0; i < offersCount; i++)
+        {
+            Offers.Add(reader.ReadU16());
+        }
+        TurnIns.Clear();
+        var turnInsCount = reader.ReadCount();
+        if (TurnIns.Capacity < turnInsCount) TurnIns.Capacity = turnInsCount;
+        for (var i = 0; i < turnInsCount; i++)
+        {
+            TurnIns.Add(reader.ReadU16());
+        }
+    }
+}
+
+/// <summary>퀘스트를 받는다 (주는 NPC 근처). 결과는 QuestResult(action 1) (0x0905 · c2s)</summary>
+public sealed partial class QuestAccept : IWorldMessage
+{
+    public const ushort TypeId = 0x0905;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort QuestId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(QuestId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        QuestId = reader.ReadU16();
+    }
+}
+
+/// <summary>진행 중인 퀘스트를 버린다 (0x0906 · c2s)</summary>
+public sealed partial class QuestAbandon : IWorldMessage
+{
+    public const ushort TypeId = 0x0906;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort QuestId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(QuestId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        QuestId = reader.ReadU16();
+    }
+}
+
+/// <summary>반납한다 (반납 NPC 근처, 목표를 다 채움). 모은 아이템을 내고 보상을 원장 작업 하나로 받는다 → QuestCompleted (0x0907 · c2s)</summary>
+public sealed partial class QuestTurnIn : IWorldMessage
+{
+    public const ushort TypeId = 0x0907;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort QuestId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(QuestId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        QuestId = reader.ReadU16();
+    }
+}
+
+/// <summary>퀘스트 하나가 바뀌었다 (받음 · 진행 · 반납 가능 · 버림(0) · 끝냄(3)) (0x0908 · s2c)</summary>
+public sealed partial class QuestUpdated : IWorldMessage
+{
+    public const ushort TypeId = 0x0908;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort Id { get; set; }
+
+    /// <summary>QuestStates: 0 없음(버림) · 1 진행 · 2 반납할 수 있음 · 3 끝냄</summary>
+    public byte State { get; set; }
+
+    public ushort P0 { get; set; }
+
+    public ushort P1 { get; set; }
+
+    public ushort P2 { get; set; }
+
+    public ushort P3 { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 11;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Id);
+        writer.WriteU8(State);
+        writer.WriteU16(P0);
+        writer.WriteU16(P1);
+        writer.WriteU16(P2);
+        writer.WriteU16(P3);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadU16();
+        State = reader.ReadU8();
+        P0 = reader.ReadU16();
+        P1 = reader.ReadU16();
+        P2 = reader.ReadU16();
+        P3 = reader.ReadU16();
+    }
+}
+
+/// <summary>퀘스트 요청 결과 (QuestActions · QuestResultCodes — 0 성공) (0x0909 · s2c)</summary>
+public sealed partial class QuestResult : IWorldMessage
+{
+    public const ushort TypeId = 0x0909;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>QuestActions: 1 받기 · 2 버리기 · 3 반납 · 4 대화</summary>
+    public byte Action { get; set; }
+
+    /// <summary>QuestResultCodes</summary>
+    public byte Code { get; set; }
+
+    public ushort QuestId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Action);
+        writer.WriteU8(Code);
+        writer.WriteU16(QuestId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Action = reader.ReadU8();
+        Code = reader.ReadU8();
+        QuestId = reader.ReadU16();
+    }
+}
+
+/// <summary>퀘스트를 끝내고 받은 보상 (Progress · Inventory 가 뒤따른다) (0x090A · s2c)</summary>
+public sealed partial class QuestCompleted : IWorldMessage
+{
+    public const ushort TypeId = 0x090A;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort QuestId { get; set; }
+
+    public uint Exp { get; set; }
+
+    public uint Gold { get; set; }
+
+    public List<ItemStack> Items { get; } = new List<ItemStack>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 10;
+        size += WorldEncoding.VarUIntSize((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            size += Items[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(QuestId);
+        writer.WriteU32(Exp);
+        writer.WriteU32(Gold);
+        writer.WriteVarUInt((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            Items[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        QuestId = reader.ReadU16();
+        Exp = reader.ReadU32();
+        Gold = reader.ReadU32();
+        Items.Clear();
+        var itemsCount = reader.ReadCount();
+        if (Items.Capacity < itemsCount) Items.Capacity = itemsCount;
+        for (var i = 0; i < itemsCount; i++)
+        {
+            var item = default(ItemStack);
+            item.Read(ref reader);
+            Items.Add(item);
+        }
     }
 }

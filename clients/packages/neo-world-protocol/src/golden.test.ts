@@ -37,6 +37,16 @@ import {
   Ping,
   Pong,
   Progress,
+  QuestAbandon,
+  QuestAccept,
+  QuestCatalog,
+  QuestCompleted,
+  QuestDialog,
+  QuestLog,
+  QuestResult,
+  QuestTalk,
+  QuestTurnIn,
+  QuestUpdated,
   Respawn,
   Respawned,
   SkillResult,
@@ -286,6 +296,50 @@ const samples: [string, WorldMessageCodec<any>, unknown][] = [
   ],
   ["TradeResult", TradeResult, { action: 1, code: 4, name: "dana" }],
   ["TradeClosed", TradeClosed, { tradeId: "t-1", reason: 5, byMe: true }],
+  [
+    "QuestCatalog",
+    QuestCatalog,
+    {
+      quests: [
+        {
+          id: 1,
+          name: "늑대 사냥",
+          giver: 10,
+          turnIn: 11,
+          minLevel: 2,
+          repeatable: true,
+          exp: 150,
+          gold: 30,
+        },
+      ],
+      objectives: [
+        { questId: 1, index: 0, kind: 1, target: 3, count: 5 },
+        { questId: 1, index: 1, kind: 2, target: 7, count: 300 },
+      ],
+      rewards: [{ questId: 1, itemId: 1001, count: 1 }],
+      npcs: [{ id: 10, name: "장로", mapId: 1, x: 64, z: 70 }],
+    },
+  ],
+  [
+    "QuestLog",
+    QuestLog,
+    {
+      active: [{ id: 1, state: 1, p0: 3, p1: 300, p2: 0, p3: 0 }],
+      completed: [{ id: 2, times: 4 }],
+    },
+  ],
+  ["QuestTalk", QuestTalk, { npcId: 10 }],
+  ["QuestDialog", QuestDialog, { npcId: 10, offers: [1, 3], turnIns: [2] }],
+  ["QuestAccept", QuestAccept, { questId: 1 }],
+  ["QuestAbandon", QuestAbandon, { questId: 1 }],
+  ["QuestTurnIn", QuestTurnIn, { questId: 1 }],
+  ["QuestUpdated", QuestUpdated, { id: 1, state: 2, p0: 5, p1: 300, p2: 0, p3: 0 }],
+  ["QuestResult", QuestResult, { action: 3, code: 9, questId: 1 }],
+  [
+    "QuestCompleted",
+    QuestCompleted,
+    { questId: 1, exp: 150, gold: 30, items: [{ itemId: 1001, count: 1 }] },
+  ],
 ];
 
 describe("골든 바이트 (C# 와 같음)", () => {
