@@ -577,6 +577,7 @@ SDK (`feature/world-m9-sdk`):
 - **길드가 30개 중 17개만 만들어진 이유**: 길드장이 사냥으로 5 골드를 모아야 하는데, 사냥 봇 500명이 같은 초원의 슬라임을 다투어 측정 3분 동안 처치는 모두 1,094 (M8 의 퀘스트 완료가 적었던 것과 같다). 만들기 · 초대 · 수락 경로는 Wander 테스트 · 헤드리스 시나리오 · 서버 테스트가 확인한다
 - 존 이동 p99 2.4초는 M6 · M8 에서도 나온 같은 PC 의 긴 꼬리 (첫 측정에서는 95ms). 따로 나눠 보지 않았다
 - 실행 방법: 샘플 README "프로세스 나누기" (`--guild` · `--storage`)
+- 실제 Redis (안정화): 통합 테스트 `RedisWorldPersistenceTests` 가 저장 · 길드 · 계정 창고 · 거래 시나리오 14개(`WorldPersistenceTests` 와 같은 파일, 메모리 대신 Redis 백플레인 — 존 이동 저장 · 중복 로그인 · 크래시 뒤 임대 · 유예 · 세션 잠금 · 파티 분배 · 길드 두 서버 · 동시성 · 창고 공유 · 복사 없음 · 거래 넷)를 CI 의 Redis 로 돌린다. 입장 · 파티는 전부터 `RedisWorldEntryTests` · `RedisWorldPartyStoreTests`
 
 ## 11. 결정할 것
 

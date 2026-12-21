@@ -15,7 +15,7 @@ namespace Neo.Framework.Tests;
 /// <summary>
 /// 플레이어 간 거래 (M8) — 실제 존 서버 · SQLite 원장. 주고받기는 원장 작업 하나(소유자 = 캐릭터, 참조 = 거래 ID)라 모두 되거나 하나도 안 된다.
 /// </summary>
-public sealed partial class WorldPersistenceTests
+partial class WorldPersistenceTests
 {
     private const ushort Stone = 7;
     private const ushort Sword = 1001;

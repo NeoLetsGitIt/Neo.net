@@ -15,7 +15,7 @@ namespace Neo.Framework.Tests;
 /// 계정 창고 (M9) — 실제 존 서버 · SQLite 원장. 내용은 원장(소유자 account:{계정})에만, 넣기 · 꺼내기는 캐릭터 ↔ 계정 원장 작업 하나.
 /// 같은 계정의 다른 캐릭터가 꺼내고, 캐릭터 귀속은 넣을 수 없고, 응답을 잃어도 · 서버가 바뀌는 순간에도 복사되지 않는다.
 /// </summary>
-public sealed partial class WorldPersistenceTests
+partial class WorldPersistenceTests
 {
     private const ushort Ring = 20;     // 계정 귀속
     private const ushort Badge = 21;    // 캐릭터 귀속
