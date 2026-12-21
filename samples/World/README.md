@@ -20,6 +20,8 @@ Neo.net 의 월드 기능(docs/MMORPG_SERVER_DESIGN.md · ARCHITECTURE §5.7)을
 | 파티 (M7) | `Neo:World:Party` — 이름 초대(다른 존 서버도) · 수락 · 떠남 · 강퇴 · 위임 · 분배 규칙 · 파티원 위치/HP · 경험치 나누기 · SDK `Party` · `InviteToParty` | 오른쪽 아래 파티 패널, `/p` 파티 채팅, 지도에 파티원 초록 테두리 |
 | 퀘스트 (M8) | `Neo:World:Quests` — NPC 둘 · 퀘스트 넷(처치 · 모으기 · 대화, 선행 · 레벨 · 반복), 진행은 캐릭터 진행(JSON)에, 반납 = 원장 작업 하나 · SDK `Quests` · `TalkToNpc` · `AcceptQuest` · `TurnInQuest` | 시작점 남쪽의 장로 하나 (보라 네모) — 가까이 가서 T, 오른쪽 끝 퀘스트 추적기 |
 | 거래 (M8) | `Neo:World:Trade` — 같은 존의 두 사람, 이름 신청 · 제안 · 잠금 · 확정 → 원장 작업 하나로 주고받기 · SDK `Trade` · `RequestTrade` · `OfferTrade` · `LockTrade` · `ConfirmTrade` | 오른쪽 끝 거래 창 (8m 안, 늑대 송곳니는 거래 불가) |
+| 길드 (M9) | `Neo:World:Guild` — 이름으로 만들기(5 골드 — 원장) · 초대(다른 존 서버도) · 등급(길드장 · 간부 · 길드원) · 넘기기 · 강퇴 · 해산, 길드원 접속 상태 · 길드 채팅 · 금고(원장) · SDK `Guild` · `CreateGuild` · `InviteToGuild` · `DepositToGuild` | 맨 오른쪽 길드 패널, `/g` 길드 채팅 |
+| 계정 창고 (M9) | `Neo:World:Storage` — 같은 계정의 캐릭터가 함께 쓰는 50칸, 넣기 · 꺼내기 = 원장 작업 하나, 캐릭터 귀속은 못 넣음 · SDK `Storage` · `OpenStorage` · `DepositToStorage` · `WithdrawFromStorage` | 초원 시작점 동쪽 · 숲 서쪽 도착점 북쪽의 창고지기(청록 네모) — 가까이 가서 B. 늑대 송곳니는 계정 귀속(창고 가능), 장로의 부적(슬라임 퇴치 보상)은 캐릭터 귀속 |
 | 던전 (M7) | 출구 `Instance: Party` · 맵 `InstanceOnly` — 파티장이 열고 파티원은 같은 인스턴스, 비면 닫힘 (`Neo:World:Instances`) | 숲 서쪽 도착점 바로 남쪽의 동굴 입구 → 늑대 굴, 나가면(로그아웃 포함) 동굴 입구 앞 |
 
 ```
@@ -69,12 +71,14 @@ godot --headless --path samples/World/godot -- --scenario --websocket --server=h
 사냥(내 HP · 레벨 · 몬스터 보임 · 타깃 HP · 다가가 스킬로 처치 · 경험치 · 골드와 젤리 보상 · 가방에 젤리 · 젤리는 낄 수 없음 · 나무 검을 끼면 공격력 +15) ·
 퀘스트(정의 · NPC 받음 · 장로 대화에 받을 수 있는 퀘스트 · 슬라임 퇴치 · 젤리 모으기 받기 · 모으기 = 가방의 젤리 · 처치하면 진행 · 버리기) ·
 거래(B 가 신청 받음 · 수락하면 둘 다 창 · 상대 제안이 보임 · 둘 다 잠금 · 확정 → 완료 · B 가방에 젤리) ·
+길드 · 창고(창고지기 목록 · 사냥해 골드 모으기 → 길드 만들기 · 초대 받음 · 수락 · 접속 ● · 길드 채팅 · 금고 알림 · 창고 열기 · 골드 넣기 · 꺼내기, 숲으로 가도 길드 그대로 · 숲까지 길드 채팅, 금고 비우기 · 넘기기 · 떠나기 · 해산) ·
 파티(초대 받음 · 거절 알림 · 초대 · 수락 · 파티 채팅이 숲으로 · 초원 파티원의 위치/HP · 파티장이 동굴 던전으로 · 파티원이 던전에 있는 것을 앎 · 떠나면 해산 · 동굴 출구로 입구 앞) · 같은 기기 자격 = 같은 계정 · 다른 기기 재입장 · 앞 연결 kick · kick 은 재접속 안 함 · 콜백이 메인 스레드에서.
 
 **확인한 환경**: Godot 4.7.2 .NET (Windows, 헤드리스) — 서버 한 대 TCP 30/30, 서버 두 대(`SplitMaps`) TCP 30/30 · WebSocket 30/30.
 사냥을 더한 뒤 (M6): 서버 두 대에서 TCP 41/41 · WebSocket 41/41 (두 번 모두 나무 검은 떨어지지 않아 41개).
 파티 · 던전을 더한 뒤 (M7): 서버 두 대(`SplitMaps`)에서 TCP 52/52 · 51/51, WebSocket 51/51 · 51/51 (51개는 나무 검이 떨어지지 않은 경우).
 거래 · 퀘스트를 더한 뒤 (M8): 서버 두 대(`SplitMaps`)에서 TCP 63/63 · WebSocket 63/63.
+길드 · 계정 창고를 더한 뒤 (M9): 서버 두 대(`SplitMaps`)에서 TCP 80/80 · WebSocket 79/79 (79개는 나무 검이 떨어지지 않은 경우).
 채팅을 더한 뒤 (32항목): 서버 두 대에서 TCP 4번 · WebSocket 12번 돌렸다. 9번은 32/32 였고, 7번은 실패했다.
 - 실패 내역: WebSocket 존 이동 5번, 다른 기기 재입장 1번, 떠난 플레이어가 사라짐 1번.
 - 존 이동 실패는 서버 로그로 보면, 클라이언트가 두 번째 서버에 붙은 뒤 입장 응답 없이 끊고 게이트웨이로 다시 들어오려다 실패한 경우다.
@@ -105,6 +109,8 @@ dotnet run -c Release --project tools/Neo.World.Bots -- --bots 1000 --duration 1
 
 게이트웨이와 존 서버를 따로 띄운다. 모두 같은 Redis 와 같은 서버 DB 를 쓰고, 게이트웨이를 먼저 띄운다 (DB 를 만든다).
 
+> 샘플 DB 는 `EnsureCreated` 로 만든다 — **이미 있는 DB 에는 새 테이블을 더하지 않는다.** M9 의 길드 테이블(`NeoWorldGuilds` · `NeoWorldGuildMembers`)이 없는 옛 DB(파일 SQLite `wander.db` · SQL Server `NeoWander`)라면 파일을 지우거나 새 DB 이름으로 띄운다 (M9 측정은 `Database=NeoWanderM9`). 운영 서비스는 마이그레이션으로 (Heroes `AddWorldGuilds`).
+
 ```powershell
 $common = @('--Neo:Redis:ConnectionString=localhost:6379', '--Wander:DatabaseProvider=SqlServer',
   '--ConnectionStrings:Wander=Server=localhost;Database=NeoWander;Integrated Security=True;TrustServerCertificate=True')
@@ -124,7 +130,8 @@ dotnet tools/Neo.World.Bots/bin/Release/net10.0/neo-world-bots.dll --server http
 
 요청 제한도 Redis 로 나누려면 `--Neo:Web:RateLimit:Store=Redis`. 다른 데이터와 섞지 않으려면 Redis DB 번호를 따로 (`localhost:6379,defaultDatabase=15`).
 거래 · 퀘스트를 더하려면 `--trade 0.2 --quest 0.3` (짝 100 · 퀘스트 300명 — 둘 다 초원에 머문다). 서버 수치에 거래 반영 시간 · 닫힌 사유 · 퀘스트 완료가 함께 나온다.
-1,000명 · 2,000명 측정 결과는 설계 문서 §10 "프로세스를 나눈 Redis 부하 측정", 사냥을 더한 1,000명은 §10 "M6", 파티 100개를 더한 1,000명은 §10 "M7", 거래 · 퀘스트를 더한 1,000명은 §10 "M8".
+길드 · 창고를 더하려면 `--guild 0.3 --guild-size 10 --storage 0.2` (길드 30개 × 10명 — 길드장이 사냥해 5 골드를 모아 만들고 초대, 길드원은 돌아다니며 채팅 · 금고; 창고 200명 — 초원의 창고지기에게 넣기 · 꺼내기). 서버 수치에 길드 쓰기 · 금고 · 창고 반영 시간이 함께 나온다.
+1,000명 · 2,000명 측정 결과는 설계 문서 §10 "프로세스를 나눈 Redis 부하 측정", 사냥을 더한 1,000명은 §10 "M6", 파티 100개를 더한 1,000명은 §10 "M7", 거래 · 퀘스트를 더한 1,000명은 §10 "M8", 길드 · 창고를 더한 1,000명은 §10 "M9".
 
 ## 코드 둘러보기
 

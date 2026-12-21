@@ -26,7 +26,16 @@ public sealed record ServerStats(
     double TradeSettleP99Ms = 0,
     double TradeSettleMaxMs = 0,
     Dictionary<string, long>? TradesClosed = null,
-    long QuestsCompleted = 0);
+    long QuestsCompleted = 0,
+    Dictionary<string, long>? GuildActions = null,
+    int GuildBankMoves = 0,
+    double GuildBankP50Ms = 0,
+    double GuildBankP99Ms = 0,
+    double GuildBankMaxMs = 0,
+    int StorageMoves = 0,
+    double StorageP50Ms = 0,
+    double StorageP99Ms = 0,
+    double StorageMaxMs = 0);
 
 /// <summary>봇 수치 (여러 스레드에서 센다).</summary>
 public sealed class BotStats
@@ -66,6 +75,51 @@ public sealed class BotStats
     private readonly ConcurrentDictionary<string, int> _questResults = new();
     private readonly ConcurrentDictionary<ushort, int> _questsCompleted = new();
     private readonly ConcurrentBag<double> _turnInMs = [];
+    private long _guildCreating;
+    private long _guildInvites;
+    private long _guildChats;
+    private long _guildPresence;
+    private readonly ConcurrentBag<double> _guildFormMs = [];
+    private readonly ConcurrentDictionary<string, int> _guildResults = new();
+    private readonly ConcurrentBag<double> _guildBankMs = [];
+    private long _guildDeposits;
+    private long _guildWithdraws;
+    private long _storageMoves;
+    private readonly ConcurrentDictionary<string, int> _storageResults = new();
+    private readonly ConcurrentBag<double> _storageMs = [];
+    private readonly ConcurrentBag<double> _storageOpenMs = [];
+
+    public void GuildCreating() => Interlocked.Increment(ref _guildCreating);
+
+    public void GuildInvite() => Interlocked.Increment(ref _guildInvites);
+
+    public void GuildChat() => Interlocked.Increment(ref _guildChats);
+
+    public void GuildPresence() => Interlocked.Increment(ref _guildPresence);
+
+    /// <summary>길드장이 처음 초대한 뒤 길드원이 다 모였다.</summary>
+    public void GuildFormed(TimeSpan took) => _guildFormMs.Add(took.TotalMilliseconds);
+
+    /// <summary>길드 결과 — 동작:코드 (성공 0 도 센다: 만들기 · 초대 · 답이 몇 번 되었는지).</summary>
+    public void GuildResult(byte action, byte code) => _guildResults.AddOrUpdate($"{action}:{code}", 1, (_, n) => n + 1);
+
+    /// <summary>내가 보낸 금고 넣기 · 꺼내기의 GuildBank 알림이 왔다 (봇에서 본 원장 반영 시간).</summary>
+    public void GuildBank(int delta, TimeSpan took)
+    {
+        Interlocked.Increment(ref delta > 0 ? ref _guildDeposits : ref _guildWithdraws);
+        _guildBankMs.Add(took.TotalMilliseconds);
+    }
+
+    public void StorageMove() => Interlocked.Increment(ref _storageMoves);
+
+    public void StorageOpened(TimeSpan took) => _storageOpenMs.Add(took.TotalMilliseconds);
+
+    /// <summary>창고 결과 — 동작:코드. <paramref name="took"/> = 넣기 · 꺼내기를 보낸 뒤 성공 결과까지.</summary>
+    public void StorageResult(byte action, byte code, TimeSpan? took)
+    {
+        _storageResults.AddOrUpdate($"{action}:{code}", 1, (_, n) => n + 1);
+        if (took is { } t) _storageMs.Add(t.TotalMilliseconds);
+    }
 
     public void TradeRequested() => Interlocked.Increment(ref _tradeRequests);
 
@@ -227,6 +281,24 @@ public sealed class BotStats
             text.AppendLine($"퀘스트 거절    {string.Join(", ", _questResults.OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))}");
         }
 
+        if (options.GuildFraction > 0)
+        {
+            var formed = _guildFormMs.OrderBy(x => x).ToList();
+            var bank = _guildBankMs.OrderBy(x => x).ToList();
+            var guilds = (int)(options.Bots * options.GuildFraction) / options.GuildSize;
+            text.AppendLine($"길드          {guilds}개 × {options.GuildSize}명 · 만들기 시도 {_guildCreating:N0} · 다 모임 {formed.Count} (p50 {Pct(formed, 0.5):0}ms · p99 {Pct(formed, 0.99):0}ms) · 초대 {_guildInvites:N0}");
+            text.AppendLine($"길드 결과      {string.Join(", ", _guildResults.OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))}");
+            text.AppendLine($"길드 수신      채팅 {_guildChats:N0} · 접속 상태 {_guildPresence:N0} · 금고 넣기 {_guildDeposits:N0} · 꺼내기 {_guildWithdraws:N0} (보냄→알림 p50 {Pct(bank, 0.5):0}ms · p99 {Pct(bank, 0.99):0}ms · 최대 {bank.DefaultIfEmpty(0).Max():0}ms)");
+        }
+
+        if (options.StorageFraction > 0)
+        {
+            var moves = _storageMs.OrderBy(x => x).ToList();
+            var opens = _storageOpenMs.OrderBy(x => x).ToList();
+            text.AppendLine($"계정 창고      봇 {(int)(options.Bots * options.StorageFraction)} · 열기 {opens.Count:N0} (p50 {Pct(opens, 0.5):0}ms · p99 {Pct(opens, 0.99):0}ms) · 넣기/꺼내기 {_storageMoves:N0} · 성공 {moves.Count:N0} (p50 {Pct(moves, 0.5):0}ms · p99 {Pct(moves, 0.99):0}ms · 최대 {moves.DefaultIfEmpty(0).Max():0}ms)");
+            text.AppendLine($"창고 결과      {string.Join(", ", _storageResults.OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))}");
+        }
+
         text.AppendLine($"존 이동       {transfersStarted} (새 서버 입장 {transferMs.Count} · p50 {Pct(transferMs, 0.5):0}ms · p99 {Pct(transferMs, 0.99):0}ms) · 재접속 {live.Sum(c => c.Reconnects)}");
         if (_dropped > 0)
         {
@@ -248,6 +320,11 @@ public sealed class BotStats
             if (server.TradesSettled > 0 || server.QuestsCompleted > 0)
             {
                 text.AppendLine($"서버 거래 반영  {server.TradesSettled:N0}건 (측정 구간) · p50 {server.TradeSettleP50Ms:0.0}ms · p95 {server.TradeSettleP95Ms:0.0}ms · p99 {server.TradeSettleP99Ms:0.0}ms · 최대 {server.TradeSettleMaxMs:0.0}ms · 닫힘 {string.Join(", ", (server.TradesClosed ?? []).Select(c => $"사유 {c.Key} {c.Value}"))} · 퀘스트 완료 {server.QuestsCompleted:N0}");
+            }
+
+            if (server.GuildActions is { Count: > 0 } || server.GuildBankMoves > 0 || server.StorageMoves > 0)
+            {
+                text.AppendLine($"서버 길드 · 창고 쓰기 {string.Join(", ", (server.GuildActions ?? []).Select(a => $"동작 {a.Key} {a.Value}"))} · 금고 {server.GuildBankMoves:N0}건 p50 {server.GuildBankP50Ms:0.0}ms · p99 {server.GuildBankP99Ms:0.0}ms · 최대 {server.GuildBankMaxMs:0.0}ms · 창고 {server.StorageMoves:N0}건 p50 {server.StorageP50Ms:0.0}ms · p99 {server.StorageP99Ms:0.0}ms · 최대 {server.StorageMaxMs:0.0}ms");
             }
 
             text.AppendLine($"서버 CPU      {server.CpuPercent:0}% (코어 {server.Cores}개 — 100% = 코어 하나) · 메모리 {server.WorkingSetMb}MB (GC 힙 {server.GcHeapMb}MB)");
@@ -315,6 +392,25 @@ public sealed class BotStats
             QuestResults = _questResults.ToDictionary(r => r.Key, r => r.Value),
             TurnInP50Ms = Pct(_turnInMs.OrderBy(x => x).ToList(), 0.5),
             TurnInP99Ms = Pct(_turnInMs.OrderBy(x => x).ToList(), 0.99),
+            Guilds = options.GuildFraction > 0 ? (int)(options.Bots * options.GuildFraction) / options.GuildSize : 0,
+            GuildCreating = Interlocked.Read(ref _guildCreating),
+            GuildsFormed = _guildFormMs.Count,
+            GuildFormP50Ms = Pct(_guildFormMs.OrderBy(x => x).ToList(), 0.5),
+            GuildFormP99Ms = Pct(_guildFormMs.OrderBy(x => x).ToList(), 0.99),
+            GuildInvites = Interlocked.Read(ref _guildInvites),
+            GuildResults = _guildResults.ToDictionary(r => r.Key, r => r.Value),
+            GuildChats = Interlocked.Read(ref _guildChats),
+            GuildPresence = Interlocked.Read(ref _guildPresence),
+            GuildDeposits = Interlocked.Read(ref _guildDeposits),
+            GuildWithdraws = Interlocked.Read(ref _guildWithdraws),
+            GuildBankP50Ms = Pct(_guildBankMs.OrderBy(x => x).ToList(), 0.5),
+            GuildBankP99Ms = Pct(_guildBankMs.OrderBy(x => x).ToList(), 0.99),
+            Storers = (int)(options.Bots * options.StorageFraction),
+            StorageOpens = _storageOpenMs.Count,
+            StorageMoves = Interlocked.Read(ref _storageMoves),
+            StorageResults = _storageResults.ToDictionary(r => r.Key, r => r.Value),
+            StorageP50Ms = Pct(_storageMs.OrderBy(x => x).ToList(), 0.5),
+            StorageP99Ms = Pct(_storageMs.OrderBy(x => x).ToList(), 0.99),
             Servers = servers.Select(s => new { Url = s.Url.ToString(), s.Stats }).ToList(),
         };
         return (text.ToString(), json, failed);

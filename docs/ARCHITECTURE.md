@@ -861,6 +861,28 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
 } } }
 ```
 
+**길드 (M9)** — 원본은 DB (`modelBuilder.AddNeoWorldGuilds()` + `services.AddNeoWorldGuilds<TContext>()` — 테이블 `NeoWorldGuilds` · `NeoWorldGuildMembers`, 한 캐릭터는 길드 하나), 존 서버는 저장 · 원장(`AddPersistence`)과 함께여야 연다
+
+- 쓰기는 읽은 버전 위에서만 (길드 행을 먼저 `UPDATE … WHERE Version` 으로 잠그고 길드원 행 — 충돌이면 다시 읽고 다시). 바꾼 서버가 모든 서버에 `GuildChanged` → 각 서버가 자기 길드원에게 `GuildState`. 초대는 이름으로 (다른 서버의 캐릭터도), 접속 상태는 월드 세션 잠금 + `GuildPresence`
+- 등급 1 길드장 · 2 간부 · 3 길드원 — 초대 `InviteRank` · 금고 꺼내기 `WithdrawRank` (기본 간부), 강퇴는 자기보다 낮은 등급만, 넘기기 · 해산은 길드장 (금고가 비어 있어야)
+- **금고 = 원장** (소유자 `guild:{길드 ID}`, 넣기 · 꺼내기 = 여러 소유자 원장 작업 하나, 참조 ID 로 한 번만), 만들기 비용 `CreateCost` 도 원장. 길드 채팅 채널 5 (서버 사이로). 길드에 있는 캐릭터는 지울 수 없다 (409 `world.character_in_guild`)
+- **SDK**: C# `WorldConnection.Guild` · TS `connection.guild` (`Members` · `Bank` · `Invites` · `RankOf`, 이벤트 `Changed` · `PresenceChanged` · `BankChanged` · `Invited` · `Result`), `CreateGuild` · `InviteToGuild` · `RespondGuildInvite` · `LeaveGuild` · `KickFromGuild` · `SetGuildRank` · `TransferGuild` · `DisbandGuild` · `DepositToGuild` · `WithdrawFromGuild` · `SayToGuild`
+
+**계정 창고 (M9)** — 같은 계정의 캐릭터 모두가 함께 쓰는 칸. 내용은 원장에만 (소유자 `account:{계정 ID}`), 창고 NPC(`Neo:World:Storage:Npcs`) 근처에서 열고 넣기 · 꺼내기 = 원장 작업 하나 (골드 · 아이템 여럿이 모두 되거나 하나도 안 된다)
+
+- 귀속 `ItemDefinition.Bind`: 0 없음 · 1 계정(창고로 옮길 수 있다, 거래 불가) · 2 캐릭터(창고에도 못 넣는다). 거래 창이 열려 있으면 쓰지 않는다
+- 복사 방지: 계정당 월드 세션 하나(월드 세션 잠금 — 서버가 달라도 앞 세션을 내보낸다) + 서버 안에서 계정마다 요청 하나(`Busy`) + 원장이 정본(잔액이 모자라면 작업 전체 거절) + 참조 ID 로 한 번만
+- **SDK**: C# `WorldConnection.Storage` · TS `connection.storage` (`Npcs` · `Slots` · `IsOpen` · `Gold` · `Items`, 이벤트 `CatalogChanged` · `Changed` · `Result`), `OpenStorage` · `DepositToStorage` · `WithdrawFromStorage`
+- 샘플 (Neo Wander): 창고지기 둘 · 길드 만들기 5 골드 · 계정 귀속 늑대 송곳니 · 캐릭터 귀속 장로의 부적, Godot 길드 패널 · 창고 창(B), 봇 `--guild` · `--storage`, 서버 수치에 길드 쓰기 · 금고 · 창고 반영 시간. 1,000명 부하는 설계 문서 §10 "M9"
+
+```jsonc
+"Neo": { "World": {
+  "Guild": { "CreateCost": 100, "NameMinLength": 2, "NameMaxLength": 16, "MaxMembers": 50, "InviteRank": 2, "WithdrawRank": 2 },
+  "Storage": { "Slots": 50, "Range": 5, "Npcs": [ { "Id": 11, "Name": "창고지기", "MapId": 1, "X": 70, "Z": 64 } ] },
+  "Combat": { "Items": [ { "Id": 2002, "Name": "늑대 송곳니", "Bind": 1 } ] }
+} }
+```
+
 > `Neo:World:TcpPort` 로 TCP 포트를 열면 Kestrel 은 코드로 Listen 한 주소만 쓰고 `urls` · `ASPNETCORE_URLS` 를 무시한다 — 그래서 `AddNeoWorld` 가 `urls` 의 `http://` 주소(`localhost` · IP · `*`)도 함께 Listen 한다 (`dotnet run --urls` 가 그대로 통한다). HTTPS 등 다른 엔드포인트는 `Kestrel:Endpoints` 설정으로.
 
 ---

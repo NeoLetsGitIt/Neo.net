@@ -24,6 +24,13 @@ public sealed class BotOptions
                                 짝과 만나는 자리(시작점 둘레)로 가서 이름으로 신청 → 제안 → 둘 다 잠금 → 확정. 출구로 가지 않는다
           --quest <0~1>         퀘스트하는 봇 비율 (기본 0) — 거래 봇 다음 번호부터, 장로(초원)에게 슬라임 퇴치 · 젤리 모으기를 받아
                                 사냥하고 반납 (젤리 모으기는 되풀이). 출구로 가지 않는다
+          --guild <0~1>         길드에 드는 봇 비율 (기본 0) — 퀘스트 봇 다음 번호부터 --guild-size 명씩, 첫 봇이 사냥해 만들기 비용
+                                (--guild-cost)을 모으면 길드를 만들고 이름으로 초대 · 첫 길드원을 간부로. 길드원은 돌아다니며 (출구 → 다른 존 서버)
+                                가끔 길드 채팅 · 금고에 1 골드, 간부는 가끔 1 골드 꺼내기
+          --guild-size <n>      길드 인원 (기본 10)
+          --guild-cost <n>      길드 만들기 비용 — 서버 Neo:World:Guild:CreateCost 와 같게 (기본 5, 샘플 Neo Wander)
+          --storage <0~1>       계정 창고를 쓰는 봇 비율 (기본 0) — 길드 봇 다음 번호부터, 사냥해 젤리 · 골드를 모으면 초원의 창고지기에게 가서
+                                열고 넣기, 다음에는 꺼내기 (번갈아). 출구로 가지 않는다
           --websocket           TCP 대신 WebSocket
           --drop-at <초>        올린 뒤 이 시각에 재접속 물결 — 봇 일부의 연결을 갑자기 끊는다 (SDK 가 유예 안에 다시 들어온다)
           --drop-fraction <0~1> 재접속 물결에서 끊을 봇 비율 (기본 0.3)
@@ -43,6 +50,10 @@ public sealed class BotOptions
     public int PartySize { get; private set; } = 4;
     public double TradeFraction { get; private set; }
     public double QuestFraction { get; private set; }
+    public double GuildFraction { get; private set; }
+    public int GuildSize { get; private set; } = 10;
+    public uint GuildCost { get; private set; } = 5;
+    public double StorageFraction { get; private set; }
     public bool WebSocket { get; private set; }
     public string? Output { get; private set; }
     public TimeSpan? DropAt { get; private set; }
@@ -70,6 +81,10 @@ public sealed class BotOptions
                 case "--party-size": o.PartySize = (int)Number(); break;
                 case "--trade": o.TradeFraction = Number(); break;
                 case "--quest": o.QuestFraction = Number(); break;
+                case "--guild": o.GuildFraction = Number(); break;
+                case "--guild-size": o.GuildSize = (int)Number(); break;
+                case "--guild-cost": o.GuildCost = (uint)Number(); break;
+                case "--storage": o.StorageFraction = Number(); break;
                 case "--websocket": o.WebSocket = true; break;
                 case "--out": o.Output = Next(); break;
                 case "--drop-at": o.DropAt = TimeSpan.FromSeconds(Number()); break;
@@ -79,7 +94,7 @@ public sealed class BotOptions
             }
         }
 
-        return o.Bots > 0 && o.Rate > 0 && o.PartySize is >= 2 and <= 40 ? o : null;
+        return o.Bots > 0 && o.Rate > 0 && o.PartySize is >= 2 and <= 40 && o.GuildSize is >= 2 and <= 500 ? o : null;
     }
 }
 
@@ -136,9 +151,28 @@ public sealed class Bot
     private int _questTicks;
     private long _turnInAt;
 
+    // 길드 (M9): 길드장 봇 번호 (자기면 길드장) · 길드원 번호 끝
+    private readonly int _guildLeader = -1;
+    private readonly int _guildEnd;
+    private int _guildTicks;
+    private long _guildInvitedAt;   // 길드장: 처음 초대한 시각 — 다 모이기까지
+    private long _guildBankAt;      // 금고 넣기 · 꺼내기를 보낸 시각 — 내 GuildBank 알림까지
+    private bool _promoted;
+
+    // 계정 창고 (M9): 넣기 · 꺼내기 번갈아
+    private readonly bool _storer;
+    private int _storageTicks;
+    private bool _storageWithdraw;
+    private long _storageAt;        // 넣기 · 꺼내기를 보낸 시각 — 성공 결과까지
+    private long _storageOpenAt;    // 열기를 보낸 시각 — 내용까지
+
     private string Name(int index) => $"b{_run}_{index}";
 
     private bool IsLeader => _leader == _index;
+
+    private bool IsGuildLeader => _guildLeader == _index;
+
+    private string GuildName(int leader) => $"g{_run}{leader}";
 
     public Bot(int index, string run, BotOptions options, BotStats stats)
     {
@@ -171,6 +205,22 @@ public sealed class Bot
         if (index >= partied + traders && index < partied + traders + questers)
         {
             _quester = true;
+            _hunter = true;
+        }
+
+        var guildStart = partied + traders + questers;
+        var guilded = (int)(options.Bots * options.GuildFraction) / options.GuildSize * options.GuildSize;
+        if (index >= guildStart && index < guildStart + guilded)
+        {
+            _guildLeader = guildStart + (index - guildStart) / options.GuildSize * options.GuildSize;
+            _guildEnd = _guildLeader + options.GuildSize;
+            _hunter |= IsGuildLeader; // 길드장은 사냥해서 만들기 비용을 모은다
+        }
+
+        var storers = (int)(options.Bots * options.StorageFraction);
+        if (index >= guildStart + guilded && index < guildStart + guilded + storers)
+        {
+            _storer = true;
             _hunter = true;
         }
     }
@@ -284,6 +334,7 @@ public sealed class Bot
             connection.ChatReceived += m =>
             {
                 if (m.Channel == WorldChatChannels.Party) _stats.PartyChat();
+                if (m.Channel == WorldChatChannels.Guild) _stats.GuildChat();
             };
             connection.Trade.Requested += t =>
             {
@@ -303,6 +354,37 @@ public sealed class Bot
                 }
             };
             connection.Quests.Result += r => _stats.QuestResult(r.Action, r.Code);
+            connection.Guild.Invited += invite =>
+            {
+                // 내 길드장의 길드만 받는다
+                if (_guildLeader >= 0 && !IsGuildLeader && invite.GuildName == GuildName(_guildLeader)) connection.RespondGuildInvite(invite.GuildId, accept: true);
+            };
+            connection.Guild.Changed += () =>
+            {
+                if (IsGuildLeader && connection.Guild.Members.Count >= _guildEnd - _guildLeader && Interlocked.Exchange(ref _guildInvitedAt, 0) is var t and > 0)
+                {
+                    _stats.GuildFormed(System.Diagnostics.Stopwatch.GetElapsedTime(t));
+                }
+            };
+            connection.Guild.Result += r => _stats.GuildResult(r.Action, r.Code);
+            connection.Guild.PresenceChanged += (_, _) => _stats.GuildPresence();
+            connection.Guild.BankChanged += b =>
+            {
+                if (b.By == Name(_index) && Interlocked.Exchange(ref _guildBankAt, 0) is var t and > 0)
+                {
+                    _stats.GuildBank(b.Delta, System.Diagnostics.Stopwatch.GetElapsedTime(t));
+                }
+            };
+            connection.Storage.Changed += () =>
+            {
+                if (Interlocked.Exchange(ref _storageOpenAt, 0) is var t and > 0) _stats.StorageOpened(System.Diagnostics.Stopwatch.GetElapsedTime(t));
+            };
+            connection.Storage.Result += r =>
+            {
+                var at = Interlocked.Exchange(ref _storageAt, 0);
+                _stats.StorageResult(r.Action, r.Code, r.Code == WorldStorageResultCodes.Ok && at > 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(at) : null);
+                if (r.Code == WorldStorageResultCodes.Ok && r.Action != WorldStorageActions.Open) _storageWithdraw = !_storageWithdraw;
+            };
             connection.Quests.QuestCompleted += q =>
             {
                 _stats.QuestCompleted(q.QuestId, Interlocked.Exchange(ref _turnInAt, 0) is var t and > 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(t) : null);
@@ -356,6 +438,16 @@ public sealed class Bot
             }
 
             if (_quester && QuestTick(c))
+            {
+                return;
+            }
+
+            if (_guildLeader >= 0)
+            {
+                GuildTick(c);
+            }
+
+            if (_storer && StorageTick(c))
             {
                 return;
             }
@@ -523,6 +615,104 @@ public sealed class Bot
         return true;
     }
 
+    /// <summary>
+    /// 길드 한 틱 (5초마다 판단): 길드장은 비용을 모았으면 만들고, 빠진 길드원을 이름으로 초대 · 첫 길드원을 간부로.
+    /// 길드원은 가끔 길드 채팅 · 금고에 1 골드, 간부는 가끔 1 골드 꺼내기. 걷기는 평소대로 (출구 → 다른 존 서버도).
+    /// </summary>
+    private void GuildTick(WorldConnection c)
+    {
+        var every = (int)Math.Max(1, _options.Rate * 5);
+        if (++_guildTicks % every != 0) return;
+        var guild = c.Guild;
+        if (IsGuildLeader)
+        {
+            if (!guild.InGuild)
+            {
+                if (c.Combat.Gold >= _options.GuildCost)
+                {
+                    c.CreateGuild(GuildName(_index));
+                    _stats.GuildCreating();
+                }
+
+                return;
+            }
+
+            var missing = 0;
+            for (var i = _guildLeader + 1; i < _guildEnd; i++)
+            {
+                if (guild.Members.Any(m => m.Name == Name(i))) continue;
+                missing++;
+                c.InviteToGuild(Name(i)); // 아직 안 들어왔으면 NotFound — 다음에 다시
+                _stats.GuildInvite();
+            }
+
+            if (missing > 0) Interlocked.CompareExchange(ref _guildInvitedAt, System.Diagnostics.Stopwatch.GetTimestamp(), 0);
+            if (!_promoted && guild.Members.FirstOrDefault(m => m.Name == Name(_guildLeader + 1)) is { Id.Length: > 0 } first)
+            {
+                _promoted = true;
+                c.SetGuildRank(first.Id, WorldGuildRanks.Officer);
+            }
+        }
+
+        if (!guild.InGuild || _random.NextDouble() > 0.5) return; // 10초에 한 번쯤
+        switch (_random.Next(3))
+        {
+            case 0:
+                c.SayToGuild("ㅎㅇ");
+                break;
+            case 1 when c.Combat.Gold > 0 && Interlocked.Read(ref _guildBankAt) == 0:
+                Interlocked.Exchange(ref _guildBankAt, System.Diagnostics.Stopwatch.GetTimestamp());
+                c.DepositToGuild(1);
+                break;
+            case 2 when guild.RankOf(c.CharacterId) is WorldGuildRanks.Officer or WorldGuildRanks.Master && guild.Bank > 0 && Interlocked.Read(ref _guildBankAt) == 0:
+                Interlocked.Exchange(ref _guildBankAt, System.Diagnostics.Stopwatch.GetTimestamp());
+                c.WithdrawFromGuild(1);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 계정 창고 한 틱 (열기 1초 · 넣기/꺼내기 5초마다): 넣을 차례면 젤리 2개 이상 · 골드 3 이상일 때, 꺼낼 차례면 창고에 무엇이 있을 때 초원의 창고지기에게 가서 (true)
+    /// 열고 → 넣기(젤리 모두 · 골드 절반) · 꺼내기(모두). 할 일이 없으면 false (사냥).
+    /// </summary>
+    private bool StorageTick(WorldConnection c)
+    {
+        var storage = c.Storage;
+        if (c.Zone!.MapId != 1 || storage.Npcs.FirstOrDefault(n => n.MapId == 1) is not { Id: > 0 } npc) return false;
+        var jelly = c.Combat.Items.GetValueOrDefault(Jelly);
+        var want = _storageWithdraw ? !storage.IsOpen || storage.Gold > 0 || storage.Items.Count > 0 : jelly >= 2 || c.Combat.Gold >= 3;
+        if (!want) return false;
+
+        var me = c.Movement;
+        if (Distance(me.X, me.Z, (npc.X, npc.Z)) > 3.5f)
+        {
+            StepTo(c, (npc.X - 2, npc.Z));
+            return true;
+        }
+
+        if (++_storageTicks % (int)Math.Max(1, _options.Rate * (storage.IsOpen ? 5 : 1)) != 0) return true; // 열기는 1초, 넣기 · 꺼내기는 5초마다
+        if (!storage.IsOpen)
+        {
+            Interlocked.CompareExchange(ref _storageOpenAt, System.Diagnostics.Stopwatch.GetTimestamp(), 0);
+            c.OpenStorage(npc.Id);
+            return true;
+        }
+
+        if (Interlocked.Read(ref _storageAt) != 0) return true; // 결과를 기다린다
+        Interlocked.Exchange(ref _storageAt, System.Diagnostics.Stopwatch.GetTimestamp());
+        if (_storageWithdraw)
+        {
+            c.WithdrawFromStorage(storage.Gold, storage.Items.ToList());
+        }
+        else
+        {
+            c.DepositToStorage(c.Combat.Gold / 2, jelly > 0 ? [new KeyValuePair<ushort, uint>(Jelly, jelly)] : null);
+        }
+
+        _stats.StorageMove();
+        return true;
+    }
+
     private void StepTo(WorldConnection c, (float X, float Z) to)
     {
         var me = c.Movement;
@@ -579,8 +769,8 @@ public sealed class Bot
             return;
         }
 
-        // 가끔 출구로 (분당 확률 → 틱당) — 거래 · 퀘스트 봇은 초원에 머문다
-        if (_tradePartner < 0 && !_quester && Exits.TryGetValue(c.Zone!.MapId, out var exit) && _random.NextDouble() < _options.ExitChancePerMinute / 60 * 3)
+        // 가끔 출구로 (분당 확률 → 틱당) — 거래 · 퀘스트 · 창고 봇은 초원에 머문다
+        if (_tradePartner < 0 && !_quester && !_storer && Exits.TryGetValue(c.Zone!.MapId, out var exit) && _random.NextDouble() < _options.ExitChancePerMinute / 60 * 3)
         {
             _target = exit;
             return;

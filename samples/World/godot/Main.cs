@@ -13,6 +13,7 @@ namespace NeoWander;
 /// 사냥: 빨간 점(몬스터)을 클릭하거나 Tab(가까운 몬스터)으로 타깃 → 1 공격 · 2 강타. 죽으면 R 로 부활. 가방(I)에서 아이템을 두 번 누르면 낀다 · 뺀다.
 /// 채팅: 입력 칸에 그냥 쓰면 주변(시야 반경), <c>/z 내용</c> 은 존 전체, <c>/w 이름 내용</c> 은 귓속말(다른 존 서버에 있어도), <c>/p 내용</c> 은 파티.
 /// 퀘스트 · 거래(오른쪽 끝, M8): 보라 네모가 퀘스트 NPC — 가까이 가서 T 로 말하면 받기 · 반납, 추적기에 목표별 진행. 이름으로 거래 신청 → 제안(골드 · 가방에서 고른 아이템) · 잠금 · 확정.
+/// 길드 · 계정 창고(맨 오른쪽, M9): 이름으로 길드 만들기(골드) · 초대 · 등급 · 금고, 길드원 접속 상태(다른 존 서버도), <c>/g 내용</c> 은 길드 채팅. 청록 네모가 창고지기 — 가까이 가서 B 로 열면 내 캐릭터 모두가 함께 쓰는 창고.
 /// 파티(오른쪽 아래): 이름으로 초대 · 받은 초대 수락 · 거절 · 떠나기, 파티원 HP · 어느 맵에 있는지. 숲 서쪽 남쪽의 동굴 입구는 파티 던전(파티장이 먼저).
 /// 다른 플레이어(파랑) · NPC(주황)는 서버 틱 사이를 보간해 그린다. 맵 끝의 출구(초원 동쪽 · 숲 서쪽)로 가면 다른 맵(서버를 나눴으면 다른 존 서버)으로 옮긴다.
 /// 실행 인자: <c>-- --server=http://localhost:5090</c> · <c>--profile=이름</c> · <c>--websocket</c> · <c>--scenario</c> (헤드리스 검증 후 종료).
@@ -50,6 +51,7 @@ public partial class Main : Control
     private HBoxContainer _invitePrompt = null!;
     private Label _inviteText = null!;
     private TradeQuestPanel _tradeQuest = null!;
+    private GuildStoragePanel _guildStorage = null!;
 
     public override async void _Ready()
     {
@@ -145,7 +147,7 @@ public partial class Main : Control
         _lobby.AddChild(_hud);
         _chatLog = new RichTextLabel { CustomMinimumSize = new Vector2(0, 180), ScrollFollowing = true, BbcodeEnabled = false, SizeFlagsVertical = SizeFlags.ExpandFill };
         _lobby.AddChild(_chatLog);
-        _chatInput = new LineEdit { PlaceholderText = "채팅 (/z 존 전체, /w 이름 귓속말)" };
+        _chatInput = new LineEdit { PlaceholderText = "채팅 (/z 존, /w 이름 귓속말, /p 파티, /g 길드)" };
         _chatInput.TextSubmitted += SendChat;
         _lobby.AddChild(_chatInput);
 
@@ -212,6 +214,10 @@ public partial class Main : Control
         // 퀘스트 · 거래 (오른쪽 끝, M8)
         _tradeQuest = new TradeQuestPanel();
         root.AddChild(_tradeQuest);
+
+        // 길드 · 계정 창고 (맨 오른쪽, M9)
+        _guildStorage = new GuildStoragePanel();
+        root.AddChild(_guildStorage);
     }
 
     private void Invite()
@@ -300,6 +306,9 @@ public partial class Main : Control
                 break;
             case Key.T:
                 _tradeQuest.TalkToNearest();
+                break;
+            case Key.B:
+                _guildStorage.OpenNearest();
                 break;
             default:
                 return;
@@ -406,6 +415,7 @@ public partial class Main : Control
         };
         c.Combat.SkillResult += r => { if (r.Code is not (WorldSkillResultCodes.Ok or WorldSkillResultCodes.GlobalCooldown or WorldSkillResultCodes.Cooldown)) _status.Text = $"스킬 실패: {SkillReason(r.Code)}"; };
         _tradeQuest.Attach(c, () => _bag.GetSelectedItems() is { Length: > 0 } picked ? _bag.GetItemMetadata(picked[0]).AsInt32() : null, line => _chatLog.AddText(line + "\n"));
+        _guildStorage.Attach(c, () => _bag.GetSelectedItems() is { Length: > 0 } picked ? _bag.GetItemMetadata(picked[0]).AsInt32() : null, line => _chatLog.AddText(line + "\n"));
         RefreshWallet();
     }
 
@@ -428,6 +438,10 @@ public partial class Main : Control
         {
             c.SayToParty(line[3..]);
         }
+        else if (line.StartsWith("/g ", StringComparison.Ordinal))
+        {
+            c.SayToGuild(line[3..]);
+        }
         else
         {
             c.Say(line);
@@ -439,6 +453,7 @@ public partial class Main : Control
         WorldChatChannels.Zone => $"[존] {m.From}: {m.Text}",
         WorldChatChannels.Whisper => $"[귓] {m.From} → {m.To}: {m.Text}",
         WorldChatChannels.Party => $"[파티] {m.From}: {m.Text}",
+        WorldChatChannels.Guild => $"[길드] {m.From}: {m.Text}",
         _ => $"{m.From}: {m.Text}",
     };
 
@@ -449,6 +464,7 @@ public partial class Main : Control
         WorldChatResultCodes.Blocked => "쓸 수 없는 말",
         WorldChatResultCodes.TargetNotFound => "그 이름은 접속해 있지 않음",
         WorldChatResultCodes.NoParty => "파티가 없음",
+        WorldChatResultCodes.NoGuild => "길드가 없음",
         _ => $"코드 {code}",
     };
 
@@ -538,6 +554,15 @@ public partial class MapView : Control
             var ready = c.Quests.Active.Values.Any(p => p.IsReady && c.Quests.Find(p.Id)?.Info.TurnIn == npc.Id);
             if (ready) DrawRect(new Rect2(at - new Vector2(7, 7), new Vector2(14, 14)), new Color(1f, 0.9f, 0.2f), filled: false, width: 2);
             DrawString(ThemeDB.FallbackFont, at + new Vector2(8, 4), npc.Name, HorizontalAlignment.Left, -1, 12, new Color(0.9f, 0.8f, 1f));
+        }
+
+        // 창고지기 (M9, StorageCatalog): 청록 네모 + 이름, 창고가 열려 있으면 흰 테두리
+        foreach (var npc in c.Storage.Npcs.Where(n => n.MapId == c.Zone.MapId))
+        {
+            var at = At(npc.X, npc.Z);
+            DrawRect(new Rect2(at - new Vector2(5, 5), new Vector2(10, 10)), new Color(0.2f, 0.85f, 0.8f));
+            if (c.Storage.OpenNpcId == npc.Id) DrawRect(new Rect2(at - new Vector2(7, 7), new Vector2(14, 14)), Colors.White, filled: false, width: 2);
+            DrawString(ThemeDB.FallbackFont, at + new Vector2(8, 4), npc.Name, HorizontalAlignment.Left, -1, 12, new Color(0.7f, 1f, 0.95f));
         }
 
         DrawCircle(At(c.Movement.X, c.Movement.Z), 6, new Color(0.3f, 1f, 0.4f));
