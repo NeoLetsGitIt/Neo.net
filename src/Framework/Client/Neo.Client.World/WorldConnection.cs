@@ -187,6 +187,16 @@ public sealed class WorldConnection : IAsyncDisposable
         Register<PartyResult>();
         Register<PartyState>();
         Register<PartyVitals>();
+        Register<TradeRequested>();
+        Register<TradeState>();
+        Register<TradeResult>();
+        Register<TradeClosed>();
+        Register<QuestCatalog>();
+        Register<QuestLog>();
+        Register<QuestDialog>();
+        Register<QuestUpdated>();
+        Register<QuestResult>();
+        Register<QuestCompleted>();
     }
 
     public string CharacterId { get; }
@@ -213,6 +223,12 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>내 파티 (파티원 · 파티장 · 분배 규칙 · 파티원 위치/HP · 받은 초대, 메인 스레드).</summary>
     public WorldParty Party { get; } = new();
+
+    /// <summary>내 거래 (받은 신청 · 열린 창, 메인 스레드). 같은 존의 캐릭터와만.</summary>
+    public WorldTrade Trade { get; } = new();
+
+    /// <summary>내 퀘스트 (정의 · NPC · 진행 중 · 끝낸 것 · 대화, 메인 스레드).</summary>
+    public WorldQuests Quests { get; } = new();
 
     /// <summary>왕복 시간 (부드럽게 한 값, ms). 아직 모르면 -1.</summary>
     public double RoundTripMilliseconds => Volatile.Read(ref _rttMs);
@@ -388,6 +404,52 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>분배 규칙(<see cref="WorldPartyLootRules"/>)을 바꾼다 (파티장만).</summary>
     public bool SetPartyLootRule(byte rule) => Send(new PartySetLoot { Rule = rule });
+
+    /// <summary>캐릭터 이름으로 거래를 신청한다 (같은 존 · 가까이). 결과는 <see cref="WorldTrade.Result"/> (Request), 상대가 받으면 <see cref="WorldTrade.Changed"/>.</summary>
+    public bool RequestTrade(string characterName) => Send(new TradeRequest { Target = characterName });
+
+    /// <summary>받은 신청(<see cref="WorldTrade.Requests"/> 의 <c>TradeId</c>)에 답한다. 수락하면 창이 열린다.</summary>
+    public bool RespondTrade(string tradeId, bool accept)
+    {
+        Trade.Forget(tradeId);
+        return Send(new TradeRespond { TradeId = tradeId, Accept = accept });
+    }
+
+    /// <summary>내 제안 전체를 바꾼다 (골드 · 아이템 ID → 수). 상대의 잠금 · 양쪽 확정이 풀린다. 잠근 뒤에는 Locked.</summary>
+    public bool OfferTrade(uint gold, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
+    {
+        var offer = new TradeOffer { Gold = gold };
+        if (items is not null)
+        {
+            foreach (var item in items)
+            {
+                offer.Items.Add(new ItemStack { ItemId = item.Key, Count = item.Value });
+            }
+        }
+
+        return Send(offer);
+    }
+
+    /// <summary>내 제안을 잠근다 — 둘 다 잠그면 확정할 수 있다.</summary>
+    public bool LockTrade() => Send(new TradeLock());
+
+    /// <summary>확정한다 — 둘 다 확정하면 서버가 원장 작업 하나로 주고받는다 (<see cref="WorldTrade.Closed"/> Completed).</summary>
+    public bool ConfirmTrade() => Send(new TradeConfirm());
+
+    /// <summary>신청 · 창을 닫는다 (주고받는 중이면 Settling).</summary>
+    public bool CancelTrade() => Send(new TradeCancel());
+
+    /// <summary>퀘스트 NPC 에게 말한다 (같은 맵 · 가까이): 대화 목표가 오르고 <see cref="WorldQuests.DialogOpened"/>(받을 수 있는 것 · 반납할 수 있는 것).</summary>
+    public bool TalkToNpc(ushort npcId) => Send(new QuestTalk { NpcId = npcId });
+
+    /// <summary>퀘스트를 받는다 (주는 NPC 근처). 결과는 <see cref="WorldQuests.Result"/> (Accept).</summary>
+    public bool AcceptQuest(ushort questId) => Send(new QuestAccept { QuestId = questId });
+
+    /// <summary>진행 중인 퀘스트를 버린다 (진행이 사라진다).</summary>
+    public bool AbandonQuest(ushort questId) => Send(new QuestAbandon { QuestId = questId });
+
+    /// <summary>반납한다 (반납 NPC 근처, 목표를 다 채웠을 때) — 모은 아이템을 내고 보상을 받는다 (<see cref="WorldQuests.QuestCompleted"/>).</summary>
+    public bool TurnInQuest(ushort questId) => Send(new QuestTurnIn { QuestId = questId });
 
     private void Enqueue(byte[] frame)
     {
@@ -809,6 +871,7 @@ public sealed class WorldConnection : IAsyncDisposable
                 _spawn = result.Spawn; // 위치는 존 크기(ZoneInfo, 바로 뒤에 온다)를 알아야 푼다
                 Entities.Clear();
                 Combat.Reset();
+                Trade.Reset(); // 서버는 끊김 · 존 이동 때 거래를 닫았다
                 Entered?.Invoke(result);
                 break;
             case ZoneInfo info:
@@ -840,6 +903,12 @@ public sealed class WorldConnection : IAsyncDisposable
                 break;
             case PartyState or PartyVitals or PartyInvited or PartyResult:
                 Party.Handle(message);
+                break;
+            case TradeRequested or TradeState or TradeResult or TradeClosed:
+                Trade.Handle(message);
+                break;
+            case QuestCatalog or QuestLog or QuestDialog or QuestUpdated or QuestResult or QuestCompleted:
+                Quests.Handle(message);
                 break;
         }
 

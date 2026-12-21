@@ -832,6 +832,7 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
 - 제안 검증: 아이템 정의가 있고 `Tradable`(기본 true — 퀘스트 아이템 등은 false), 종류 `MaxItems`(8) 까지 · 같은 아이템 한 번 · 1개 이상, 가방(원장 잔액)에 그만큼, 골드 ≤ 원장 + 아직 반영 안 된 골드. 바꾸면 상대의 잠금 · 양쪽 확정이 풀린다. 잠근 쪽은 바꿀 수 없다, 둘 다 잠가야 확정
 - **주고받기**: 둘 다 확정하면 한 번만(상태 `Settling` — 확정이 동시에 여러 번 와도) → 둘 다 있는지 · 거리 · 갖고 있는지 · 받는 쪽 가방 칸(`Combat:BagSlots`, 아이템 종류 수, 0 = 제한 없음)을 다시 보고 → 내놓는 골드가 있으면 모아 둔 골드를 먼저 원장에 반영(`FlushGoldAsync`) → `IWorldEconomy.TradeAsync` **원장 작업 하나**(여러 소유자, 소유자 = 캐릭터 ID, 사유 `world.trade`, 참조 ID = 거래 ID `{서버}:trade:{guid}`). 응답을 못 받거나 `economy.busy` 면 같은 거래 ID 로 다시(`SettleAttempts` 3 — 원장이 한 번만 반영), 잔액 부족이면 `NotOwned`(9) 로 닫고 아무것도 바뀌지 않는다. 주고받는 중에는 취소 · 멀어짐 · 끊김으로 닫지 않는다 (원장 작업이 모두 되거나 하나도 안 되므로 — 보내기 전에 떠났으면 `Left`)
 - 완료 뒤: 두 사람의 메모리 가방 · 골드를 고치고, 넘겨 더 갖고 있지 않은 장비는 장비 칸에서 뺀다 → `Stats` · `Inventory`. 이벤트 `WorldEntryHost.TradeClosed(WorldTradeOutcome)` (사유 · 확정 → 원장 반영 시간 ms)
+- **SDK**: C# `WorldConnection.Trade` · TS `connection.trade` (받은 신청 · 열린 창 `Current` — 버전이 낮은 상태는 버린다, `CanConfirm`, 이벤트 `Requested` · `Changed` · `Result` · `Closed`, 다시 들어오면 비운다), `RequestTrade` · `RespondTrade` · `OfferTrade` · `LockTrade` · `ConfirmTrade` · `CancelTrade`, 코드 `WorldTradeActions` · `WorldTradeResultCodes` · `WorldTradeCloseReasons`
 - 이중 사용: 메모리 가방 확인을 비켜 간 것(다른 서버에서 같은 캐릭터 · 상점 등이 잠근 뒤 써 버림)은 원장의 잔액 0 이상 검사가 막는다. 같은 서버에서 아이템을 쓰는 곳(퀘스트 반납 등)은 `OfferedInTrade` 만큼 빼고 본다
 
 ```jsonc
@@ -847,6 +848,7 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
 - 프로토콜 (0x09xx): 입장 · 재접속 때(가방을 읽은 뒤) `QuestCatalog`(정의 전체) · `QuestLog`(진행 중 · 끝낸 횟수), `QuestTalk{npcId}` → `QuestDialog{받을 수 있는 것, 반납할 수 있는 것}`, `QuestAccept` · `QuestAbandon` · `QuestTurnIn`, 진행이 바뀌면 `QuestUpdated{state, p0..p3}`(0 없음 · 1 진행 · 2 반납 가능 · 3 끝냄), 반납하면 `QuestCompleted{exp, gold, items}`, 결과 `QuestResult{동작, 코드}` (1 모르는 퀘스트 · 2 모르는 NPC · 3 멂 · 4 레벨 · 5 선행 · 6 이미 진행 · 7 이미 끝냄 · 8 진행 중 아님 · 9 아직 · 10 목록 가득 · 11 가방 가득 · 12 가방 읽는 중 · 13 실패 · 14 이 서버는 퀘스트 안 함 · 15 갖고 있지 않음 · 16 반납 중)
 - 받기 · 대화 · 반납은 NPC 와 같은 맵 · `TalkRange`(5m) 안 (존 틱에 위치를 묻는다). 처치 목표는 잡은 사람과 경험치를 나눈 근처 파티원, 모으기는 가방(원장 잔액)에서 센다 — 열린 거래 창에 올린 것은 빼고
 - **반납 = 원장 작업 하나**: 모은 아이템 −, 보상 골드 · 아이템 + (사유 `world.quest`, 참조 ID `{캐릭터}:quest:{ID}:{몇 번째}` — 응답을 잃어 다시 보내도 한 번만, 반복 퀘스트는 번호가 다르다). 받는 아이템이 `Combat:BagSlots` 를 넘으면 `BagFull`. 같은 퀘스트 반납이 동시에 두 번 오면 하나는 `Busy`. 경험치는 원장 밖(캐릭터 진행). 이벤트 `WorldEntryHost.QuestCompleted(사용자, 퀘스트)`
+- **SDK**: C# `WorldConnection.Quests` · TS `connection.quests` (정의 `Definitions` — 목표 · 보상을 퀘스트별로 묶음, NPC `NpcsOn(맵)`, 진행 중 `Active` · 끝낸 횟수 `Completed` · `StateOf`, 마지막 대화 `Dialog`, 이벤트 `CatalogChanged` · `Changed` · `Updated` · `DialogOpened` · `Result` · `QuestCompleted`), `TalkToNpc` · `AcceptQuest` · `AbandonQuest` · `TurnInQuest`, 코드 `WorldQuestObjectiveKinds` · `WorldQuestStates` · `WorldQuestActions` · `WorldQuestResultCodes`
 
 ```jsonc
 "Neo": { "World": { "Quests": {
