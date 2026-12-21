@@ -338,6 +338,7 @@ public sealed partial class WorldEntryHost
             code = trade is null || side < 0 || trade.Status == TradeStatus.Closed || trade.Status == TradeStatus.Requested ? TradeResultCodes.NoTrade
                 : trade.Status == TradeStatus.Settling ? TradeResultCodes.Settling
                 : !trade.Sides[0].Locked || !trade.Sides[1].Locked ? TradeResultCodes.NotLocked
+                : trade.Sides[0].IsEmpty && trade.Sides[1].IsEmpty ? TradeResultCodes.InvalidOffer // 주고받을 것이 없다
                 : TradeResultCodes.Ok;
             if (code == TradeResultCodes.Ok && !trade!.Sides[side].Confirmed)
             {
@@ -808,5 +809,7 @@ public sealed partial class WorldEntryHost
         public bool Locked { get; set; }
 
         public bool Confirmed { get; set; }
+
+        public bool IsEmpty => Gold == 0 && Items.Count == 0;
     }
 }
