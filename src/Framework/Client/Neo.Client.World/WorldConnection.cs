@@ -197,6 +197,14 @@ public sealed class WorldConnection : IAsyncDisposable
         Register<QuestUpdated>();
         Register<QuestResult>();
         Register<QuestCompleted>();
+        Register<GuildInvited>();
+        Register<GuildState>();
+        Register<GuildPresence>();
+        Register<GuildBank>();
+        Register<GuildResult>();
+        Register<StorageCatalog>();
+        Register<StorageContents>();
+        Register<StorageResult>();
     }
 
     public string CharacterId { get; }
@@ -229,6 +237,12 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>내 퀘스트 (정의 · NPC · 진행 중 · 끝낸 것 · 대화, 메인 스레드).</summary>
     public WorldQuests Quests { get; } = new();
+
+    /// <summary>내 길드 (길드원 · 등급 · 접속 상태 · 금고 · 받은 초대, 메인 스레드). 서버 여러 대에 걸친다.</summary>
+    public WorldGuild Guild { get; } = new();
+
+    /// <summary>계정 창고 (창고 NPC · 열어 둔 창고의 내용, 메인 스레드). 같은 계정의 캐릭터가 함께 쓴다.</summary>
+    public WorldStorage Storage { get; } = new();
 
     /// <summary>왕복 시간 (부드럽게 한 값, ms). 아직 모르면 -1.</summary>
     public double RoundTripMilliseconds => Volatile.Read(ref _rttMs);
@@ -450,6 +464,75 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>반납한다 (반납 NPC 근처, 목표를 다 채웠을 때) — 모은 아이템을 내고 보상을 받는다 (<see cref="WorldQuests.QuestCompleted"/>).</summary>
     public bool TurnInQuest(ushort questId) => Send(new QuestTurnIn { QuestId = questId });
+
+    /// <summary>길드원 모두에게 말한다 (다른 서버의 길드원도). 길드가 없으면 <see cref="ChatRejected"/> 로 NoGuild.</summary>
+    public bool SayToGuild(string text) => Chat(WorldChatChannels.Guild, text);
+
+    /// <summary>길드를 만든다 (이름은 월드에서 고유, 서버 설정의 비용을 원장에서 낸다). 결과는 <see cref="WorldGuild.Result"/> (Create), 성공하면 <see cref="WorldGuild.Changed"/>.</summary>
+    public bool CreateGuild(string name) => Send(new GuildCreate { Name = name });
+
+    /// <summary>캐릭터 이름으로 길드에 초대한다 (간부 이상, 다른 서버의 캐릭터도). 결과는 <see cref="WorldGuild.Result"/> (Invite).</summary>
+    public bool InviteToGuild(string characterName) => Send(new GuildInvite { Target = characterName });
+
+    /// <summary>받은 초대(<see cref="WorldGuild.Invites"/> 의 <c>GuildId</c>)에 답한다.</summary>
+    public bool RespondGuildInvite(string guildId, bool accept)
+    {
+        Guild.Forget(guildId);
+        return Send(new GuildRespond { GuildId = guildId, Accept = accept });
+    }
+
+    /// <summary>길드를 떠난다 (길드장은 다른 길드원이 있으면 먼저 넘긴다).</summary>
+    public bool LeaveGuild() => Send(new GuildLeave());
+
+    /// <summary>길드원을 내보낸다 (자기보다 낮은 등급만).</summary>
+    public bool KickFromGuild(string characterId) => Send(new GuildKick { MemberId = characterId });
+
+    /// <summary>등급을 바꾼다 (길드장만 — <see cref="WorldGuildRanks.Officer"/> · <see cref="WorldGuildRanks.Member"/>).</summary>
+    public bool SetGuildRank(string characterId, byte rank) => Send(new GuildSetRank { MemberId = characterId, Rank = rank });
+
+    /// <summary>길드장을 넘긴다 (길드장만 — 나는 간부가 된다).</summary>
+    public bool TransferGuild(string characterId) => Send(new GuildTransfer { MemberId = characterId });
+
+    /// <summary>길드를 해산한다 (길드장만, 금고가 비어 있어야 한다).</summary>
+    public bool DisbandGuild() => Send(new GuildDisband());
+
+    /// <summary>길드 금고에 골드를 넣는다 (길드원 누구나). 모든 길드원에게 <see cref="WorldGuild.BankChanged"/>.</summary>
+    public bool DepositToGuild(uint gold) => Send(new GuildDeposit { Gold = gold });
+
+    /// <summary>길드 금고에서 골드를 꺼낸다 (간부 이상).</summary>
+    public bool WithdrawFromGuild(uint gold) => Send(new GuildWithdraw { Gold = gold });
+
+    /// <summary>창고 NPC 근처에서 계정 창고를 연다 → <see cref="WorldStorage.Changed"/>.</summary>
+    public bool OpenStorage(ushort npcId) => Send(new StorageOpen { NpcId = npcId });
+
+    /// <summary>가방에서 계정 창고로 넣는다 (골드 · 아이템 여럿을 한 번에 — 모두 되거나 하나도 안 된다). 캐릭터 귀속 아이템은 안 된다.</summary>
+    public bool DepositToStorage(uint gold, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
+    {
+        var deposit = new StorageDeposit { Gold = gold };
+        AddStacks(deposit.Items, items);
+        return Send(deposit);
+    }
+
+    /// <summary>계정 창고에서 가방으로 꺼낸다.</summary>
+    public bool WithdrawFromStorage(uint gold, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
+    {
+        var withdraw = new StorageWithdraw { Gold = gold };
+        AddStacks(withdraw.Items, items);
+        return Send(withdraw);
+    }
+
+    private static void AddStacks(List<ItemStack> stacks, IEnumerable<KeyValuePair<ushort, uint>>? items)
+    {
+        if (items is null)
+        {
+            return;
+        }
+
+        foreach (var item in items)
+        {
+            stacks.Add(new ItemStack { ItemId = item.Key, Count = item.Value });
+        }
+    }
 
     private void Enqueue(byte[] frame)
     {
@@ -872,6 +955,7 @@ public sealed class WorldConnection : IAsyncDisposable
                 Entities.Clear();
                 Combat.Reset();
                 Trade.Reset(); // 서버는 끊김 · 존 이동 때 거래를 닫았다
+                Storage.Reset(); // 열어 둔 창고도 닫혔다
                 Entered?.Invoke(result);
                 break;
             case ZoneInfo info:
@@ -909,6 +993,12 @@ public sealed class WorldConnection : IAsyncDisposable
                 break;
             case QuestCatalog or QuestLog or QuestDialog or QuestUpdated or QuestResult or QuestCompleted:
                 Quests.Handle(message);
+                break;
+            case GuildState or GuildPresence or GuildBank or GuildInvited or GuildResult:
+                Guild.Handle(message);
+                break;
+            case StorageCatalog or StorageContents or StorageResult:
+                Storage.Handle(message);
                 break;
         }
 

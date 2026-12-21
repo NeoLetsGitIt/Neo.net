@@ -21,6 +21,9 @@ public static class WorldChatChannels
 
     /// <summary>파티 — 다른 서버의 파티원에게도 간다. 파티가 없으면 <see cref="WorldChatResultCodes.NoParty"/> 로 거절된다.</summary>
     public const byte Party = 4;
+
+    /// <summary>길드 — 다른 서버의 길드원에게도 간다. 길드가 없으면 <see cref="WorldChatResultCodes.NoGuild"/> 로 거절된다.</summary>
+    public const byte Guild = 5;
 }
 
 /// <summary>채팅 거절 사유 (<c>ChatResult.Code</c>, 서버 Neo.World.Chat.ChatResultCodes 와 같은 값).</summary>
@@ -36,6 +39,9 @@ public static class WorldChatResultCodes
 
     /// <summary>파티 채널인데 파티가 없다.</summary>
     public const byte NoParty = 8;
+
+    /// <summary>길드 채널인데 길드가 없다.</summary>
+    public const byte NoGuild = 9;
 }
 
 public static class WorldRoutes
@@ -54,6 +60,9 @@ public static class WorldErrorCodes
     public const string NameTaken = "world.name_taken";
     public const string CharacterLimit = "world.character_limit";
     public const string CharacterOnline = "world.character_online";
+
+    /// <summary>길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다).</summary>
+    public const string CharacterInGuild = "world.character_in_guild";
     public const string CharacterNotFound = "world.character_not_found";
     public const string NoServer = "world.no_server";
 

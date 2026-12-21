@@ -22,6 +22,21 @@ import {
   encodeFrame,
   FrameDecoder,
   GoldPickup,
+  GuildBank,
+  GuildCreate,
+  GuildDeposit,
+  GuildDisband,
+  GuildInvite,
+  GuildInvited,
+  GuildKick,
+  GuildLeave,
+  GuildPresence,
+  GuildRespond,
+  GuildResult,
+  GuildSetRank,
+  GuildState,
+  GuildTransfer,
+  GuildWithdraw,
   Inventory,
   Kicked,
   LootReceived,
@@ -56,6 +71,12 @@ import {
   SCHEMA_HASH,
   SkillResult,
   Stats,
+  StorageCatalog,
+  StorageContents,
+  StorageDeposit,
+  StorageOpen,
+  StorageResult,
+  StorageWithdraw,
   TargetInfo,
   TargetSelect,
   TradeCancel,
@@ -77,8 +98,10 @@ import {
 } from "@neo/world-protocol";
 import { Signal, WorldCombat } from "./combat";
 import { MovementPredictor, WorldEntities } from "./entities";
+import { WorldGuild } from "./guild";
 import { WorldParty } from "./party";
 import { WorldQuests } from "./quests";
+import { WorldStorage } from "./storage";
 import { WorldTrade } from "./trade";
 
 export { Signal };
@@ -100,6 +123,8 @@ export const WorldChatChannels = {
   whisper: 3,
   /** 파티 — 다른 서버의 파티원에게도 간다. 파티가 없으면 noParty 로 거절된다. */
   party: 4,
+  /** 길드 — 다른 서버의 길드원에게도 간다. 길드가 없으면 noGuild 로 거절된다. */
+  guild: 5,
 } as const;
 
 /** 채팅 거절 사유 (ChatResult.code). */
@@ -113,6 +138,8 @@ export const WorldChatResultCodes = {
   notInZone: 7,
   /** 파티 채널인데 파티가 없다. */
   noParty: 8,
+  /** 길드 채널인데 길드가 없다. */
+  noGuild: 9,
 } as const;
 
 /** 캐릭터 · 입장 오류 코드 (ApiError.code). */
@@ -120,6 +147,8 @@ export const WorldErrorCodes = {
   nameTaken: "world.name_taken",
   characterLimit: "world.character_limit",
   characterOnline: "world.character_online",
+  /** 길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다). */
+  characterInGuild: "world.character_in_guild",
   characterNotFound: "world.character_not_found",
   noServer: "world.no_server",
   /** 존 서버가 입장을 거절했다 (message 에 EnterResult 코드). */
@@ -288,6 +317,10 @@ export class WorldConnection {
   readonly trade = new WorldTrade();
   /** 내 퀘스트 (정의 · NPC · 진행 중 · 끝낸 것 · 대화). */
   readonly quests = new WorldQuests();
+  /** 내 길드 (길드원 · 등급 · 접속 상태 · 금고 · 받은 초대). 서버 여러 대에 걸친다. */
+  readonly guild = new WorldGuild();
+  /** 계정 창고 (창고 NPC · 열어 둔 창고의 내용). 같은 계정의 캐릭터가 함께 쓴다. */
+  readonly storage = new WorldStorage();
   /** 왕복 시간 (부드럽게 한 값, ms). 모르면 -1. */
   rttMs = -1;
   bytesSent = 0;
@@ -498,6 +531,77 @@ export class WorldConnection {
   /** 반납한다 (반납 NPC 근처, 목표를 다 채웠을 때) — 모은 아이템을 내고 보상을 받는다 (quests.questCompleted). */
   turnInQuest(questId: number): boolean {
     return this.send(QuestTurnIn, { questId });
+  }
+
+  /** 길드원 모두에게 말한다 (다른 서버의 길드원도). 길드가 없으면 chatRejected 로 noGuild. */
+  sayToGuild(text: string): boolean {
+    return this.chat(WorldChatChannels.guild, text);
+  }
+
+  /** 길드를 만든다 (이름은 월드에서 고유, 서버 설정의 비용을 원장에서 낸다). 결과는 guild.result (create). */
+  createGuild(name: string): boolean {
+    return this.send(GuildCreate, { name });
+  }
+
+  /** 캐릭터 이름으로 길드에 초대한다 (간부 이상, 다른 서버의 캐릭터도). */
+  inviteToGuild(characterName: string): boolean {
+    return this.send(GuildInvite, { target: characterName });
+  }
+
+  /** 받은 초대(guild.invites 의 guildId)에 답한다. */
+  respondGuildInvite(guildId: string, accept: boolean): boolean {
+    this.guild.forget(guildId);
+    return this.send(GuildRespond, { guildId, accept });
+  }
+
+  /** 길드를 떠난다 (길드장은 다른 길드원이 있으면 먼저 넘긴다). */
+  leaveGuild(): boolean {
+    return this.send(GuildLeave, {});
+  }
+
+  /** 길드원을 내보낸다 (자기보다 낮은 등급만). */
+  kickFromGuild(characterId: string): boolean {
+    return this.send(GuildKick, { memberId: characterId });
+  }
+
+  /** 등급을 바꾼다 (길드장만 — officer · member). */
+  setGuildRank(characterId: string, rank: number): boolean {
+    return this.send(GuildSetRank, { memberId: characterId, rank });
+  }
+
+  /** 길드장을 넘긴다 (길드장만 — 나는 간부가 된다). */
+  transferGuild(characterId: string): boolean {
+    return this.send(GuildTransfer, { memberId: characterId });
+  }
+
+  /** 길드를 해산한다 (길드장만, 금고가 비어 있어야 한다). */
+  disbandGuild(): boolean {
+    return this.send(GuildDisband, {});
+  }
+
+  /** 길드 금고에 골드를 넣는다 (길드원 누구나). 모든 길드원에게 guild.bankChanged. */
+  depositToGuild(gold: number): boolean {
+    return this.send(GuildDeposit, { gold });
+  }
+
+  /** 길드 금고에서 골드를 꺼낸다 (간부 이상). */
+  withdrawFromGuild(gold: number): boolean {
+    return this.send(GuildWithdraw, { gold });
+  }
+
+  /** 창고 NPC 근처에서 계정 창고를 연다 → storage.changed. */
+  openStorage(npcId: number): boolean {
+    return this.send(StorageOpen, { npcId });
+  }
+
+  /** 가방에서 계정 창고로 넣는다 (골드 · 아이템 여럿을 한 번에 — 모두 되거나 하나도 안 된다). 캐릭터 귀속 아이템은 안 된다. */
+  depositToStorage(gold: number, items: { itemId: number; count: number }[] = []): boolean {
+    return this.send(StorageDeposit, { gold, items });
+  }
+
+  /** 계정 창고에서 가방으로 꺼낸다. */
+  withdrawFromStorage(gold: number, items: { itemId: number; count: number }[] = []): boolean {
+    return this.send(StorageWithdraw, { gold, items });
   }
 
   /** 내 캐릭터를 (x, z) 로 — 예측에 바로 반영하고 MoveInput 을 보낸다. 순번을 돌려준다. */
@@ -757,6 +861,7 @@ export class WorldConnection {
           this.entities.clear();
           this.combat.reset();
           this.trade.reset(); // 서버는 끊김 · 존 이동 때 거래를 닫았다
+          this.storage.reset(); // 열어 둔 창고도 닫혔다
           this.entered.emit(result);
           if (this.enterWaiter) this.enterOk = result; // ZoneInfo 가 바로 뒤에 온다 — 둘 다 적용한 뒤 입장을 끝낸다
         } else {
@@ -878,6 +983,30 @@ export class WorldConnection {
         break;
       case QuestCompleted.id:
         this.quests.questCompleted.emit(message as QuestCompleted);
+        break;
+      case GuildState.id:
+        this.guild.state(message as GuildState);
+        break;
+      case GuildPresence.id:
+        this.guild.presence(message as GuildPresence);
+        break;
+      case GuildBank.id:
+        this.guild.bankUpdate(message as GuildBank);
+        break;
+      case GuildInvited.id:
+        this.guild.invite(message as GuildInvited);
+        break;
+      case GuildResult.id:
+        this.guild.result.emit(message as GuildResult);
+        break;
+      case StorageCatalog.id:
+        this.storage.catalog(message as StorageCatalog);
+        break;
+      case StorageContents.id:
+        this.storage.contents(message as StorageContents);
+        break;
+      case StorageResult.id:
+        this.storage.handleResult(message as StorageResult);
         break;
     }
     const set = this.handlers.get(id);

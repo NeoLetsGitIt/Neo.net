@@ -7,6 +7,7 @@ export {
   WorldSkillResultCodes,
 } from "./combat";
 export { MovementPredictor, WorldEntities, WorldEntity, WorldEntityKinds } from "./entities";
+export { WorldGuild, WorldGuildActions, WorldGuildRanks, WorldGuildResultCodes } from "./guild";
 export { WorldParty, WorldPartyActions, WorldPartyLootRules, WorldPartyResultCodes } from "./party";
 export {
   WorldQuestActions,
@@ -17,6 +18,7 @@ export {
   WorldQuestStates,
   WorldQuests,
 } from "./quests";
+export { WorldStorage, WorldStorageActions, WorldStorageResultCodes } from "./storage";
 export {
   WorldTrade,
   WorldTradeActions,
