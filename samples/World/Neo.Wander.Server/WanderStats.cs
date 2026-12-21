@@ -25,6 +25,9 @@ public sealed class WanderStats : IDisposable
     private readonly List<(long At, double Ms)> _settles = [];
     private readonly long[] _tradeClosed = new long[16];
     private long _questsCompleted;
+    private readonly List<(long At, double Ms)> _bank = [];
+    private readonly List<(long At, double Ms)> _storage = [];
+    private readonly long[] _guildActions = new long[16];
     private TimeSpan _cpuMark;
     private long _cpuMarkAt;
 
@@ -68,11 +71,37 @@ public sealed class WanderStats : IDisposable
         _cpuMarkAt = Stopwatch.GetTimestamp();
     }
 
-    /// <summary>존 서버(<see cref="WorldEntryHost"/>)의 거래 · 퀘스트 이벤트를 듣는다 (M8 — 거래 반영 시간 · 닫힌 사유 · 퀘스트 완료).</summary>
+    /// <summary>
+    /// 존 서버(<see cref="WorldEntryHost"/>)의 이벤트를 듣는다 — 거래 반영 시간 · 닫힌 사유 · 퀘스트 완료 (M8),
+    /// 길드 쓰기(동작별) · 금고 넣기/꺼내기 원장 반영 시간 · 계정 창고 원장 반영 시간 (M9).
+    /// </summary>
     public void Watch(WorldEntryHost host)
     {
         host.TradeClosed += OnTradeClosed;
         host.QuestCompleted += (_, _) => Interlocked.Increment(ref _questsCompleted);
+        host.GuildChanged += (_, action) => Interlocked.Increment(ref _guildActions[Math.Min(action, (byte)15)]);
+        host.GuildBankChanged += (_, _, ms) => Add(_bank, ms);
+        host.StorageChanged += (_, _, ms) => Add(_storage, ms);
+    }
+
+    private void Add(List<(long At, double Ms)> list, double ms)
+    {
+        lock (_gate)
+        {
+            list.Add((Stopwatch.GetTimestamp(), ms));
+        }
+    }
+
+    private List<double> Since(List<(long At, double Ms)> list, long since)
+    {
+        List<double> values;
+        lock (_gate)
+        {
+            values = list.Where(s => s.At >= since).Select(s => s.Ms).ToList();
+        }
+
+        values.Sort();
+        return values;
     }
 
     private void OnTradeClosed(WorldTradeOutcome outcome)
@@ -122,6 +151,17 @@ public sealed class WanderStats : IDisposable
             }
         }
 
+        var bank = Since(_bank, since);
+        var storage = Since(_storage, since);
+        var guild = new Dictionary<string, long>();
+        for (var action = 1; action < _guildActions.Length; action++)
+        {
+            if (Interlocked.Read(ref _guildActions[action]) is > 0 and var count)
+            {
+                guild[action.ToString(System.Globalization.CultureInfo.InvariantCulture)] = count;
+            }
+        }
+
         _process.Refresh();
         var now = Stopwatch.GetTimestamp();
         var cpu = _process.TotalProcessorTime;
@@ -149,7 +189,16 @@ public sealed class WanderStats : IDisposable
             Percentile(settles, 0.99),
             settles.Count == 0 ? 0 : Math.Round(settles[^1], 3),
             closed,
-            Interlocked.Read(ref _questsCompleted));
+            Interlocked.Read(ref _questsCompleted),
+            guild,
+            bank.Count,
+            Percentile(bank, 0.50),
+            Percentile(bank, 0.99),
+            bank.Count == 0 ? 0 : Math.Round(bank[^1], 3),
+            storage.Count,
+            Percentile(storage, 0.50),
+            Percentile(storage, 0.99),
+            storage.Count == 0 ? 0 : Math.Round(storage[^1], 3));
     }
 
     private static double Percentile(List<double> sorted, double p)
@@ -158,7 +207,10 @@ public sealed class WanderStats : IDisposable
     public void Dispose() => _listener.Dispose();
 }
 
-/// <summary>서버 수치 요약. 거래: 측정 구간에 완료된 거래의 확정 → 원장 반영 시간, 닫힌 사유별 수(시작부터 — 키는 TradeCloseReasons), 퀘스트 완료 수(시작부터).</summary>
+/// <summary>
+/// 서버 수치 요약. 거래: 측정 구간에 완료된 거래의 확정 → 원장 반영 시간, 닫힌 사유별 수(시작부터 — 키는 TradeCloseReasons), 퀘스트 완료 수(시작부터).
+/// 길드: 이 서버가 쓴 길드 변경 동작별 수(시작부터 — 키는 GuildActions), 측정 구간의 금고 넣기/꺼내기 · 창고 넣기/꺼내기 원장 반영 시간.
+/// </summary>
 public sealed record WanderStatsDto(
     int Players,
     int Ticks,
@@ -179,7 +231,16 @@ public sealed record WanderStatsDto(
     double TradeSettleP99Ms = 0,
     double TradeSettleMaxMs = 0,
     IReadOnlyDictionary<string, long>? TradesClosed = null,
-    long QuestsCompleted = 0);
+    long QuestsCompleted = 0,
+    IReadOnlyDictionary<string, long>? GuildActions = null,
+    int GuildBankMoves = 0,
+    double GuildBankP50Ms = 0,
+    double GuildBankP99Ms = 0,
+    double GuildBankMaxMs = 0,
+    int StorageMoves = 0,
+    double StorageP50Ms = 0,
+    double StorageP99Ms = 0,
+    double StorageMaxMs = 0);
 
 public static class WanderStatsEndpoints
 {

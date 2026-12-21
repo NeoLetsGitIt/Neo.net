@@ -106,6 +106,18 @@ public sealed class SerialDispatcher : IMainThreadDispatcher
 
 public class WanderSampleTests
 {
+    private static async Task<bool> WaitAsync(Func<Task<bool>> condition, double seconds = 10)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < until)
+        {
+            if (await condition()) return true;
+            await Task.Delay(100);
+        }
+
+        return await condition();
+    }
+
     private static async Task<bool> WaitAsync(Func<bool> condition, double seconds = 10)
     {
         var until = DateTime.UtcNow.AddSeconds(seconds);
@@ -469,5 +481,110 @@ public class WanderSampleTests
         Assert.Equal((1, 1L), (stats!.TradesSettled, stats.QuestsCompleted));
         Assert.True(stats.TradeSettleP99Ms > 0);
         Assert.Equal(1, stats.TradesClosed!["1"]);
+    }
+
+    [Fact]
+    public async Task Guild_spans_both_zone_servers_and_account_storage_moves_items_between_characters()
+    {
+        // 출구 옆에서 시작 — B 는 숲(두 번째 존 서버)으로 건너가 길드 · 창고를 쓴다
+        await using var server = await WanderTestServer.StartAsync(split: true, settings: new Dictionary<string, string?> { ["Neo:World:Zones:0:SpawnX"] = "184", ["Neo:World:Zones:0:SpawnZ"] = "96" });
+        var gate = new SerialDispatcher();
+        var (clientA, worldA) = await server.NewPlayerAsync(dispatcher: gate);
+        var (clientB, worldB) = await server.NewPlayerAsync(dispatcher: gate);
+        using var _a = clientA;
+        using var _b = clientB;
+        var suffix = Guid.NewGuid().ToString("N")[..6];
+        var ash = (await worldA.CreateCharacterAsync("Ash" + suffix)).Value;
+        var bay = (await worldB.CreateCharacterAsync("Bay" + suffix)).Value;
+        var bay2 = (await worldB.CreateCharacterAsync("Bea" + suffix)).Value; // B 계정의 두 번째 캐릭터
+
+        // 원장에 미리: Ash 골드 30, Bay 골드 8 · 늑대 송곳니 2(계정 귀속) · 장로의 부적 1(캐릭터 귀속)
+        var ledger = server.Services.GetRequiredService<ILedgerService>();
+        Assert.True((await ledger.ApplyAsync(new LedgerOperation(ash.Id, "test.seed", "seed-a", [AssetChange.Currency("gold", 30)]))).IsSuccess);
+        Assert.True((await ledger.ApplyAsync(new LedgerOperation(bay.Id, "test.seed", "seed-b", [AssetChange.Currency("gold", 8), AssetChange.Item("item.2002", 2), AssetChange.Item("item.1003", 1)]))).IsSuccess);
+
+        var a = (await worldA.EnterAsync(ash.Id)).Value;
+        var b = (await worldB.EnterAsync(bay.Id)).Value;
+        await using var _ca = a;
+        T Read<T>(Func<T> check)
+        {
+            lock (gate.Gate) return check();
+        }
+
+        // 길드: Ash 가 만든다 (5 골드 — 원장) → Bay 를 이름으로 초대 → 수락
+        Assert.True(await WaitAsync(() => Read(() => a.Combat.Gold == 30 && b.Combat.Items.ContainsKey(2002)), 10), "지갑 · 가방");
+        var resultsA = new List<GuildResult>();
+        var banks = new List<GuildBank>();
+        var chatA = new List<ChatMessage>();
+        lock (gate.Gate)
+        {
+            a.Guild.Result += resultsA.Add;
+            a.Guild.BankChanged += banks.Add;
+            a.ChatReceived += chatA.Add;
+            a.CreateGuild("들판" + suffix[..3]);
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => a.Guild.InGuild && a.Guild.RankOf(ash.Id) == WorldGuildRanks.Master), 5), string.Join(",", resultsA.Select(r => $"{r.Action}:{r.Code}")));
+        Assert.True(await WaitAsync(async () => await ledger.GetBalanceAsync(ash.Id, AssetKinds.Currency, "gold") == 25, 5), "만들기 비용");
+        lock (gate.Gate) a.InviteToGuild("bay" + suffix);
+        Assert.True(await WaitAsync(() => Read(() => b.Guild.Invites.Count == 1), 5), "초대가 온다");
+        lock (gate.Gate) b.RespondGuildInvite(b.Guild.Invites[0].GuildId, accept: true);
+        Assert.True(await WaitAsync(() => Read(() => a.Guild.Members.Count == 2 && b.Guild.Members.Count == 2 && b.Guild.GuildId == a.Guild.GuildId), 5), "둘 다 길드원");
+
+        // B 가 숲(다른 존 서버)으로 → 길드 채팅 · 금고 알림은 서버를 넘는다, 접속 상태는 그대로
+        Assert.True(await WalkAsync(b, gate, 190.5f, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
+        Assert.True(Read(() => a.Guild.TryGetMember(bay.Id, out var m) && m.Online));
+        lock (gate.Gate) b.SayToGuild("숲에서 인사");
+        Assert.True(await WaitAsync(() => Read(() => chatA.Any(m => m.Channel == WorldChatChannels.Guild && m.Text == "숲에서 인사" && m.From == "Bay" + suffix)), 5), "길드 채팅");
+        lock (gate.Gate) b.DepositToGuild(5);
+        Assert.True(await WaitAsync(() => Read(() => banks.Any(x => x.Gold == 5 && x.Delta == 5 && x.By == "Bay" + suffix)), 5), "금고 알림이 초원의 A 에게");
+        var resultsB = new List<GuildResult>();
+        lock (gate.Gate)
+        {
+            b.Guild.Result += resultsB.Add;
+            b.WithdrawFromGuild(1); // 길드원은 꺼낼 수 없다 (간부 이상)
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => resultsB.Any(r => r.Action == WorldGuildActions.Withdraw && r.Code == WorldGuildResultCodes.NoPermission)), 5));
+        Assert.Equal(5, await ledger.GetBalanceAsync("guild:" + a.Guild.GuildId, AssetKinds.Currency, "gold"));
+
+        // 계정 창고: 숲의 창고지기 솔 옆에서 연다 → 송곳니 2 · 골드 3 을 넣는다, 부적(캐릭터 귀속)은 거절
+        var store = Read(() => b.Storage.Npcs.Single(n => n.MapId == 2));
+        Assert.True(await WalkAsync(b, gate, store.X - 1, store.Z - 1), "창고지기에게");
+        var storageResults = new List<StorageResult>();
+        lock (gate.Gate)
+        {
+            b.Storage.Result += storageResults.Add;
+            b.OpenStorage(store.Id);
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => b.Storage.IsOpen && b.Storage.Slots == 50), 5), "창고가 열린다");
+        lock (gate.Gate) b.DepositToStorage(0, [new KeyValuePair<ushort, uint>(1003, 1)]);
+        Assert.True(await WaitAsync(() => Read(() => storageResults.Any(r => r.Code == WorldStorageResultCodes.CharacterBound && r.ItemId == 1003)), 5), "캐릭터 귀속은 거절");
+        lock (gate.Gate) b.DepositToStorage(2, [new KeyValuePair<ushort, uint>(2002, 2)]);
+        Assert.True(await WaitAsync(() => Read(() => b.Storage.CountOf(2002) == 2 && b.Storage.Gold == 2 && !b.Combat.Items.ContainsKey(2002)), 5), "넣었다");
+        var account = clientB.Auth.User!.Id;
+
+        // 같은 계정의 다른 캐릭터로 다시 들어가 꺼낸다 (B 의 연결은 닫는다 — 계정마다 월드 세션 하나)
+        await b.DisposeAsync();
+        var b2 = (await worldB.EnterAsync(bay2.Id)).Value;
+        await using var _cb2 = b2;
+        Assert.True(await WalkAsync(b2, gate, 190.5f, 96, () => b2.Zone?.MapId == 2, 15), "두 번째 캐릭터도 숲으로");
+        Assert.True(await WalkAsync(b2, gate, store.X - 1, store.Z - 1), "창고지기에게");
+        lock (gate.Gate) b2.OpenStorage(store.Id);
+        Assert.True(await WaitAsync(() => Read(() => b2.Storage.IsOpen && b2.Storage.CountOf(2002) == 2 && b2.Storage.Gold == 2), 5), "같은 계정 창고");
+        lock (gate.Gate) b2.WithdrawFromStorage(2, [new KeyValuePair<ushort, uint>(2002, 2)]);
+        Assert.True(await WaitAsync(() => Read(() => b2.Combat.Items.GetValueOrDefault((ushort)2002) == 2 && b2.Storage.CountOf(2002) == 0), 5), "꺼냈다");
+        Assert.Equal(2, await ledger.GetBalanceAsync(bay2.Id, AssetKinds.Item, "item.2002"));
+        Assert.Equal(0, await ledger.GetBalanceAsync("account:" + account, AssetKinds.Item, "item.2002"));
+        Assert.True(await WaitAsync(async () => await ledger.GetBalanceAsync(bay2.Id, AssetKinds.Currency, "gold") == 2, 5), "창고 골드가 두 번째 캐릭터 지갑으로");
+
+        // 서버 수치: 길드 쓰기 · 금고 · 창고 반영 시간 (서버 두 대 합)
+        using var http = new HttpClient { BaseAddress = server.BaseAddress };
+        var stats = await http.GetFromJsonAsync<WanderStatsDto>(WanderStatsEndpoints.Route + "?seconds=120");
+        Assert.Equal(1, stats!.GuildActions![WorldGuildActions.Create.ToString()]);
+        Assert.Equal(1, stats.GuildBankMoves);
+        Assert.Equal(2, stats.StorageMoves);
+        Assert.True(stats.StorageP99Ms > 0);
     }
 }

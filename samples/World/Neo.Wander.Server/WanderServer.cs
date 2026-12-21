@@ -10,10 +10,11 @@ using Neo.Web;
 using Neo.World;
 using Neo.World.Characters;
 using Neo.World.Entry;
+using Neo.World.Guild;
 
 namespace Neo.Wander.Server;
 
-/// <summary>회원 · 원장 · 월드 캐릭터를 한 DB 에.</summary>
+/// <summary>회원 · 원장 · 월드 캐릭터 · 길드를 한 DB 에 (EnsureCreated — 테이블이 늘면 새 DB 로: README).</summary>
 public sealed class WanderDbContext(DbContextOptions<WanderDbContext> options) : NeoIdentityDbContext<NeoUser>(options)
 {
     protected override void OnModelCreating(ModelBuilder builder)
@@ -21,6 +22,7 @@ public sealed class WanderDbContext(DbContextOptions<WanderDbContext> options) :
         base.OnModelCreating(builder);
         builder.AddNeoEconomy();
         builder.AddNeoWorldCharacters();
+        builder.AddNeoWorldGuilds(); // M9
     }
 }
 
@@ -77,7 +79,7 @@ public static class WanderServer
         stats.Start();
         if (app.Services.GetService<WorldEntryHost>() is { } host)
         {
-            stats.Watch(host); // 거래 반영 시간 · 퀘스트 완료 (M8)
+            stats.Watch(host); // 거래 반영 시간 · 퀘스트 완료 (M8), 길드 금고 · 창고 반영 시간 (M9)
         }
 
         app.UseNeoWeb();
@@ -137,6 +139,7 @@ public static class WanderServer
         services.AddNeoInfrastructure();
         services.AddNeoEconomy<WanderDbContext>(configuration);
         services.AddNeoWorldCharacters<WanderDbContext>();
+        services.AddNeoWorldGuilds<WanderDbContext>(); // 길드 (M9) — 게이트웨이는 길드에 있는 캐릭터를 지우지 않는다
         if (zones)
         {
             services.Configure<WanderChatOptions>(configuration.GetSection("Wander:Chat"));
@@ -188,7 +191,7 @@ internal sealed class SecondZoneServer(IConfiguration configuration, IHostEnviro
         builder.Services.PostConfigure<WorldOptions>(o => o.Zones.RemoveAll(z => z.MapId == 1));
         _app = builder.Build();
         _app.UseNeoWorld();
-        stats.Watch(_app.Services.GetRequiredService<WorldEntryHost>()); // 이 서버의 거래 · 퀘스트도 같은 수치에
+        stats.Watch(_app.Services.GetRequiredService<WorldEntryHost>()); // 이 서버의 거래 · 퀘스트 · 길드 · 창고도 같은 수치에
         await _app.StartAsync(cancellationToken);
         logger.LogInformation("두 번째 존 서버(맵 2) 시작: TCP {Port}, {Http}", configuration["Wander:SecondTcpPort"] ?? "7778", http);
     }

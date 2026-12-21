@@ -27,6 +27,7 @@ public static class WanderItems
 {
     public const ushort WoodenSword = 1001;
     public const ushort LeatherArmor = 1002;
+    public const ushort ElderAmulet = 1003;
     public const ushort SlimeJelly = 2001;
     public const ushort WolfFang = 2002;
 
@@ -34,6 +35,7 @@ public static class WanderItems
     {
         WoodenSword => "나무 검",
         LeatherArmor => "가죽 갑옷",
+        ElderAmulet => "장로의 부적",
         SlimeJelly => "슬라임 젤리",
         WolfFang => "늑대 송곳니",
         _ => $"아이템 {id}",

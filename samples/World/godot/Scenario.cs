@@ -203,6 +203,38 @@ public sealed class Scenario
         Check("확정하면 원장 작업 하나로 주고받기 (TradeClosed 완료)", await WaitAsync(() => tradeClosed.Count == 1, 5) && tradeClosed[0].Reason == WorldTradeCloseReasons.Completed, string.Join(",", tradeClosed.Select(t => t.Reason)));
         Check("B 가방에 젤리가 들어옴", await WaitAsync(() => cb.Combat.Items.TryGetValue(WanderItems.SlimeJelly, out var n) && n == jellyBefore + 1, 5));
 
+        // 5.9) 길드 · 계정 창고 (M9) — A 가 사냥해 골드 7(만들기 5 · 금고 1 · 창고 1)을 모아 길드를 만들고 B 를 초대, 길드 채팅 · 금고. A 는 창고지기에게서 창고를 연다
+        Check("창고지기 목록을 받음 (StorageCatalog)", await WaitAsync(() => ca.Storage.Npcs.Count == 2 && ca.Storage.Slots > 0, 5), $"{ca.Storage.Npcs.Count}");
+        uint huntId = 0;
+        await WaitAsync(() =>
+        {
+            if (ca.Combat.Gold >= 7) return true;
+            if (huntId == 0 || a.HuntStep(huntId, 0.05)) huntId = WanderSession.NearestMonster(ca)?.Id ?? 0;
+            return false;
+        }, 120, stepping: true);
+        var guildResults = new System.Collections.Generic.List<Neo.World.Protocol.GuildResult>();
+        ca.Guild.Result += guildResults.Add;
+        ca.CreateGuild("들판" + run[..4]);
+        Check("길드를 만든다 (원장에서 5 골드)", await WaitAsync(() => ca.Guild.InGuild && ca.Guild.RankOf(ca.CharacterId) == WorldGuildRanks.Master, 5), $"골드 {ca.Combat.Gold} · {string.Join(",", guildResults.Select(r => $"{r.Action}:{r.Code}"))}");
+        ca.InviteToGuild("birch" + run);
+        Check("B 가 길드 초대를 받음 (GuildInvited)", await WaitAsync(() => cb.Guild.Invites.Count == 1, 5));
+        cb.RespondGuildInvite(cb.Guild.Invites[0].GuildId, accept: true);
+        Check("수락하면 둘 다 길드원 (GuildState)", await WaitAsync(() => ca.Guild.Members.Count == 2 && cb.Guild.Members.Count == 2 && cb.Guild.GuildId == ca.Guild.GuildId, 5));
+        Check("길드원 접속 상태 ●", ca.Guild.TryGetMember(cb.CharacterId, out var bm) && bm.Online);
+        cb.SayToGuild("길드 좋아");
+        Check("길드 채팅이 A 에게", await WaitAsync(() => chatA.Any(m => m.Channel == WorldChatChannels.Guild && m.Text == "길드 좋아" && m.From == "Birch" + run), 5));
+        ca.DepositToGuild(1);
+        Check("금고에 넣으면 B 도 안다 (GuildBank)", await WaitAsync(() => cb.Guild.Bank == 1, 5), $"{cb.Guild.Bank}");
+        var keeper = ca.Storage.Npcs.First(n => n.MapId == 1);
+        await WaitAsync(() => a.StepToward(keeper.X - 2, keeper.Z, 0.05), 40, stepping: true);
+        ca.OpenStorage(keeper.Id);
+        Check("창고지기 옆에서 계정 창고를 연다 (StorageContents)", await WaitAsync(() => ca.Storage.IsOpen && ca.Storage.OpenNpcId == keeper.Id, 5));
+        var walletBeforeStorage = ca.Combat.Gold;
+        ca.DepositToStorage(1);
+        Check("골드 1 을 넣는다 (원장 작업 하나)", await WaitAsync(() => ca.Storage.Gold == 1 && ca.Combat.Gold == walletBeforeStorage - 1, 5), $"창고 {ca.Storage.Gold} · 지갑 {ca.Combat.Gold}");
+        ca.WithdrawFromStorage(1);
+        Check("다시 꺼낸다", await WaitAsync(() => ca.Storage.Gold == 0 && ca.Combat.Gold == walletBeforeStorage, 5), $"창고 {ca.Storage.Gold} · 지갑 {ca.Combat.Gold}");
+
         // 6) 출구 → 맵 2 (숲)
         var zoneChanged = false;
         var meadowId = ca.EntityId; // 존이 바뀌면 엔터티 번호도 바뀐다 — B 가 보던 번호
@@ -213,6 +245,9 @@ public sealed class Scenario
         Check("A 가 떠나자 B 화면에서 사라짐", await WaitAsync(() => !cb.Entities.TryGet(meadowId, out _), 5));
         cb.Whisper("ash" + run, "숲은 어때?");
         Check("숲의 A 에게 귓속말 (서버를 나눴으면 다른 존 서버)", await WaitAsync(() => chatA.Any(m => m.Channel == WorldChatChannels.Whisper && m.Text == "숲은 어때?" && m.From == "Birch" + run), 5));
+        Check("숲으로 가도 길드는 그대로 (접속 ●)", await WaitAsync(() => ca.Guild.InGuild && cb.Guild.TryGetMember(ca.CharacterId, out var am) && am.Online, 5));
+        cb.SayToGuild("숲까지 들려?");
+        Check("길드 채팅이 숲의 A 에게 (다른 존 서버)", await WaitAsync(() => chatA.Any(m => m.Channel == WorldChatChannels.Guild && m.Text == "숲까지 들려?"), 5));
 
         // 6.5) 파티 — 숲의 A 가 초원의 B 를 이름으로 초대 (서버를 나눴으면 다른 존 서버), 파티 채팅 · 위치/HP, 동굴 던전
         cb.InviteToParty("ash" + run); // 파티장이 아닌 쪽의 초대도 된다 — 파티가 없으면 누구나
@@ -235,6 +270,16 @@ public sealed class Scenario
         Check("B 가 떠나면 해산", await WaitAsync(() => !ca.Party.InParty && !cb.Party.InParty, 5));
         await WaitAsync(() => a.StepToward(48, 94.5f, 0.05) || ca.Zone?.MapId == 2, 20, stepping: true);
         Check("동굴 출구로 숲의 입구 앞으로", await WaitAsync(() => ca.Zone?.MapId == 2 && ca.Movement.Z > 62, 5), $"맵 {ca.Zone?.MapId} z {ca.Movement.Z:0.0}");
+
+        // 7.5) 길드 정리 — 금고를 비우고 길드장을 B 에게 넘긴 뒤 A 는 떠나고 B 가 해산 (숲 ↔ 초원, 서버를 나눴으면 서버 사이)
+        ca.WithdrawFromGuild(1);
+        Check("길드장은 금고에서 꺼낼 수 있다", await WaitAsync(() => ca.Guild.Bank == 0 && cb.Guild.Bank == 0, 5), $"{ca.Guild.Bank}");
+        ca.TransferGuild(cb.CharacterId);
+        Check("길드장을 넘기면 B 가 길드장", await WaitAsync(() => cb.Guild.RankOf(cb.CharacterId) == WorldGuildRanks.Master && ca.Guild.RankOf(ca.CharacterId) == WorldGuildRanks.Officer, 5));
+        ca.LeaveGuild();
+        Check("A 가 떠난다", await WaitAsync(() => !ca.Guild.InGuild && cb.Guild.Members.Count == 1, 5));
+        cb.DisbandGuild();
+        Check("B 가 해산", await WaitAsync(() => !cb.Guild.InGuild, 5));
 
         // 7) 같은 계정이 다른 기기로 들어오면 앞 연결이 끊긴다
         var kicked = false;
