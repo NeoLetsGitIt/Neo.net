@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0x00664AB6;
+    public const uint SchemaHash = 0x29612253;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -94,6 +94,12 @@ public static partial class WorldMessageIds
     public const ushort GuildPresence = 0x0A0D;
     public const ushort GuildBank = 0x0A0E;
     public const ushort GuildResult = 0x0A0F;
+    public const ushort StorageCatalog = 0x0B01;
+    public const ushort StorageOpen = 0x0B02;
+    public const ushort StorageContents = 0x0B03;
+    public const ushort StorageDeposit = 0x0B04;
+    public const ushort StorageWithdraw = 0x0B05;
+    public const ushort StorageResult = 0x0B06;
 }
 
 /// <summary>스냅샷에 실리는 엔터티 하나의 상태</summary>
@@ -3993,5 +3999,289 @@ public sealed partial class GuildResult : IWorldMessage
         Action = reader.ReadU8();
         Code = reader.ReadU8();
         Name = reader.ReadString();
+    }
+}
+
+/// <summary>계정 창고 NPC (입장 때, 창고를 켠 서버) — 클라이언트가 자기 맵의 것을 그린다. slots = 창고 칸 (아이템 종류 수, 0 = 제한 없음) (0x0B01 · s2c)</summary>
+public sealed partial class StorageCatalog : IWorldMessage
+{
+    public const ushort TypeId = 0x0B01;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public List<QuestNpcInfo> Npcs { get; } = new List<QuestNpcInfo>();
+
+    public ushort Slots { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        size += WorldEncoding.VarUIntSize((uint)Npcs.Count);
+        for (var i = 0; i < Npcs.Count; i++)
+        {
+            size += Npcs[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt((uint)Npcs.Count);
+        for (var i = 0; i < Npcs.Count; i++)
+        {
+            Npcs[i].Write(ref writer);
+        }
+        writer.WriteU16(Slots);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Npcs.Clear();
+        var npcsCount = reader.ReadCount();
+        if (Npcs.Capacity < npcsCount) Npcs.Capacity = npcsCount;
+        for (var i = 0; i < npcsCount; i++)
+        {
+            var item = default(QuestNpcInfo);
+            item.Read(ref reader);
+            Npcs.Add(item);
+        }
+        Slots = reader.ReadU16();
+    }
+}
+
+/// <summary>창고 NPC 근처에서 창고를 연다 → StorageContents (실패면 StorageResult(action 1)) (0x0B02 · c2s)</summary>
+public sealed partial class StorageOpen : IWorldMessage
+{
+    public const ushort TypeId = 0x0B02;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort NpcId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(NpcId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        NpcId = reader.ReadU16();
+    }
+}
+
+/// <summary>계정 창고에 든 것 (원장 — 소유자 account:{계정}). 열 때 · 넣고 꺼낸 뒤 (0x0B03 · s2c)</summary>
+public sealed partial class StorageContents : IWorldMessage
+{
+    public const ushort TypeId = 0x0B03;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort NpcId { get; set; }
+
+    public uint Gold { get; set; }
+
+    public List<ItemStack> Items { get; } = new List<ItemStack>();
+
+    /// <summary>창고 칸 (0 = 제한 없음)</summary>
+    public ushort Slots { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 8;
+        size += WorldEncoding.VarUIntSize((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            size += Items[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(NpcId);
+        writer.WriteU32(Gold);
+        writer.WriteVarUInt((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            Items[i].Write(ref writer);
+        }
+        writer.WriteU16(Slots);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        NpcId = reader.ReadU16();
+        Gold = reader.ReadU32();
+        Items.Clear();
+        var itemsCount = reader.ReadCount();
+        if (Items.Capacity < itemsCount) Items.Capacity = itemsCount;
+        for (var i = 0; i < itemsCount; i++)
+        {
+            var item = default(ItemStack);
+            item.Read(ref reader);
+            Items.Add(item);
+        }
+        Slots = reader.ReadU16();
+    }
+}
+
+/// <summary>가방에서 창고로 (골드 · 아이템 여럿을 원장 작업 하나로 — 모두 되거나 하나도 안 된다). 캐릭터 귀속 아이템은 넣을 수 없다 (0x0B04 · c2s)</summary>
+public sealed partial class StorageDeposit : IWorldMessage
+{
+    public const ushort TypeId = 0x0B04;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint Gold { get; set; }
+
+    public List<ItemStack> Items { get; } = new List<ItemStack>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            size += Items[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU32(Gold);
+        writer.WriteVarUInt((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            Items[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Gold = reader.ReadU32();
+        Items.Clear();
+        var itemsCount = reader.ReadCount();
+        if (Items.Capacity < itemsCount) Items.Capacity = itemsCount;
+        for (var i = 0; i < itemsCount; i++)
+        {
+            var item = default(ItemStack);
+            item.Read(ref reader);
+            Items.Add(item);
+        }
+    }
+}
+
+/// <summary>창고에서 가방으로 (원장 작업 하나) (0x0B05 · c2s)</summary>
+public sealed partial class StorageWithdraw : IWorldMessage
+{
+    public const ushort TypeId = 0x0B05;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public uint Gold { get; set; }
+
+    public List<ItemStack> Items { get; } = new List<ItemStack>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            size += Items[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU32(Gold);
+        writer.WriteVarUInt((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            Items[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Gold = reader.ReadU32();
+        Items.Clear();
+        var itemsCount = reader.ReadCount();
+        if (Items.Capacity < itemsCount) Items.Capacity = itemsCount;
+        for (var i = 0; i < itemsCount; i++)
+        {
+            var item = default(ItemStack);
+            item.Read(ref reader);
+            Items.Add(item);
+        }
+    }
+}
+
+/// <summary>창고 요청 결과 (StorageActions · StorageResultCodes — 0 성공) (0x0B06 · s2c)</summary>
+public sealed partial class StorageResult : IWorldMessage
+{
+    public const ushort TypeId = 0x0B06;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>StorageActions: 1 열기 · 2 넣기 · 3 꺼내기</summary>
+    public byte Action { get; set; }
+
+    /// <summary>StorageResultCodes</summary>
+    public byte Code { get; set; }
+
+    /// <summary>문제가 된 아이템 (있으면)</summary>
+    public ushort ItemId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Action);
+        writer.WriteU8(Code);
+        writer.WriteU16(ItemId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Action = reader.ReadU8();
+        Code = reader.ReadU8();
+        ItemId = reader.ReadU16();
     }
 }

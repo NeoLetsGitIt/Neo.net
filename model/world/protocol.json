@@ -774,6 +774,60 @@
         "code": { "type": "u8", "doc": "GuildResultCodes" },
         "name": { "type": "string", "doc": "상대 이름 · 길드 이름 (있으면)" }
       }
+    },
+    "StorageCatalog": {
+      "id": "0x0B01",
+      "dir": "s2c",
+      "doc": "계정 창고 NPC (입장 때, 창고를 켠 서버) — 클라이언트가 자기 맵의 것을 그린다. slots = 창고 칸 (아이템 종류 수, 0 = 제한 없음)",
+      "fields": {
+        "npcs": "list<QuestNpcInfo>",
+        "slots": "u16"
+      }
+    },
+    "StorageOpen": {
+      "id": "0x0B02",
+      "dir": "c2s",
+      "doc": "창고 NPC 근처에서 창고를 연다 → StorageContents (실패면 StorageResult(action 1))",
+      "fields": { "npcId": "u16" }
+    },
+    "StorageContents": {
+      "id": "0x0B03",
+      "dir": "s2c",
+      "doc": "계정 창고에 든 것 (원장 — 소유자 account:{계정}). 열 때 · 넣고 꺼낸 뒤",
+      "fields": {
+        "npcId": "u16",
+        "gold": "u32",
+        "items": "list<ItemStack>",
+        "slots": { "type": "u16", "doc": "창고 칸 (0 = 제한 없음)" }
+      }
+    },
+    "StorageDeposit": {
+      "id": "0x0B04",
+      "dir": "c2s",
+      "doc": "가방에서 창고로 (골드 · 아이템 여럿을 원장 작업 하나로 — 모두 되거나 하나도 안 된다). 캐릭터 귀속 아이템은 넣을 수 없다",
+      "fields": {
+        "gold": "u32",
+        "items": "list<ItemStack>"
+      }
+    },
+    "StorageWithdraw": {
+      "id": "0x0B05",
+      "dir": "c2s",
+      "doc": "창고에서 가방으로 (원장 작업 하나)",
+      "fields": {
+        "gold": "u32",
+        "items": "list<ItemStack>"
+      }
+    },
+    "StorageResult": {
+      "id": "0x0B06",
+      "dir": "s2c",
+      "doc": "창고 요청 결과 (StorageActions · StorageResultCodes — 0 성공)",
+      "fields": {
+        "action": { "type": "u8", "doc": "StorageActions: 1 열기 · 2 넣기 · 3 꺼내기" },
+        "code": { "type": "u8", "doc": "StorageResultCodes" },
+        "itemId": { "type": "u16", "doc": "문제가 된 아이템 (있으면)" }
+      }
     }
   }
 }

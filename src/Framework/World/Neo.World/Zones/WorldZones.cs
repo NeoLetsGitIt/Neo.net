@@ -624,6 +624,24 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
                 _entry.Value?.OnQuestTurnIn(session, questTurnIn.QuestId);
                 break;
 
+            case WorldMessageIds.StorageOpen:
+                var storageOpen = new StorageOpen();
+                storageOpen.Read(ref body);
+                _entry.Value?.OnStorageOpen(session, storageOpen.NpcId);
+                break;
+
+            case WorldMessageIds.StorageDeposit:
+                var storageDeposit = new StorageDeposit();
+                storageDeposit.Read(ref body);
+                _entry.Value?.OnStorageDeposit(session, storageDeposit.Gold, storageDeposit.Items);
+                break;
+
+            case WorldMessageIds.StorageWithdraw:
+                var storageWithdraw = new StorageWithdraw();
+                storageWithdraw.Read(ref body);
+                _entry.Value?.OnStorageWithdraw(session, storageWithdraw.Gold, storageWithdraw.Items);
+                break;
+
             case WorldMessageIds.GuildCreate:
                 var guildCreate = new GuildCreate();
                 guildCreate.Read(ref body);

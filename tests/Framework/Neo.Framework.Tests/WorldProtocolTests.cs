@@ -418,6 +418,21 @@ public sealed class WorldProtocolTests
             yield return ("GuildPresence", new GuildPresence { Id = "c-2", Online = true }, () => new GuildPresence());
             yield return ("GuildBank", new GuildBank { Gold = 1200, By = "Bob", Delta = -300 }, () => new GuildBank());
             yield return ("GuildResult", new GuildResult { Action = 10, Code = 12, Name = "사자 길드" }, () => new GuildResult());
+            var storageCatalog = new StorageCatalog { Slots = 50 };
+            storageCatalog.Npcs.Add(new QuestNpcInfo { Id = 50, Name = "창고지기", MapId = 1, X = 64, Z = 66 });
+            yield return ("StorageCatalog", storageCatalog, () => new StorageCatalog());
+            yield return ("StorageOpen", new StorageOpen { NpcId = 50 }, () => new StorageOpen());
+            var contents = new StorageContents { NpcId = 50, Gold = 70000, Slots = 50 };
+            contents.Items.Add(new ItemStack { ItemId = 1001, Count = 1 });
+            contents.Items.Add(new ItemStack { ItemId = 7, Count = 300 });
+            yield return ("StorageContents", contents, () => new StorageContents());
+            var deposit = new StorageDeposit { Gold = 40 };
+            deposit.Items.Add(new ItemStack { ItemId = 20, Count = 1 });
+            yield return ("StorageDeposit", deposit, () => new StorageDeposit());
+            var withdraw = new StorageWithdraw { Gold = 0 };
+            withdraw.Items.Add(new ItemStack { ItemId = 7, Count = 3 });
+            yield return ("StorageWithdraw", withdraw, () => new StorageWithdraw());
+            yield return ("StorageResult", new StorageResult { Action = 2, Code = 7, ItemId = 21 }, () => new StorageResult());
         }
 
         public static LootReceived Loot()

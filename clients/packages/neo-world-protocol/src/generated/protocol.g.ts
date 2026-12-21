@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0x00664AB6;
+export const SCHEMA_HASH = 0x29612253;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -94,6 +94,12 @@ export const MessageIds = {
   GuildPresence: 0x0A0D,
   GuildBank: 0x0A0E,
   GuildResult: 0x0A0F,
+  StorageCatalog: 0x0B01,
+  StorageOpen: 0x0B02,
+  StorageContents: 0x0B03,
+  StorageDeposit: 0x0B04,
+  StorageWithdraw: 0x0B05,
+  StorageResult: 0x0B06,
 } as const;
 
 /** 스냅샷에 실리는 엔터티 하나의 상태 */
@@ -2487,6 +2493,160 @@ export const GuildResult: WorldMessageCodec<GuildResult> = {
   }),
 };
 
+/** 계정 창고 NPC (입장 때, 창고를 켠 서버) — 클라이언트가 자기 맵의 것을 그린다. slots = 창고 칸 (아이템 종류 수, 0 = 제한 없음) (0x0B01 · s2c) */
+export interface StorageCatalog {
+  npcs: QuestNpcInfo[];
+  slots: number;
+}
+
+export const StorageCatalog: WorldMessageCodec<StorageCatalog> = {
+  id: 0x0B01,
+  name: "StorageCatalog",
+  size: (m) => {
+    let size = 2;
+    size += varUIntSize(m.npcs.length);
+    for (const item of m.npcs) size += QuestNpcInfo.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.npcs.length);
+    for (const item of m.npcs) QuestNpcInfo.write(w, item);
+    w.writeU16(m.slots);
+  },
+  read: (r) => ({
+    npcs: r.readList(() => QuestNpcInfo.read(r)),
+    slots: r.readU16(),
+  }),
+};
+
+/** 창고 NPC 근처에서 창고를 연다 → StorageContents (실패면 StorageResult(action 1)) (0x0B02 · c2s) */
+export interface StorageOpen {
+  npcId: number;
+}
+
+export const StorageOpen: WorldMessageCodec<StorageOpen> = {
+  id: 0x0B02,
+  name: "StorageOpen",
+  size: () => 2,
+  write: (w, m) => {
+    w.writeU16(m.npcId);
+  },
+  read: (r) => ({
+    npcId: r.readU16(),
+  }),
+};
+
+/** 계정 창고에 든 것 (원장 — 소유자 account:{계정}). 열 때 · 넣고 꺼낸 뒤 (0x0B03 · s2c) */
+export interface StorageContents {
+  npcId: number;
+  gold: number;
+  items: ItemStack[];
+  /** 창고 칸 (0 = 제한 없음) */
+  slots: number;
+}
+
+export const StorageContents: WorldMessageCodec<StorageContents> = {
+  id: 0x0B03,
+  name: "StorageContents",
+  size: (m) => {
+    let size = 8;
+    size += varUIntSize(m.items.length);
+    for (const item of m.items) size += ItemStack.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU16(m.npcId);
+    w.writeU32(m.gold);
+    w.writeVarUInt(m.items.length);
+    for (const item of m.items) ItemStack.write(w, item);
+    w.writeU16(m.slots);
+  },
+  read: (r) => ({
+    npcId: r.readU16(),
+    gold: r.readU32(),
+    items: r.readList(() => ItemStack.read(r)),
+    slots: r.readU16(),
+  }),
+};
+
+/** 가방에서 창고로 (골드 · 아이템 여럿을 원장 작업 하나로 — 모두 되거나 하나도 안 된다). 캐릭터 귀속 아이템은 넣을 수 없다 (0x0B04 · c2s) */
+export interface StorageDeposit {
+  gold: number;
+  items: ItemStack[];
+}
+
+export const StorageDeposit: WorldMessageCodec<StorageDeposit> = {
+  id: 0x0B04,
+  name: "StorageDeposit",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.items.length);
+    for (const item of m.items) size += ItemStack.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU32(m.gold);
+    w.writeVarUInt(m.items.length);
+    for (const item of m.items) ItemStack.write(w, item);
+  },
+  read: (r) => ({
+    gold: r.readU32(),
+    items: r.readList(() => ItemStack.read(r)),
+  }),
+};
+
+/** 창고에서 가방으로 (원장 작업 하나) (0x0B05 · c2s) */
+export interface StorageWithdraw {
+  gold: number;
+  items: ItemStack[];
+}
+
+export const StorageWithdraw: WorldMessageCodec<StorageWithdraw> = {
+  id: 0x0B05,
+  name: "StorageWithdraw",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.items.length);
+    for (const item of m.items) size += ItemStack.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU32(m.gold);
+    w.writeVarUInt(m.items.length);
+    for (const item of m.items) ItemStack.write(w, item);
+  },
+  read: (r) => ({
+    gold: r.readU32(),
+    items: r.readList(() => ItemStack.read(r)),
+  }),
+};
+
+/** 창고 요청 결과 (StorageActions · StorageResultCodes — 0 성공) (0x0B06 · s2c) */
+export interface StorageResult {
+  /** StorageActions: 1 열기 · 2 넣기 · 3 꺼내기 */
+  action: number;
+  /** StorageResultCodes */
+  code: number;
+  /** 문제가 된 아이템 (있으면) */
+  itemId: number;
+}
+
+export const StorageResult: WorldMessageCodec<StorageResult> = {
+  id: 0x0B06,
+  name: "StorageResult",
+  size: () => 4,
+  write: (w, m) => {
+    w.writeU8(m.action);
+    w.writeU8(m.code);
+    w.writeU16(m.itemId);
+  },
+  read: (r) => ({
+    action: r.readU8(),
+    code: r.readU8(),
+    itemId: r.readU16(),
+  }),
+};
+
 /** 메시지 ID → 코덱. */
 export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new Map<number, WorldMessageCodec<unknown>>([
   [0x0001, Ping as WorldMessageCodec<unknown>],
@@ -2566,4 +2726,10 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0A0D, GuildPresence as WorldMessageCodec<unknown>],
   [0x0A0E, GuildBank as WorldMessageCodec<unknown>],
   [0x0A0F, GuildResult as WorldMessageCodec<unknown>],
+  [0x0B01, StorageCatalog as WorldMessageCodec<unknown>],
+  [0x0B02, StorageOpen as WorldMessageCodec<unknown>],
+  [0x0B03, StorageContents as WorldMessageCodec<unknown>],
+  [0x0B04, StorageDeposit as WorldMessageCodec<unknown>],
+  [0x0B05, StorageWithdraw as WorldMessageCodec<unknown>],
+  [0x0B06, StorageResult as WorldMessageCodec<unknown>],
 ]);

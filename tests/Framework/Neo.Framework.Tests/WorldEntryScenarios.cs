@@ -611,6 +611,9 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
                         GuildPresence.TypeId => new GuildPresence(),
                         GuildBank.TypeId => new GuildBank(),
                         GuildResult.TypeId => new GuildResult(),
+                        StorageCatalog.TypeId => new StorageCatalog(),
+                        StorageContents.TypeId => new StorageContents(),
+                        StorageResult.TypeId => new StorageResult(),
                         _ => null,
                     };
                     if (message is null)

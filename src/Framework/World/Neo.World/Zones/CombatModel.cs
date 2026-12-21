@@ -105,10 +105,10 @@ public sealed class WorldCombatOptions
         var codes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in Items)
         {
-            if (item.Id == 0 || !items.Add(item.Id) || !codes.Add(item.ResolvedCode) || item.Slot > EquipSlots.Accessory
+            if (item.Id == 0 || !items.Add(item.Id) || !codes.Add(item.ResolvedCode) || item.Slot > EquipSlots.Accessory || item.Bind > ItemBinds.Character
                 || item.ResolvedCode.Length > 64 || item.ResolvedCode.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or ':' or '-')))
             {
-                throw new InvalidOperationException($"Neo:World:Combat:Items: 아이템 {item.Id} — Id 는 1 이상 · 겹치지 않게, Code 는 겹치지 않는 1~64자 [A-Za-z0-9._:-], Slot 은 0~3.");
+                throw new InvalidOperationException($"Neo:World:Combat:Items: 아이템 {item.Id} — Id 는 1 이상 · 겹치지 않게, Code 는 겹치지 않는 1~64자 [A-Za-z0-9._:-], Slot 은 0~3, Bind 는 0~2.");
             }
         }
 
@@ -228,10 +228,29 @@ public sealed class ItemDefinition
 
     public int MaxHp { get; set; }
 
-    /// <summary>다른 플레이어와 거래할 수 있다 (퀘스트 아이템 등은 false).</summary>
+    /// <summary>다른 플레이어와 거래할 수 있다 (퀘스트 아이템 등은 false). 귀속(<see cref="Bind"/>)된 아이템은 이 값과 상관없이 거래할 수 없다.</summary>
     public bool Tradable { get; set; } = true;
 
+    /// <summary>
+    /// 귀속 (<see cref="ItemBinds"/>, M9): 0 없음 · 1 계정(같은 계정의 캐릭터끼리 계정 창고로 옮길 수 있다, 거래 불가) · 2 캐릭터(창고에도 넣을 수 없다, 거래 불가).
+    /// </summary>
+    public byte Bind { get; set; }
+
+    /// <summary>다른 플레이어에게 넘길 수 있다 (거래).</summary>
+    public bool CanTrade => Tradable && Bind == ItemBinds.None;
+
+    /// <summary>계정 창고에 넣을 수 있다.</summary>
+    public bool CanStore => Bind != ItemBinds.Character;
+
     public string ResolvedCode => string.IsNullOrWhiteSpace(Code) ? $"item.{Id}" : Code;
+}
+
+/// <summary>아이템 귀속 (<see cref="ItemDefinition.Bind"/>).</summary>
+public static class ItemBinds
+{
+    public const byte None = 0;
+    public const byte Account = 1;
+    public const byte Character = 2;
 }
 
 /// <summary>장비 칸 (<c>EquippedItem.slot</c>) — 캐릭터 진행 <c>Equipped</c> 의 키는 <see cref="Name"/>.</summary>
