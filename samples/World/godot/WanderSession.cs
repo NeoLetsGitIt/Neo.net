@@ -28,14 +28,25 @@ public static class WanderItems
     public const ushort WoodenSword = 1001;
     public const ushort LeatherArmor = 1002;
     public const ushort SlimeJelly = 2001;
+    public const ushort WolfFang = 2002;
 
     public static string Name(int id) => id switch
     {
         WoodenSword => "나무 검",
         LeatherArmor => "가죽 갑옷",
         SlimeJelly => "슬라임 젤리",
+        WolfFang => "늑대 송곳니",
         _ => $"아이템 {id}",
     };
+}
+
+/// <summary>샘플 퀘스트 ID (서버 appsettings 의 Neo:World:Quests 와 같게 — 이름 · 목표는 QuestCatalog 로 받는다).</summary>
+public static class WanderQuests
+{
+    public const ushort Slimes = 1;
+    public const ushort Jelly = 2;
+    public const ushort Hunter = 3;
+    public const ushort Wolves = 4;
 }
 
 /// <summary>한 플레이어: SDK(NeoClient · NeoWorld)를 감싸 게임이 쓰는 동작만 내놓는다. 화면(Main)과 시나리오(Scenario)가 함께 쓴다.</summary>

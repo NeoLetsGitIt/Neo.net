@@ -160,6 +160,49 @@ public sealed class Scenario
             }
         }
 
+        // 5.7) 퀘스트 (M8) — 시작점 남쪽의 장로: 받을 수 있는 것 · 처치 목표 · 모으기 목표(가방에서 센다) · 버리기
+        Check("퀘스트 정의 · NPC 를 받음 (QuestCatalog)", await WaitAsync(() => ca.Quests.Definitions.Count >= 4 && ca.Quests.NpcsOn(1).Any(), 5), $"{ca.Quests.Definitions.Count}");
+        var elder = ca.Quests.NpcsOn(1).First();
+        await WaitAsync(() => a.StepToward(elder.X, elder.Z - 1.5f, 0.05), 40, stepping: true);
+        var questResults = new System.Collections.Generic.List<Neo.World.Protocol.QuestResult>();
+        ca.Quests.Result += questResults.Add;
+        ca.TalkToNpc(elder.Id);
+        Check("장로에게 말하면 받을 수 있는 퀘스트 (QuestDialog)", await WaitAsync(() => ca.Quests.Dialog is { } d && d.NpcId == elder.Id && d.Offers.Contains(WanderQuests.Slimes), 5), string.Join(",", ca.Quests.Dialog?.Offers ?? new()));
+        ca.AcceptQuest(WanderQuests.Slimes);
+        ca.AcceptQuest(WanderQuests.Jelly);
+        Check("슬라임 퇴치 · 젤리 모으기를 받음", await WaitAsync(() => ca.Quests.Active.ContainsKey(WanderQuests.Slimes) && ca.Quests.Active.ContainsKey(WanderQuests.Jelly), 5), string.Join(" | ", questResults.Select(r => $"{r.Action}:{r.Code}")));
+        var jelly = ca.Combat.Items.TryGetValue(WanderItems.SlimeJelly, out var heldJelly) ? (int)heldJelly : 0;
+        Check("모으기 목표 = 가방의 젤리", ca.Quests.Active[WanderQuests.Jelly].Count(0) == Math.Min(5, jelly), $"{ca.Quests.Active[WanderQuests.Jelly].Count(0)} / 가방 {jelly}");
+        var slime = WanderSession.NearestMonster(ca);
+        if (slime is not null)
+        {
+            var slimeId = slime.Id;
+            await WaitAsync(() => a.HuntStep(slimeId, 0.05), 40, stepping: true);
+        }
+
+        Check("슬라임을 잡으면 처치 목표가 오른다 (QuestUpdated)", await WaitAsync(() => ca.Quests.Active.TryGetValue(WanderQuests.Slimes, out var p) && p.Count(0) >= 1, 10));
+        ca.AbandonQuest(WanderQuests.Jelly);
+        Check("버리면 목록에서 빠진다", await WaitAsync(() => !ca.Quests.Active.ContainsKey(WanderQuests.Jelly), 5));
+
+        // 5.8) 거래 (M8) — B 가 A 옆으로 와서 A 의 신청을 받는다. A 는 젤리 하나, B 는 아무것도 → 둘 다 잠그고 확정
+        await WaitAsync(() => b.StepToward(ca.Movement.X + 2, ca.Movement.Z, 0.05), 60, stepping: true);
+        var tradeClosed = new System.Collections.Generic.List<Neo.World.Protocol.TradeClosed>();
+        ca.Trade.Closed += tradeClosed.Add;
+        ca.RequestTrade("birch" + run);
+        Check("B 가 거래 신청을 받음 (TradeRequested)", await WaitAsync(() => cb.Trade.Requests.Count == 1, 5));
+        cb.RespondTrade(cb.Trade.Requests[0].TradeId, accept: true);
+        Check("수락하면 둘 다 거래 창 (TradeState)", await WaitAsync(() => ca.Trade.IsOpen && cb.Trade.IsOpen, 5));
+        var jellyBefore = cb.Combat.Items.TryGetValue(WanderItems.SlimeJelly, out var bj) ? bj : 0u;
+        ca.OfferTrade(0, new[] { new System.Collections.Generic.KeyValuePair<ushort, uint>(WanderItems.SlimeJelly, 1) });
+        Check("B 화면에 A 의 제안", await WaitAsync(() => cb.Trade.Current?.TheirItems.Count == 1, 5));
+        ca.LockTrade();
+        cb.LockTrade();
+        Check("둘 다 잠그면 확정할 수 있다", await WaitAsync(() => ca.Trade.CanConfirm && cb.Trade.CanConfirm, 5));
+        ca.ConfirmTrade();
+        cb.ConfirmTrade();
+        Check("확정하면 원장 작업 하나로 주고받기 (TradeClosed 완료)", await WaitAsync(() => tradeClosed.Count == 1, 5) && tradeClosed[0].Reason == WorldTradeCloseReasons.Completed, string.Join(",", tradeClosed.Select(t => t.Reason)));
+        Check("B 가방에 젤리가 들어옴", await WaitAsync(() => cb.Combat.Items.TryGetValue(WanderItems.SlimeJelly, out var n) && n == jellyBefore + 1, 5));
+
         // 6) 출구 → 맵 2 (숲)
         var zoneChanged = false;
         var meadowId = ca.EntityId; // 존이 바뀌면 엔터티 번호도 바뀐다 — B 가 보던 번호

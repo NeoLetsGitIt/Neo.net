@@ -5,6 +5,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Neo.Client;
 using Neo.Client.World;
+using Neo.Economy;
+using Neo.Economy.Contracts;
+using Microsoft.Extensions.DependencyInjection;
 using Neo.World.Protocol;
 using Neo.Wander.Server;
 
@@ -17,6 +20,9 @@ public sealed class WanderTestServer : IAsyncDisposable
     private WebApplication? _app;
 
     public Uri BaseAddress { get; private set; } = null!;
+
+    /// <summary>서버 서비스 (원장에 미리 넣어 두기 등).</summary>
+    public IServiceProvider Services => _app!.Services;
 
     public static async Task<WanderTestServer> StartAsync(bool split = false, IDictionary<string, string?>? settings = null)
     {
@@ -369,5 +375,99 @@ public class WanderSampleTests
         Assert.True(stats.Ticks > 0, $"틱 {stats.Ticks}");
         Assert.True(stats.TickP99Ms >= stats.TickP50Ms);
         Assert.True(stats.BytesSent > 0);
+    }
+
+    [Fact]
+    public async Task Quest_from_the_elder_and_a_trade_between_two_players_settle_through_the_ledger()
+    {
+        await using var server = await WanderTestServer.StartAsync();
+        var gate = new SerialDispatcher();
+        var (clientA, worldA) = await server.NewPlayerAsync(dispatcher: gate);
+        var (clientB, worldB) = await server.NewPlayerAsync(dispatcher: gate);
+        using var _a = clientA;
+        using var _b = clientB;
+        var suffix = Guid.NewGuid().ToString("N")[..6];
+        var ash = (await worldA.CreateCharacterAsync("Ash" + suffix)).Value;
+        var bay = (await worldB.CreateCharacterAsync("Bay" + suffix)).Value;
+
+        // 원장에 미리: Ash 골드 50 · 젤리 6, Bay 나무 검 하나
+        var ledger = server.Services.GetRequiredService<ILedgerService>();
+        Assert.True((await ledger.ApplyAsync(new LedgerOperation(ash.Id, "test.seed", "seed-a", [AssetChange.Currency("gold", 50), AssetChange.Item("item.2001", 6)]))).IsSuccess);
+        Assert.True((await ledger.ApplyAsync(new LedgerOperation(bay.Id, "test.seed", "seed-b", [AssetChange.Item("item.1001", 1)]))).IsSuccess);
+
+        var a = (await worldA.EnterAsync(ash.Id)).Value;
+        var b = (await worldB.EnterAsync(bay.Id)).Value;
+        await using var _ca = a;
+        await using var _cb = b;
+        T Read<T>(Func<T> check)
+        {
+            lock (gate.Gate) return check();
+        }
+
+        // 퀘스트: 입장하면 정의 · 목록이 온다 → 장로(시작점 바로 남쪽)에게 말하면 받을 수 있는 것
+        Assert.True(await WaitAsync(() => Read(() => a.Quests.Definitions.Count == 4 && a.Combat.Items.ContainsKey(2001)), 10), "퀘스트 정의 · 가방");
+        Assert.Equal("장로 하나", Read(() => a.Quests.NpcsOn(1).Single().Name));
+        lock (gate.Gate) a.TalkToNpc(1);
+        Assert.True(await WaitAsync(() => Read(() => a.Quests.Dialog is { NpcId: 1 }), 5), "장로 대화");
+        Assert.Equal([(ushort)1, (ushort)2], Read(() => a.Quests.Dialog!.Offers.ToArray())); // 3 은 레벨 · 선행이 모자란다
+
+        // 젤리 모으기: 이미 6개 — 받자마자 반납할 수 있다 → 반납하면 골드 15 · 젤리 −5
+        var completed = new List<QuestCompleted>();
+        lock (gate.Gate)
+        {
+            a.Quests.QuestCompleted += completed.Add;
+            a.AcceptQuest(2);
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => a.Quests.Active.TryGetValue(2, out var p) && p.IsReady && p.Count(0) == 5), 5), "젤리 모으기 반납 가능");
+        lock (gate.Gate) a.TurnInQuest(2);
+        Assert.True(await WaitAsync(() => Read(() => completed.Count == 1 && a.Quests.TimesCompleted(2) == 1 && a.Combat.Items.GetValueOrDefault((ushort)2001) == 1), 5), "반납");
+        Assert.Equal(15u, completed[0].Gold);
+        Assert.Equal(65, await ledger.GetBalanceAsync(ash.Id, AssetKinds.Currency, "gold"));
+
+        // 거래: Ash 가 Bay 에게 신청 → 수락 → 골드 20 + 젤리 1 ↔ 나무 검 → 둘 다 잠금 · 확정
+        var closedA = new List<TradeClosed>();
+        var closedB = new List<TradeClosed>();
+        lock (gate.Gate)
+        {
+            a.Trade.Closed += closedA.Add;
+            b.Trade.Closed += closedB.Add;
+            a.RequestTrade("bay" + suffix);
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => b.Trade.Requests.Count == 1), 5), "신청이 온다");
+        lock (gate.Gate) b.RespondTrade(b.Trade.Requests[0].TradeId, accept: true);
+        Assert.True(await WaitAsync(() => Read(() => a.Trade.IsOpen && b.Trade.IsOpen), 5), "창이 열린다");
+        lock (gate.Gate) a.OfferTrade(20, [new KeyValuePair<ushort, uint>(2001, 1)]);
+        Assert.True(await WaitAsync(() => Read(() => b.Trade.Current!.TheirGold == 20), 5));
+        lock (gate.Gate) b.OfferTrade(0, [new KeyValuePair<ushort, uint>(1001, 1)]);
+        Assert.True(await WaitAsync(() => Read(() => a.Trade.Current!.TheirItems.Count == 1), 5));
+        lock (gate.Gate)
+        {
+            a.LockTrade();
+            b.LockTrade();
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => a.Trade.CanConfirm && b.Trade.CanConfirm), 5), "둘 다 잠갔다");
+        lock (gate.Gate)
+        {
+            a.ConfirmTrade();
+            b.ConfirmTrade();
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => closedA.Count == 1 && closedB.Count == 1), 5), "닫힌다");
+        Assert.Equal(WorldTradeCloseReasons.Completed, closedA[0].Reason);
+        Assert.True(await WaitAsync(() => Read(() => a.Combat.Items.GetValueOrDefault((ushort)1001) == 1 && b.Combat.Items.GetValueOrDefault((ushort)2001) == 1), 5), "가방이 바뀐다");
+        Assert.False(Read(() => a.Trade.IsOpen));
+        Assert.Equal(45, await ledger.GetBalanceAsync(ash.Id, AssetKinds.Currency, "gold"));
+        Assert.Equal(20, await ledger.GetBalanceAsync(bay.Id, AssetKinds.Currency, "gold"));
+        Assert.Equal(0, await ledger.GetBalanceAsync(bay.Id, AssetKinds.Item, "item.1001"));
+
+        // 서버 수치: 거래 반영 시간 · 퀘스트 완료
+        using var http = new HttpClient { BaseAddress = server.BaseAddress };
+        var stats = await http.GetFromJsonAsync<WanderStatsDto>(WanderStatsEndpoints.Route + "?seconds=60");
+        Assert.Equal((1, 1L), (stats!.TradesSettled, stats.QuestsCompleted));
+        Assert.True(stats.TradeSettleP99Ms > 0);
+        Assert.Equal(1, stats.TradesClosed!["1"]);
     }
 }

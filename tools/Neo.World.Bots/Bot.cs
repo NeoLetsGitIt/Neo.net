@@ -20,6 +20,10 @@ public sealed class BotOptions
           --party <0~1>         파티에 드는 봇 비율 (기본 0) — 차례대로 --party-size 명씩, 첫 봇이 파티장으로 이름 초대 · 나머지는 수락,
                                 파티장은 가끔 파티 채팅, 숲의 동굴 입구(파티 던전)로 자주 간다
           --party-size <n>      파티 인원 (기본 4)
+          --trade <0~1>         거래하는 봇 비율 (기본 0) — 파티 다음 번호부터 둘씩 짝, 앞 봇이 사냥해 젤리 · 골드를 얻으면
+                                짝과 만나는 자리(시작점 둘레)로 가서 이름으로 신청 → 제안 → 둘 다 잠금 → 확정. 출구로 가지 않는다
+          --quest <0~1>         퀘스트하는 봇 비율 (기본 0) — 거래 봇 다음 번호부터, 장로(초원)에게 슬라임 퇴치 · 젤리 모으기를 받아
+                                사냥하고 반납 (젤리 모으기는 되풀이). 출구로 가지 않는다
           --websocket           TCP 대신 WebSocket
           --drop-at <초>        올린 뒤 이 시각에 재접속 물결 — 봇 일부의 연결을 갑자기 끊는다 (SDK 가 유예 안에 다시 들어온다)
           --drop-fraction <0~1> 재접속 물결에서 끊을 봇 비율 (기본 0.3)
@@ -37,6 +41,8 @@ public sealed class BotOptions
     public double HuntFraction { get; private set; } = 0.5;
     public double PartyFraction { get; private set; }
     public int PartySize { get; private set; } = 4;
+    public double TradeFraction { get; private set; }
+    public double QuestFraction { get; private set; }
     public bool WebSocket { get; private set; }
     public string? Output { get; private set; }
     public TimeSpan? DropAt { get; private set; }
@@ -62,6 +68,8 @@ public sealed class BotOptions
                 case "--hunt": o.HuntFraction = Number(); break;
                 case "--party": o.PartyFraction = Number(); break;
                 case "--party-size": o.PartySize = (int)Number(); break;
+                case "--trade": o.TradeFraction = Number(); break;
+                case "--quest": o.QuestFraction = Number(); break;
                 case "--websocket": o.WebSocket = true; break;
                 case "--out": o.Output = Next(); break;
                 case "--drop-at": o.DropAt = TimeSpan.FromSeconds(Number()); break;
@@ -103,7 +111,7 @@ public sealed class Bot
     private DroppableTransport? _transport;
     private long _transferStarted;  // Stopwatch 틱 (0 = 존 이동 중 아님)
     private long _dropped;          // 끊은 시각 (0 = 끊지 않았거나 이미 돌아왔다)
-    private readonly bool _hunter;
+    private bool _hunter;
     private uint _prey;
     private uint _skip;
     private int _sinceSkill;
@@ -111,6 +119,22 @@ public sealed class Bot
     private readonly int _partyEnd;    // 파티장: 파티원 번호 끝 (제외)
     private int _partyTicks;
     private long _invitedAt;
+
+    // 거래 (M8): 짝 봇 번호 · 내가 신청하는 쪽인지 · 만나는 자리
+    private const ushort Jelly = 2001;
+    private readonly int _tradePartner = -1;
+    private readonly bool _tradeInitiator;
+    private readonly (float X, float Z) _meet;
+    private int _tradeTicks;
+    private long _tradeOpenedAt;     // 창이 열린 시각 (0 = 없음)
+    private long _tradeConfirmedAt;  // 둘 다 확정을 보낸 시각 — 닫힘까지 = 반영 시간 (봇 쪽)
+    private bool _offered;
+    private bool _confirmed;
+
+    // 퀘스트 (M8): 샘플 Neo Wander 의 장로 · 슬라임 퇴치(1) · 젤리 모으기(2)
+    private readonly bool _quester;
+    private int _questTicks;
+    private long _turnInAt;
 
     private string Name(int index) => $"b{_run}_{index}";
 
@@ -129,6 +153,25 @@ public sealed class Bot
         {
             _leader = index / options.PartySize * options.PartySize;
             _partyEnd = _leader + options.PartySize;
+        }
+
+        var traders = (int)(options.Bots * options.TradeFraction) / 2 * 2;
+        if (index >= partied && index < partied + traders)
+        {
+            var offset = index - partied;
+            _tradeInitiator = offset % 2 == 0;
+            _tradePartner = _tradeInitiator ? index + 1 : index - 1;
+            var angle = offset / 2 * 2.399 % (Math.PI * 2); // 짝마다 다른 자리 — 시작점(96,96) 둘레 6~16m
+            var radius = 6 + offset / 2 % 11;
+            _meet = (96 + (float)(Math.Cos(angle) * radius), 96 + (float)(Math.Sin(angle) * radius));
+            _hunter |= _tradeInitiator; // 신청하는 쪽은 사냥해서 내놓을 것을 얻는다
+        }
+
+        var questers = (int)(options.Bots * options.QuestFraction);
+        if (index >= partied + traders && index < partied + traders + questers)
+        {
+            _quester = true;
+            _hunter = true;
         }
     }
 
@@ -242,6 +285,28 @@ public sealed class Bot
             {
                 if (m.Channel == WorldChatChannels.Party) _stats.PartyChat();
             };
+            connection.Trade.Requested += t =>
+            {
+                // 내 짝의 신청만 받는다
+                if (_tradePartner >= 0 && t.FromName == Name(_tradePartner)) connection.RespondTrade(t.TradeId, accept: true);
+            };
+            connection.Trade.Result += r => _stats.TradeResult(r.Action, r.Code);
+            connection.Trade.Closed += t =>
+            {
+                var confirmed = Interlocked.Exchange(ref _tradeConfirmedAt, 0);
+                var opened = Interlocked.Exchange(ref _tradeOpenedAt, 0);
+                _offered = false;
+                _confirmed = false;
+                if (_tradeInitiator) // 한 거래를 두 번 세지 않게 신청한 쪽만
+                {
+                    _stats.TradeClosed(t.Reason, opened > 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(opened) : null, confirmed > 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(confirmed) : null);
+                }
+            };
+            connection.Quests.Result += r => _stats.QuestResult(r.Action, r.Code);
+            connection.Quests.QuestCompleted += q =>
+            {
+                _stats.QuestCompleted(q.QuestId, Interlocked.Exchange(ref _turnInAt, 0) is var t and > 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(t) : null);
+            };
             lock (_dispatcher.Gate)
             {
                 _connection = connection;
@@ -283,6 +348,16 @@ public sealed class Bot
             if (_leader >= 0)
             {
                 PartyTick(c);
+            }
+
+            if (_tradePartner >= 0 && TradeTick(c))
+            {
+                return;
+            }
+
+            if (_quester && QuestTick(c))
+            {
+                return;
             }
 
             if (_hunter && Hunt(c))
@@ -357,6 +432,108 @@ public sealed class Bot
         return true;
     }
 
+    /// <summary>
+    /// 거래 한 틱: 창이 열려 있으면 제안 → 잠금 → 확정을 이어 가고 true. 신청하는 쪽은 내놓을 것(젤리 · 골드)이 있으면 만나는 자리로 가서
+    /// 1초마다 신청, 받는 쪽은 만나는 자리 둘레에 머문다 (true). 내놓을 것이 없으면 false (사냥 · 돌아다니기).
+    /// </summary>
+    private bool TradeTick(WorldConnection c)
+    {
+        var trade = c.Trade;
+        var ticks = ++_tradeTicks;
+        if (trade.Current is { } state)
+        {
+            if (Interlocked.Read(ref _tradeOpenedAt) == 0) Interlocked.Exchange(ref _tradeOpenedAt, System.Diagnostics.Stopwatch.GetTimestamp());
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(Interlocked.Read(ref _tradeOpenedAt)) > TimeSpan.FromSeconds(20))
+            {
+                if (ticks % (int)Math.Max(1, _options.Rate) == 0) c.CancelTrade(); // 멈춘 거래는 접는다
+                return true;
+            }
+
+            if (ticks % 4 != 0) return true; // 200ms 마다 한 단계
+            if (_tradeInitiator && !_offered)
+            {
+                _offered = true;
+                if (c.Combat.Items.TryGetValue(Jelly, out var jelly) && jelly > 0) c.OfferTrade(c.Combat.Gold > 0 ? 1u : 0u, [new KeyValuePair<ushort, uint>(Jelly, 1)]);
+                else c.OfferTrade(Math.Min(c.Combat.Gold, 5u), null);
+            }
+            else if (!state.MyLocked && (_tradeInitiator ? state.MyGold > 0 || state.MyItems.Count > 0 : state.TheirGold > 0 || state.TheirItems.Count > 0))
+            {
+                c.LockTrade(); // 신청하는 쪽: 내 제안이 반영된 뒤 · 받는 쪽: 상대 제안을 본 뒤
+            }
+            else if (trade.CanConfirm && !_confirmed)
+            {
+                _confirmed = true; // 한 번만 — 서버의 확정 표시가 오기 전에 다시 보내면 Settling 으로 거절된다
+                c.ConfirmTrade();
+                if (_tradeInitiator) Interlocked.CompareExchange(ref _tradeConfirmedAt, System.Diagnostics.Stopwatch.GetTimestamp(), 0);
+            }
+
+            return true;
+        }
+
+        if (c.Zone!.MapId != 1) return false;
+        var hasGoods = c.Combat.Gold > 0 || c.Combat.Items.GetValueOrDefault(Jelly) > 0;
+        if (_tradeInitiator && !hasGoods) return false;
+        var me = c.Movement;
+        if (Distance(me.X, me.Z, _meet) > 2f)
+        {
+            StepTo(c, _meet);
+            return true;
+        }
+
+        if (_tradeInitiator && ticks % (int)Math.Max(1, _options.Rate * 2) == 0)
+        {
+            c.RequestTrade(Name(_tradePartner)); // 짝이 아직 멀면 TooFar — 2초 뒤 다시
+            _stats.TradeRequested();
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 퀘스트 한 틱 (1초마다 판단): 받지 않은 퀘스트가 있거나 반납할 것이 있으면 장로에게 가서 받기 · 반납 (true), 아니면 false (사냥).
+    /// </summary>
+    private bool QuestTick(WorldConnection c)
+    {
+        var quests = c.Quests;
+        if (c.Zone!.MapId != 1 || quests.Definitions.Count == 0 || quests.FindNpc(1) is not { } elder) return false;
+        var wantSlimes = quests.StateOf(1) == WorldQuestStates.None && quests.TimesCompleted(1) == 0;
+        var wantJelly = quests.StateOf(2) == WorldQuestStates.None;
+        var ready = quests.Active.Values.FirstOrDefault(p => p.IsReady);
+        if (!wantSlimes && !wantJelly && ready.Id == 0) return false;
+
+        var me = c.Movement;
+        if (Distance(me.X, me.Z, (elder.X, elder.Z)) > 4f)
+        {
+            StepTo(c, (elder.X, elder.Z));
+            return true;
+        }
+
+        if (++_questTicks % (int)Math.Max(1, _options.Rate) != 0) return true;
+        if (ready.Id != 0)
+        {
+            Interlocked.CompareExchange(ref _turnInAt, System.Diagnostics.Stopwatch.GetTimestamp(), 0);
+            c.TurnInQuest(ready.Id);
+            return true;
+        }
+
+        if (_questTicks % ((int)Math.Max(1, _options.Rate) * 5) == 0) c.TalkToNpc(elder.Id); // 가끔 대화도 (대화 · 목록)
+        if (wantSlimes) c.AcceptQuest(1);
+        if (wantJelly) c.AcceptQuest(2);
+        _stats.QuestAccepting();
+        return true;
+    }
+
+    private void StepTo(WorldConnection c, (float X, float Z) to)
+    {
+        var me = c.Movement;
+        var distance = Distance(me.X, me.Z, to);
+        if (distance < 0.001f) return;
+        var step = MathF.Min(_options.Speed / (float)_options.Rate, distance);
+        var (dx, dz) = ((to.X - me.X) / distance, (to.Z - me.Z) / distance);
+        c.Move(me.X + dx * step, me.Z + dz * step, (byte)((MathF.Atan2(dz, dx) / (MathF.PI * 2) * 256 + 256) % 256));
+        _stats.Moved();
+    }
+
     /// <summary>파티 한 틱 (5초마다): 파티장은 빠진 파티원을 이름으로 초대하고, 가끔 파티 채팅.</summary>
     private void PartyTick(WorldConnection c)
     {
@@ -402,8 +579,8 @@ public sealed class Bot
             return;
         }
 
-        // 가끔 출구로 (분당 확률 → 틱당)
-        if (Exits.TryGetValue(c.Zone!.MapId, out var exit) && _random.NextDouble() < _options.ExitChancePerMinute / 60 * 3)
+        // 가끔 출구로 (분당 확률 → 틱당) — 거래 · 퀘스트 봇은 초원에 머문다
+        if (_tradePartner < 0 && !_quester && Exits.TryGetValue(c.Zone!.MapId, out var exit) && _random.NextDouble() < _options.ExitChancePerMinute / 60 * 3)
         {
             _target = exit;
             return;
