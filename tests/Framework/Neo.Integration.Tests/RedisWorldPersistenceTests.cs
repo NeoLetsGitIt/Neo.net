@@ -50,6 +50,18 @@ public sealed class RedisWorldPersistenceTests : IAsyncDisposable
     public Task Storage_never_duplicates() => _run.Account_storage_never_duplicates_on_a_lost_ledger_reply_concurrent_requests_or_a_login_moving_to_another_server();
 
     [IntegrationFact("NEO_IT_REDIS")]
+    public Task Mail_across_servers() => _run.Mail_reaches_online_players_on_other_servers_and_offline_characters_and_validates_every_attachment();
+
+    [IntegrationFact("NEO_IT_REDIS")]
+    public Task Mail_returns_and_lost_replies() => _run.Mail_survives_a_lost_ledger_reply_limits_sends_and_returns_unclaimed_mail_to_the_sender();
+
+    [IntegrationFact("NEO_IT_REDIS")]
+    public Task Auction_house_shared_by_servers() => _run.Auction_house_is_shared_by_two_servers_and_pays_everyone_by_mail();
+
+    [IntegrationFact("NEO_IT_REDIS")]
+    public Task Auction_races() => _run.Auction_bids_race_across_servers_and_lost_replies_never_create_or_destroy_assets();
+
+    [IntegrationFact("NEO_IT_REDIS")]
     public Task Trade_settles_once() => _run.Trade_swaps_gold_and_items_in_one_ledger_operation_and_double_confirm_settles_once();
 
     [IntegrationFact("NEO_IT_REDIS")]

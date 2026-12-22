@@ -31,6 +31,10 @@ public sealed class BotOptions
           --guild-cost <n>      길드 만들기 비용 — 서버 Neo:World:Guild:CreateCost 와 같게 (기본 5, 샘플 Neo Wander)
           --storage <0~1>       계정 창고를 쓰는 봇 비율 (기본 0) — 길드 봇 다음 번호부터, 사냥해 젤리 · 골드를 모으면 초원의 창고지기에게 가서
                                 열고 넣기, 다음에는 꺼내기 (번갈아). 출구로 가지 않는다
+          --mail <0~1>          우편을 쓰는 봇 비율 (기본 0) — 창고 봇 다음 번호부터 둘씩 짝, 사냥해 젤리 · 골드를 모으면 초원의 우편함에서
+                                짝에게 젤리 1 · 골드 1 을 보내고, 온 우편의 첨부를 받고 지운다. 출구로 가지 않는다
+          --auction <0~1>       경매하는 봇 비율 (기본 0) — 우편 봇 다음 번호부터, 짝수는 젤리를 1분 경매로 올리고 홀수는 찾아서 입찰 · 즉시 구매.
+                                물건 · 대금 · 환불은 옆 우편함에서 받는다. 출구로 가지 않는다
           --websocket           TCP 대신 WebSocket
           --drop-at <초>        올린 뒤 이 시각에 재접속 물결 — 봇 일부의 연결을 갑자기 끊는다 (SDK 가 유예 안에 다시 들어온다)
           --drop-fraction <0~1> 재접속 물결에서 끊을 봇 비율 (기본 0.3)
@@ -54,6 +58,8 @@ public sealed class BotOptions
     public int GuildSize { get; private set; } = 10;
     public uint GuildCost { get; private set; } = 5;
     public double StorageFraction { get; private set; }
+    public double MailFraction { get; private set; }
+    public double AuctionFraction { get; private set; }
     public bool WebSocket { get; private set; }
     public string? Output { get; private set; }
     public TimeSpan? DropAt { get; private set; }
@@ -85,6 +91,8 @@ public sealed class BotOptions
                 case "--guild-size": o.GuildSize = (int)Number(); break;
                 case "--guild-cost": o.GuildCost = (uint)Number(); break;
                 case "--storage": o.StorageFraction = Number(); break;
+                case "--mail": o.MailFraction = Number(); break;
+                case "--auction": o.AuctionFraction = Number(); break;
                 case "--websocket": o.WebSocket = true; break;
                 case "--out": o.Output = Next(); break;
                 case "--drop-at": o.DropAt = TimeSpan.FromSeconds(Number()); break;
@@ -166,6 +174,18 @@ public sealed class Bot
     private long _storageAt;        // 넣기 · 꺼내기를 보낸 시각 — 성공 결과까지
     private long _storageOpenAt;    // 열기를 보낸 시각 — 내용까지
 
+    // 우편 · 경매 (M10): 우편함과 경매인 사이에 선다 (둘 다 5m 안)
+    private static readonly (float X, float Z) MarketSpot = (92, 91);
+    private readonly int _mailPartner = -1;
+    private readonly bool _seller;
+    private readonly bool _buyer;
+    private int _marketTicks;
+    private bool _mailListed;       // 새 우편이 온 뒤 목록을 받았다
+    private bool _auctionListed;    // 이번 찾기의 쪽이 왔다
+    private long _marketAt;         // 보낸 요청의 시각 (0 = 없음) — 결과까지
+
+    private bool IsMarket => _mailPartner >= 0 || _seller || _buyer;
+
     private string Name(int index) => $"b{_run}_{index}";
 
     private bool IsLeader => _leader == _index;
@@ -223,6 +243,22 @@ public sealed class Bot
             _storer = true;
             _hunter = true;
         }
+
+        var mailStart = guildStart + guilded + storers;
+        var mailers = (int)(options.Bots * options.MailFraction) / 2 * 2;
+        if (index >= mailStart && index < mailStart + mailers)
+        {
+            _mailPartner = (index - mailStart) % 2 == 0 ? index + 1 : index - 1;
+        }
+
+        var auctioneers = (int)(options.Bots * options.AuctionFraction);
+        if (index >= mailStart + mailers && index < mailStart + mailers + auctioneers)
+        {
+            _seller = (index - mailStart - mailers) % 2 == 0;
+            _buyer = !_seller;
+        }
+
+        _hunter |= IsMarket;
     }
 
     public WorldConnection? Connection => _connection;
@@ -385,6 +421,23 @@ public sealed class Bot
                 _stats.StorageResult(r.Action, r.Code, r.Code == WorldStorageResultCodes.Ok && at > 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(at) : null);
                 if (r.Code == WorldStorageResultCodes.Ok && r.Action != WorldStorageActions.Open) _storageWithdraw = !_storageWithdraw;
             };
+            connection.Mail.Arrived += _ => _mailListed = false;
+            connection.Mail.Changed += () => _mailListed = true;
+            connection.Mail.Result += r =>
+            {
+                var at = Interlocked.Exchange(ref _marketAt, 0);
+                _stats.MailResult(r.Action, r.Code, r.Code == WorldMailResultCodes.Ok && at > 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(at) : null);
+            };
+            connection.Auction.Changed += () =>
+            {
+                _auctionListed = true;
+                if (Interlocked.Exchange(ref _marketAt, 0) is var t and > 0) _stats.AuctionSearched(System.Diagnostics.Stopwatch.GetElapsedTime(t));
+            };
+            connection.Auction.Result += r =>
+            {
+                var at = Interlocked.Exchange(ref _marketAt, 0);
+                _stats.AuctionResult(r.Action, r.Code, r.Code == WorldAuctionResultCodes.Ok && at > 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(at) : null);
+            };
             connection.Quests.QuestCompleted += q =>
             {
                 _stats.QuestCompleted(q.QuestId, Interlocked.Exchange(ref _turnInAt, 0) is var t and > 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(t) : null);
@@ -452,6 +505,11 @@ public sealed class Bot
                 return;
             }
 
+            if (IsMarket && MarketTick(c))
+            {
+                return;
+            }
+
             if (_hunter && Hunt(c))
             {
                 return;
@@ -485,12 +543,14 @@ public sealed class Bot
         if (_prey == 0 || !c.Entities.TryGet(_prey, out var prey) || prey.Anim == 3 || prey.HpPct == 0)
         {
             _prey = 0;
-            var best = 20f;
+            // 거리에 무작위를 더해 고른다 — 모두 가장 가까운 것을 고르면 채널의 사냥 봇이 한 덩어리로 같은 몬스터만 쫓는다
+            var best = float.MaxValue;
             foreach (var entity in c.Entities.All.Values)
             {
-                if (entity.Kind == WorldEntityKinds.Monster && entity.Id != _skip && entity.Anim != 3 && entity.HpPct > 0 && Distance(me.X, me.Z, (entity.X, entity.Z)) is var d && d < best)
+                if (entity.Kind == WorldEntityKinds.Monster && entity.Id != _skip && entity.Anim != 3 && entity.HpPct > 0 && Distance(me.X, me.Z, (entity.X, entity.Z)) is var d && d < 30f
+                    && d + Random.Shared.NextSingle() * 30f is var score && score < best)
                 {
-                    best = d;
+                    best = score;
                     _prey = entity.Id;
                 }
             }
@@ -713,6 +773,75 @@ public sealed class Bot
         return true;
     }
 
+    /// <summary>
+    /// 우편 · 경매 한 틱 (2초마다 요청 하나): 할 일이 있으면 우편함 · 경매인 사이로 가서 (true) 온 우편 받기 · 지우기 → 보내기 / 올리기 / 찾아서 입찰 · 구매.
+    /// 할 일이 없으면 false (사냥).
+    /// </summary>
+    private bool MarketTick(WorldConnection c)
+    {
+        var mail = c.Mail;
+        if (c.Zone!.MapId != 1 || !mail.Available) return false;
+        var jelly = c.Combat.Items.GetValueOrDefault(Jelly);
+        var gold = c.Combat.Gold;
+        var pending = (!_mailListed && mail.Unread > 0) || (_mailListed && mail.Mails.Count > 0);
+        var act = _mailPartner >= 0 ? jelly >= 1 && gold >= mail.Postage + 1 : _seller ? jelly >= 1 && gold >= c.Auction.ListingFee : gold >= 3;
+        if (!pending && !act) return false;
+
+        var me = c.Movement;
+        if (Distance(me.X, me.Z, MarketSpot) > 1.5f)
+        {
+            StepTo(c, MarketSpot);
+            return true;
+        }
+
+        if (++_marketTicks % (int)Math.Max(1, _options.Rate * 2) != 0) return true;
+        var at = Interlocked.Read(ref _marketAt);
+        if (at != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(at) < TimeSpan.FromSeconds(20)) return true; // 결과를 기다린다
+        if (at != 0) _stats.MarketTimeout();
+        Interlocked.Exchange(ref _marketAt, 0);
+        if (!_mailListed && mail.Unread > 0)
+        {
+            c.RequestMail(); // 답은 목록 (시간은 재지 않는다)
+            return true;
+        }
+
+        Interlocked.Exchange(ref _marketAt, System.Diagnostics.Stopwatch.GetTimestamp());
+        if (_mailListed && mail.Mails.Count > 0)
+        {
+            var claim = mail.Mails.FirstOrDefault(m => m.Claimable);
+            if (claim.Id is { Length: > 0 }) c.ClaimMail(claim.Id);
+            else c.DeleteMail(mail.Mails[0].Id);
+        }
+        else if (_mailPartner >= 0)
+        {
+            c.SendMail(Name(_mailPartner), "젤리", "잘 받아", 1, [new KeyValuePair<ushort, uint>(Jelly, 1)]);
+        }
+        else if (_seller)
+        {
+            c.CreateAuction(Jelly, 1, 1, _random.NextDouble() < 0.5 ? 3u : 0u); // 가장 짧은 기간 (샘플 1분) — 정산까지 본다
+        }
+        else if (!_auctionListed)
+        {
+            c.SearchAuctions(itemId: Jelly, sort: (byte)_random.Next(4));
+        }
+        else
+        {
+            _auctionListed = false; // 다음에는 다시 찾는다
+            var offers = c.Auction.Auctions.Where(a => a.Flags == 0 && a.MinBid <= gold).ToList();
+            if (offers.Count == 0)
+            {
+                Interlocked.Exchange(ref _marketAt, 0);
+                return true;
+            }
+
+            var offer = offers[_random.Next(offers.Count)];
+            if (offer.Buyout > 0 && offer.Buyout <= gold && _random.NextDouble() < 0.5) c.BuyoutAuction(offer.Id);
+            else c.BidAuction(offer.Id, offer.MinBid);
+        }
+
+        return true;
+    }
+
     private void StepTo(WorldConnection c, (float X, float Z) to)
     {
         var me = c.Movement;
@@ -769,8 +898,8 @@ public sealed class Bot
             return;
         }
 
-        // 가끔 출구로 (분당 확률 → 틱당) — 거래 · 퀘스트 · 창고 봇은 초원에 머문다
-        if (_tradePartner < 0 && !_quester && !_storer && Exits.TryGetValue(c.Zone!.MapId, out var exit) && _random.NextDouble() < _options.ExitChancePerMinute / 60 * 3)
+        // 가끔 출구로 (분당 확률 → 틱당) — 거래 · 퀘스트 · 창고 · 우편 · 경매 봇은 초원에 머문다
+        if (_tradePartner < 0 && !_quester && !_storer && !IsMarket && Exits.TryGetValue(c.Zone!.MapId, out var exit) && _random.NextDouble() < _options.ExitChancePerMinute / 60 * 3)
         {
             _target = exit;
             return;

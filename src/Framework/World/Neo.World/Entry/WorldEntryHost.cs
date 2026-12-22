@@ -61,8 +61,14 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         WorldPersistence? persistence = null,
         Neo.World.Party.IWorldPartyStore? parties = null,
         IWorldInstanceStore? instances = null,
-        Neo.World.Guild.IWorldGuildStore? guilds = null)
+        Neo.World.Guild.IWorldGuildStore? guilds = null,
+        Neo.World.Mail.IWorldMailService? mail = null,
+        Neo.World.Auction.IWorldAuctionService? auctions = null,
+        Neo.World.Chat.IChatFilter? chatFilter = null)
     {
+        _mail = mail;
+        _auctions = auctions;
+        _chatFilter = chatFilter;
         _persistence = persistence;
         _guildStore = guilds;
         _partyStore = parties;
@@ -171,6 +177,16 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             _tradeLoop = Task.Run(() => TradeLoopAsync(_stopping.Token), CancellationToken.None);
         }
 
+        if (MailEnabled)
+        {
+            _mailLoop = Task.Run(() => MailLoopAsync(_stopping.Token), CancellationToken.None);
+        }
+
+        if (AuctionEnabled)
+        {
+            _auctionLoop = Task.Run(() => AuctionLoopAsync(_stopping.Token), CancellationToken.None);
+        }
+
         _logger.LogInformation("존 서버 {Server} 디렉터리 등록 ({Host}:{Port}, 맵 {Maps})", ServerId, Info().Host, Info().TcpPort, string.Join(",", _zones.Maps));
     }
 
@@ -178,7 +194,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     {
         await _stopping.CancelAsync().ConfigureAwait(false);
         _transfers.Writer.TryComplete();
-        await Task.WhenAll(new[] { _housekeeping, _transferLoop, _vitalsLoop, _tradeLoop }.Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
+        await Task.WhenAll(new[] { _housekeeping, _transferLoop, _vitalsLoop, _tradeLoop, _mailLoop, _auctionLoop }.Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
         if (_crashed)
         {
             return;
@@ -327,6 +343,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                         SendInventory(existing);
                         SendQuests(existing);
                         SendStorageCatalog(existing);
+                        await SendMarketCatalogsAsync(existing).ConfigureAwait(false);
                     }
 
                     _ = LoadPartyAsync(existing); // 새 세션에 파티를 다시
@@ -648,6 +665,10 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
                 case >= WorldBusMessageKind.GuildInvite and <= WorldBusMessageKind.GuildNotice:
                     await OnGuildBusMessageAsync(message).ConfigureAwait(false);
+                    break;
+
+                case WorldBusMessageKind.MailArrived:
+                    await OnMailArrivedAsync(message).ConfigureAwait(false);
                     break;
 
                 case WorldBusMessageKind.Kick:
@@ -1076,6 +1097,16 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
         /// <summary>열어 둔 계정 창고의 NPC (없으면 null, M9). 재접속 · 입장 때 닫힌다.</summary>
         public ushort? StorageNpc { get => Volatile.Read(ref _storageNpc) is var n and > 0 ? (ushort)n : null; set => Volatile.Write(ref _storageNpc, value ?? 0); }
+
+        /// <summary>우편 · 경매 요청 줄 (M10): 마지막 요청이 끝나면 다음 것을 한다. <c>lock (MarketGate)</c>.</summary>
+        public Lock MarketGate { get; } = new();
+
+        public Task MarketTail { get; set; } = Task.CompletedTask;
+
+        public int MarketPending;
+
+        /// <summary>최근 1분에 보낸 우편의 시각 (줄 안에서만 쓴다).</summary>
+        public Queue<DateTimeOffset> MailSends { get; } = new();
 
         /// <summary>열린 거래 (신청 · 창 · 주고받는 중, M8). <c>_tradeGate</c> 안에서 바꾼다.</summary>
         public TradeSession? Trade { get => _trade; set => _trade = value; }

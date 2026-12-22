@@ -7,6 +7,9 @@ using Neo.Economy;
 using Neo.Economy.Contracts;
 using Neo.World.Characters;
 using Neo.World.Guild;
+using Neo.World.Auction;
+using Neo.World.Mail;
+using Microsoft.Extensions.Options;
 
 namespace Neo.World.Tests;
 
@@ -17,6 +20,8 @@ public sealed class WorldDbTestContext(DbContextOptions<WorldDbTestContext> opti
     {
         modelBuilder.AddNeoWorldCharacters();
         modelBuilder.AddNeoWorldGuilds();
+        modelBuilder.AddNeoWorldMail();
+        modelBuilder.AddNeoWorldAuctions();
         modelBuilder.AddNeoEconomy();
     }
 }
@@ -120,6 +125,236 @@ public static class WorldDatabaseChecks
         Assert.All(loot, e => Assert.Matches("^z1:c:[0-9a-f]{8}\\.[0-9]+$", e.ReferenceId));
 
         await GuildChecksAsync(services, ledger, drops);
+        await MarketChecksAsync(services, ledger, store);
+    }
+
+    /// <summary>움직일 수 있는 시계 (만료 · 경매 끝).</summary>
+    private sealed class ManualTime : TimeProvider
+    {
+        private DateTimeOffset _now = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    /// <summary>우편 · 경매장 (M10): 첨부 · 입찰 골드가 원장과 한 트랜잭션, 동시 받기 · 입찰 · 정산에도 한 번만, 만료 반송, 자산 합 보존.</summary>
+    private static async Task MarketChecksAsync(IServiceProvider services, ILedgerService ledger, ICharacterStore store)
+    {
+        var time = new ManualTime();
+        var options = new WorldOptions();
+        options.Mail.MailboxSize = 3;
+        options.Auction.MaxListings = 2;
+        options.Auction.ListingFee = 2;
+        options.Auction.SaleFeePercent = 10;
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
+
+        // 같은 DB 를 보는 서버 두 대
+        var mails = Enumerable.Range(0, 2).Select(_ => new EfMailService<WorldDbTestContext>(scopes, ledger, Options.Create(options), time, NullLogger<EfMailService<WorldDbTestContext>>.Instance, store)).ToArray();
+        var houses = Enumerable.Range(0, 2).Select(_ => new EfAuctionService<WorldDbTestContext>(scopes, ledger, Options.Create(options), time, NullLogger<EfAuctionService<WorldDbTestContext>>.Instance)).ToArray();
+        var (mail, house) = (mails[0], houses[0]);
+
+        async Task<string> HeroAsync(string name, long gold, long gems = 0)
+        {
+            var hero = (await store.CreateAsync("mk-" + name, name, 1, -1, -1, 4)).Value!;
+            var changes = new List<AssetChange> { AssetChange.Currency("gold", gold) };
+            if (gems > 0)
+            {
+                changes.Add(AssetChange.Item("gem", gems));
+            }
+
+            Assert.True((await ledger.ApplyAsync(new LedgerOperation(hero.CharacterId, "test.grant", "seed-" + hero.CharacterId, changes))).IsSuccess);
+            return hero.CharacterId;
+        }
+
+        Task<long> GoldAsync(string owner) => ledger.GetBalanceAsync(owner, AssetKinds.Currency, "gold");
+        Task<long> GemsAsync(string owner) => ledger.GetBalanceAsync(owner, AssetKinds.Item, "gem");
+        WorldBidder Bidder(string id, string name) => new(id, "mk-" + name, name);
+
+        var ann = await HeroAsync("Mk_Ann", 1000, gems: 10);
+        var ben = await HeroAsync("Mk_Ben", 1000);
+        var cat = await HeroAsync("Mk_Cat", 1000);
+        Assert.Equal(ann, (await store.FindByNameAsync("mk_ANN"))!.CharacterId);
+        Assert.Null(await store.FindByNameAsync("Mk_None"));
+
+        // ── 우편: 첨부는 우편 보관으로, 우편값 1 은 없어진다. 같은 ID 로 다시 보내도 한 통
+        var gift = new WorldAssets(100, new Dictionary<string, long> { ["gem"] = 3 });
+        var draft = new WorldMailDraft(ann, "Mk_Ann", ben, "Mk_Ben", "선물 🎁", "본문\n둘째 줄", gift);
+        var id = Guid.NewGuid();
+        Assert.Equal(MailResultCodes.Ok, await mail.SendAsync(draft, id));
+        Assert.Equal(MailResultCodes.Ok, await mail.SendAsync(draft, id));
+        Assert.Equal((899L, 7L, 100L, 3L), (await GoldAsync(ann), await GemsAsync(ann), await GoldAsync(WorldMailOptions.Owner(ben)), await GemsAsync(WorldMailOptions.Owner(ben))));
+        var box = await mail.ListAsync(ben, 50);
+        Assert.Equal((1, 1), (box.Total, box.Unread));
+        var got = Assert.Single(box.Mails);
+        Assert.Equal((MailKinds.Player, "Mk_Ann", "선물 🎁", "본문\n둘째 줄", 100L, 3L, true, false), (got.Kind, got.FromName, got.Subject, got.Body, got.Assets.Gold, got.Assets.Items["gem"], got.Claimable, got.Read));
+
+        // 모자라면 우편도 안 생긴다
+        Assert.Equal(MailResultCodes.NotOwned, await mail.SendAsync(draft with { Assets = new WorldAssets(899, WorldAssets.None.Items) }, Guid.NewGuid()));
+        Assert.Equal(1, (await mail.ListAsync(ben, 50)).Total);
+
+        // 남의 우편은 못 본다 · 첨부가 남으면 못 지운다 · 여러 서버에서 동시에 받아도 한 번만
+        Assert.Equal(MailResultCodes.NotFound, (await mail.ClaimAsync(cat, got.MailId)).Code);
+        Assert.Null(await mail.GetAsync(cat, got.MailId));
+        Assert.Equal(MailResultCodes.HasAttachments, await mail.DeleteAsync(ben, got.MailId));
+        Assert.True(await mail.HasAttachmentsAsync(ben));
+        var claims = await Task.WhenAll(Enumerable.Range(0, 6).Select(i => Task.Run(() => mails[i % 2].ClaimAsync(ben, got.MailId))));
+        Assert.Single(claims, c => c.Code == MailResultCodes.Ok);
+        Assert.All(claims.Where(c => c.Code != MailResultCodes.Ok), c => Assert.Equal(MailResultCodes.NothingToClaim, c.Code));
+        Assert.Equal((1100L, 3L, 0L), (await GoldAsync(ben), await GemsAsync(ben), await GoldAsync(WorldMailOptions.Owner(ben))));
+        Assert.False(await mail.HasAttachmentsAsync(ben));
+        Assert.Equal(0, await mail.CountUnreadAsync(ben));
+        Assert.Equal(MailResultCodes.Ok, await mail.DeleteAsync(ben, got.MailId));
+        Assert.Equal(MailResultCodes.NotFound, await mail.DeleteAsync(ben, got.MailId));
+
+        // 우편함 3통까지 (플레이어 우편만 — 시스템 우편은 언제나)
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(MailResultCodes.Ok, await mail.SendAsync(draft with { Assets = i == 0 ? new WorldAssets(10, WorldAssets.None.Items) : WorldAssets.None }, Guid.NewGuid()));
+        }
+
+        Assert.Equal(MailResultCodes.MailboxFull, await mail.SendAsync(draft, Guid.NewGuid()));
+        Assert.Equal(MailResultCodes.Ok, await mail.SendSystemAsync(ben, "Mk_Ben", "보상", "", new WorldAssets(50, WorldAssets.None.Items), Guid.NewGuid()));
+        Assert.Equal(4, (await mail.ListAsync(ben, 2)).Total);
+        Assert.Equal(2, (await mail.ListAsync(ben, 2)).Mails.Count);
+
+        // 만료: 첨부 없는 것은 지우고, 안 받은 플레이어 우편은 보낸 사람에게 (서버 둘이 동시에 해도 한 번), 시스템 우편은 남는다
+        time.Advance(options.Mail.Lifetime + TimeSpan.FromSeconds(1));
+        var swept = await Task.WhenAll(mails.Select(m => Task.Run(() => m.SweepAsync())));
+        Assert.Equal([ann], swept.SelectMany(s => s));
+        Assert.Equal(MailKinds.System, Assert.Single((await mail.ListAsync(ben, 50)).Mails).Kind);
+        var returned = Assert.Single((await mail.ListAsync(ann, 50)).Mails);
+        Assert.Equal((MailKinds.Returned, "Mk_Ben", 10L, true, (DateTime?)null), (returned.Kind, returned.FromName, returned.Assets.Gold, returned.Claimable, returned.ExpiresAtUtc));
+        time.Advance(options.Mail.Lifetime * 2);
+        Assert.Empty(await mail.SweepAsync()); // 반송 · 시스템 우편은 받을 때까지
+        Assert.Equal(MailResultCodes.Ok, (await mail.ClaimAsync(ann, returned.MailId)).Code);
+        Assert.Equal(MailResultCodes.Ok, (await mail.ClaimAsync(ben, (await mail.ListAsync(ben, 50)).Mails[0].MailId)).Code);
+        Assert.Equal((896L, 1150L), (await GoldAsync(ann), await GoldAsync(ben))); // 우편값 4통
+
+        // ── 경매: 물건은 보관으로, 올리는 값 2
+        var auctionId = Guid.NewGuid();
+        var listing = new WorldAuctionDraft(ann, "mk-Mk_Ann", "Mk_Ann", "gem", 2, 100, 500, TimeSpan.FromHours(2));
+        Assert.Equal(AuctionResultCodes.NotOwned, await house.CreateAsync(listing with { ItemCount = 99 }, Guid.NewGuid()));
+        Assert.Equal(AuctionResultCodes.Ok, await house.CreateAsync(listing, auctionId));
+        Assert.Equal((894L, 5L, 2L), (await GoldAsync(ann), await GemsAsync(ann), await GemsAsync(WorldAuctionOptions.Owner(ann))));
+        var key = auctionId.ToString("N");
+
+        // 거절: 자기 · 낮은 입찰 · 모자란 골드 · 없는 경매
+        Assert.Equal(AuctionResultCodes.Self, (await house.BidAsync(key, Bidder(ann, "Mk_Ann"), 100)).Code);
+        Assert.Equal(new WorldAuctionOutcome(AuctionResultCodes.BidTooLow, 100), await house.BidAsync(key, Bidder(ben, "Mk_Ben"), 99));
+        Assert.Equal(AuctionResultCodes.NotFound, (await house.BidAsync(Guid.NewGuid().ToString("N"), Bidder(ben, "Mk_Ben"), 100)).Code);
+        Assert.Equal(AuctionResultCodes.NotFound, (await house.BidAsync("nope", Bidder(ben, "Mk_Ben"), 100)).Code);
+
+        // 입찰 → 자기 입찰 올리기(차액만) → 밀려나면 우편으로 환불
+        Assert.Equal((AuctionResultCodes.Ok, 100L, 100L), Shape(await house.BidAsync(key, Bidder(ben, "Mk_Ben"), 100)));
+        Assert.Equal((AuctionResultCodes.BidTooLow, 105L, 0L), Shape(await houses[1].BidAsync(key, Bidder(cat, "Mk_Cat"), 104)));
+        Assert.Equal((AuctionResultCodes.Ok, 150L, 50L), Shape(await house.BidAsync(key, Bidder(ben, "Mk_Ben"), 150)));
+        Assert.Equal((1000L, 150L), (await GoldAsync(ben), await GoldAsync(WorldAuctionOptions.Owner(ann))));
+        var outbid = await houses[1].BidAsync(key, Bidder(cat, "Mk_Cat"), 200);
+        Assert.Equal([ben], outbid.Mailed!);
+        Assert.Equal((800L, 200L, 150L), (await GoldAsync(cat), await GoldAsync(WorldAuctionOptions.Owner(ann)), await GoldAsync(WorldMailOptions.Owner(ben))));
+        var refund = Assert.Single((await mail.ListAsync(ben, 50)).Mails, m => m.Claimable);
+        Assert.Equal((MailKinds.AuctionOutbid, 150L, "gem", 2L), (refund.Kind, refund.Assets.Gold, refund.AboutCode, refund.AboutCount));
+        Assert.Equal(AuctionResultCodes.HasBids, (await house.CancelAsync(key, ann)).Code);
+        Assert.Equal(AuctionResultCodes.NotSeller, (await house.CancelAsync(key, ben)).Code);
+        Assert.True(await house.IsInvolvedAsync(ann) && await house.IsInvolvedAsync(cat) && !await house.IsInvolvedAsync(ben));
+        Assert.Equal(AuctionResultCodes.NotEnoughGold, (await house.BidAsync(key, Bidder(await HeroAsync("Mk_Poor", 1), "Mk_Poor"), 300)).Code);
+
+        // 끝남 → 서버 여럿이 동시에 정산해도 한 번. 수수료 10%
+        Assert.Empty(await house.SettleAsync());
+        time.Advance(TimeSpan.FromHours(2));
+        Assert.Equal(AuctionResultCodes.NotFound, (await house.BidAsync(key, Bidder(ben, "Mk_Ben"), 400)).Code);
+        var settled = (await Task.WhenAll(Enumerable.Range(0, 4).Select(i => Task.Run(() => houses[i % 2].SettleAsync())))).SelectMany(s => s).ToList();
+        Assert.Equal(200, Assert.Single(settled).Price);
+        Assert.Equal([cat, ann], settled[0].Mailed!);
+        Assert.Equal((0L, 0L, 180L, 2L), (await GoldAsync(WorldAuctionOptions.Owner(ann)), await GemsAsync(WorldAuctionOptions.Owner(ann)), await GoldAsync(WorldMailOptions.Owner(ann)), await GemsAsync(WorldMailOptions.Owner(cat))));
+        Assert.Equal(MailKinds.AuctionSold, Assert.Single((await mail.ListAsync(ann, 50)).Mails, m => m.Claimable).Kind);
+        Assert.Equal(MailKinds.AuctionWon, Assert.Single((await mail.ListAsync(cat, 50)).Mails).Kind);
+
+        // 상한 2 · 거두기 · 즉시 구매(입찰로도) · 유찰
+        var ids = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToArray();
+        Assert.Equal(AuctionResultCodes.Ok, await house.CreateAsync(listing with { ItemCount = 1 }, ids[0]));
+        Assert.Equal(AuctionResultCodes.Ok, await house.CreateAsync(listing with { ItemCount = 1, StartPrice = 50, Buyout = 0 }, ids[1]));
+        Assert.Equal(AuctionResultCodes.TooManyListings, await house.CreateAsync(listing with { ItemCount = 1 }, ids[2]));
+        Assert.Equal(AuctionResultCodes.NoBuyout, (await house.BuyoutAsync(ids[1].ToString("N"), Bidder(ben, "Mk_Ben"))).Code);
+
+        // 찾기: 가격순 · 내 것 · 아이템 · 쪽
+        options.Auction.PageSize = 1;
+        var (first, more) = await house.SearchAsync(new WorldAuctionQuery(AuctionScopes.All, ben, null, AuctionSorts.PriceLow, 0));
+        Assert.Equal((50L, true), (Assert.Single(first).Price, more));
+        (first, more) = await house.SearchAsync(new WorldAuctionQuery(AuctionScopes.All, ben, ["gem", "sword"], AuctionSorts.PriceLow, 1));
+        Assert.Equal((100L, false), (Assert.Single(first).Price, more));
+        options.Auction.PageSize = 20;
+        foreach (var sort in new[] { AuctionSorts.EndingSoon, AuctionSorts.PriceHigh, AuctionSorts.Newest })
+        {
+            Assert.Equal(2, (await house.SearchAsync(new WorldAuctionQuery(AuctionScopes.Mine, ann, ["gem"], sort, 0))).Auctions.Count);
+        }
+
+        Assert.Empty((await house.SearchAsync(new WorldAuctionQuery(AuctionScopes.All, ben, ["sword"], AuctionSorts.Newest, 0))).Auctions);
+        Assert.Empty((await house.SearchAsync(new WorldAuctionQuery(AuctionScopes.Bids, ben, null, AuctionSorts.Newest, 0))).Auctions);
+
+        // 즉시 구매가 동시에 여럿 — 하나만 산다. 진 쪽의 골드는 그대로
+        var before = (Ben: await GoldAsync(ben), Cat: await GoldAsync(cat));
+        var buys = await Task.WhenAll(Enumerable.Range(0, 6).Select(i => Task.Run(() => houses[i % 2].BuyoutAsync(ids[0].ToString("N"), i % 2 == 0 ? Bidder(ben, "Mk_Ben") : Bidder(cat, "Mk_Cat")))));
+        Assert.Equal((AuctionResultCodes.Ok, 500L, 500L), Shape(Assert.Single(buys, b => b.Code == AuctionResultCodes.Ok)));
+        Assert.All(buys.Where(b => b.Code != AuctionResultCodes.Ok), b => Assert.Equal(AuctionResultCodes.NotFound, b.Code));
+        Assert.Equal(before.Ben + before.Cat - 500, await GoldAsync(ben) + await GoldAsync(cat));
+
+        Assert.Equal((AuctionResultCodes.Ok, 0L, 0L), Shape(await house.CancelAsync(ids[1].ToString("N"), ann)));
+        Assert.Equal(AuctionResultCodes.Ok, await house.CreateAsync(listing with { ItemCount = 1 }, ids[2]));
+        time.Advance(TimeSpan.FromHours(3));
+        Assert.Equal((0L, true), (Assert.Single(await house.SettleAsync())).Let(o => (o.Price, o.Closed))); // 유찰
+
+        // 동시 입찰 — 들어간 입찰 수 = 행의 입찰 수, 맡긴 골드 = 가격, 합은 그대로
+        var crowd = new List<string>();
+        for (var i = 0; i < 6; i++)
+        {
+            crowd.Add(await HeroAsync("Mk_Crowd" + i, 1000));
+        }
+
+        var race = Guid.NewGuid();
+        Assert.Equal(AuctionResultCodes.Ok, await house.CreateAsync(listing with { ItemCount = 1, Buyout = 0 }, race));
+        var bids = await Task.WhenAll(crowd.Select((c, i) => Task.Run(async () =>
+        {
+            var ok = 0;
+            for (var n = 0; n < 4; n++)
+            {
+                var outcome = await houses[i % 2].BidAsync(race.ToString("N"), Bidder(c, "Mk_Crowd" + i), 100 + 20 * n + 3 * i);
+                Assert.Contains(outcome.Code, new[] { AuctionResultCodes.Ok, AuctionResultCodes.BidTooLow, AuctionResultCodes.Busy });
+                ok += outcome.Code == AuctionResultCodes.Ok ? 1 : 0;
+            }
+
+            return ok;
+        })));
+        var top = Assert.Single((await house.SearchAsync(new WorldAuctionQuery(AuctionScopes.Mine, ann, null, 0, 0))).Auctions);
+        Assert.Equal(bids.Sum(), top.Bids);
+        Assert.Equal(top.Price, await GoldAsync(WorldAuctionOptions.Owner(ann)));
+        var total = top.Price;
+        foreach (var c in crowd)
+        {
+            total += await GoldAsync(c) + await GoldAsync(WorldMailOptions.Owner(c));
+        }
+
+        Assert.Equal(6000, total);
+        time.Advance(TimeSpan.FromDays(1));
+        Assert.Single(await house.SettleAsync());
+
+        // 보석은 처음 10개 그대로 (가방 + 우편 보관 + 경매 보관)
+        var gems = await GemsAsync(WorldAuctionOptions.Owner(ann));
+        foreach (var owner in new[] { ann, ben, cat }.Concat(crowd))
+        {
+            gems += await GemsAsync(owner) + await GemsAsync(WorldMailOptions.Owner(owner));
+        }
+
+        Assert.Equal(10, gems);
+
+        // 끝난 경매 행은 KeepClosed 뒤에 지운다
+        time.Advance(options.Auction.KeepClosed + TimeSpan.FromHours(1));
+        await house.SettleAsync();
+        await using var scope = scopes.CreateAsyncScope();
+        Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<WorldDbTestContext>().Set<NeoWorldAuction>().CountAsync());
+
+        static (byte Code, long Price, long Spent) Shape(WorldAuctionOutcome outcome) => (outcome.Code, outcome.Price, outcome.Spent);
     }
 
     /// <summary>길드 (M9): 이름 고유(대소문자 무시) · 한 캐릭터 한 길드 · 버전 위에서만 쓰기 · 동시 쓰기는 하나만 · 해산, 금고(여러 소유자 한 작업 · 재시도 한 번만).</summary>

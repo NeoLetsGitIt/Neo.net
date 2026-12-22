@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Neo.World;
+using Neo.World.Auction;
 using Neo.World.Entry;
+using Neo.World.Mail;
 using Neo.World.Trade;
 
 namespace Neo.Wander.Server;
@@ -28,6 +31,12 @@ public sealed class WanderStats : IDisposable
     private readonly List<(long At, double Ms)> _bank = [];
     private readonly List<(long At, double Ms)> _storage = [];
     private readonly long[] _guildActions = new long[16];
+    private readonly List<(long At, double Ms)> _mail = [];
+    private readonly List<(long At, double Ms)> _auction = [];
+    private readonly ConcurrentDictionary<string, long> _mailResults = new();
+    private readonly ConcurrentDictionary<string, long> _auctionResults = new();
+    private long _auctionsSettled;
+    private long _auctionGold;
     private TimeSpan _cpuMark;
     private long _cpuMarkAt;
 
@@ -73,7 +82,7 @@ public sealed class WanderStats : IDisposable
 
     /// <summary>
     /// 존 서버(<see cref="WorldEntryHost"/>)의 이벤트를 듣는다 — 거래 반영 시간 · 닫힌 사유 · 퀘스트 완료 (M8),
-    /// 길드 쓰기(동작별) · 금고 넣기/꺼내기 원장 반영 시간 · 계정 창고 원장 반영 시간 (M9).
+    /// 길드 쓰기(동작별) · 금고 넣기/꺼내기 원장 반영 시간 · 계정 창고 원장 반영 시간 (M9), 우편 · 경매 요청 결과와 반영 시간 · 정산 (M10).
     /// </summary>
     public void Watch(WorldEntryHost host)
     {
@@ -82,6 +91,21 @@ public sealed class WanderStats : IDisposable
         host.GuildChanged += (_, action) => Interlocked.Increment(ref _guildActions[Math.Min(action, (byte)15)]);
         host.GuildBankChanged += (_, _, ms) => Add(_bank, ms);
         host.StorageChanged += (_, _, ms) => Add(_storage, ms);
+        host.MailHandled += (_, action, code, ms) =>
+        {
+            _mailResults.AddOrUpdate($"{action}:{code}", 1, (_, n) => n + 1);
+            if (code == MailResultCodes.Ok && action is MailActions.Send or MailActions.Claim) Add(_mail, ms); // 원장을 옮긴 것만
+        };
+        host.AuctionHandled += (_, action, code, ms) =>
+        {
+            _auctionResults.AddOrUpdate($"{action}:{code}", 1, (_, n) => n + 1);
+            if (code == AuctionResultCodes.Ok && action != AuctionActions.Search) Add(_auction, ms);
+        };
+        host.AuctionSettled += price =>
+        {
+            Interlocked.Increment(ref _auctionsSettled);
+            Interlocked.Add(ref _auctionGold, price);
+        };
     }
 
     private void Add(List<(long At, double Ms)> list, double ms)
@@ -162,6 +186,8 @@ public sealed class WanderStats : IDisposable
             }
         }
 
+        var mail = Since(_mail, since);
+        var auction = Since(_auction, since);
         _process.Refresh();
         var now = Stopwatch.GetTimestamp();
         var cpu = _process.TotalProcessorTime;
@@ -198,7 +224,19 @@ public sealed class WanderStats : IDisposable
             storage.Count,
             Percentile(storage, 0.50),
             Percentile(storage, 0.99),
-            storage.Count == 0 ? 0 : Math.Round(storage[^1], 3));
+            storage.Count == 0 ? 0 : Math.Round(storage[^1], 3),
+            _mailResults.ToDictionary(r => r.Key, r => r.Value),
+            mail.Count,
+            Percentile(mail, 0.50),
+            Percentile(mail, 0.99),
+            mail.Count == 0 ? 0 : Math.Round(mail[^1], 3),
+            _auctionResults.ToDictionary(r => r.Key, r => r.Value),
+            auction.Count,
+            Percentile(auction, 0.50),
+            Percentile(auction, 0.99),
+            auction.Count == 0 ? 0 : Math.Round(auction[^1], 3),
+            Interlocked.Read(ref _auctionsSettled),
+            Interlocked.Read(ref _auctionGold));
     }
 
     private static double Percentile(List<double> sorted, double p)
@@ -210,6 +248,7 @@ public sealed class WanderStats : IDisposable
 /// <summary>
 /// 서버 수치 요약. 거래: 측정 구간에 완료된 거래의 확정 → 원장 반영 시간, 닫힌 사유별 수(시작부터 — 키는 TradeCloseReasons), 퀘스트 완료 수(시작부터).
 /// 길드: 이 서버가 쓴 길드 변경 동작별 수(시작부터 — 키는 GuildActions), 측정 구간의 금고 넣기/꺼내기 · 창고 넣기/꺼내기 원장 반영 시간.
+/// 우편 · 경매 (M10): 요청 결과 "동작:코드" 별 수(시작부터), 측정 구간의 보내기 · 받기 / 올리기 · 입찰 · 구매 · 거두기 원장 반영 시간, 기간이 끝나 이 서버가 정산한 경매 수 · 팔린 금액(시작부터).
 /// </summary>
 public sealed record WanderStatsDto(
     int Players,
@@ -240,7 +279,19 @@ public sealed record WanderStatsDto(
     int StorageMoves = 0,
     double StorageP50Ms = 0,
     double StorageP99Ms = 0,
-    double StorageMaxMs = 0);
+    double StorageMaxMs = 0,
+    IReadOnlyDictionary<string, long>? MailResults = null,
+    int MailMoves = 0,
+    double MailP50Ms = 0,
+    double MailP99Ms = 0,
+    double MailMaxMs = 0,
+    IReadOnlyDictionary<string, long>? AuctionResults = null,
+    int AuctionMoves = 0,
+    double AuctionP50Ms = 0,
+    double AuctionP99Ms = 0,
+    double AuctionMaxMs = 0,
+    long AuctionsSettled = 0,
+    long AuctionGold = 0);
 
 public static class WanderStatsEndpoints
 {

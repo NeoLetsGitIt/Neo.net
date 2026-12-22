@@ -615,6 +615,14 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
                         StorageCatalog.TypeId => new StorageCatalog(),
                         StorageContents.TypeId => new StorageContents(),
                         StorageResult.TypeId => new StorageResult(),
+                        MailCatalog.TypeId => new MailCatalog(),
+                        MailList.TypeId => new MailList(),
+                        MailContent.TypeId => new MailContent(),
+                        MailArrived.TypeId => new MailArrived(),
+                        MailResult.TypeId => new MailResult(),
+                        AuctionCatalog.TypeId => new AuctionCatalog(),
+                        AuctionPage.TypeId => new AuctionPage(),
+                        AuctionResult.TypeId => new AuctionResult(),
                         _ => null,
                     };
                     if (message is null)

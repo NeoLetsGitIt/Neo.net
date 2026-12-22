@@ -5,6 +5,14 @@
 import { ApiError, ApiResult, type NeoClient, type WalletDto } from "@neo/game-client";
 import {
   AoiUpdate,
+  AuctionBid,
+  AuctionBuyout,
+  AuctionCancel,
+  AuctionCatalog,
+  AuctionCreate,
+  AuctionPage,
+  AuctionResult,
+  AuctionSearch,
   ChatMessage,
   ChatResult,
   ChatSend,
@@ -40,6 +48,16 @@ import {
   Inventory,
   Kicked,
   LootReceived,
+  MailArrived,
+  MailCatalog,
+  MailClaim,
+  MailContent,
+  MailDelete,
+  MailList,
+  MailListRequest,
+  MailOpen,
+  MailResult,
+  MailSend,
   MoveAck,
   MoveInput,
   PartyInvite,
@@ -96,9 +114,11 @@ import {
   type WorldMessageCodec,
   ZoneInfo,
 } from "@neo/world-protocol";
+import { WorldAuction, WorldAuctionScopes, WorldAuctionSorts } from "./auction";
 import { Signal, WorldCombat } from "./combat";
 import { MovementPredictor, WorldEntities } from "./entities";
 import { WorldGuild } from "./guild";
+import { WorldMailbox } from "./mail";
 import { WorldParty } from "./party";
 import { WorldQuests } from "./quests";
 import { WorldStorage } from "./storage";
@@ -149,6 +169,10 @@ export const WorldErrorCodes = {
   characterOnline: "world.character_online",
   /** 길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다). */
   characterInGuild: "world.character_in_guild",
+  /** 받지 않은 우편 첨부가 있는 캐릭터는 지울 수 없다 (먼저 받는다). */
+  characterHasMail: "world.character_has_mail",
+  /** 열린 경매에 올렸거나 최고 입찰자인 캐릭터는 지울 수 없다 (끝난 뒤에). */
+  characterInAuction: "world.character_in_auction",
   characterNotFound: "world.character_not_found",
   noServer: "world.no_server",
   /** 존 서버가 입장을 거절했다 (message 에 EnterResult 코드). */
@@ -321,6 +345,10 @@ export class WorldConnection {
   readonly guild = new WorldGuild();
   /** 계정 창고 (창고 NPC · 열어 둔 창고의 내용). 같은 계정의 캐릭터가 함께 쓴다. */
   readonly storage = new WorldStorage();
+  /** 내 우편 (읽지 않은 수 · 목록 · 첨부). 어느 존 서버에 있든 새 우편을 알린다. */
+  readonly mail = new WorldMailbox();
+  /** 경매장 (기간 · 수수료 · 찾은 쪽). 모든 존 서버가 같은 경매장을 본다. */
+  readonly auction = new WorldAuction();
   /** 왕복 시간 (부드럽게 한 값, ms). 모르면 -1. */
   rttMs = -1;
   bytesSent = 0;
@@ -602,6 +630,82 @@ export class WorldConnection {
   /** 계정 창고에서 가방으로 꺼낸다. */
   withdrawFromStorage(gold: number, items: { itemId: number; count: number }[] = []): boolean {
     return this.send(StorageWithdraw, { gold, items });
+  }
+
+  /** 받은 우편 목록을 달라 → mail.changed. */
+  requestMail(): boolean {
+    return this.send(MailListRequest, {});
+  }
+
+  /** 우편을 읽는다 (읽음 표시) → mail.opened. */
+  openMail(mailId: string): boolean {
+    return this.send(MailOpen, { mailId });
+  }
+
+  /**
+   * 캐릭터 이름으로 우편을 보낸다 (접속하지 않은 캐릭터도). 첨부 · 우편값은 바로 빠진다 — 모두 되거나 하나도 안 된다.
+   * 거래할 수 없는 아이템은 안 되고, 계정 귀속은 같은 계정의 캐릭터에게만. 결과는 mail.result (send).
+   */
+  sendMail(
+    to: string,
+    subject: string,
+    body = "",
+    gold = 0,
+    items: { itemId: number; count: number }[] = [],
+  ): boolean {
+    return this.send(MailSend, { to, subject, body, gold, items });
+  }
+
+  /** 첨부를 모두 받는다 (가방 칸이 있어야). 결과는 mail.result (claim). */
+  claimMail(mailId: string): boolean {
+    return this.send(MailClaim, { mailId });
+  }
+
+  /** 우편을 지운다 (받지 않은 첨부가 있으면 거절된다). */
+  deleteMail(mailId: string): boolean {
+    return this.send(MailDelete, { mailId });
+  }
+
+  /** 경매를 찾는다 (아이템 하나 또는 이름의 일부, 비우면 모두) → auction.changed. */
+  searchAuctions(
+    query: { scope?: number; text?: string; itemId?: number; sort?: number; page?: number } = {},
+  ): boolean {
+    return this.send(AuctionSearch, {
+      scope: query.scope ?? WorldAuctionScopes.all,
+      itemId: query.itemId ?? 0,
+      text: query.text ?? "",
+      sort: query.sort ?? WorldAuctionSorts.endingSoon,
+      page: query.page ?? 0,
+    });
+  }
+
+  /**
+   * 가방의 아이템을 경매에 올린다 (buyout 0 = 즉시 구매 없음, duration 은 auction.durations 의 순번).
+   * 결과는 auction.result (create). 팔리면 대금이, 안 팔리면 물건이 우편으로 온다.
+   */
+  createAuction(
+    itemId: number,
+    count: number,
+    startPrice: number,
+    buyout = 0,
+    duration = 0,
+  ): boolean {
+    return this.send(AuctionCreate, { itemId, count, startPrice, buyout, duration });
+  }
+
+  /** 입찰한다 — 골드가 바로 맡겨지고, 밀려나면 우편으로 돌아온다. 낮으면 bidTooLow 와 최소 금액이 온다. */
+  bidAuction(auctionId: string, amount: number): boolean {
+    return this.send(AuctionBid, { auctionId, amount });
+  }
+
+  /** 즉시 구매한다 — 물건은 우편으로 온다. */
+  buyoutAuction(auctionId: string): boolean {
+    return this.send(AuctionBuyout, { auctionId });
+  }
+
+  /** 내가 올린 경매를 거둔다 (입찰이 없을 때만) — 물건은 우편으로 온다. */
+  cancelAuction(auctionId: string): boolean {
+    return this.send(AuctionCancel, { auctionId });
   }
 
   /** 내 캐릭터를 (x, z) 로 — 예측에 바로 반영하고 MoveInput 을 보낸다. 순번을 돌려준다. */
@@ -1007,6 +1111,30 @@ export class WorldConnection {
         break;
       case StorageResult.id:
         this.storage.handleResult(message as StorageResult);
+        break;
+      case MailCatalog.id:
+        this.mail.catalog(message as MailCatalog);
+        break;
+      case MailList.id:
+        this.mail.list(message as MailList);
+        break;
+      case MailContent.id:
+        this.mail.content(message as MailContent);
+        break;
+      case MailArrived.id:
+        this.mail.handleArrived(message as MailArrived);
+        break;
+      case MailResult.id:
+        this.mail.handleResult(message as MailResult);
+        break;
+      case AuctionCatalog.id:
+        this.auction.catalog(message as AuctionCatalog);
+        break;
+      case AuctionPage.id:
+        this.auction.results(message as AuctionPage);
+        break;
+      case AuctionResult.id:
+        this.auction.result.emit(message as AuctionResult);
         break;
     }
     const set = this.handlers.get(id);

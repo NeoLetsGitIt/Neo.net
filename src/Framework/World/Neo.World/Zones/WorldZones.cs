@@ -698,6 +698,64 @@ public sealed class ZoneMessageHandler(WorldZones zones, IOptions<WorldOptions> 
                 _entry.Value?.OnGuildWithdraw(session, guildWithdraw.Gold);
                 break;
 
+            case WorldMessageIds.MailListRequest:
+                _entry.Value?.OnMailList(session);
+                break;
+
+            case WorldMessageIds.MailOpen:
+                var mailOpen = new MailOpen();
+                mailOpen.Read(ref body);
+                _entry.Value?.OnMailOpen(session, mailOpen.MailId);
+                break;
+
+            case WorldMessageIds.MailSend:
+                var mailSend = new MailSend();
+                mailSend.Read(ref body);
+                _entry.Value?.OnMailSend(session, mailSend);
+                break;
+
+            case WorldMessageIds.MailClaim:
+                var mailClaim = new MailClaim();
+                mailClaim.Read(ref body);
+                _entry.Value?.OnMailClaim(session, mailClaim.MailId);
+                break;
+
+            case WorldMessageIds.MailDelete:
+                var mailDelete = new MailDelete();
+                mailDelete.Read(ref body);
+                _entry.Value?.OnMailDelete(session, mailDelete.MailId);
+                break;
+
+            case WorldMessageIds.AuctionSearch:
+                var auctionSearch = new AuctionSearch();
+                auctionSearch.Read(ref body);
+                _entry.Value?.OnAuctionSearch(session, auctionSearch);
+                break;
+
+            case WorldMessageIds.AuctionCreate:
+                var auctionCreate = new AuctionCreate();
+                auctionCreate.Read(ref body);
+                _entry.Value?.OnAuctionCreate(session, auctionCreate);
+                break;
+
+            case WorldMessageIds.AuctionBid:
+                var auctionBid = new AuctionBid();
+                auctionBid.Read(ref body);
+                _entry.Value?.OnAuctionBid(session, auctionBid.AuctionId, auctionBid.Amount);
+                break;
+
+            case WorldMessageIds.AuctionBuyout:
+                var auctionBuyout = new AuctionBuyout();
+                auctionBuyout.Read(ref body);
+                _entry.Value?.OnAuctionBuyout(session, auctionBuyout.AuctionId);
+                break;
+
+            case WorldMessageIds.AuctionCancel:
+                var auctionCancel = new AuctionCancel();
+                auctionCancel.Read(ref body);
+                _entry.Value?.OnAuctionCancel(session, auctionCancel.AuctionId);
+                break;
+
             case WorldMessageIds.ChatSend:
                 var send = new ChatSend();
                 send.Read(ref body);

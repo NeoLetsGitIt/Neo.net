@@ -160,6 +160,12 @@ public static class WorldCharacterErrors
     /// <summary>409 — 길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다 — 길드장은 넘기거나 해산, M9).</summary>
     public const string InGuild = "world.character_in_guild";
 
+    /// <summary>409 — 받지 않은 우편 첨부가 있는 캐릭터는 지울 수 없다 (M10).</summary>
+    public const string HasMail = "world.character_has_mail";
+
+    /// <summary>409 — 열린 경매에 올렸거나 최고 입찰자인 캐릭터는 지울 수 없다 (M10).</summary>
+    public const string InAuction = "world.character_in_auction";
+
     /// <summary>404 — 없거나 이 계정의 캐릭터가 아니다.</summary>
     public const string NotFound = "world.character_not_found";
 }

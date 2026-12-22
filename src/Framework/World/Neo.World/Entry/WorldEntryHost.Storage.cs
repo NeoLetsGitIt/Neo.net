@@ -206,36 +206,7 @@ public sealed partial class WorldEntryHost
         }
 
         var sign = deposit ? -1 : 1;
-        lock (player)
-        {
-            player.WalletGold += sign * (long)gold;
-            if (player.Items is { } bag)
-            {
-                foreach (var (item, count) in items)
-                {
-                    bag[item.ResolvedCode] = bag.GetValueOrDefault(item.ResolvedCode) + sign * count;
-                }
-            }
-        }
-
-        if (deposit && player.Character is { } character && items.Count > 0)
-        {
-            // 낀 장비를 모두 넣었으면 뺀다 (거래와 같다)
-            character.Update(c =>
-            {
-                foreach (var (slot, equipped) in c.Progress.Equipped.ToArray())
-                {
-                    if (items.Exists(i => i.Item.ResolvedCode == equipped) && Owned(player, equipped) <= 0)
-                    {
-                        c.Progress.Equipped.Remove(slot);
-                    }
-                }
-            });
-        }
-
-        ApplyStats(player);
-        SendInventory(player);
-        RefreshCollectQuests(player);
+        ChangeBag(player, sign * (long)gold, items.ToDictionary(i => i.Item.ResolvedCode, i => i.Count, StringComparer.Ordinal), sign);
         SendStorageResult(player, action, StorageResultCodes.Ok);
         await SendStorageAsync(player, npcId).ConfigureAwait(false);
         StorageChanged?.Invoke(player.UserId, action, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
@@ -316,7 +287,7 @@ public sealed partial class WorldEntryHost
             var catalog = new StorageCatalog { Slots = (ushort)Math.Min(StorageOptions.Slots, ushort.MaxValue) };
             foreach (var npc in StorageOptions.Npcs)
             {
-                catalog.Npcs.Add(new QuestNpcInfo { Id = npc.Id, Name = npc.Name, MapId = npc.MapId, X = (ushort)Math.Clamp(npc.X, 0, ushort.MaxValue), Z = (ushort)Math.Clamp(npc.Z, 0, ushort.MaxValue) });
+                catalog.Npcs.Add(NpcInfo(npc));
             }
 
             _storageCatalog = catalog;
@@ -325,16 +296,7 @@ public sealed partial class WorldEntryHost
         SendToPlayer(player, _storageCatalog);
     }
 
-    private async Task<bool> NearStorageAsync(WorldPlayer player, StorageNpcDefinition npc)
-    {
-        if (await PositionOrNullAsync(player.Session.Id).ConfigureAwait(false) is not { } at || at.Zone.MapId != npc.MapId)
-        {
-            return false;
-        }
-
-        var (dx, dz) = (at.X - npc.X, at.Z - npc.Z);
-        return dx * dx + dz * dz <= StorageOptions.Range * StorageOptions.Range;
-    }
+    private Task<bool> NearStorageAsync(WorldPlayer player, StorageNpcDefinition npc) => NearAsync(player, [npc], StorageOptions.Range);
 
     private void SendStorageResult(WorldPlayer player, byte action, byte code, ushort itemId = 0)
         => SendToPlayer(player, new StorageResult { Action = action, Code = code, ItemId = itemId });
