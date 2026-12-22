@@ -392,7 +392,8 @@ public class WanderSampleTests
     [Fact]
     public async Task Quest_from_the_elder_and_a_trade_between_two_players_settle_through_the_ledger()
     {
-        await using var server = await WanderTestServer.StartAsync();
+        // 골드를 정확히 비교한다 — 걷다가 바닥의 골드를 주우면 어긋나므로 놓지 않는다 (자리는 실행마다 다르다)
+        await using var server = await WanderTestServer.StartAsync(settings: new Dictionary<string, string?> { ["Neo:World:Zones:0:GoldPickups"] = "0" });
         var gate = new SerialDispatcher();
         var (clientA, worldA) = await server.NewPlayerAsync(dispatcher: gate);
         var (clientB, worldB) = await server.NewPlayerAsync(dispatcher: gate);
@@ -487,7 +488,8 @@ public class WanderSampleTests
     public async Task Guild_spans_both_zone_servers_and_account_storage_moves_items_between_characters()
     {
         // 출구 옆에서 시작 — B 는 숲(두 번째 존 서버)으로 건너가 길드 · 창고를 쓴다
-        await using var server = await WanderTestServer.StartAsync(split: true, settings: new Dictionary<string, string?> { ["Neo:World:Zones:0:SpawnX"] = "184", ["Neo:World:Zones:0:SpawnZ"] = "96" });
+        // 골드를 정확히 비교한다 — 걷다가 바닥의 골드를 주우면 어긋나므로 놓지 않는다 (자리는 실행마다 다르다)
+        await using var server = await WanderTestServer.StartAsync(split: true, settings: new Dictionary<string, string?> { ["Neo:World:Zones:0:SpawnX"] = "184", ["Neo:World:Zones:0:SpawnZ"] = "96", ["Neo:World:Zones:0:GoldPickups"] = "0", ["Neo:World:Zones:1:GoldPickups"] = "0" });
         var gate = new SerialDispatcher();
         var (clientA, worldA) = await server.NewPlayerAsync(dispatcher: gate);
         var (clientB, worldB) = await server.NewPlayerAsync(dispatcher: gate);
@@ -596,6 +598,9 @@ public class WanderSampleTests
         {
             ["Neo:World:Zones:0:SpawnX"] = "184",
             ["Neo:World:Zones:0:SpawnZ"] = "96",
+            // 골드를 정확히 비교한다 — 바닥의 골드를 주우면 어긋난다
+            ["Neo:World:Zones:0:GoldPickups"] = "0",
+            ["Neo:World:Zones:1:GoldPickups"] = "0",
             ["Neo:World:Mail:Npcs:0:X"] = "182",
             ["Neo:World:Mail:Npcs:0:Z"] = "94",
             ["Neo:World:Auction:Npcs:0:X"] = "182",
@@ -649,7 +654,7 @@ public class WanderSampleTests
         var gift = Read(() => b.Mail.Mails[0]);
         Assert.Equal(("선물", 3u, true), (gift.Subject, gift.Gold, gift.Claimable));
         lock (gate.Gate) b.ClaimMail(gift.Id);
-        Assert.True(await WaitAsync(() => Read(() => b.Combat.Gold == 53 && b.Combat.Items.GetValueOrDefault((ushort)2001) == 2), 5), "첨부 " + Codes());
+        Assert.True(await WaitAsync(() => Read(() => b.Combat.Gold == 53 && b.Combat.Items.GetValueOrDefault((ushort)2001) == 2), 5), $"첨부 골드 {Read(() => b.Combat.Gold)} {Codes()}");
 
         // A 가 나무 검(6초 · 시작가 10)과 젤리(즉시 구매 5)를 올린다 → 숲의 B 가 찾아 입찰 · 구매
         lock (gate.Gate)
