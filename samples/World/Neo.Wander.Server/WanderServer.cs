@@ -8,13 +8,15 @@ using Neo.Infrastructure;
 using Neo.Infrastructure.Redis;
 using Neo.Web;
 using Neo.World;
+using Neo.World.Auction;
 using Neo.World.Characters;
 using Neo.World.Entry;
 using Neo.World.Guild;
+using Neo.World.Mail;
 
 namespace Neo.Wander.Server;
 
-/// <summary>회원 · 원장 · 월드 캐릭터 · 길드를 한 DB 에 (EnsureCreated — 테이블이 늘면 새 DB 로: README).</summary>
+/// <summary>회원 · 원장 · 월드 캐릭터 · 길드 · 우편 · 경매를 한 DB 에 (EnsureCreated — 테이블이 늘면 새 DB 로: README).</summary>
 public sealed class WanderDbContext(DbContextOptions<WanderDbContext> options) : NeoIdentityDbContext<NeoUser>(options)
 {
     protected override void OnModelCreating(ModelBuilder builder)
@@ -23,6 +25,8 @@ public sealed class WanderDbContext(DbContextOptions<WanderDbContext> options) :
         builder.AddNeoEconomy();
         builder.AddNeoWorldCharacters();
         builder.AddNeoWorldGuilds(); // M9
+        builder.AddNeoWorldMail(); // M10
+        builder.AddNeoWorldAuctions();
     }
 }
 
@@ -79,7 +83,7 @@ public static class WanderServer
         stats.Start();
         if (app.Services.GetService<WorldEntryHost>() is { } host)
         {
-            stats.Watch(host); // 거래 반영 시간 · 퀘스트 완료 (M8), 길드 금고 · 창고 반영 시간 (M9)
+            stats.Watch(host); // 거래 반영 시간 · 퀘스트 완료 (M8), 길드 금고 · 창고 반영 시간 (M9), 우편 · 경매 (M10)
         }
 
         app.UseNeoWeb();
@@ -140,6 +144,7 @@ public static class WanderServer
         services.AddNeoEconomy<WanderDbContext>(configuration);
         services.AddNeoWorldCharacters<WanderDbContext>();
         services.AddNeoWorldGuilds<WanderDbContext>(); // 길드 (M9) — 게이트웨이는 길드에 있는 캐릭터를 지우지 않는다
+        services.AddNeoWorldAuctions<WanderDbContext>(); // 우편 · 경매장 (M10) — 게이트웨이는 맡긴 것이 있는 캐릭터를 지우지 않는다
         if (zones)
         {
             services.Configure<WanderChatOptions>(configuration.GetSection("Wander:Chat"));

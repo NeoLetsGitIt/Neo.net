@@ -203,15 +203,15 @@ public sealed class Scenario
         Check("확정하면 원장 작업 하나로 주고받기 (TradeClosed 완료)", await WaitAsync(() => tradeClosed.Count == 1, 5) && tradeClosed[0].Reason == WorldTradeCloseReasons.Completed, string.Join(",", tradeClosed.Select(t => t.Reason)));
         Check("B 가방에 젤리가 들어옴", await WaitAsync(() => cb.Combat.Items.TryGetValue(WanderItems.SlimeJelly, out var n) && n == jellyBefore + 1, 5));
 
-        // 5.9) 길드 · 계정 창고 (M9) — A 가 사냥해 골드 7(만들기 5 · 금고 1 · 창고 1)을 모아 길드를 만들고 B 를 초대, 길드 채팅 · 금고. A 는 창고지기에게서 창고를 연다
+        // 5.9) 길드 · 계정 창고 (M9) — A 가 사냥해 골드 11(만들기 5 · 금고 1 · 창고 1 · 우편 1+2 · 경매 1)을 모아 길드를 만들고 B 를 초대, 길드 채팅 · 금고. A 는 창고지기에게서 창고를 연다
         Check("창고지기 목록을 받음 (StorageCatalog)", await WaitAsync(() => ca.Storage.Npcs.Count == 2 && ca.Storage.Slots > 0, 5), $"{ca.Storage.Npcs.Count}");
         uint huntId = 0;
         await WaitAsync(() =>
         {
-            if (ca.Combat.Gold >= 7) return true;
+            if (ca.Combat.Gold >= 11 && ca.Combat.Items.TryGetValue(WanderItems.SlimeJelly, out var jellies) && jellies >= 2) return true;
             if (huntId == 0 || a.HuntStep(huntId, 0.05)) huntId = WanderSession.NearestMonster(ca)?.Id ?? 0;
             return false;
-        }, 120, stepping: true);
+        }, 240, stepping: true);
         var guildResults = new System.Collections.Generic.List<Neo.World.Protocol.GuildResult>();
         ca.Guild.Result += guildResults.Add;
         ca.CreateGuild("들판" + run[..4]);
@@ -234,6 +234,43 @@ public sealed class Scenario
         Check("골드 1 을 넣는다 (원장 작업 하나)", await WaitAsync(() => ca.Storage.Gold == 1 && ca.Combat.Gold == walletBeforeStorage - 1, 5), $"창고 {ca.Storage.Gold} · 지갑 {ca.Combat.Gold}");
         ca.WithdrawFromStorage(1);
         Check("다시 꺼낸다", await WaitAsync(() => ca.Storage.Gold == 0 && ca.Combat.Gold == walletBeforeStorage, 5), $"창고 {ca.Storage.Gold} · 지갑 {ca.Combat.Gold}");
+
+        // 5.95) 우편 · 경매장 (M10) — A 가 B 에게 골드 2 를 우편으로, B 가 받아 A 가 올린 젤리를 즉시 구매. 물건은 B 에게, 대금은 A 에게 우편으로
+        Check("우편함 · 경매인 목록을 받음 (MailCatalog · AuctionCatalog)", ca.Mail.Available && ca.Auction.Available && ca.Mail.Npcs.Count == 2 && ca.Auction.Durations.Count == 3, $"{ca.Mail.Npcs.Count} · {ca.Auction.Durations.Count}");
+        await WaitAsync(() => a.StepToward(92, 91, 0.05), 40, stepping: true);
+        await WaitAsync(() => b.StepToward(92, 91, 0.05), 40, stepping: true);
+        var arrivedB = 0;
+        cb.Mail.Arrived += _ => arrivedB++;
+        var mailResults = new System.Collections.Generic.List<Neo.World.Protocol.MailResult>();
+        ca.Mail.Result += mailResults.Add;
+        ca.SendMail("birch" + run, "용돈", "젤리를 사 줘", gold: 2);
+        Check("A 가 골드 2 를 붙여 우편을 보냄", await WaitAsync(() => mailResults.Any(r => r.Action == WorldMailActions.Send && r.Code == WorldMailResultCodes.Ok), 5), string.Join(",", mailResults.Select(r => $"{r.Action}:{r.Code}")));
+        Check("B 에게 새 우편 알림 (MailArrived)", await WaitAsync(() => arrivedB == 1, 5));
+        cb.RequestMail();
+        Check("B 의 목록에 첨부가 보인다 (MailList)", await WaitAsync(() => cb.Mail.Mails.Count == 1 && cb.Mail.Mails[0] is { Gold: 2, Claimable: true, Subject: "용돈" }, 5));
+        var goldB = cb.Combat.Gold;
+        if (cb.Mail.Mails.Count > 0) cb.ClaimMail(cb.Mail.Mails[0].Id);
+        Check("B 가 첨부를 받음", await WaitAsync(() => cb.Combat.Gold == goldB + 2, 5), $"{goldB} → {cb.Combat.Gold}");
+        var auctionResults = new System.Collections.Generic.List<Neo.World.Protocol.AuctionResult>();
+        ca.Auction.Result += auctionResults.Add;
+        cb.Auction.Result += auctionResults.Add;
+        ca.CreateAuction(WanderItems.SlimeJelly, 1, startPrice: 1, buyout: 2);
+        Check("A 가 젤리를 경매에 올림 (올리는 값 1 골드)", await WaitAsync(() => auctionResults.Any(r => r.Action == WorldAuctionActions.Create && r.Code == WorldAuctionResultCodes.Ok), 5), string.Join(",", auctionResults.Select(r => $"{r.Action}:{r.Code}")));
+        cb.SearchAuctions(text: "젤리", sort: WorldAuctionSorts.Newest);
+        Check("B 가 이름으로 찾음 (AuctionPage)", await WaitAsync(() => cb.Auction.Auctions.Any(x => x.SellerName == "Ash" + run && x.Buyout == 2), 5));
+        var jellyB = cb.Combat.Items.TryGetValue(WanderItems.SlimeJelly, out var jb) ? jb : 0u;
+        var offer = cb.Auction.Auctions.FirstOrDefault(x => x.SellerName == "Ash" + run);
+        if (!string.IsNullOrEmpty(offer.Id)) cb.BuyoutAuction(offer.Id);
+        Check("B 가 즉시 구매", await WaitAsync(() => auctionResults.Any(r => r.Action == WorldAuctionActions.Buyout && r.Code == WorldAuctionResultCodes.Ok), 5), string.Join(",", auctionResults.Select(r => $"{r.Action}:{r.Code}")));
+        Check("물건이 B 의 우편으로", await WaitAsync(() => { cb.RequestMail(); return cb.Mail.Mails.Any(m => m.Kind == WorldMailKinds.AuctionWon && m.Claimable); }, 5));
+        var won = cb.Mail.Mails.FirstOrDefault(m => m.Kind == WorldMailKinds.AuctionWon);
+        if (!string.IsNullOrEmpty(won.Id)) cb.ClaimMail(won.Id);
+        Check("B 가방에 산 젤리", await WaitAsync(() => cb.Combat.Items.TryGetValue(WanderItems.SlimeJelly, out var n) && n == jellyB + 1, 5));
+        Check("대금이 A 의 우편으로", await WaitAsync(() => { ca.RequestMail(); return ca.Mail.Mails.Any(m => m.Kind == WorldMailKinds.AuctionSold && m.Gold == 2); }, 5));
+        var sold = ca.Mail.Mails.FirstOrDefault(m => m.Kind == WorldMailKinds.AuctionSold);
+        var goldA = ca.Combat.Gold;
+        if (!string.IsNullOrEmpty(sold.Id)) ca.ClaimMail(sold.Id);
+        Check("A 가 대금을 받음", await WaitAsync(() => ca.Combat.Gold == goldA + 2, 5), $"{goldA} → {ca.Combat.Gold}");
 
         // 6) 출구 → 맵 2 (숲)
         var zoneChanged = false;

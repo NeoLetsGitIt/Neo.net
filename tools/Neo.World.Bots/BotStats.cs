@@ -35,7 +35,19 @@ public sealed record ServerStats(
     int StorageMoves = 0,
     double StorageP50Ms = 0,
     double StorageP99Ms = 0,
-    double StorageMaxMs = 0);
+    double StorageMaxMs = 0,
+    Dictionary<string, long>? MailResults = null,
+    int MailMoves = 0,
+    double MailP50Ms = 0,
+    double MailP99Ms = 0,
+    double MailMaxMs = 0,
+    Dictionary<string, long>? AuctionResults = null,
+    int AuctionMoves = 0,
+    double AuctionP50Ms = 0,
+    double AuctionP99Ms = 0,
+    double AuctionMaxMs = 0,
+    long AuctionsSettled = 0,
+    long AuctionGold = 0);
 
 /// <summary>봇 수치 (여러 스레드에서 센다).</summary>
 public sealed class BotStats
@@ -88,6 +100,32 @@ public sealed class BotStats
     private readonly ConcurrentDictionary<string, int> _storageResults = new();
     private readonly ConcurrentBag<double> _storageMs = [];
     private readonly ConcurrentBag<double> _storageOpenMs = [];
+
+    private readonly ConcurrentDictionary<string, int> _mailResults = new();
+    private readonly ConcurrentBag<double> _mailMs = [];
+    private readonly ConcurrentDictionary<string, int> _auctionResults = new();
+    private readonly ConcurrentBag<double> _auctionMs = [];
+    private readonly ConcurrentBag<double> _auctionSearchMs = [];
+    private int _marketTimeouts;
+
+    /// <summary>우편 결과 — 동작:코드. <paramref name="took"/> = 보낸 뒤 성공 결과까지 (봇에서 본 시간).</summary>
+    public void MailResult(byte action, byte code, TimeSpan? took)
+    {
+        _mailResults.AddOrUpdate($"{action}:{code}", 1, (_, n) => n + 1);
+        if (took is { } t) _mailMs.Add(t.TotalMilliseconds);
+    }
+
+    /// <summary>경매 결과 — 동작:코드 (찾기는 <see cref="AuctionSearched"/>).</summary>
+    public void AuctionResult(byte action, byte code, TimeSpan? took)
+    {
+        _auctionResults.AddOrUpdate($"{action}:{code}", 1, (_, n) => n + 1);
+        if (took is { } t) _auctionMs.Add(t.TotalMilliseconds);
+    }
+
+    public void AuctionSearched(TimeSpan took) => _auctionSearchMs.Add(took.TotalMilliseconds);
+
+    /// <summary>우편 · 경매 요청에 20초 동안 답이 없었다.</summary>
+    public void MarketTimeout() => Interlocked.Increment(ref _marketTimeouts);
 
     public void GuildCreating() => Interlocked.Increment(ref _guildCreating);
 
@@ -299,6 +337,15 @@ public sealed class BotStats
             text.AppendLine($"창고 결과      {string.Join(", ", _storageResults.OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))}");
         }
 
+        if (options.MailFraction > 0 || options.AuctionFraction > 0)
+        {
+            var mail = _mailMs.OrderBy(x => x).ToList();
+            var auction = _auctionMs.OrderBy(x => x).ToList();
+            var search = _auctionSearchMs.OrderBy(x => x).ToList();
+            text.AppendLine($"우편          봇 {(int)(options.Bots * options.MailFraction)} · 성공 {mail.Count:N0} (p50 {Pct(mail, 0.5):0}ms · p99 {Pct(mail, 0.99):0}ms · 최대 {mail.DefaultIfEmpty(0).Max():0}ms) · 결과 {string.Join(", ", _mailResults.OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))}");
+            text.AppendLine($"경매          봇 {(int)(options.Bots * options.AuctionFraction)} · 성공 {auction.Count:N0} (p50 {Pct(auction, 0.5):0}ms · p99 {Pct(auction, 0.99):0}ms · 최대 {auction.DefaultIfEmpty(0).Max():0}ms) · 찾기 {search.Count:N0} (p50 {Pct(search, 0.5):0}ms · p99 {Pct(search, 0.99):0}ms) · 결과 {string.Join(", ", _auctionResults.OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))} · 답 없음 {_marketTimeouts}");
+        }
+
         text.AppendLine($"존 이동       {transfersStarted} (새 서버 입장 {transferMs.Count} · p50 {Pct(transferMs, 0.5):0}ms · p99 {Pct(transferMs, 0.99):0}ms) · 재접속 {live.Sum(c => c.Reconnects)}");
         if (_dropped > 0)
         {
@@ -325,6 +372,12 @@ public sealed class BotStats
             if (server.GuildActions is { Count: > 0 } || server.GuildBankMoves > 0 || server.StorageMoves > 0)
             {
                 text.AppendLine($"서버 길드 · 창고 쓰기 {string.Join(", ", (server.GuildActions ?? []).Select(a => $"동작 {a.Key} {a.Value}"))} · 금고 {server.GuildBankMoves:N0}건 p50 {server.GuildBankP50Ms:0.0}ms · p99 {server.GuildBankP99Ms:0.0}ms · 최대 {server.GuildBankMaxMs:0.0}ms · 창고 {server.StorageMoves:N0}건 p50 {server.StorageP50Ms:0.0}ms · p99 {server.StorageP99Ms:0.0}ms · 최대 {server.StorageMaxMs:0.0}ms");
+            }
+
+            if (server.MailResults is { Count: > 0 } || server.AuctionResults is { Count: > 0 } || server.AuctionsSettled > 0)
+            {
+                text.AppendLine($"서버 우편      {server.MailMoves:N0}건 p50 {server.MailP50Ms:0.0}ms · p99 {server.MailP99Ms:0.0}ms · 최대 {server.MailMaxMs:0.0}ms · 결과 {string.Join(", ", (server.MailResults ?? []).OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))}");
+                text.AppendLine($"서버 경매      {server.AuctionMoves:N0}건 p50 {server.AuctionP50Ms:0.0}ms · p99 {server.AuctionP99Ms:0.0}ms · 최대 {server.AuctionMaxMs:0.0}ms · 정산 {server.AuctionsSettled:N0}건 {server.AuctionGold:N0} 골드 · 결과 {string.Join(", ", (server.AuctionResults ?? []).OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))}");
             }
 
             text.AppendLine($"서버 CPU      {server.CpuPercent:0}% (코어 {server.Cores}개 — 100% = 코어 하나) · 메모리 {server.WorkingSetMb}MB (GC 힙 {server.GcHeapMb}MB)");
@@ -411,6 +464,18 @@ public sealed class BotStats
             StorageResults = _storageResults.ToDictionary(r => r.Key, r => r.Value),
             StorageP50Ms = Pct(_storageMs.OrderBy(x => x).ToList(), 0.5),
             StorageP99Ms = Pct(_storageMs.OrderBy(x => x).ToList(), 0.99),
+            Mailers = (int)(options.Bots * options.MailFraction),
+            MailResults = _mailResults.ToDictionary(r => r.Key, r => r.Value),
+            MailP50Ms = Pct(_mailMs.OrderBy(x => x).ToList(), 0.5),
+            MailP99Ms = Pct(_mailMs.OrderBy(x => x).ToList(), 0.99),
+            Auctioneers = (int)(options.Bots * options.AuctionFraction),
+            AuctionResults = _auctionResults.ToDictionary(r => r.Key, r => r.Value),
+            AuctionP50Ms = Pct(_auctionMs.OrderBy(x => x).ToList(), 0.5),
+            AuctionP99Ms = Pct(_auctionMs.OrderBy(x => x).ToList(), 0.99),
+            AuctionSearches = _auctionSearchMs.Count,
+            AuctionSearchP50Ms = Pct(_auctionSearchMs.OrderBy(x => x).ToList(), 0.5),
+            AuctionSearchP99Ms = Pct(_auctionSearchMs.OrderBy(x => x).ToList(), 0.99),
+            MarketTimeouts = _marketTimeouts,
             Servers = servers.Select(s => new { Url = s.Url.ToString(), s.Stats }).ToList(),
         };
         return (text.ToString(), json, failed);

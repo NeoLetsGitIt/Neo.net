@@ -587,4 +587,116 @@ public class WanderSampleTests
         Assert.Equal(2, stats.StorageMoves);
         Assert.True(stats.StorageP99Ms > 0);
     }
+
+    [Fact]
+    public async Task Mail_and_auctions_cross_zone_servers_and_settle_through_the_ledger()
+    {
+        // 초원의 우편함 · 경매인을 출구 옆으로 옮겨 걷기를 줄이고, 기간을 짧게 — B 는 숲(두 번째 존 서버)에서 같은 경매장을 쓴다
+        await using var server = await WanderTestServer.StartAsync(split: true, settings: new Dictionary<string, string?>
+        {
+            ["Neo:World:Zones:0:SpawnX"] = "184",
+            ["Neo:World:Zones:0:SpawnZ"] = "96",
+            ["Neo:World:Mail:Npcs:0:X"] = "182",
+            ["Neo:World:Mail:Npcs:0:Z"] = "94",
+            ["Neo:World:Auction:Npcs:0:X"] = "182",
+            ["Neo:World:Auction:Npcs:0:Z"] = "98",
+            ["Neo:World:Auction:Durations:0"] = "00:00:06",
+            ["Neo:World:Auction:SweepInterval"] = "00:00:01",
+        });
+        var gate = new SerialDispatcher();
+        var (clientA, worldA) = await server.NewPlayerAsync(dispatcher: gate);
+        var (clientB, worldB) = await server.NewPlayerAsync(dispatcher: gate);
+        using var _a = clientA;
+        using var _b = clientB;
+        var suffix = Guid.NewGuid().ToString("N")[..6];
+        var ash = (await worldA.CreateCharacterAsync("Ash" + suffix)).Value;
+        var bay = (await worldB.CreateCharacterAsync("Bay" + suffix)).Value;
+        var ledger = server.Services.GetRequiredService<ILedgerService>();
+        Assert.True((await ledger.ApplyAsync(new LedgerOperation(ash.Id, "test.seed", "seed-a", [AssetChange.Currency("gold", 20), AssetChange.Item("item.2001", 5), AssetChange.Item("item.1001", 1)]))).IsSuccess);
+        Assert.True((await ledger.ApplyAsync(new LedgerOperation(bay.Id, "test.seed", "seed-b", [AssetChange.Currency("gold", 50)]))).IsSuccess);
+
+        var a = (await worldA.EnterAsync(ash.Id)).Value;
+        var b = (await worldB.EnterAsync(bay.Id)).Value;
+        await using var _ca = a;
+        await using var _cb = b;
+        T Read<T>(Func<T> check)
+        {
+            lock (gate.Gate) return check();
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => a.Combat.Gold == 20 && b.Combat.Gold == 50 && a.Mail.Available && a.Auction.Available), 10), "지갑 · 안내");
+        var mailResults = new List<MailResult>();
+        var auctionResults = new List<AuctionResult>();
+        var arrivedB = 0;
+        lock (gate.Gate)
+        {
+            a.Mail.Result += mailResults.Add;
+            b.Mail.Result += mailResults.Add;
+            a.Auction.Result += auctionResults.Add;
+            b.Auction.Result += auctionResults.Add;
+            b.Mail.Arrived += _ => arrivedB++;
+        }
+
+        string Codes() => Read(() => "우편 " + string.Join(",", mailResults.Select(r => $"{r.Action}:{r.Code}")) + " 경매 " + string.Join(",", auctionResults.Select(r => $"{r.Action}:{r.Code}")));
+
+        // B 는 숲으로 → 초원의 A 가 보낸 우편이 다른 존 서버의 B 에게
+        Assert.True(await WalkAsync(b, gate, 190.5f, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
+        Assert.True(await WalkAsync(b, gate, 16, 90), "숲 우편함 · 경매인 옆으로");
+        lock (gate.Gate) a.SendMail("bay" + suffix, "선물", "젤리 두 개", 3, [new KeyValuePair<ushort, uint>(2001, 2)]);
+        Assert.True(await WaitAsync(() => Read(() => arrivedB == 1), 5), "새 우편 알림 " + Codes());
+        lock (gate.Gate) b.RequestMail();
+        Assert.True(await WaitAsync(() => Read(() => b.Mail.Mails.Count == 1), 5), "목록");
+        var gift = Read(() => b.Mail.Mails[0]);
+        Assert.Equal(("선물", 3u, true), (gift.Subject, gift.Gold, gift.Claimable));
+        lock (gate.Gate) b.ClaimMail(gift.Id);
+        Assert.True(await WaitAsync(() => Read(() => b.Combat.Gold == 53 && b.Combat.Items.GetValueOrDefault((ushort)2001) == 2), 5), "첨부 " + Codes());
+
+        // A 가 나무 검(6초 · 시작가 10)과 젤리(즉시 구매 5)를 올린다 → 숲의 B 가 찾아 입찰 · 구매
+        lock (gate.Gate)
+        {
+            a.CreateAuction(1001, 1, 10);
+            a.CreateAuction(2001, 3, 2, buyout: 5, duration: 1);
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => auctionResults.Count(r => r.Action == WorldAuctionActions.Create && r.Code == WorldAuctionResultCodes.Ok) == 2), 5), Codes());
+        lock (gate.Gate) b.SearchAuctions();
+        Assert.True(await WaitAsync(() => Read(() => b.Auction.Auctions.Count == 2), 5), "숲에서도 같은 경매장");
+        var (sword, jelly) = Read(() => (b.Auction.Auctions.Single(x => x.ItemId == 1001), b.Auction.Auctions.Single(x => x.ItemId == 2001)));
+        lock (gate.Gate)
+        {
+            b.BidAuction(sword.Id, 10);
+            b.BuyoutAuction(jelly.Id);
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => b.Combat.Gold == 53 - 10 - 5), 5), "입찰 · 구매한 골드가 빠졌다 " + Codes());
+
+        // 6초 뒤 정산 (어느 존 서버가 하든 한 번) — 물건은 B, 대금(수수료 5%는 내림 0)은 A 에게 우편으로
+        Assert.True(await WaitAsync(() =>
+        {
+            lock (gate.Gate)
+            {
+                a.RequestMail();
+                b.RequestMail();
+                return a.Mail.Mails.Count(m => m.Kind == WorldMailKinds.AuctionSold) == 2 && b.Mail.Mails.Count(m => m.Kind == WorldMailKinds.AuctionWon) == 2;
+            }
+        }, 20), "정산 우편");
+        lock (gate.Gate)
+        {
+            foreach (var m in b.Mail.Mails.Where(m => m.Claimable)) b.ClaimMail(m.Id);
+            foreach (var m in a.Mail.Mails.Where(m => m.Claimable)) a.ClaimMail(m.Id);
+        }
+
+        Assert.True(await WaitAsync(() => Read(() => b.Combat.Items.GetValueOrDefault((ushort)1001) == 1 && b.Combat.Items.GetValueOrDefault((ushort)2001) == 5), 5), "산 물건 " + Codes());
+        // A: 20 − 우편(1 + 3) − 올리는 값 2 + 대금 15 = 29
+        Assert.True(await WaitAsync(async () => await ledger.GetBalanceAsync(ash.Id, AssetKinds.Currency, "gold") == 29, 5), "대금 " + Codes());
+        Assert.Equal(38, await ledger.GetBalanceAsync(bay.Id, AssetKinds.Currency, "gold"));
+        foreach (var owner in new[] { "mail:" + ash.Id, "mail:" + bay.Id, "auction:" + ash.Id })
+        {
+            Assert.Equal(0, await ledger.GetBalanceAsync(owner, AssetKinds.Currency, "gold"));
+        }
+
+        using var http = new HttpClient { BaseAddress = server.BaseAddress };
+        var stats = await http.GetFromJsonAsync<WanderStatsDto>(WanderStatsEndpoints.Route + "?seconds=120");
+        Assert.Equal((1 + 5, 4, 1L), (stats!.MailMoves, stats.AuctionMoves, stats.AuctionsSettled)); // 보내기 1 · 받기 5, 올리기 2 · 입찰 · 구매, 기간 정산 1
+    }
 }
