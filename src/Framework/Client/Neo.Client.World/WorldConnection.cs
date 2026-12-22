@@ -205,6 +205,14 @@ public sealed class WorldConnection : IAsyncDisposable
         Register<StorageCatalog>();
         Register<StorageContents>();
         Register<StorageResult>();
+        Register<MailCatalog>();
+        Register<MailList>();
+        Register<MailContent>();
+        Register<MailArrived>();
+        Register<MailResult>();
+        Register<AuctionCatalog>();
+        Register<AuctionPage>();
+        Register<AuctionResult>();
     }
 
     public string CharacterId { get; }
@@ -243,6 +251,12 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>계정 창고 (창고 NPC · 열어 둔 창고의 내용, 메인 스레드). 같은 계정의 캐릭터가 함께 쓴다.</summary>
     public WorldStorage Storage { get; } = new();
+
+    /// <summary>내 우편 (읽지 않은 수 · 목록 · 첨부, 메인 스레드). 어느 존 서버에 있든 새 우편을 알린다.</summary>
+    public WorldMailbox Mail { get; } = new();
+
+    /// <summary>경매장 (기간 · 수수료 · 찾은 쪽, 메인 스레드). 모든 존 서버가 같은 경매장을 본다.</summary>
+    public WorldAuction Auction { get; } = new();
 
     /// <summary>왕복 시간 (부드럽게 한 값, ms). 아직 모르면 -1.</summary>
     public double RoundTripMilliseconds => Volatile.Read(ref _rttMs);
@@ -520,6 +534,49 @@ public sealed class WorldConnection : IAsyncDisposable
         AddStacks(withdraw.Items, items);
         return Send(withdraw);
     }
+
+    /// <summary>받은 우편 목록을 달라 → <see cref="WorldMailbox.Changed"/>.</summary>
+    public bool RequestMail() => Send(new MailListRequest());
+
+    /// <summary>우편을 읽는다 (읽음 표시) → <see cref="WorldMailbox.Opened"/>.</summary>
+    public bool OpenMail(string mailId) => Send(new MailOpen { MailId = mailId });
+
+    /// <summary>
+    /// 캐릭터 이름으로 우편을 보낸다 (접속하지 않은 캐릭터도). 첨부 · 우편값은 바로 빠진다 — 모두 되거나 하나도 안 된다.
+    /// 거래할 수 없는 아이템은 안 되고, 계정 귀속은 같은 계정의 캐릭터에게만. 결과는 <see cref="WorldMailbox.Result"/> (Send).
+    /// </summary>
+    public bool SendMail(string characterName, string subject, string body = "", uint gold = 0, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
+    {
+        var send = new MailSend { To = characterName, Subject = subject, Body = body, Gold = gold };
+        AddStacks(send.Items, items);
+        return Send(send);
+    }
+
+    /// <summary>첨부를 모두 받는다 (가방 칸이 있어야). 결과는 <see cref="WorldMailbox.Result"/> (Claim).</summary>
+    public bool ClaimMail(string mailId) => Send(new MailClaim { MailId = mailId });
+
+    /// <summary>우편을 지운다 (받지 않은 첨부가 있으면 거절된다).</summary>
+    public bool DeleteMail(string mailId) => Send(new MailDelete { MailId = mailId });
+
+    /// <summary>경매를 찾는다 (아이템 하나 또는 이름의 일부, 비우면 모두) → <see cref="WorldAuction.Changed"/>.</summary>
+    public bool SearchAuctions(byte scope = WorldAuctionScopes.All, string text = "", ushort itemId = 0, byte sort = WorldAuctionSorts.EndingSoon, ushort page = 0)
+        => Send(new AuctionSearch { Scope = scope, Text = text, ItemId = itemId, Sort = sort, Page = page });
+
+    /// <summary>
+    /// 가방의 아이템을 경매에 올린다 (<paramref name="buyout"/> 0 = 즉시 구매 없음, <paramref name="duration"/> 은 <see cref="WorldAuction.Durations"/> 의 순번).
+    /// 결과는 <see cref="WorldAuction.Result"/> (Create). 팔리면 대금이, 안 팔리면 물건이 우편으로 온다.
+    /// </summary>
+    public bool CreateAuction(ushort itemId, uint count, uint startPrice, uint buyout = 0, byte duration = 0)
+        => Send(new AuctionCreate { ItemId = itemId, Count = count, StartPrice = startPrice, Buyout = buyout, Duration = duration });
+
+    /// <summary>입찰한다 — 골드가 바로 맡겨지고, 밀려나면 우편으로 돌아온다. 낮으면 BidTooLow 와 최소 금액이 온다.</summary>
+    public bool BidAuction(string auctionId, uint amount) => Send(new AuctionBid { AuctionId = auctionId, Amount = amount });
+
+    /// <summary>즉시 구매한다 — 물건은 우편으로 온다.</summary>
+    public bool BuyoutAuction(string auctionId) => Send(new AuctionBuyout { AuctionId = auctionId });
+
+    /// <summary>내가 올린 경매를 거둔다 (입찰이 없을 때만) — 물건은 우편으로 온다.</summary>
+    public bool CancelAuction(string auctionId) => Send(new AuctionCancel { AuctionId = auctionId });
 
     private static void AddStacks(List<ItemStack> stacks, IEnumerable<KeyValuePair<ushort, uint>>? items)
     {
@@ -999,6 +1056,12 @@ public sealed class WorldConnection : IAsyncDisposable
                 break;
             case StorageCatalog or StorageContents or StorageResult:
                 Storage.Handle(message);
+                break;
+            case MailCatalog or MailList or MailContent or MailArrived or MailResult:
+                Mail.Handle(message);
+                break;
+            case AuctionCatalog or AuctionPage or AuctionResult:
+                Auction.Handle(message);
                 break;
         }
 

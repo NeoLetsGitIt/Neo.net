@@ -63,6 +63,12 @@ public static class WorldErrorCodes
 
     /// <summary>길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다).</summary>
     public const string CharacterInGuild = "world.character_in_guild";
+
+    /// <summary>받지 않은 우편 첨부가 있는 캐릭터는 지울 수 없다 (먼저 받는다).</summary>
+    public const string CharacterHasMail = "world.character_has_mail";
+
+    /// <summary>열린 경매에 올렸거나 최고 입찰자인 캐릭터는 지울 수 없다 (끝난 뒤에).</summary>
+    public const string CharacterInAuction = "world.character_in_auction";
     public const string CharacterNotFound = "world.character_not_found";
     public const string NoServer = "world.no_server";
 

@@ -6,6 +6,12 @@
 import { NeoClient, type TransportRequest } from "@neo/game-client";
 import {
   AoiUpdate,
+  AuctionBid,
+  AuctionCatalog,
+  AuctionCreate,
+  AuctionPage,
+  AuctionResult,
+  AuctionSearch,
   ChatMessage,
   ChatResult,
   ChatSend,
@@ -37,6 +43,12 @@ import {
   Inventory,
   Kicked,
   LootReceived,
+  MailArrived,
+  MailCatalog,
+  MailContent,
+  MailList,
+  MailResult,
+  MailSend,
   MoveAck,
   MoveInput,
   PartyInvite,
@@ -84,6 +96,7 @@ import {
   ZoneInfo,
 } from "@neo/world-protocol";
 import { describe, expect, it } from "vitest";
+import { WorldAuctionActions, WorldAuctionResultCodes } from "./auction";
 import {
   WorldCombatFlags,
   WorldEquipResultCodes,
@@ -92,6 +105,7 @@ import {
 } from "./combat";
 import { WorldEntityKinds } from "./entities";
 import { WorldGuildActions, WorldGuildRanks, WorldGuildResultCodes } from "./guild";
+import { WorldMailActions, WorldMailKinds, WorldMailResultCodes } from "./mail";
 import { WorldPartyActions, WorldPartyLootRules } from "./party";
 import {
   WorldQuestActions,
@@ -173,6 +187,9 @@ class FakeZoneServer {
   readonly received: number[] = [];
   readonly offers: TradeOffer[] = [];
   readonly deposits: StorageDeposit[] = [];
+  readonly mailSends: MailSend[] = [];
+  readonly auctionCreates: AuctionCreate[] = [];
+  readonly auctionSearches: AuctionSearch[] = [];
   tick = 100;
   skillUses = 0;
   /** ZoneInfo 를 EnterResult 보다 늦게 보낸다 (다른 WebSocket 메시지로). */
@@ -194,6 +211,9 @@ class FakeZoneServer {
     this.received.push(id);
     if (id === TradeOffer.id) this.offers.push(decodeBody(TradeOffer, body));
     if (id === StorageDeposit.id) this.deposits.push(decodeBody(StorageDeposit, body));
+    if (id === MailSend.id) this.mailSends.push(decodeBody(MailSend, body));
+    if (id === AuctionCreate.id) this.auctionCreates.push(decodeBody(AuctionCreate, body));
+    if (id === AuctionSearch.id) this.auctionSearches.push(decodeBody(AuctionSearch, body));
     if (id === Enter.id) {
       const enter = decodeBody(Enter, body);
       this.tickets.push(enter.ticket);
@@ -868,6 +888,127 @@ describe("NeoWorld / WorldConnection", () => {
     zone.last.close();
     await until(() => conn.reconnects === 1 && conn.state === "entered");
     expect([conn.storage.isOpen, conn.storage.npcs.length]).toEqual([false, 2]);
+    conn.close();
+  });
+
+  it("follows the mailbox: catalog, arrivals, list, reading, claiming and deleting", async () => {
+    const zone = new FakeZoneServer("a", 1);
+    const { world } = setup([zone]);
+    const conn = await enter(world);
+    const events: string[] = [];
+    conn.mail.arrived.on((unread) => events.push(`arrived:${unread}`));
+    conn.mail.opened.on((c) => events.push(`opened:${c.body}`));
+    conn.mail.result.on((r) => events.push(`result:${r.action}:${r.code}`));
+    expect(conn.mail.available).toBe(false);
+    zone.last.push(MailCatalog, { npcs: [], postage: 1, maxItems: 5, unread: 1 });
+    zone.last.push(MailArrived, { unread: 2 });
+    expect([conn.mail.available, conn.mail.postage, conn.mail.unread]).toEqual([true, 1, 2]);
+
+    const base = {
+      fromName: "Pia",
+      subject: "선물",
+      ageSeconds: 1,
+      expiresInSeconds: 60,
+      aboutItemId: 0,
+      aboutCount: 0,
+      opened: false,
+    };
+    zone.last.push(MailList, {
+      mails: [
+        { ...base, id: "m-1", kind: WorldMailKinds.player, gold: 10, claimable: true },
+        { ...base, id: "m-2", kind: WorldMailKinds.system, gold: 0, claimable: false },
+      ],
+      items: [
+        { mail: 0, itemId: 7, count: 3 },
+        { mail: 0, itemId: 1001, count: 1 },
+      ],
+      total: 2,
+      unread: 2,
+    });
+    expect(conn.mail.get("m-1")?.items).toEqual([
+      { itemId: 7, count: 3 },
+      { itemId: 1001, count: 1 },
+    ]);
+    expect(conn.mail.get("m-2")?.items).toEqual([]);
+
+    conn.openMail("m-2");
+    zone.last.push(MailContent, { mailId: "m-2", body: "안녕" });
+    expect([conn.mail.unread, conn.mail.get("m-2")?.opened]).toEqual([1, true]);
+    const reply = (action: number, code: number, mailId: string) =>
+      zone.last.push(MailResult, { action, code, mailId, itemId: 0 });
+    reply(WorldMailActions.claim, WorldMailResultCodes.bagFull, "m-1");
+    expect(conn.mail.get("m-1")?.claimable).toBe(true);
+    reply(WorldMailActions.claim, WorldMailResultCodes.ok, "m-1");
+    expect([conn.mail.unread, conn.mail.get("m-1")?.claimable]).toEqual([0, false]);
+    reply(WorldMailActions.delete, WorldMailResultCodes.ok, "m-1");
+    expect([conn.mail.total, conn.mail.mails.map((m) => m.id)]).toEqual([1, ["m-2"]]);
+    expect(events).toEqual(["arrived:2", "opened:안녕", "result:4:9", "result:4:0", "result:5:0"]);
+
+    conn.sendMail("Bo", "제목", "본문", 5, [{ itemId: 7, count: 1 }]);
+    await until(() => zone.mailSends.length === 1);
+    expect(zone.mailSends[0]).toEqual({
+      to: "Bo",
+      subject: "제목",
+      body: "본문",
+      gold: 5,
+      items: [{ itemId: 7, count: 1 }],
+    });
+    conn.close();
+  });
+
+  it("searches, lists and bids in the auction house", async () => {
+    const zone = new FakeZoneServer("a", 1);
+    const { world } = setup([zone]);
+    const conn = await enter(world);
+    const results: number[][] = [];
+    conn.auction.result.on((r) => results.push([r.action, r.code, r.price]));
+    zone.last.push(AuctionCatalog, {
+      npcs: [],
+      durations: [7200, 43200],
+      listingFee: 1,
+      saleFeePercent: 5,
+      maxListings: 10,
+    });
+    expect([conn.auction.available, conn.auction.durations, conn.auction.proceeds(110)]).toEqual([
+      true,
+      [7200, 43200],
+      105,
+    ]);
+
+    conn.searchAuctions({ text: "검" });
+    conn.createAuction(1001, 1, 100, 500, 1);
+    conn.bidAuction("a-1", 105);
+    await until(() => zone.received.includes(AuctionBid.id));
+    expect(zone.auctionSearches).toEqual([{ scope: 0, itemId: 0, text: "검", sort: 0, page: 0 }]);
+    expect(zone.auctionCreates).toEqual([
+      { itemId: 1001, count: 1, startPrice: 100, buyout: 500, duration: 1 },
+    ]);
+
+    const info = {
+      id: "a-1",
+      sellerName: "Pia",
+      itemId: 1001,
+      count: 1,
+      price: 100,
+      minBid: 105,
+      buyout: 0,
+      bids: 1,
+      endsInSeconds: 60,
+      flags: 0,
+    };
+    zone.last.push(AuctionPage, { scope: 0, page: 2, more: true, auctions: [info] });
+    expect([conn.auction.page, conn.auction.more, conn.auction.auctions]).toEqual([
+      2,
+      true,
+      [info],
+    ]);
+    zone.last.push(AuctionResult, {
+      action: WorldAuctionActions.bid,
+      code: WorldAuctionResultCodes.bidTooLow,
+      auctionId: "a-1",
+      price: 110,
+    });
+    expect(results).toEqual([[3, 9, 110]]);
     conn.close();
   });
 
