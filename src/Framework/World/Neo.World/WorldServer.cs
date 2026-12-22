@@ -41,6 +41,9 @@ public sealed partial class WorldServer
 
     internal WorldMetrics Metrics { get; }
 
+    /// <summary>세션이 끊겼다 (세션 ID).</summary>
+    internal event Action<long>? SessionClosed;
+
     public bool TryGetSession(long id, out IWorldSession? session)
     {
         var found = _sessions.TryGetValue(id, out var s);
@@ -85,6 +88,7 @@ public sealed partial class WorldServer
         }
 
         Metrics.Disconnected(session.Transport, reason);
+        SessionClosed?.Invoke(session.Id);
         LogDisconnected(session.Id, reason);
         try
         {
@@ -160,6 +164,42 @@ public sealed class WorldMetrics : IDisposable
     internal void Sent(int bytes) => _bytesSent.Add(bytes);
 
     internal void Dropped() => _dropped.Add(1);
+
+    // ── UDP 이동 채널 (§4.3) ──
+    private Counter<long>? _udpReceived;
+    private Counter<long>? _udpSent;
+    private Counter<long>? _udpDropped;
+
+    internal void UdpReceived(int bytes)
+    {
+        _udpReceived ??= _meter.CreateCounter<long>("neo.world.udp.received", description: "받은 UDP 데이터그램 수");
+        _udpReceived.Add(1);
+        _bytesReceived.Add(bytes);
+    }
+
+    internal void UdpSent(int bytes)
+    {
+        _udpSent ??= _meter.CreateCounter<long>("neo.world.udp.sent", description: "보낸 UDP 데이터그램 수");
+        _udpSent.Add(1);
+        _bytesSent.Add(bytes);
+    }
+
+    internal void UdpDropped(Neo.World.Udp.UdpReceiveResult reason) => UdpDropped(reason switch
+    {
+        Neo.World.Udp.UdpReceiveResult.Malformed => "malformed",
+        Neo.World.Udp.UdpReceiveResult.UnknownChannel => "unknown_channel",
+        Neo.World.Udp.UdpReceiveResult.BadSignature => "bad_signature",
+        Neo.World.Udp.UdpReceiveResult.Duplicate => "duplicate",
+        _ => "rate_limited",
+    });
+
+    internal void UdpSendDropped() => UdpDropped("send");
+
+    private void UdpDropped(string reason)
+    {
+        _udpDropped ??= _meter.CreateCounter<long>("neo.world.udp.dropped", description: "버린 UDP 데이터그램 수 (reason)");
+        _udpDropped.Add(1, new KeyValuePair<string, object?>("reason", reason));
+    }
 
     // ── 존 (M2) ── 태그는 존마다 한 번 만든 것을 재사용한다 (기록할 때 할당 없음)
     private Histogram<double>? _tickDuration;

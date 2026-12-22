@@ -240,6 +240,16 @@
         "maxSpeed": { "type": "u16", "doc": "최대 이동 속도 (cm/s)" }
       }
     },
+    "UdpOffer": {
+      "id": "0x0014",
+      "dir": "s2c",
+      "doc": "UDP 이동 채널 안내 (§4.3) — ZoneInfo 바로 뒤. 같은 호스트의 port 로 서명한 데이터그램(WorldDatagram)을 보내면 이동 · 상태 갱신이 UDP 로 온다. 쓰지 않으면 무시한다 (TCP 그대로). 존에 들어갈 때마다 새로 준다",
+      "fields": {
+        "port": { "type": "u16", "doc": "UDP 포트" },
+        "channelId": { "type": "u32", "doc": "채널 번호 (데이터그램 머리에 싣는다)" },
+        "key": { "type": "string", "doc": "서명 키 (HMAC-SHA256, 32바이트 base64)" }
+      }
+    },
     "Transfer": {
       "id": "0x0013",
       "dir": "s2c",

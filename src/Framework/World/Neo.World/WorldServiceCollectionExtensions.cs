@@ -150,6 +150,8 @@ public sealed class WorldBuilder(IServiceCollection services)
     {
         Services.TryAddSingleton<WorldZones>();
         Services.AddHostedService(sp => sp.GetRequiredService<WorldZones>());
+        Services.TryAddSingleton<Neo.World.Udp.WorldUdp>();
+        Services.AddHostedService(sp => sp.GetRequiredService<Neo.World.Udp.WorldUdp>());
         Services.TryAddSingleton<Neo.World.Chat.IChatFilter, Neo.World.Chat.PassThroughChatFilter>();
         Services.TryAddSingleton<Neo.World.Chat.WorldChat>();
         return UseHandler<ZoneMessageHandler>();

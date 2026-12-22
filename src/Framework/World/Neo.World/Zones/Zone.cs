@@ -38,7 +38,7 @@ public sealed partial class Zone
         _store = new EntityStore(definition.MaxPlayers + definition.Npcs + definition.GoldPickups + definition.Monsters.Sum(m => m.Count) + 16);
         _collision = new CollisionGrid(definition);
         Grid = new AoiGrid(definition.Width, definition.Height, definition.ViewRadius);
-        _aoi = new AoiSystem(definition, options.Aoi);
+        _aoi = new AoiSystem(definition, options.Aoi, options.Udp);
         _random = new Random(seed);
         _dt = 1f / definition.TickRate;
         _skillCooldownTicks = [.. _skills.Select(s => TicksOf(s.CooldownMs))];
@@ -83,6 +83,9 @@ public sealed partial class Zone
 
     /// <summary>플레이어가 골드를 주웠다 (존 틱 스레드에서 — 오래 걸리는 일은 하지 않는다): 존, 세션 ID, 양.</summary>
     internal Action<Zone, long, int>? GoldPicked { get; set; }
+
+    /// <summary>들어온 세션의 UDP 이동 채널을 연다 (없으면 TCP 만).</summary>
+    internal Func<IWorldSession, Neo.World.Udp.UdpChannel?>? OpenUdp { get; set; }
 
     public ZoneId Id { get; }
 
@@ -352,6 +355,7 @@ public sealed partial class Zone
         _zoneInfo.TickRate = (byte)Definition.TickRate;
         _zoneInfo.MaxSpeed = (ushort)Math.Min(ushort.MaxValue, Definition.MaxSpeed * 100);
         session.Send(_zoneInfo);
+        _store.Observer[slot]!.Udp = OpenUdp?.Invoke(session);
     }
 
     private ZonePosition? PositionOf(long sessionId)
@@ -389,6 +393,14 @@ public sealed partial class Zone
         var observer = _store.Observer[slot]!;
         if ((short)(command.Seq - _store.LastSeq[slot]) <= 0 && _store.LastSeq[slot] != 0)
         {
+            // UDP: 확인을 잃은 클라이언트가 마지막 입력을 다시 보낸 것 — 같은 확인을 다시 보낸다
+            if (observer.Udp is not null && command.Seq == _store.LastSeq[slot] && !observer.AckPending)
+            {
+                observer.AckPending = true;
+                observer.AckSeq = command.Seq;
+                observer.AckCorrected = observer.LastAckCorrected;
+            }
+
             return; // 오래된 · 중복 입력
         }
 

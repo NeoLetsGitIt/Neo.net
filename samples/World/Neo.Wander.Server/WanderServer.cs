@@ -189,6 +189,9 @@ internal sealed class SecondZoneServer(IConfiguration configuration, IHostEnviro
         {
             ["urls"] = http,
             ["Neo:World:TcpPort"] = configuration["Wander:SecondTcpPort"] ?? "7778",
+            // UDP 이동 채널을 켰으면 두 번째 서버는 바로 다음 포트
+            ["Neo:World:Udp:Port"] = configuration.GetValue("Neo:World:Udp:Port", 0) is > 0 and var udp ? (udp + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : "0",
+            ["Neo:World:Udp:PublicPort"] = "0",
             ["Neo:World:Entry:ServerId"] = (configuration["Neo:World:Entry:ServerId"] ?? "zone-1") + "-b",
             ["Neo:World:Entry:PublicWebSocketUrl"] = http.Replace("http://", "ws://", StringComparison.Ordinal).TrimEnd('/') + "/world",
         });

@@ -36,6 +36,7 @@ public sealed class BotOptions
           --auction <0~1>       경매하는 봇 비율 (기본 0) — 우편 봇 다음 번호부터, 짝수는 젤리를 1분 경매로 올리고 홀수는 찾아서 입찰 · 즉시 구매.
                                 물건 · 대금 · 환불은 옆 우편함에서 받는다. 출구로 가지 않는다
           --websocket           TCP 대신 WebSocket
+          --no-udp              서버가 UDP 이동 채널을 줘도 쓰지 않는다 (TCP 와 비교)
           --drop-at <초>        올린 뒤 이 시각에 재접속 물결 — 봇 일부의 연결을 갑자기 끊는다 (SDK 가 유예 안에 다시 들어온다)
           --drop-fraction <0~1> 재접속 물결에서 끊을 봇 비율 (기본 0.3)
           --stats <url>         서버 수치(api/wander/stats)를 읽을 프로세스 (여러 번 — 존 서버 프로세스마다. 기본 --server)
@@ -61,6 +62,7 @@ public sealed class BotOptions
     public double MailFraction { get; private set; }
     public double AuctionFraction { get; private set; }
     public bool WebSocket { get; private set; }
+    public bool Udp { get; private set; } = true;
     public string? Output { get; private set; }
     public TimeSpan? DropAt { get; private set; }
     public double DropFraction { get; private set; } = 0.3;
@@ -94,6 +96,7 @@ public sealed class BotOptions
                 case "--mail": o.MailFraction = Number(); break;
                 case "--auction": o.AuctionFraction = Number(); break;
                 case "--websocket": o.WebSocket = true; break;
+                case "--no-udp": o.Udp = false; break;
                 case "--out": o.Output = Next(); break;
                 case "--drop-at": o.DropAt = TimeSpan.FromSeconds(Number()); break;
                 case "--drop-fraction": o.DropFraction = Number(); break;
@@ -131,6 +134,7 @@ public sealed class Bot
     private bool _heading;
     private uint _goldTarget;
     private int _corrections;
+    private readonly (ushort Seq, long At)[] _movedAt = new (ushort, long)[64];
     private DroppableTransport? _transport;
     private long _transferStarted;  // Stopwatch 틱 (0 = 존 이동 중 아님)
     private long _dropped;          // 끊은 시각 (0 = 끊지 않았거나 이미 돌아왔다)
@@ -289,6 +293,7 @@ public sealed class Bot
             {
                 ClientVersion = "neo-world-bots/1.0",
                 PreferWebSocket = _options.WebSocket,
+                EnableUdp = _options.Udp,
                 // 재접속 물결용 — 지금 연결을 갑자기 끊을 수 있게 감싼다
                 TransportFactory = endpoint => _transport = new DroppableTransport(_options.WebSocket && endpoint.WebSocketUrl is not null ? new WebSocketWorldTransport() : new TcpWorldTransport()),
             });
@@ -313,6 +318,7 @@ public sealed class Bot
                 _heading = false;
             };
             connection.ZoneChanged += _ => _heading = false;
+            connection.On<Neo.World.Protocol.MoveAck>(OnMoveAck);
             connection.Transferring += _ => Interlocked.Exchange(ref _transferStarted, System.Diagnostics.Stopwatch.GetTimestamp());
             connection.Entered += _ =>
             {
@@ -530,8 +536,7 @@ public sealed class Bot
             if (distance > 0.001f)
             {
                 var yaw = (byte)((MathF.Atan2(dz, dx) / (MathF.PI * 2) * 256 + 256) % 256);
-                c.Move(me.X + dx / distance * step, me.Z + dz / distance * step, yaw, flags: 0);
-                _stats.Moved();
+                Step(c, me.X + dx / distance * step, me.Z + dz / distance * step, yaw);
             }
         }
     }
@@ -568,8 +573,7 @@ public sealed class Bot
         {
             var step = MathF.Min(_options.Speed / (float)_options.Rate, distance - 1.5f);
             var (dx, dz) = ((prey.X - me.X) / distance, (prey.Z - me.Z) / distance);
-            c.Move(me.X + dx * step, me.Z + dz * step, (byte)((MathF.Atan2(dz, dx) / (MathF.PI * 2) * 256 + 256) % 256));
-            _stats.Moved();
+            Step(c, me.X + dx * step, me.Z + dz * step, (byte)((MathF.Atan2(dz, dx) / (MathF.PI * 2) * 256 + 256) % 256));
             return true;
         }
 
@@ -849,8 +853,25 @@ public sealed class Bot
         if (distance < 0.001f) return;
         var step = MathF.Min(_options.Speed / (float)_options.Rate, distance);
         var (dx, dz) = ((to.X - me.X) / distance, (to.Z - me.Z) / distance);
-        c.Move(me.X + dx * step, me.Z + dz * step, (byte)((MathF.Atan2(dz, dx) / (MathF.PI * 2) * 256 + 256) % 256));
+        Step(c, me.X + dx * step, me.Z + dz * step, (byte)((MathF.Atan2(dz, dx) / (MathF.PI * 2) * 256 + 256) % 256));
+    }
+
+    /// <summary>한 걸음 보내고, 확인(MoveAck)까지 걸린 시간을 잴 수 있게 적어 둔다.</summary>
+    private void Step(WorldConnection c, float x, float z, byte yaw)
+    {
+        var seq = c.Move(x, z, yaw);
+        _movedAt[seq % _movedAt.Length] = (seq, System.Diagnostics.Stopwatch.GetTimestamp());
         _stats.Moved();
+    }
+
+    private void OnMoveAck(Neo.World.Protocol.MoveAck ack)
+    {
+        ref var moved = ref _movedAt[ack.Seq % _movedAt.Length];
+        if (moved.At != 0 && moved.Seq == ack.Seq)
+        {
+            _stats.MoveAcked(System.Diagnostics.Stopwatch.GetElapsedTime(moved.At));
+            moved.At = 0;
+        }
     }
 
     /// <summary>파티 한 틱 (5초마다): 파티장은 빠진 파티원을 이름으로 초대하고, 가끔 파티 채팅.</summary>

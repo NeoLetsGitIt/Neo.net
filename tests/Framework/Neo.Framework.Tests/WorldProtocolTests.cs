@@ -320,6 +320,7 @@ public sealed class WorldProtocolTests
             yield return ("ChatSend", new ChatSend { Channel = 3, Target = "Bob", Text = "귓속말 ✉" }, () => new ChatSend());
             yield return ("ChatMessage", Chat(), () => new ChatMessage());
             yield return ("ChatResult", new ChatResult { Channel = 3, Code = 5 }, () => new ChatResult());
+            yield return ("UdpOffer", new UdpOffer { Port = 7777, ChannelId = 4000000000, Key = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" }, () => new UdpOffer());
             yield return ("ZoneInfo", new ZoneInfo { MapId = 7, Channel = 3, Instance = 70000, Width = 512, Height = 256, ViewRadius = 32, TickRate = 20, MaxSpeed = 700 }, () => new ZoneInfo());
             yield return ("MoveAck", new MoveAck { Seq = 513, X = 40000, Z = 7, Corrected = true }, () => new MoveAck());
             yield return ("AoiUpdate", AoiUpdate(), () => new AoiUpdate());

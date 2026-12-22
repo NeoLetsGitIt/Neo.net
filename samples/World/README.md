@@ -43,6 +43,9 @@ dotnet run --project samples/World/Neo.Wander.Server --urls http://localhost:509
 # 맵 2(숲)를 두 번째 존 서버로 (같은 프로세스, TCP 7778 · http://localhost:5091) — 출구가 서버 간 존 이동이 된다
 $env:Wander__SplitMaps="true"; dotnet run --project samples/World/Neo.Wander.Server --urls http://localhost:5090
 
+# 이동을 UDP 로 (선택, UDP 7777. 맵을 나누면 두 번째 서버는 7778) — 막힌 망에서는 저절로 TCP
+$env:Neo__World__Udp__Port="7777"; dotnet run --project samples/World/Neo.Wander.Server --urls http://localhost:5090
+
 # 2) 클라이언트 — Godot 4.7 .NET 편집기에서 samples/World/godot 를 열고 실행 (F5), 또는 (처음 한 번 --import)
 godot --path samples/World/godot --import --headless
 godot --path samples/World/godot -- --server=http://localhost:5090 --profile=player1

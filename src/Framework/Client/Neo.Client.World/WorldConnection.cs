@@ -22,6 +22,12 @@ public sealed class WorldConnectionOptions
     /// <summary>전송을 직접 만든다 (Unity WebGL 브리지 · 테스트). 없으면 TCP, 또는 <see cref="PreferWebSocket"/> 이면 WebSocket.</summary>
     public Func<WorldEndpoint, IWorldTransport>? TransportFactory { get; set; }
 
+    /// <summary>
+    /// 서버가 UDP 이동 채널을 주면(<c>Neo:World:Udp</c>) 이동 입력 · 주변 상태를 UDP 로 주고받는다. UDP 가 막혀 있으면 저절로 TCP 로 간다.
+    /// WebSocket · <see cref="SingleThreaded"/>(WebGL)에서는 쓰지 않는다.
+    /// </summary>
+    public bool EnableUdp { get; set; } = true;
+
     /// <summary>존 서버 연결 · 입장 응답을 기다리는 시간.</summary>
     public TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
@@ -136,6 +142,11 @@ public sealed class WorldConnection : IAsyncDisposable
     private readonly TaskCompletionSource<bool> _closed;
 
     private IWorldTransport? _transport;
+    private volatile WorldUdpLink? _udp;
+    private string _host = "";
+    private uint _reliableTick;    // TCP 로 받아 적용한 마지막 AoiUpdate 의 틱 (메인 스레드에서 쓴다)
+    private long _udpSentBefore;   // 닫은 UDP 채널들의 합
+    private long _udpReceivedBefore;
     private TaskCompletionSource<EnterResult?>? _enter;
     private EnterResult? _enterOk; // 입장 허락을 받고 ZoneInfo 를 기다리는 중
     private int _enterApplying;    // ZoneInfo 를 받았다 — 메인 스레드에서 적용한 뒤 입장을 끝낸다 (그 사이 끊겨도 입장은 성공)
@@ -165,6 +176,7 @@ public sealed class WorldConnection : IAsyncDisposable
         Register<Kicked>();
         Register<EnterResult>();
         Register<ZoneInfo>();
+        Register<UdpOffer>();
         Register<Transfer>();
         Register<MoveAck>();
         Register<EntitySnapshot>();
@@ -261,7 +273,16 @@ public sealed class WorldConnection : IAsyncDisposable
     /// <summary>왕복 시간 (부드럽게 한 값, ms). 아직 모르면 -1.</summary>
     public double RoundTripMilliseconds => Volatile.Read(ref _rttMs);
 
-    public long BytesSent => Interlocked.Read(ref _bytesSent);
+    public long BytesSent => Interlocked.Read(ref _bytesSent) + (_udp?.BytesSent ?? 0);
+
+    /// <summary>지금 이동 입력이 UDP 로 가고 있다 (서버의 확인이 계속 온다).</summary>
+    public bool IsUdpActive => _udp?.IsActive ?? false;
+
+    /// <summary>보낸 UDP 데이터그램 수.</summary>
+    public long UdpDatagramsSent => _udpSentBefore + (_udp?.Sent ?? 0);
+
+    /// <summary>받아들인 UDP 데이터그램 수.</summary>
+    public long UdpDatagramsReceived => _udpReceivedBefore + (_udp?.Received ?? 0);
 
     public long BytesReceived => Interlocked.Read(ref _bytesReceived);
 
@@ -365,7 +386,12 @@ public sealed class WorldConnection : IAsyncDisposable
         x = Math.Max(0, Math.Min(Entities.Width - 0.01f, x));
         z = Math.Max(0, Math.Min(Entities.Height - 0.01f, z));
         var seq = Movement.Predict(x, z);
-        Send(new MoveInput { Seq = seq, X = Q16.Encode(x, 0, Entities.Width), Z = Q16.Encode(z, 0, Entities.Height), Yaw = yaw, Flags = flags });
+        var input = new MoveInput { Seq = seq, X = Q16.Encode(x, 0, Entities.Width), Z = Q16.Encode(z, 0, Entities.Height), Yaw = yaw, Flags = flags };
+        if (_state != WorldConnectionState.Entered || _udp is not { } udp || !udp.TrySendMove(input))
+        {
+            Send(input);
+        }
+
         return seq;
     }
 
@@ -689,6 +715,7 @@ public sealed class WorldConnection : IAsyncDisposable
         _lastDisconnect = null;
         _lastKick = null;
         _transport = transport;
+        _host = endpoint.Host;
         _reader = ReadLoopAsync(transport);
 
         var hello = new Enter { Ticket = ticket, SchemaHash = WorldProtocolInfo.SchemaHash, ClientVersion = _options.ClientVersion };
@@ -724,6 +751,7 @@ public sealed class WorldConnection : IAsyncDisposable
             {
                 await _reader!.ConfigureAwait(false);
                 _transport?.Dispose();
+                _udp?.Dispose(); // 새 연결은 새 채널을 받는다
                 if (_closing.IsCancellationRequested)
                 {
                     break;
@@ -983,7 +1011,14 @@ public sealed class WorldConnection : IAsyncDisposable
                 break;
         }
 
-        Post(() => Handle(message));
+        Post(() =>
+        {
+            Handle(message);
+            if (message is AoiUpdate applied)
+            {
+                Volatile.Write(ref _reliableTick, applied.Tick);
+            }
+        });
         switch (message)
         {
             case EnterResult { Ok: true } ok when _enter is { Task.IsCompleted: false }:
@@ -1009,6 +1044,7 @@ public sealed class WorldConnection : IAsyncDisposable
             case EnterResult result when result.Ok:
                 EntityId = result.EntityId;
                 _spawn = result.Spawn; // 위치는 존 크기(ZoneInfo, 바로 뒤에 온다)를 알아야 푼다
+                CloseUdp(); // 앞 존의 늦은 데이터그램이 섞이지 않게
                 Entities.Clear();
                 Combat.Reset();
                 Trade.Reset(); // 서버는 끊김 · 존 이동 때 거래를 닫았다
@@ -1021,6 +1057,9 @@ public sealed class WorldConnection : IAsyncDisposable
                 Movement.Reset(Entities.DecodeX(_spawn.X), Entities.DecodeZ(_spawn.Z));
                 ZoneChanged?.Invoke(info);
                 break;
+            case UdpOffer offer:
+                OpenUdp(offer);
+                break;
             case AoiUpdate update:
                 Entities.Apply(update);
                 break;
@@ -1028,6 +1067,7 @@ public sealed class WorldConnection : IAsyncDisposable
                 Entities.Apply(snapshot);
                 break;
             case MoveAck ack:
+                _udp?.Acknowledge(ack.Seq);
                 Movement.Acknowledge(ack.Seq, Entities.DecodeX(ack.X), Entities.DecodeZ(ack.Z), ack.Corrected);
                 break;
             case GoldPickup pickup:
@@ -1082,6 +1122,67 @@ public sealed class WorldConnection : IAsyncDisposable
 
     private void Post(Action action) => _dispatcher.Post(action);
 
+    // ── UDP 이동 채널 (메인 스레드에서 열고 닫는다) ──
+
+    private void OpenUdp(UdpOffer offer)
+    {
+        CloseUdp();
+        if (!_options.EnableUdp || _options.SingleThreaded || _closing.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var link = new WorldUdpLink(offer, () => Volatile.Read(ref _reliableTick), OnUdp, move => Send(move));
+        _udp = link;
+        if (_closing.IsCancellationRequested)
+        {
+            link.Dispose(); // 그 사이 닫혔다
+            return;
+        }
+
+        var host = _host;
+        _ = Task.Run(() => link.RunAsync(host, offer.Port));
+    }
+
+    private void CloseUdp()
+    {
+        Volatile.Write(ref _reliableTick, 0);
+        if (_udp is not { } link)
+        {
+            return;
+        }
+
+        _udp = null;
+        link.Dispose();
+        _udpSentBefore += link.Sent;
+        _udpReceivedBefore += link.Received;
+        Interlocked.Add(ref _bytesSent, link.BytesSent);
+    }
+
+    /// <summary>UDP 받기 작업에서.</summary>
+    private void OnUdp(WorldUdpLink link, IReadOnlyList<IWorldMessage> messages, int bytes)
+    {
+        Interlocked.Add(ref _bytesReceived, bytes);
+        if (messages.Count == 0)
+        {
+            return;
+        }
+
+        Interlocked.Add(ref _messagesReceived, messages.Count);
+        Post(() =>
+        {
+            if (_udp != link)
+            {
+                return; // 그 사이 존이 바뀌었다
+            }
+
+            foreach (var message in messages)
+            {
+                Handle(message);
+            }
+        });
+    }
+
     /// <summary>
     /// 단일 스레드 플랫폼: SynchronizationContext 를 잠시 비우고 실행한다 — 메인 스레드 컨텍스트에서 Task 를 끝내면 안쪽의 ConfigureAwait(false) 이어짐이
     /// 스레드 풀(없다)로 넘어가 멈추므로, 닫기처럼 게임 코드에서 시작해 기다리던 작업을 끝내는 일은 컨텍스트 없이 한다.
@@ -1123,6 +1224,7 @@ public sealed class WorldConnection : IAsyncDisposable
         {
             _closing.Cancel();
             _transport?.Dispose();
+            _udp?.Dispose();
         });
         if (_reader is { } reader)
         {

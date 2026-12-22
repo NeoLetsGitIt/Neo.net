@@ -686,6 +686,7 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 - **보내기**: `session.Send(msg)` 는 버퍼에 붙이기만 하고, 받은 배치를 처리한 뒤 세션마다 한 번 flush (존 틱이 생기면 틱 끝에 한 번). Nagle 끔. 송신 대기가 `MaxPendingOutboundBytes`(256KB)를 넘으면 느린 클라이언트로 보고 끊는다
 - **보호**: 받는 프레임 길이 상한(`MaxInboundFrameLength`, 기본 4KB — 넘으면 본문이 오기 전에 끊는다), 세션당 메시지 · 바이트 토큰 버킷(넘으면 버리고, 위반이 쌓이면 끊는다). 끊을 때는 사유(`Disconnect.reason`)를 먼저 보낸다
 - **TLS**(§11-D): `Neo:World:TlsCertificatePath` 를 주면 원시 TCP 에 TLS (Kestrel `UseHttps`)
+- **UDP 이동 채널** (선택): `Neo:World:Udp:Port` 를 주면 TCP 로 들어온 세션의 이동 입력 · 이동 확인 · 엔터티 변화가 UDP 로 간다. 막힌 망에서는 저절로 TCP. 방화벽에서 UDP 포트를 열고, NAT 뒤라면 `PublicPort`. 그 밖의 설정: `Address` · `Senders` · `ResendInterval` 250ms · `KeepAlive` 500ms · `Timeout` 1.5초. 지표 `neo.world.udp.received` · `sent` · `dropped`(reason). 데이터그램은 서명하지만 암호화하지 않는다 — 설계는 MMORPG_SERVER_DESIGN §4.3
 - `Ping` 은 서버가 바로 `Pong` 으로 답한다. 나머지 메시지는 `IWorldMessageHandler.OnMessage` 로 — **I/O 스레드에서** 불리므로 파싱해서 존 입력 큐에 넣는 정도만 한다 (존 틱 · 큐는 M2)
 - 지표: 미터 `Neo.World` (세션 수 · 송수신 바이트 · 메시지 수 · 속도 제한 · 끊김 사유 · 틱 시간 · 틱 초과 · 존별 송신 바이트 · 존별 엔터티 · 플레이어 수). `AddNeoObservability` 가 `Neo.*` 미터를 모두 OpenTelemetry 로 내보낸다 (다른 미터는 `Observability:AdditionalMeters`)
 
@@ -1136,6 +1137,7 @@ c.ChatRejected += r => …;                                         // r.Code: W
 - 상태(엔터티 · 이동 확인 · 이벤트)는 `Dispatcher` 로 메인 스레드에서, 연결 제어(입장 · 이동 · 끊김)와 ping(`RoundTripMilliseconds`, 2초)은 I/O 스레드에서. 보내기는 대기열 하나를 작업 하나가 비운다(작은 메시지를 묶어 보냄).
 - 입장 · 존 이동 · 재접속은 `EnterResult`(허락) 와 바로 뒤의 `ZoneInfo` 를 `Dispatcher` 로 적용한 뒤에 끝난다 — `EnterAsync` 가 성공하면 `Zone` 은 null 이 아니고, 상태가 다시 `Entered` 가 되면 새 존이다. 그래서 메인 스레드를 막고 `EnterAsync` 를 기다리면(`.Result`) 끝나지 않는다.
 - 전송은 `IWorldTransport`(TCP · `ClientWebSocket`) — `TransportFactory` 로 바꾼다.
+- **UDP 이동 채널**: 서버가 켜 두었으면 TCP 연결에서 저절로 쓴다 (`WorldConnectionOptions.EnableUdp`, 기본 켜짐). 게임 코드는 그대로 `c.Move` · `c.Entities` 만 쓰고, 막히면 TCP 로 돌아간다. 상태는 `c.IsUdpActive` · `UdpDatagramsSent` · `UdpDatagramsReceived`. 확인: `WorldUdpClientTests`(유실 · 뒤바뀜 · 중복 · 차단을 흉내 내는 중계기). Unity · Godot 실기에서는 아직 확인하지 않았다.
 - **Unity** (UPM 패키지 `Runtime/World`, `pack-unity.ps1` 이 `Neo.Client.World` · `Neo.World.Protocol` DLL 도 모은다): `new NeoWorld(neo, NeoWorldUnity.Options())`.
   - WebGL 빌드는 `NeoWebGLWorldTransport` — 브라우저 WebSocket 을 `NeoWorldSocket.jslib` 로 부른다 (실시간 브리지와 같은 `DllImport("__Internal")` · 콜백 방식, JS 묶음은 필요 없다). 존 서버의 WebSocket 주소(`Neo:World:Entry:PublicWebSocketUrl`)가 있어야 하고, 게이트웨이 API 는 게임 도메인 CORS 를 허용해야 한다. 그 밖의 플랫폼은 TCP(또는 `preferWebSocket`).
   - WebGL 에는 스레드 풀 · 타이머가 없다: `Task.Run` · `Task.Delay` · `CancelAfter` 가 끝나지 않고, 메인 스레드 컨텍스트에서 끝낸 Task 의 `ConfigureAwait(false)` 이어짐도 스레드 풀로 가 멈춘다 (Unity 6 WebGL 에서 확인). 그래서 WebGL 설정은 `WorldConnectionOptions.SingleThreaded`(연결 작업을 같은 스레드에서 이어 감) 와 `Delay`(프레임으로 재는 `NeoWorldUnity.FrameDelay` — Ping · 재접속 간격 · 연결 시간 초과)를 켜고, 브리지 · 타이머는 SynchronizationContext 를 비우고 Task 를 끝낸다(`NeoWorldUnity.CompleteInline`).

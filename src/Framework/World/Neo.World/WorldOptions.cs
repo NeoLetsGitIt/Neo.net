@@ -36,6 +36,9 @@ public sealed class WorldOptions
     /// <summary>세션당 보내지 못하고 쌓인 바이트 상한. 넘으면 느린 클라이언트로 보고 끊는다.</summary>
     public int MaxPendingOutboundBytes { get; set; } = 256 * 1024;
 
+    /// <summary>UDP 이동 채널 (<c>Neo:World:Udp</c>, 기본 꺼짐).</summary>
+    public Neo.World.Udp.WorldUdpOptions Udp { get; set; } = new();
+
     /// <summary>패킷 속도 제한 (세션당 토큰 버킷).</summary>
     public WorldRateLimitOptions RateLimit { get; set; } = new();
 
@@ -110,6 +113,7 @@ public sealed class WorldOptions
             throw new InvalidOperationException("Neo:World:Chat 의 MaxLength · Burst 는 1 이상, MessagesPerSecond 는 0 보다 커야 합니다.");
         }
 
+        Udp.Validate();
         Combat.Validate();
         Party.Validate();
         Instances.Validate();

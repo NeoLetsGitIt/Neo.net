@@ -332,9 +332,12 @@ partial class WorldPersistenceTests : WorldEntryScenarios
         var client = await EnterWorldAsync(gateway, "ha", hero.CharacterId);
         Assert.True(Host(a).TryGetCharacter("ha", out var state));
 
-        // 다른 곳(운영 도구 등)이 먼저 저장했다
-        var current = (await Store(gateway).GetAsync(hero.Id))!;
-        Assert.Equal(CharacterSaveStatus.Saved, (await Store(gateway).SaveAsync(new CharacterSnapshot(hero.Id, current.Version, 1, 1, 1, 50, 0, "{}"))).Status);
+        // 다른 곳(운영 도구 등)이 먼저 저장했다. 읽고 쓰는 사이에 존 서버의 주기 저장이 끼면 이쪽이 지므로 다시 읽어 쓴다
+        await WaitUntilAsync(async () =>
+        {
+            var current = (await Store(gateway).GetAsync(hero.Id))!;
+            return (await Store(gateway).SaveAsync(new CharacterSnapshot(hero.Id, current.Version, 1, 1, 1, 50, 0, "{}"))).Status == CharacterSaveStatus.Saved;
+        });
 
         state.Update(c => c.Level = 2);
         await WaitUntilAsync(() => Task.FromResult(state.Conflicted));
