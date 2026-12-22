@@ -92,6 +92,7 @@ public sealed class Player : IAsyncDisposable
         var hub = host.NewHub(neo);
         var player = new Player(neo, hub, me.Id);
         Assert.True((await hub.StartAsync()).IsSuccess);
+        await hub.InvokeAsync<List<ChessPlayerDto>>(ChessRoutes.HubOnlinePlayers);   // StartAsync 는 서버가 접속을 기록하기 전에 끝날 수 있다 — 첫 호출의 답은 기록한 뒤에 온다
         return player;
     }
 
