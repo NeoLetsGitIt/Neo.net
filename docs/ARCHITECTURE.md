@@ -124,7 +124,7 @@ Neo.net/
 │  │  ├─ Neo.Identity.TestHost     # 프레임워크만으로 만든 최소 웹 앱 (회원·회원 화면·SPA 폴백·다국어) — 아래 테스트의 호스트
 │  │  ├─ Neo.Identity.Tests        # 회원(쿠키/JWT/이메일/2단계/소셜·앱 소셜/리프레시 토큰)·회원 화면·SPA·다국어·허브 인증 + LoginViewModel ↔ 서버
 │  │  ├─ Neo.Client.Tests          # 게임 클라이언트 SDK ↔ 실제 서버(TestHost): 세션·자동 갱신·오류 매핑·실시간 허브
-│  │  └─ Neo.Integration.Tests     # 실제 서버 테스트 (SQL Server, MariaDB, PostgreSQL, MySQL, Redis, RabbitMQ, MinIO, Azurite, Mailpit) — 환경 변수 없으면 건너뜀. Redis 는 실시간(서버 두 대) · 월드 백플레인(입장 · 파티 · 저장 · 길드 · 창고 · 거래)까지
+│  │  └─ Neo.Integration.Tests     # 실제 서버 테스트 (SQL Server, MariaDB, PostgreSQL, MySQL, Redis, RabbitMQ, MinIO, Azurite, Mailpit) — 환경 변수 없으면 건너뜀. Redis 는 실시간(서버 두 대) · 월드 백플레인(입장 · 파티 · 저장 · 길드 · 창고 · 거래 · 우편 · 경매)까지
 │  └─ Services/                    # ── 서비스별 (tests/Services/Neo.<서비스>.Tests — new-service.ps1 이 만듦) ──
 │     ├─ Neo.Sample.Web.Tests      # Sample API/화면 통합 테스트
 │     └─ Neo.Heroes.Tests          # Heroes 화면·API·OpenAPI 계약·마이그레이션(+ 실제 DB, Category=Integration) + 앱 ViewModel ↔ 서버
@@ -859,6 +859,29 @@ services.AddNeoWorld(configuration).AddPersistence();   // 입장 · 존 · 저�
     "Objectives": [ { "Kind": 1, "Target": 1, "Count": 5 }, { "Kind": 2, "Target": 2001, "Count": 3 } ],
     "Reward": { "Exp": 200, "Gold": 50, "Items": [ { "Item": 1001, "Count": 1 } ] } } ]
 } } }
+```
+
+**우편 (M10)** — 글은 DB(`modelBuilder.AddNeoWorldMail()` + `services.AddNeoWorldMail<TContext>()` — 테이블 `NeoWorldMails`), 첨부는 원장(소유자 `mail:{받는 캐릭터}`). 우편 행과 원장 이동은 한 트랜잭션
+
+- 이름으로 보낸다 (접속하지 않은 캐릭터도). 거래할 수 없는 아이템은 안 되고, 계정 귀속은 같은 계정에게만. 받기는 행 버전 위에서 한 번만. 새 우편은 어느 존 서버에 있든 `MailArrived`
+- 만료: 받지 않은 플레이어 우편은 보낸 사람에게 반송, 경매 · 시스템 · 반송 우편은 받을 때까지 남는다. 운영 보상은 `WorldEntryHost.SendSystemMailAsync`
+- 받지 않은 첨부가 있는 캐릭터는 지울 수 없다 (409 `world.character_has_mail`)
+- **SDK**: C# `WorldConnection.Mail` · TS `connection.mail` (`Unread` · `Mails` · `ItemsOf`, 이벤트 `Arrived` · `Changed` · `Opened` · `Result`), `RequestMail` · `OpenMail` · `SendMail` · `ClaimMail` · `DeleteMail`
+
+**경매장 (M10)** — `modelBuilder.AddNeoWorldAuctions()` + `services.AddNeoWorldAuctions<TContext>()` (우편도 함께 붙는다, 테이블 `NeoWorldAuctions`). 모든 존 서버가 같은 경매장을 보고, 올린 물건 · 최고 입찰 골드는 원장(소유자 `auction:{올린 캐릭터}`)에 맡긴다
+
+- 물건 · 대금 · 환불은 모두 우편으로. 정산은 서버가 여럿이어도 한 번만 (참조 ID `auction-settle:{경매 ID}` + 행 버전). 올리는 값 · 수수료는 원장에서 없앤다
+- 같은 계정의 경매에는 입찰할 수 없고, 입찰이 있으면 거둘 수 없다. 열린 경매에 물건 · 최고 입찰이 있는 캐릭터는 지울 수 없다 (409 `world.character_in_auction`)
+- **SDK**: C# `WorldConnection.Auction` · TS `connection.auction` (`Auctions` · `Durations` · `Proceeds`, 이벤트 `Changed` · `Result`), `SearchAuctions` · `CreateAuction` · `BidAuction` · `BuyoutAuction` · `CancelAuction`
+- 샘플 (Neo Wander): 우편함 · 경매인 둘씩, Godot 우편(M) · 경매(N) 창, 봇 `--mail` · `--auction`. 1,000명 부하는 설계 문서 §10 "M10"
+
+```jsonc
+"Neo": { "World": {
+  "Mail": { "Postage": 1, "MaxItems": 5, "MailboxSize": 100, "SendsPerMinute": 10, "Lifetime": "30.00:00:00", "Range": 5,
+    "Npcs": [ { "Id": 21, "Name": "우편함", "MapId": 1, "X": 90, "Z": 92 } ] },      // 비우면 어디서나
+  "Auction": { "ListingFee": 1, "SaleFeePercent": 5, "MinIncrementPercent": 5, "MaxListings": 10, "Durations": [ "02:00:00", "12:00:00", "1.00:00:00" ],
+    "Npcs": [ { "Id": 31, "Name": "경매인", "MapId": 1, "X": 94, "Z": 90 } ] }
+} }
 ```
 
 **길드 (M9)** — 원본은 DB (`modelBuilder.AddNeoWorldGuilds()` + `services.AddNeoWorldGuilds<TContext>()` — 테이블 `NeoWorldGuilds` · `NeoWorldGuildMembers`, 한 캐릭터는 길드 하나), 존 서버는 저장 · 원장(`AddPersistence`)과 함께여야 연다
