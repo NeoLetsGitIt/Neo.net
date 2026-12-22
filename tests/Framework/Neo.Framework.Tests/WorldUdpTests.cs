@@ -280,6 +280,40 @@ public sealed class WorldUdpTests
     }
 
     [Fact]
+    public void Lost_answer_is_sent_again_over_udp_while_the_channel_lives()
+    {
+        // 클라이언트는 이 입력을 TCP 로 보냈을 수 있다 (UDP 가 끊겼다고 먼저 판단) — 그러면 다시 보내지 않으므로 서버가 챙긴다
+        var (w, a, _) = Active();
+        w.Move(a, 1, 20.3f, 20);
+        w.Zone.RunTick();
+        a.Drop();
+        var answers = new List<MoveAck>();
+        for (var i = 0; i < 8; i++)
+        {
+            w.Zone.RunTick();
+            answers.AddRange(a.Take().OfType<MoveAck>());
+            a.Ack();
+        }
+
+        Assert.Equal((1, false), (Assert.Single(answers).Seq, answers[0].Corrected)); // 확인된 뒤에는 되풀이하지 않는다
+        Assert.Empty(a.Session.Of<MoveAck>());
+    }
+
+    [Fact]
+    public void Lost_answer_goes_over_tcp_when_the_channel_dies()
+    {
+        var (w, a, _) = Active();
+        w.Move(a, 1, 20.3f, 20);
+        for (var i = 0; i < 40; i++) // 1.5초 = 30틱
+        {
+            w.Zone.RunTick();
+            a.Drop();
+        }
+
+        Assert.Equal(1, a.Session.Single<MoveAck>().Seq);
+    }
+
+    [Fact]
     public void Crowds_are_split_into_datagrams_that_fit_the_mtu()
     {
         var w = new World(npcs: 400, size: 64, view: 64);

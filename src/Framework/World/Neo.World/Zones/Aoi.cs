@@ -105,6 +105,10 @@ internal sealed class AoiObserver
     /// <summary>마지막으로 보낸 확인이 보정이었나 (UDP 에서 다시 보낼 때).</summary>
     public bool LastAckCorrected;
 
+    /// <summary>UDP 로만 보낸 이동 확인을 실은 순번과 틱 (0 = 없거나 클라이언트가 받았다).</summary>
+    public uint AckSentSequence;
+    public uint AckSentTick;
+
     // UDP 이동 채널 (§4.3) — null 이면 모두 TCP
     public UdpChannel? Udp;
     public bool UdpActive;
@@ -238,6 +242,20 @@ internal sealed class AoiSystem
         var active = udp is not null && observer.UdpActive;
         var udpRoom = s_datagramRoom - UpdateOverhead;
         var udpPending = false; // 닫지 않은 데이터그램에 이동 확인이 있다
+        if (observer.AckSentSequence != 0)
+        {
+            // 클라이언트는 UDP 가 끊겼다고 먼저 판단해 마지막 입력을 TCP 로 보냈을 수 있다 — 그러면 다시 묻지 않으므로 잃은 확인은 서버가 다시 보낸다
+            if (acks.Acked.Contains(observer.AckSentSequence))
+            {
+                observer.AckSentSequence = 0;
+            }
+            else if (!observer.AckPending && (!active || tick - observer.AckSentTick >= _udpResendTicks))
+            {
+                observer.AckPending = true;
+                observer.AckCorrected = observer.LastAckCorrected;
+            }
+        }
+
         if (observer.AckPending)
         {
             _ack.Seq = observer.AckSeq;
@@ -247,11 +265,17 @@ internal sealed class AoiSystem
             observer.LastAckCorrected = observer.AckCorrected;
             observer.AckPending = false;
             observer.AckCorrected = false;
+            observer.AckSentSequence = 0;
             var size = WorldFrame.HeaderSize + _ack.GetSize();
             if (active)
             {
                 udpPending = udp!.TryWrite(_ack);
                 udpRoom -= size;
+                if (!_ack.Corrected)
+                {
+                    observer.AckSentSequence = udp.NextSequence;
+                    observer.AckSentTick = tick;
+                }
             }
 
             // 보정은 꼭 닿아야 한다 — UDP 로 먼저, TCP 로도 (클라이언트는 같은 순번을 한 번만 적용한다)
