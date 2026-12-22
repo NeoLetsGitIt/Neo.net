@@ -670,13 +670,19 @@ public class WanderSampleTests
 
         Assert.True(await WaitAsync(() => Read(() => b.Combat.Gold == 53 - 10 - 5), 5), "입찰 · 구매한 골드가 빠졌다 " + Codes());
 
-        // 6초 뒤 정산 (어느 존 서버가 하든 한 번) — 물건은 B, 대금(수수료 5%는 내림 0)은 A 에게 우편으로
+        // 6초 뒤 정산 (어느 존 서버가 하든 한 번) — 물건은 B, 대금(수수료 5%는 내림 0)은 A 에게 우편으로.
+        // 목록은 0.5초마다 — 더 자주 부르면 밀린 요청이 16개를 넘어 뒤의 받기까지 Busy 가 된다
+        var polls = 0;
         Assert.True(await WaitAsync(() =>
         {
             lock (gate.Gate)
             {
-                a.RequestMail();
-                b.RequestMail();
+                if (polls++ % 10 == 0)
+                {
+                    a.RequestMail();
+                    b.RequestMail();
+                }
+
                 return a.Mail.Mails.Count(m => m.Kind == WorldMailKinds.AuctionSold) == 2 && b.Mail.Mails.Count(m => m.Kind == WorldMailKinds.AuctionWon) == 2;
             }
         }, 20), "정산 우편");

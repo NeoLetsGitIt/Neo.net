@@ -543,12 +543,14 @@ public sealed class Bot
         if (_prey == 0 || !c.Entities.TryGet(_prey, out var prey) || prey.Anim == 3 || prey.HpPct == 0)
         {
             _prey = 0;
-            var best = 20f;
+            // 거리에 무작위를 더해 고른다 — 모두 가장 가까운 것을 고르면 채널의 사냥 봇이 한 덩어리로 같은 몬스터만 쫓는다
+            var best = float.MaxValue;
             foreach (var entity in c.Entities.All.Values)
             {
-                if (entity.Kind == WorldEntityKinds.Monster && entity.Id != _skip && entity.Anim != 3 && entity.HpPct > 0 && Distance(me.X, me.Z, (entity.X, entity.Z)) is var d && d < best)
+                if (entity.Kind == WorldEntityKinds.Monster && entity.Id != _skip && entity.Anim != 3 && entity.HpPct > 0 && Distance(me.X, me.Z, (entity.X, entity.Z)) is var d && d < 30f
+                    && d + Random.Shared.NextSingle() * 30f is var score && score < best)
                 {
-                    best = d;
+                    best = score;
                     _prey = entity.Id;
                 }
             }
