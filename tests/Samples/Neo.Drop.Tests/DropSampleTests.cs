@@ -123,10 +123,17 @@ public class DropSampleTests
     private static readonly List<ReplayCase> Fixtures =
         JsonSerializer.Deserialize<List<ReplayCase>>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "replays.json")), JsonSerializerOptions.Web)!;
 
-    private static async Task<bool> WaitAsync(Func<bool> condition)
+    private static Task<bool> WaitAsync(Func<bool> condition) => WaitAsync(() => Task.FromResult(condition()));
+
+    private static async Task<bool> WaitAsync(Func<Task<bool>> condition)
     {
-        for (var i = 0; i < 100 && !condition(); i++) await Task.Delay(50);
-        return condition();
+        for (var i = 0; i < 100; i++)
+        {
+            if (await condition()) return true;
+            await Task.Delay(50);
+        }
+
+        return await condition();
     }
 
     private static RequestOptions NewKey() => new() { IdempotencyKey = RequestOptions.NewIdempotencyKey() };
@@ -154,7 +161,8 @@ public class DropSampleTests
         var changes = new ConcurrentQueue<LeaderboardChangedDto>();
         hub.On<LeaderboardChangedDto>(DropRoutes.LeaderboardChangedEvent, changes.Enqueue);
         Assert.True((await hub.StartAsync()).IsSuccess);
-        Assert.Equal(1, (await neo.Presence.GetOnlineCountAsync()).Value.Count);
+        // StartAsync 는 서버가 접속을 기록하기 전에 끝날 수 있다
+        Assert.True(await WaitAsync(async () => (await neo.Presence.GetOnlineCountAsync()).Value.Count == 1), "접속자 수");
 
         // 새 판 — 시드 · 판 크기
         var game = await neo.PostAsync<object?, DropGameDto>(DropRoutes.Games, null);

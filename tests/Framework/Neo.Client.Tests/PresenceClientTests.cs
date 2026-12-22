@@ -88,6 +88,7 @@ public class PresenceEventsOffTests : IClassFixture<ClientHostFactory>
         var (player, playerId) = await RealtimeTests.SignedInClientAsync(_factory);
         await using var playerHub = _factory.NewHub(player, TestHostRoutes.GameHub);
         Assert.True((await playerHub.StartAsync()).IsSuccess);
+        Assert.True(await playerHub.InvokeAsync<bool>("IsOnline", playerId));   // 첫 호출의 답은 서버가 접속을 기록한 뒤에 온다
         Assert.True(await watcherHub.InvokeAsync<bool>("IsOnline", playerId));
         await Task.Delay(300);
         Assert.Equal(0, changes);
