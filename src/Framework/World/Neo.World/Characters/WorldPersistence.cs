@@ -90,7 +90,8 @@ public sealed class WorldPersistence
 }
 
 /// <summary>게이트웨이의 캐릭터 목록 · 만들기 · 지우기 (<c>MapNeoWorldCharacterEndpoints</c>).</summary>
-public sealed class WorldCharacterService(ICharacterStore store, IWorldSessionStore sessions, IOptions<WorldOptions> options, Neo.World.Guild.IWorldGuildStore? guilds = null)
+public sealed class WorldCharacterService(ICharacterStore store, IWorldSessionStore sessions, IOptions<WorldOptions> options, Neo.World.Guild.IWorldGuildStore? guilds = null,
+    Neo.World.Mail.IWorldMailService? mail = null, Neo.World.Auction.IWorldAuctionService? auctions = null)
 {
     private readonly WorldOptions _world = options.Value;
 
@@ -128,6 +129,20 @@ public sealed class WorldCharacterService(ICharacterStore store, IWorldSessionSt
         if (guilds is not null && await guilds.FindAsync(id.ToString("N"), cancellationToken).ConfigureAwait(false) is not null)
         {
             return Error.Conflict(WorldCharacterErrors.InGuild, "길드에 있는 캐릭터는 지울 수 없습니다. 먼저 길드를 떠나세요.");
+        }
+
+        // 맡겨진 자산이 주인을 잃지 않게 (다른 계정의 캐릭터 ID 로는 이런 사정을 알려 주지 않는다)
+        if ((mail is not null || auctions is not null) && (await store.GetAsync(id, cancellationToken).ConfigureAwait(false))?.UserId == userId)
+        {
+            if (auctions is not null && await auctions.IsInvolvedAsync(id.ToString("N"), cancellationToken).ConfigureAwait(false))
+            {
+                return Error.Conflict(WorldCharacterErrors.InAuction, "열린 경매에 올렸거나 입찰한 캐릭터는 지울 수 없습니다. 경매가 끝난 뒤에 지우세요.");
+            }
+
+            if (mail is not null && await mail.HasAttachmentsAsync(id.ToString("N"), cancellationToken).ConfigureAwait(false))
+            {
+                return Error.Conflict(WorldCharacterErrors.HasMail, "받지 않은 우편 첨부가 있는 캐릭터는 지울 수 없습니다. 먼저 첨부를 받으세요.");
+            }
         }
 
         return await store.DeleteAsync(userId, id, cancellationToken).ConfigureAwait(false)

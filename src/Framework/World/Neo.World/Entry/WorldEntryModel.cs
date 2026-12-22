@@ -251,6 +251,9 @@ public enum WorldBusMessageKind
 
     /// <summary>이 사용자에게 GuildResult 알림 (초대 거절 등).</summary>
     GuildNotice = 17,
+
+    /// <summary>이 캐릭터(<see cref="WorldBusMessage.Payload"/>)에게 새 우편이 왔다 (모든 서버에, M10).</summary>
+    MailArrived = 18,
 }
 
 /// <summary>kick 사유 문자열.</summary>

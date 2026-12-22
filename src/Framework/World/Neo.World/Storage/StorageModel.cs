@@ -35,18 +35,11 @@ public sealed class WorldStorageOptions
             throw new InvalidOperationException("Neo:World:Storage 를 확인하세요: Slots 0~1000, Range > 0, MaxItemsPerRequest 1~100, LedgerAttempts ≥ 1.");
         }
 
-        var ids = new HashSet<ushort>();
-        foreach (var npc in Npcs)
-        {
-            if (npc.Id == 0 || !ids.Add(npc.Id) || npc.MapId == 0)
-            {
-                throw new InvalidOperationException($"Neo:World:Storage:Npcs — NPC ID {npc.Id} 가 0 이거나 겹치거나 맵이 없습니다.");
-            }
-        }
+        StorageNpcDefinition.Validate(Npcs, "Neo:World:Storage:Npcs");
     }
 }
 
-/// <summary>창고 NPC (<c>StorageCatalog</c> 의 <c>QuestNpcInfo</c> 로 보낸다).</summary>
+/// <summary>창고 NPC · 우편함 · 경매인 — 맵 위의 자리 (<c>StorageCatalog</c> · <c>MailCatalog</c> · <c>AuctionCatalog</c> 의 <c>QuestNpcInfo</c> 로 보낸다).</summary>
 public sealed class StorageNpcDefinition
 {
     public ushort Id { get; set; }
@@ -58,6 +51,18 @@ public sealed class StorageNpcDefinition
     public float X { get; set; }
 
     public float Z { get; set; }
+
+    internal static void Validate(List<StorageNpcDefinition> npcs, string section)
+    {
+        var ids = new HashSet<ushort>();
+        foreach (var npc in npcs)
+        {
+            if (npc.Id == 0 || !ids.Add(npc.Id) || npc.MapId == 0)
+            {
+                throw new InvalidOperationException($"{section} — NPC ID {npc.Id} 가 0 이거나 겹치거나 맵이 없습니다.");
+            }
+        }
+    }
 }
 
 /// <summary><c>StorageResult.action</c>.</summary>

@@ -87,6 +87,12 @@ public sealed class WorldOptions
     /// <summary>계정 창고 (M9, <c>Neo:World:Storage</c>) — 창고 NPC · 칸.</summary>
     public Neo.World.Storage.WorldStorageOptions Storage { get; set; } = new();
 
+    /// <summary>우편 (M10, <c>Neo:World:Mail</c>) — 우편함 · 우편값 · 수명.</summary>
+    public Neo.World.Mail.WorldMailOptions Mail { get; set; } = new();
+
+    /// <summary>경매장 (M10, <c>Neo:World:Auction</c>) — 경매인 · 기간 · 수수료.</summary>
+    public Neo.World.Auction.WorldAuctionOptions Auction { get; set; } = new();
+
     internal void Validate()
     {
         if (MaxInboundFrameLength is < 2 or > WorldFrame.MaxLength)
@@ -111,6 +117,8 @@ public sealed class WorldOptions
         Quests.Validate(Combat);
         Guild.Validate();
         Storage.Validate();
+        Mail.Validate();
+        Auction.Validate();
         foreach (var zone in Zones)
         {
             foreach (var spawn in zone.Monsters)

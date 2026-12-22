@@ -24,6 +24,9 @@ public static class ChatChannels
 
     /// <summary>길드 — 서버 여러 대에 걸친 길드원 모두 (M9).</summary>
     public const byte Guild = 5;
+
+    /// <summary>우편 — 채팅으로는 쓸 수 없다. 우편 제목 · 본문을 <see cref="IChatFilter"/> 에 넘길 때의 채널 (M10).</summary>
+    public const byte Mail = 6;
 }
 
 /// <summary>채팅 거절 사유 (<c>ChatResult.code</c>).</summary>

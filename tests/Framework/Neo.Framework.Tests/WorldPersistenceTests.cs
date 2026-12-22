@@ -62,6 +62,7 @@ partial class WorldPersistenceTests : WorldEntryScenarios
         AddDatabase(services);
         services.AddNeoWorldCharacters<WorldDbTestContext>();
         services.AddNeoWorldGuilds<WorldDbTestContext>();
+        services.AddNeoWorldAuctions<WorldDbTestContext>();
     }
 
     protected override void ConfigureServer(WorldBuilder world)
@@ -69,6 +70,7 @@ partial class WorldPersistenceTests : WorldEntryScenarios
         AddDatabase(world.Services);
         world.Services.AddNeoWorldCharacters<WorldDbTestContext>();
         world.Services.AddNeoWorldGuilds<WorldDbTestContext>();
+        world.Services.AddNeoWorldAuctions<WorldDbTestContext>();
         if (_ledgerHook is { } hook)
         {
             // 존 서버의 원장 호출을 가로챈다 (거래 반영을 붙잡거나 응답을 잃게) — 원장 구현은 그대로
@@ -622,6 +624,8 @@ partial class WorldPersistenceTests : WorldEntryScenarios
 internal sealed class SlowCharacterStore(ICharacterStore inner, TimeSpan delay) : ICharacterStore
 {
     public Task<IReadOnlyList<CharacterRecord>> ListAsync(string userId, CancellationToken cancellationToken = default) => inner.ListAsync(userId, cancellationToken);
+
+    public Task<CharacterRecord?> FindByNameAsync(string name, CancellationToken cancellationToken = default) => inner.FindByNameAsync(name, cancellationToken);
 
     public Task<CharacterRecord?> GetAsync(Guid id, CancellationToken cancellationToken = default) => inner.GetAsync(id, cancellationToken);
 

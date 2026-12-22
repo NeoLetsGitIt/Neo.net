@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0x29612253;
+export const SCHEMA_HASH = 0x356EEA61;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -100,6 +100,24 @@ export const MessageIds = {
   StorageDeposit: 0x0B04,
   StorageWithdraw: 0x0B05,
   StorageResult: 0x0B06,
+  MailCatalog: 0x0C01,
+  MailListRequest: 0x0C02,
+  MailList: 0x0C03,
+  MailOpen: 0x0C04,
+  MailContent: 0x0C05,
+  MailSend: 0x0C06,
+  MailClaim: 0x0C07,
+  MailDelete: 0x0C08,
+  MailArrived: 0x0C09,
+  MailResult: 0x0C0A,
+  AuctionCatalog: 0x0D01,
+  AuctionSearch: 0x0D02,
+  AuctionPage: 0x0D03,
+  AuctionCreate: 0x0D04,
+  AuctionBid: 0x0D05,
+  AuctionBuyout: 0x0D06,
+  AuctionCancel: 0x0D07,
+  AuctionResult: 0x0D08,
 } as const;
 
 /** 스냅샷에 실리는 엔터티 하나의 상태 */
@@ -507,6 +525,140 @@ export const GuildMemberInfo: WorldStructCodec<GuildMemberInfo> = {
     name: r.readString(),
     rank: r.readU8(),
     online: r.readBool(),
+  }),
+};
+
+/** 우편 한 통의 요약 (MailList) — 본문은 MailOpen → MailContent */
+export interface MailInfo {
+  /** 우편 ID */
+  id: string;
+  /** MailKinds: 1 플레이어 · 2 시스템 · 3 낙찰받은 물건 · 4 판매 대금 · 5 상회 입찰 환불 · 6 유찰 · 7 경매 취소 · 8 반송 */
+  kind: number;
+  /** 보낸 캐릭터 이름 (반송이면 받지 않은 사람, 경매 · 시스템이면 빈 문자열) */
+  fromName: string;
+  subject: string;
+  /** 첨부 골드 (받은 뒤에도 남는 기록 — 받을 수 있는지는 claimable) */
+  gold: number;
+  /** 아직 받지 않은 첨부가 있다 */
+  claimable: boolean;
+  /** 읽었다 */
+  opened: boolean;
+  /** 도착한 지 (초) */
+  ageSeconds: number;
+  /** 사라지거나 반송될 때까지 (초, 0 = 만료 없음) */
+  expiresInSeconds: number;
+  /** 경매 우편: 그 경매의 아이템 (없으면 0) */
+  aboutItemId: number;
+  aboutCount: number;
+}
+
+export const MailInfo: WorldStructCodec<MailInfo> = {
+  size: (m) => {
+    let size = 21;
+    size += stringSize(m.id);
+    size += stringSize(m.fromName);
+    size += stringSize(m.subject);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.id);
+    w.writeU8(m.kind);
+    w.writeString(m.fromName);
+    w.writeString(m.subject);
+    w.writeU32(m.gold);
+    w.writeBool(m.claimable);
+    w.writeBool(m.opened);
+    w.writeU32(m.ageSeconds);
+    w.writeU32(m.expiresInSeconds);
+    w.writeU16(m.aboutItemId);
+    w.writeU32(m.aboutCount);
+  },
+  read: (r) => ({
+    id: r.readString(),
+    kind: r.readU8(),
+    fromName: r.readString(),
+    subject: r.readString(),
+    gold: r.readU32(),
+    claimable: r.readBool(),
+    opened: r.readBool(),
+    ageSeconds: r.readU32(),
+    expiresInSeconds: r.readU32(),
+    aboutItemId: r.readU16(),
+    aboutCount: r.readU32(),
+  }),
+};
+
+/** 우편 첨부 아이템 하나 (MailList) — mail 은 mails 의 순번 */
+export interface MailItem {
+  mail: number;
+  itemId: number;
+  count: number;
+}
+
+export const MailItem: WorldStructCodec<MailItem> = {
+  size: () => 7,
+  write: (w, m) => {
+    w.writeU8(m.mail);
+    w.writeU16(m.itemId);
+    w.writeU32(m.count);
+  },
+  read: (r) => ({
+    mail: r.readU8(),
+    itemId: r.readU16(),
+    count: r.readU32(),
+  }),
+};
+
+/** 경매 하나 (AuctionPage) */
+export interface AuctionInfo {
+  /** 경매 ID */
+  id: string;
+  sellerName: string;
+  itemId: number;
+  count: number;
+  /** 지금 가격 (입찰이 없으면 시작가) */
+  price: number;
+  /** 다음 입찰의 최소 금액 */
+  minBid: number;
+  /** 즉시 구매가 (0 = 없음) */
+  buyout: number;
+  /** 입찰 수 */
+  bids: number;
+  endsInSeconds: number;
+  /** AuctionFlags: 1 내가 올림 · 2 내가 최고 입찰자 */
+  flags: number;
+}
+
+export const AuctionInfo: WorldStructCodec<AuctionInfo> = {
+  size: (m) => {
+    let size = 25;
+    size += stringSize(m.id);
+    size += stringSize(m.sellerName);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.id);
+    w.writeString(m.sellerName);
+    w.writeU16(m.itemId);
+    w.writeU32(m.count);
+    w.writeU32(m.price);
+    w.writeU32(m.minBid);
+    w.writeU32(m.buyout);
+    w.writeU16(m.bids);
+    w.writeU32(m.endsInSeconds);
+    w.writeU8(m.flags);
+  },
+  read: (r) => ({
+    id: r.readString(),
+    sellerName: r.readString(),
+    itemId: r.readU16(),
+    count: r.readU32(),
+    price: r.readU32(),
+    minBid: r.readU32(),
+    buyout: r.readU32(),
+    bids: r.readU16(),
+    endsInSeconds: r.readU32(),
+    flags: r.readU8(),
   }),
 };
 
@@ -2647,6 +2799,510 @@ export const StorageResult: WorldMessageCodec<StorageResult> = {
   }),
 };
 
+/** 우편함 (입장 때, 우편을 켠 서버) — npcs 가 비면 어디서나 쓴다 (0x0C01 · s2c) */
+export interface MailCatalog {
+  npcs: QuestNpcInfo[];
+  /** 보내는 값 (골드, 돌려받지 않는다) */
+  postage: number;
+  /** 한 통에 붙일 수 있는 아이템 종류 수 */
+  maxItems: number;
+  unread: number;
+}
+
+export const MailCatalog: WorldMessageCodec<MailCatalog> = {
+  id: 0x0C01,
+  name: "MailCatalog",
+  size: (m) => {
+    let size = 7;
+    size += varUIntSize(m.npcs.length);
+    for (const item of m.npcs) size += QuestNpcInfo.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.npcs.length);
+    for (const item of m.npcs) QuestNpcInfo.write(w, item);
+    w.writeU32(m.postage);
+    w.writeU8(m.maxItems);
+    w.writeU16(m.unread);
+  },
+  read: (r) => ({
+    npcs: r.readList(() => QuestNpcInfo.read(r)),
+    postage: r.readU32(),
+    maxItems: r.readU8(),
+    unread: r.readU16(),
+  }),
+};
+
+/** 받은 우편 목록을 달라 → MailList (0x0C02 · c2s) */
+export interface MailListRequest {
+}
+
+export const MailListRequest: WorldMessageCodec<MailListRequest> = {
+  id: 0x0C02,
+  name: "MailListRequest",
+  size: () => 0,
+  write: () => {},
+  read: () => ({}),
+};
+
+/** 받은 우편 (새것부터, Neo:World:Mail:ListSize 통까지) (0x0C03 · s2c) */
+export interface MailList {
+  mails: MailInfo[];
+  items: MailItem[];
+  /** 받은 우편 전체 수 */
+  total: number;
+  unread: number;
+}
+
+export const MailList: WorldMessageCodec<MailList> = {
+  id: 0x0C03,
+  name: "MailList",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.mails.length);
+    for (const item of m.mails) size += MailInfo.size(item);
+    size += varUIntSize(m.items.length);
+    for (const item of m.items) size += MailItem.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.mails.length);
+    for (const item of m.mails) MailInfo.write(w, item);
+    w.writeVarUInt(m.items.length);
+    for (const item of m.items) MailItem.write(w, item);
+    w.writeU16(m.total);
+    w.writeU16(m.unread);
+  },
+  read: (r) => ({
+    mails: r.readList(() => MailInfo.read(r)),
+    items: r.readList(() => MailItem.read(r)),
+    total: r.readU16(),
+    unread: r.readU16(),
+  }),
+};
+
+/** 우편을 읽는다 (읽음 표시) → MailContent (0x0C04 · c2s) */
+export interface MailOpen {
+  mailId: string;
+}
+
+export const MailOpen: WorldMessageCodec<MailOpen> = {
+  id: 0x0C04,
+  name: "MailOpen",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.mailId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.mailId);
+  },
+  read: (r) => ({
+    mailId: r.readString(),
+  }),
+};
+
+/** 우편 본문 (0x0C05 · s2c) */
+export interface MailContent {
+  mailId: string;
+  body: string;
+}
+
+export const MailContent: WorldMessageCodec<MailContent> = {
+  id: 0x0C05,
+  name: "MailContent",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.mailId);
+    size += stringSize(m.body);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.mailId);
+    w.writeString(m.body);
+  },
+  read: (r) => ({
+    mailId: r.readString(),
+    body: r.readString(),
+  }),
+};
+
+/** 이름으로 우편을 보낸다 (접속하지 않은 캐릭터도). 첨부 · 우편값은 원장 작업 하나. 결과는 MailResult(action 1) (0x0C06 · c2s) */
+export interface MailSend {
+  /** 받을 캐릭터 이름 */
+  to: string;
+  subject: string;
+  body: string;
+  gold: number;
+  items: ItemStack[];
+}
+
+export const MailSend: WorldMessageCodec<MailSend> = {
+  id: 0x0C06,
+  name: "MailSend",
+  size: (m) => {
+    let size = 4;
+    size += stringSize(m.to);
+    size += stringSize(m.subject);
+    size += stringSize(m.body);
+    size += varUIntSize(m.items.length);
+    for (const item of m.items) size += ItemStack.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.to);
+    w.writeString(m.subject);
+    w.writeString(m.body);
+    w.writeU32(m.gold);
+    w.writeVarUInt(m.items.length);
+    for (const item of m.items) ItemStack.write(w, item);
+  },
+  read: (r) => ({
+    to: r.readString(),
+    subject: r.readString(),
+    body: r.readString(),
+    gold: r.readU32(),
+    items: r.readList(() => ItemStack.read(r)),
+  }),
+};
+
+/** 첨부를 모두 받는다 (원장 작업 하나 — 한 번만) (0x0C07 · c2s) */
+export interface MailClaim {
+  mailId: string;
+}
+
+export const MailClaim: WorldMessageCodec<MailClaim> = {
+  id: 0x0C07,
+  name: "MailClaim",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.mailId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.mailId);
+  },
+  read: (r) => ({
+    mailId: r.readString(),
+  }),
+};
+
+/** 우편을 지운다 (받지 않은 첨부가 있으면 거절) (0x0C08 · c2s) */
+export interface MailDelete {
+  mailId: string;
+}
+
+export const MailDelete: WorldMessageCodec<MailDelete> = {
+  id: 0x0C08,
+  name: "MailDelete",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.mailId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.mailId);
+  },
+  read: (r) => ({
+    mailId: r.readString(),
+  }),
+};
+
+/** 새 우편이 왔다 (어느 존 서버에 있든) (0x0C09 · s2c) */
+export interface MailArrived {
+  /** 읽지 않은 우편 수 */
+  unread: number;
+}
+
+export const MailArrived: WorldMessageCodec<MailArrived> = {
+  id: 0x0C09,
+  name: "MailArrived",
+  size: () => 2,
+  write: (w, m) => {
+    w.writeU16(m.unread);
+  },
+  read: (r) => ({
+    unread: r.readU16(),
+  }),
+};
+
+/** 우편 요청 결과 (MailActions · MailResultCodes — 0 성공) (0x0C0A · s2c) */
+export interface MailResult {
+  /** MailActions: 1 보내기 · 2 목록 · 3 읽기 · 4 받기 · 5 지우기 */
+  action: number;
+  /** MailResultCodes */
+  code: number;
+  /** 그 우편 (보내기 성공이면 새 우편 ID) */
+  mailId: string;
+  /** 문제가 된 아이템 (있으면) */
+  itemId: number;
+}
+
+export const MailResult: WorldMessageCodec<MailResult> = {
+  id: 0x0C0A,
+  name: "MailResult",
+  size: (m) => {
+    let size = 4;
+    size += stringSize(m.mailId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU8(m.action);
+    w.writeU8(m.code);
+    w.writeString(m.mailId);
+    w.writeU16(m.itemId);
+  },
+  read: (r) => ({
+    action: r.readU8(),
+    code: r.readU8(),
+    mailId: r.readString(),
+    itemId: r.readU16(),
+  }),
+};
+
+/** 경매장 (입장 때, 경매장을 켠 서버) — npcs 가 비면 어디서나 쓴다 (0x0D01 · s2c) */
+export interface AuctionCatalog {
+  npcs: QuestNpcInfo[];
+  /** 고를 수 있는 기간 (초) — AuctionCreate.duration 은 순번 */
+  durations: number[];
+  /** 올리는 값 (골드, 돌려받지 않는다) */
+  listingFee: number;
+  /** 팔렸을 때 떼는 수수료 (%) */
+  saleFeePercent: number;
+  /** 한 캐릭터가 동시에 올릴 수 있는 수 */
+  maxListings: number;
+}
+
+export const AuctionCatalog: WorldMessageCodec<AuctionCatalog> = {
+  id: 0x0D01,
+  name: "AuctionCatalog",
+  size: (m) => {
+    let size = 6;
+    size += varUIntSize(m.npcs.length);
+    for (const item of m.npcs) size += QuestNpcInfo.size(item);
+    size += varUIntSize(m.durations.length);
+    size += m.durations.length * 4;
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.npcs.length);
+    for (const item of m.npcs) QuestNpcInfo.write(w, item);
+    w.writeVarUInt(m.durations.length);
+    for (const item of m.durations) w.writeU32(item);
+    w.writeU32(m.listingFee);
+    w.writeU8(m.saleFeePercent);
+    w.writeU8(m.maxListings);
+  },
+  read: (r) => ({
+    npcs: r.readList(() => QuestNpcInfo.read(r)),
+    durations: r.readList(() => r.readU32()),
+    listingFee: r.readU32(),
+    saleFeePercent: r.readU8(),
+    maxListings: r.readU8(),
+  }),
+};
+
+/** 경매를 찾는다 → AuctionPage (0x0D02 · c2s) */
+export interface AuctionSearch {
+  /** AuctionScopes: 0 전체 · 1 내가 올린 것 · 2 내가 최고 입찰자인 것 */
+  scope: number;
+  /** 이 아이템만 (0 = 모두) */
+  itemId: number;
+  /** 아이템 이름에 든 글자 (비우면 모두) */
+  text: string;
+  /** AuctionSorts: 0 곧 끝남 · 1 낮은 가격 · 2 높은 가격 · 3 새것 */
+  sort: number;
+  /** 0 부터 */
+  page: number;
+}
+
+export const AuctionSearch: WorldMessageCodec<AuctionSearch> = {
+  id: 0x0D02,
+  name: "AuctionSearch",
+  size: (m) => {
+    let size = 6;
+    size += stringSize(m.text);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU8(m.scope);
+    w.writeU16(m.itemId);
+    w.writeString(m.text);
+    w.writeU8(m.sort);
+    w.writeU16(m.page);
+  },
+  read: (r) => ({
+    scope: r.readU8(),
+    itemId: r.readU16(),
+    text: r.readString(),
+    sort: r.readU8(),
+    page: r.readU16(),
+  }),
+};
+
+/** 찾은 경매 한 쪽 (0x0D03 · s2c) */
+export interface AuctionPage {
+  scope: number;
+  page: number;
+  /** 다음 쪽이 있다 */
+  more: boolean;
+  auctions: AuctionInfo[];
+}
+
+export const AuctionPage: WorldMessageCodec<AuctionPage> = {
+  id: 0x0D03,
+  name: "AuctionPage",
+  size: (m) => {
+    let size = 4;
+    size += varUIntSize(m.auctions.length);
+    for (const item of m.auctions) size += AuctionInfo.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU8(m.scope);
+    w.writeU16(m.page);
+    w.writeBool(m.more);
+    w.writeVarUInt(m.auctions.length);
+    for (const item of m.auctions) AuctionInfo.write(w, item);
+  },
+  read: (r) => ({
+    scope: r.readU8(),
+    page: r.readU16(),
+    more: r.readBool(),
+    auctions: r.readList(() => AuctionInfo.read(r)),
+  }),
+};
+
+/** 가방의 아이템을 경매에 올린다 — 아이템은 경매장 보관(원장)으로 옮겨진다 (0x0D04 · c2s) */
+export interface AuctionCreate {
+  itemId: number;
+  count: number;
+  startPrice: number;
+  /** 즉시 구매가 (0 = 없음, 있으면 시작가 이상) */
+  buyout: number;
+  /** AuctionCatalog.durations 의 순번 */
+  duration: number;
+}
+
+export const AuctionCreate: WorldMessageCodec<AuctionCreate> = {
+  id: 0x0D04,
+  name: "AuctionCreate",
+  size: () => 15,
+  write: (w, m) => {
+    w.writeU16(m.itemId);
+    w.writeU32(m.count);
+    w.writeU32(m.startPrice);
+    w.writeU32(m.buyout);
+    w.writeU8(m.duration);
+  },
+  read: (r) => ({
+    itemId: r.readU16(),
+    count: r.readU32(),
+    startPrice: r.readU32(),
+    buyout: r.readU32(),
+    duration: r.readU8(),
+  }),
+};
+
+/** 입찰한다 — 골드는 바로 맡겨지고, 밀려나면 우편으로 돌아온다. 즉시 구매가 이상이면 즉시 구매 (0x0D05 · c2s) */
+export interface AuctionBid {
+  auctionId: string;
+  amount: number;
+}
+
+export const AuctionBid: WorldMessageCodec<AuctionBid> = {
+  id: 0x0D05,
+  name: "AuctionBid",
+  size: (m) => {
+    let size = 4;
+    size += stringSize(m.auctionId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.auctionId);
+    w.writeU32(m.amount);
+  },
+  read: (r) => ({
+    auctionId: r.readString(),
+    amount: r.readU32(),
+  }),
+};
+
+/** 즉시 구매한다 — 물건은 우편으로 온다 (0x0D06 · c2s) */
+export interface AuctionBuyout {
+  auctionId: string;
+}
+
+export const AuctionBuyout: WorldMessageCodec<AuctionBuyout> = {
+  id: 0x0D06,
+  name: "AuctionBuyout",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.auctionId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.auctionId);
+  },
+  read: (r) => ({
+    auctionId: r.readString(),
+  }),
+};
+
+/** 내가 올린 경매를 거둔다 (입찰이 없을 때만) — 물건은 우편으로 돌아온다 (0x0D07 · c2s) */
+export interface AuctionCancel {
+  auctionId: string;
+}
+
+export const AuctionCancel: WorldMessageCodec<AuctionCancel> = {
+  id: 0x0D07,
+  name: "AuctionCancel",
+  size: (m) => {
+    let size = 0;
+    size += stringSize(m.auctionId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.auctionId);
+  },
+  read: (r) => ({
+    auctionId: r.readString(),
+  }),
+};
+
+/** 경매 요청 결과 (AuctionActions · AuctionResultCodes — 0 성공) (0x0D08 · s2c) */
+export interface AuctionResult {
+  /** AuctionActions: 1 찾기 · 2 올리기 · 3 입찰 · 4 즉시 구매 · 5 거두기 */
+  action: number;
+  /** AuctionResultCodes */
+  code: number;
+  auctionId: string;
+  /** 성공: 낸 가격 · BidTooLow: 지금 최소 입찰가 */
+  price: number;
+}
+
+export const AuctionResult: WorldMessageCodec<AuctionResult> = {
+  id: 0x0D08,
+  name: "AuctionResult",
+  size: (m) => {
+    let size = 6;
+    size += stringSize(m.auctionId);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU8(m.action);
+    w.writeU8(m.code);
+    w.writeString(m.auctionId);
+    w.writeU32(m.price);
+  },
+  read: (r) => ({
+    action: r.readU8(),
+    code: r.readU8(),
+    auctionId: r.readString(),
+    price: r.readU32(),
+  }),
+};
+
 /** 메시지 ID → 코덱. */
 export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new Map<number, WorldMessageCodec<unknown>>([
   [0x0001, Ping as WorldMessageCodec<unknown>],
@@ -2732,4 +3388,22 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0B04, StorageDeposit as WorldMessageCodec<unknown>],
   [0x0B05, StorageWithdraw as WorldMessageCodec<unknown>],
   [0x0B06, StorageResult as WorldMessageCodec<unknown>],
+  [0x0C01, MailCatalog as WorldMessageCodec<unknown>],
+  [0x0C02, MailListRequest as WorldMessageCodec<unknown>],
+  [0x0C03, MailList as WorldMessageCodec<unknown>],
+  [0x0C04, MailOpen as WorldMessageCodec<unknown>],
+  [0x0C05, MailContent as WorldMessageCodec<unknown>],
+  [0x0C06, MailSend as WorldMessageCodec<unknown>],
+  [0x0C07, MailClaim as WorldMessageCodec<unknown>],
+  [0x0C08, MailDelete as WorldMessageCodec<unknown>],
+  [0x0C09, MailArrived as WorldMessageCodec<unknown>],
+  [0x0C0A, MailResult as WorldMessageCodec<unknown>],
+  [0x0D01, AuctionCatalog as WorldMessageCodec<unknown>],
+  [0x0D02, AuctionSearch as WorldMessageCodec<unknown>],
+  [0x0D03, AuctionPage as WorldMessageCodec<unknown>],
+  [0x0D04, AuctionCreate as WorldMessageCodec<unknown>],
+  [0x0D05, AuctionBid as WorldMessageCodec<unknown>],
+  [0x0D06, AuctionBuyout as WorldMessageCodec<unknown>],
+  [0x0D07, AuctionCancel as WorldMessageCodec<unknown>],
+  [0x0D08, AuctionResult as WorldMessageCodec<unknown>],
 ]);

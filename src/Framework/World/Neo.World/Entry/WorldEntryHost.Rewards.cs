@@ -223,6 +223,7 @@ public sealed partial class WorldEntryHost
         SendInventory(player);
         SendQuests(player); // 모으기 목표는 가방에서 센다 — 가방을 읽은 뒤에
         SendStorageCatalog(player);
+        await SendMarketCatalogsAsync(player).ConfigureAwait(false);
     }
 
     /// <summary>레벨 + 낀 장비(갖고 있는 것만)로 능력치를 정해 존에 보낸다 (존 입력 큐 — 입장 명령 뒤에 처리된다).</summary>

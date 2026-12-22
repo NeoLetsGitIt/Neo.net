@@ -127,6 +127,45 @@
         "rank": { "type": "u8", "doc": "GuildRanks: 1 길드장 · 2 간부 · 3 길드원" },
         "online": { "type": "bool", "doc": "월드에 접속해 있다 (어느 존 서버든, 재접속 유예 포함)" }
       }
+    },
+    "MailInfo": {
+      "doc": "우편 한 통의 요약 (MailList) — 본문은 MailOpen → MailContent",
+      "fields": {
+        "id": { "type": "string", "doc": "우편 ID" },
+        "kind": { "type": "u8", "doc": "MailKinds: 1 플레이어 · 2 시스템 · 3 낙찰받은 물건 · 4 판매 대금 · 5 상회 입찰 환불 · 6 유찰 · 7 경매 취소 · 8 반송" },
+        "fromName": { "type": "string", "doc": "보낸 캐릭터 이름 (반송이면 받지 않은 사람, 경매 · 시스템이면 빈 문자열)" },
+        "subject": "string",
+        "gold": { "type": "u32", "doc": "첨부 골드 (받은 뒤에도 남는 기록 — 받을 수 있는지는 claimable)" },
+        "claimable": { "type": "bool", "doc": "아직 받지 않은 첨부가 있다" },
+        "opened": { "type": "bool", "doc": "읽었다" },
+        "ageSeconds": { "type": "u32", "doc": "도착한 지 (초)" },
+        "expiresInSeconds": { "type": "u32", "doc": "사라지거나 반송될 때까지 (초, 0 = 만료 없음)" },
+        "aboutItemId": { "type": "u16", "doc": "경매 우편: 그 경매의 아이템 (없으면 0)" },
+        "aboutCount": "u32"
+      }
+    },
+    "MailItem": {
+      "doc": "우편 첨부 아이템 하나 (MailList) — mail 은 mails 의 순번",
+      "fields": {
+        "mail": "u8",
+        "itemId": "u16",
+        "count": "u32"
+      }
+    },
+    "AuctionInfo": {
+      "doc": "경매 하나 (AuctionPage)",
+      "fields": {
+        "id": { "type": "string", "doc": "경매 ID" },
+        "sellerName": "string",
+        "itemId": "u16",
+        "count": "u32",
+        "price": { "type": "u32", "doc": "지금 가격 (입찰이 없으면 시작가)" },
+        "minBid": { "type": "u32", "doc": "다음 입찰의 최소 금액" },
+        "buyout": { "type": "u32", "doc": "즉시 구매가 (0 = 없음)" },
+        "bids": { "type": "u16", "doc": "입찰 수" },
+        "endsInSeconds": "u32",
+        "flags": { "type": "u8", "doc": "AuctionFlags: 1 내가 올림 · 2 내가 최고 입찰자" }
+      }
     }
   },
   "messages": {
@@ -827,6 +866,181 @@
         "action": { "type": "u8", "doc": "StorageActions: 1 열기 · 2 넣기 · 3 꺼내기" },
         "code": { "type": "u8", "doc": "StorageResultCodes" },
         "itemId": { "type": "u16", "doc": "문제가 된 아이템 (있으면)" }
+      }
+    },
+    "MailCatalog": {
+      "id": "0x0C01",
+      "dir": "s2c",
+      "doc": "우편함 (입장 때, 우편을 켠 서버) — npcs 가 비면 어디서나 쓴다",
+      "fields": {
+        "npcs": "list<QuestNpcInfo>",
+        "postage": { "type": "u32", "doc": "보내는 값 (골드, 돌려받지 않는다)" },
+        "maxItems": { "type": "u8", "doc": "한 통에 붙일 수 있는 아이템 종류 수" },
+        "unread": "u16"
+      }
+    },
+    "MailListRequest": {
+      "id": "0x0C02",
+      "dir": "c2s",
+      "doc": "받은 우편 목록을 달라 → MailList",
+      "fields": {}
+    },
+    "MailList": {
+      "id": "0x0C03",
+      "dir": "s2c",
+      "doc": "받은 우편 (새것부터, Neo:World:Mail:ListSize 통까지)",
+      "fields": {
+        "mails": "list<MailInfo>",
+        "items": "list<MailItem>",
+        "total": { "type": "u16", "doc": "받은 우편 전체 수" },
+        "unread": "u16"
+      }
+    },
+    "MailOpen": {
+      "id": "0x0C04",
+      "dir": "c2s",
+      "doc": "우편을 읽는다 (읽음 표시) → MailContent",
+      "fields": {
+        "mailId": "string"
+      }
+    },
+    "MailContent": {
+      "id": "0x0C05",
+      "dir": "s2c",
+      "doc": "우편 본문",
+      "fields": {
+        "mailId": "string",
+        "body": "string"
+      }
+    },
+    "MailSend": {
+      "id": "0x0C06",
+      "dir": "c2s",
+      "doc": "이름으로 우편을 보낸다 (접속하지 않은 캐릭터도). 첨부 · 우편값은 원장 작업 하나. 결과는 MailResult(action 1)",
+      "fields": {
+        "to": { "type": "string", "doc": "받을 캐릭터 이름" },
+        "subject": "string",
+        "body": "string",
+        "gold": "u32",
+        "items": "list<ItemStack>"
+      }
+    },
+    "MailClaim": {
+      "id": "0x0C07",
+      "dir": "c2s",
+      "doc": "첨부를 모두 받는다 (원장 작업 하나 — 한 번만)",
+      "fields": {
+        "mailId": "string"
+      }
+    },
+    "MailDelete": {
+      "id": "0x0C08",
+      "dir": "c2s",
+      "doc": "우편을 지운다 (받지 않은 첨부가 있으면 거절)",
+      "fields": {
+        "mailId": "string"
+      }
+    },
+    "MailArrived": {
+      "id": "0x0C09",
+      "dir": "s2c",
+      "doc": "새 우편이 왔다 (어느 존 서버에 있든)",
+      "fields": {
+        "unread": { "type": "u16", "doc": "읽지 않은 우편 수" }
+      }
+    },
+    "MailResult": {
+      "id": "0x0C0A",
+      "dir": "s2c",
+      "doc": "우편 요청 결과 (MailActions · MailResultCodes — 0 성공)",
+      "fields": {
+        "action": { "type": "u8", "doc": "MailActions: 1 보내기 · 2 목록 · 3 읽기 · 4 받기 · 5 지우기" },
+        "code": { "type": "u8", "doc": "MailResultCodes" },
+        "mailId": { "type": "string", "doc": "그 우편 (보내기 성공이면 새 우편 ID)" },
+        "itemId": { "type": "u16", "doc": "문제가 된 아이템 (있으면)" }
+      }
+    },
+    "AuctionCatalog": {
+      "id": "0x0D01",
+      "dir": "s2c",
+      "doc": "경매장 (입장 때, 경매장을 켠 서버) — npcs 가 비면 어디서나 쓴다",
+      "fields": {
+        "npcs": "list<QuestNpcInfo>",
+        "durations": { "type": "list<u32>", "doc": "고를 수 있는 기간 (초) — AuctionCreate.duration 은 순번" },
+        "listingFee": { "type": "u32", "doc": "올리는 값 (골드, 돌려받지 않는다)" },
+        "saleFeePercent": { "type": "u8", "doc": "팔렸을 때 떼는 수수료 (%)" },
+        "maxListings": { "type": "u8", "doc": "한 캐릭터가 동시에 올릴 수 있는 수" }
+      }
+    },
+    "AuctionSearch": {
+      "id": "0x0D02",
+      "dir": "c2s",
+      "doc": "경매를 찾는다 → AuctionPage",
+      "fields": {
+        "scope": { "type": "u8", "doc": "AuctionScopes: 0 전체 · 1 내가 올린 것 · 2 내가 최고 입찰자인 것" },
+        "itemId": { "type": "u16", "doc": "이 아이템만 (0 = 모두)" },
+        "text": { "type": "string", "doc": "아이템 이름에 든 글자 (비우면 모두)" },
+        "sort": { "type": "u8", "doc": "AuctionSorts: 0 곧 끝남 · 1 낮은 가격 · 2 높은 가격 · 3 새것" },
+        "page": { "type": "u16", "doc": "0 부터" }
+      }
+    },
+    "AuctionPage": {
+      "id": "0x0D03",
+      "dir": "s2c",
+      "doc": "찾은 경매 한 쪽",
+      "fields": {
+        "scope": "u8",
+        "page": "u16",
+        "more": { "type": "bool", "doc": "다음 쪽이 있다" },
+        "auctions": "list<AuctionInfo>"
+      }
+    },
+    "AuctionCreate": {
+      "id": "0x0D04",
+      "dir": "c2s",
+      "doc": "가방의 아이템을 경매에 올린다 — 아이템은 경매장 보관(원장)으로 옮겨진다",
+      "fields": {
+        "itemId": "u16",
+        "count": "u32",
+        "startPrice": "u32",
+        "buyout": { "type": "u32", "doc": "즉시 구매가 (0 = 없음, 있으면 시작가 이상)" },
+        "duration": { "type": "u8", "doc": "AuctionCatalog.durations 의 순번" }
+      }
+    },
+    "AuctionBid": {
+      "id": "0x0D05",
+      "dir": "c2s",
+      "doc": "입찰한다 — 골드는 바로 맡겨지고, 밀려나면 우편으로 돌아온다. 즉시 구매가 이상이면 즉시 구매",
+      "fields": {
+        "auctionId": "string",
+        "amount": "u32"
+      }
+    },
+    "AuctionBuyout": {
+      "id": "0x0D06",
+      "dir": "c2s",
+      "doc": "즉시 구매한다 — 물건은 우편으로 온다",
+      "fields": {
+        "auctionId": "string"
+      }
+    },
+    "AuctionCancel": {
+      "id": "0x0D07",
+      "dir": "c2s",
+      "doc": "내가 올린 경매를 거둔다 (입찰이 없을 때만) — 물건은 우편으로 돌아온다",
+      "fields": {
+        "auctionId": "string"
+      }
+    },
+    "AuctionResult": {
+      "id": "0x0D08",
+      "dir": "s2c",
+      "doc": "경매 요청 결과 (AuctionActions · AuctionResultCodes — 0 성공)",
+      "fields": {
+        "action": { "type": "u8", "doc": "AuctionActions: 1 찾기 · 2 올리기 · 3 입찰 · 4 즉시 구매 · 5 거두기" },
+        "code": { "type": "u8", "doc": "AuctionResultCodes" },
+        "auctionId": "string",
+        "price": { "type": "u32", "doc": "성공: 낸 가격 · BidTooLow: 지금 최소 입찰가" }
       }
     }
   }

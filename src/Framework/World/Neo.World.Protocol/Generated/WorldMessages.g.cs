@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0x29612253;
+    public const uint SchemaHash = 0x356EEA61;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -100,6 +100,24 @@ public static partial class WorldMessageIds
     public const ushort StorageDeposit = 0x0B04;
     public const ushort StorageWithdraw = 0x0B05;
     public const ushort StorageResult = 0x0B06;
+    public const ushort MailCatalog = 0x0C01;
+    public const ushort MailListRequest = 0x0C02;
+    public const ushort MailList = 0x0C03;
+    public const ushort MailOpen = 0x0C04;
+    public const ushort MailContent = 0x0C05;
+    public const ushort MailSend = 0x0C06;
+    public const ushort MailClaim = 0x0C07;
+    public const ushort MailDelete = 0x0C08;
+    public const ushort MailArrived = 0x0C09;
+    public const ushort MailResult = 0x0C0A;
+    public const ushort AuctionCatalog = 0x0D01;
+    public const ushort AuctionSearch = 0x0D02;
+    public const ushort AuctionPage = 0x0D03;
+    public const ushort AuctionCreate = 0x0D04;
+    public const ushort AuctionBid = 0x0D05;
+    public const ushort AuctionBuyout = 0x0D06;
+    public const ushort AuctionCancel = 0x0D07;
+    public const ushort AuctionResult = 0x0D08;
 }
 
 /// <summary>스냅샷에 실리는 엔터티 하나의 상태</summary>
@@ -723,6 +741,194 @@ public partial struct GuildMemberInfo : IWorldMessage
         Name = reader.ReadString();
         Rank = reader.ReadU8();
         Online = reader.ReadBool();
+    }
+}
+
+/// <summary>우편 한 통의 요약 (MailList) — 본문은 MailOpen → MailContent</summary>
+public partial struct MailInfo : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    /// <summary>우편 ID</summary>
+    public string Id { get; set; }
+
+    /// <summary>MailKinds: 1 플레이어 · 2 시스템 · 3 낙찰받은 물건 · 4 판매 대금 · 5 상회 입찰 환불 · 6 유찰 · 7 경매 취소 · 8 반송</summary>
+    public byte Kind { get; set; }
+
+    /// <summary>보낸 캐릭터 이름 (반송이면 받지 않은 사람, 경매 · 시스템이면 빈 문자열)</summary>
+    public string FromName { get; set; }
+
+    public string Subject { get; set; }
+
+    /// <summary>첨부 골드 (받은 뒤에도 남는 기록 — 받을 수 있는지는 claimable)</summary>
+    public uint Gold { get; set; }
+
+    /// <summary>아직 받지 않은 첨부가 있다</summary>
+    public bool Claimable { get; set; }
+
+    /// <summary>읽었다</summary>
+    public bool Opened { get; set; }
+
+    /// <summary>도착한 지 (초)</summary>
+    public uint AgeSeconds { get; set; }
+
+    /// <summary>사라지거나 반송될 때까지 (초, 0 = 만료 없음)</summary>
+    public uint ExpiresInSeconds { get; set; }
+
+    /// <summary>경매 우편: 그 경매의 아이템 (없으면 0)</summary>
+    public ushort AboutItemId { get; set; }
+
+    public uint AboutCount { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 21;
+        size += WorldEncoding.StringSize(Id);
+        size += WorldEncoding.StringSize(FromName);
+        size += WorldEncoding.StringSize(Subject);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Id);
+        writer.WriteU8(Kind);
+        writer.WriteString(FromName);
+        writer.WriteString(Subject);
+        writer.WriteU32(Gold);
+        writer.WriteBool(Claimable);
+        writer.WriteBool(Opened);
+        writer.WriteU32(AgeSeconds);
+        writer.WriteU32(ExpiresInSeconds);
+        writer.WriteU16(AboutItemId);
+        writer.WriteU32(AboutCount);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadString();
+        Kind = reader.ReadU8();
+        FromName = reader.ReadString();
+        Subject = reader.ReadString();
+        Gold = reader.ReadU32();
+        Claimable = reader.ReadBool();
+        Opened = reader.ReadBool();
+        AgeSeconds = reader.ReadU32();
+        ExpiresInSeconds = reader.ReadU32();
+        AboutItemId = reader.ReadU16();
+        AboutCount = reader.ReadU32();
+    }
+}
+
+/// <summary>우편 첨부 아이템 하나 (MailList) — mail 은 mails 의 순번</summary>
+public partial struct MailItem : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    public byte Mail { get; set; }
+
+    public ushort ItemId { get; set; }
+
+    public uint Count { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 7;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Mail);
+        writer.WriteU16(ItemId);
+        writer.WriteU32(Count);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Mail = reader.ReadU8();
+        ItemId = reader.ReadU16();
+        Count = reader.ReadU32();
+    }
+}
+
+/// <summary>경매 하나 (AuctionPage)</summary>
+public partial struct AuctionInfo : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    /// <summary>경매 ID</summary>
+    public string Id { get; set; }
+
+    public string SellerName { get; set; }
+
+    public ushort ItemId { get; set; }
+
+    public uint Count { get; set; }
+
+    /// <summary>지금 가격 (입찰이 없으면 시작가)</summary>
+    public uint Price { get; set; }
+
+    /// <summary>다음 입찰의 최소 금액</summary>
+    public uint MinBid { get; set; }
+
+    /// <summary>즉시 구매가 (0 = 없음)</summary>
+    public uint Buyout { get; set; }
+
+    /// <summary>입찰 수</summary>
+    public ushort Bids { get; set; }
+
+    public uint EndsInSeconds { get; set; }
+
+    /// <summary>AuctionFlags: 1 내가 올림 · 2 내가 최고 입찰자</summary>
+    public byte Flags { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 25;
+        size += WorldEncoding.StringSize(Id);
+        size += WorldEncoding.StringSize(SellerName);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Id);
+        writer.WriteString(SellerName);
+        writer.WriteU16(ItemId);
+        writer.WriteU32(Count);
+        writer.WriteU32(Price);
+        writer.WriteU32(MinBid);
+        writer.WriteU32(Buyout);
+        writer.WriteU16(Bids);
+        writer.WriteU32(EndsInSeconds);
+        writer.WriteU8(Flags);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadString();
+        SellerName = reader.ReadString();
+        ItemId = reader.ReadU16();
+        Count = reader.ReadU32();
+        Price = reader.ReadU32();
+        MinBid = reader.ReadU32();
+        Buyout = reader.ReadU32();
+        Bids = reader.ReadU16();
+        EndsInSeconds = reader.ReadU32();
+        Flags = reader.ReadU8();
     }
 }
 
@@ -4283,5 +4489,825 @@ public sealed partial class StorageResult : IWorldMessage
         Action = reader.ReadU8();
         Code = reader.ReadU8();
         ItemId = reader.ReadU16();
+    }
+}
+
+/// <summary>우편함 (입장 때, 우편을 켠 서버) — npcs 가 비면 어디서나 쓴다 (0x0C01 · s2c)</summary>
+public sealed partial class MailCatalog : IWorldMessage
+{
+    public const ushort TypeId = 0x0C01;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public List<QuestNpcInfo> Npcs { get; } = new List<QuestNpcInfo>();
+
+    /// <summary>보내는 값 (골드, 돌려받지 않는다)</summary>
+    public uint Postage { get; set; }
+
+    /// <summary>한 통에 붙일 수 있는 아이템 종류 수</summary>
+    public byte MaxItems { get; set; }
+
+    public ushort Unread { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 7;
+        size += WorldEncoding.VarUIntSize((uint)Npcs.Count);
+        for (var i = 0; i < Npcs.Count; i++)
+        {
+            size += Npcs[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt((uint)Npcs.Count);
+        for (var i = 0; i < Npcs.Count; i++)
+        {
+            Npcs[i].Write(ref writer);
+        }
+        writer.WriteU32(Postage);
+        writer.WriteU8(MaxItems);
+        writer.WriteU16(Unread);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Npcs.Clear();
+        var npcsCount = reader.ReadCount();
+        if (Npcs.Capacity < npcsCount) Npcs.Capacity = npcsCount;
+        for (var i = 0; i < npcsCount; i++)
+        {
+            var item = default(QuestNpcInfo);
+            item.Read(ref reader);
+            Npcs.Add(item);
+        }
+        Postage = reader.ReadU32();
+        MaxItems = reader.ReadU8();
+        Unread = reader.ReadU16();
+    }
+}
+
+/// <summary>받은 우편 목록을 달라 → MailList (0x0C02 · c2s)</summary>
+public sealed partial class MailListRequest : IWorldMessage
+{
+    public const ushort TypeId = 0x0C02;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+    }
+}
+
+/// <summary>받은 우편 (새것부터, Neo:World:Mail:ListSize 통까지) (0x0C03 · s2c)</summary>
+public sealed partial class MailList : IWorldMessage
+{
+    public const ushort TypeId = 0x0C03;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public List<MailInfo> Mails { get; } = new List<MailInfo>();
+
+    public List<MailItem> Items { get; } = new List<MailItem>();
+
+    /// <summary>받은 우편 전체 수</summary>
+    public ushort Total { get; set; }
+
+    public ushort Unread { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize((uint)Mails.Count);
+        for (var i = 0; i < Mails.Count; i++)
+        {
+            size += Mails[i].GetSize();
+        }
+        size += WorldEncoding.VarUIntSize((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            size += Items[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt((uint)Mails.Count);
+        for (var i = 0; i < Mails.Count; i++)
+        {
+            Mails[i].Write(ref writer);
+        }
+        writer.WriteVarUInt((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            Items[i].Write(ref writer);
+        }
+        writer.WriteU16(Total);
+        writer.WriteU16(Unread);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Mails.Clear();
+        var mailsCount = reader.ReadCount();
+        if (Mails.Capacity < mailsCount) Mails.Capacity = mailsCount;
+        for (var i = 0; i < mailsCount; i++)
+        {
+            var item = default(MailInfo);
+            item.Read(ref reader);
+            Mails.Add(item);
+        }
+        Items.Clear();
+        var itemsCount = reader.ReadCount();
+        if (Items.Capacity < itemsCount) Items.Capacity = itemsCount;
+        for (var i = 0; i < itemsCount; i++)
+        {
+            var item = default(MailItem);
+            item.Read(ref reader);
+            Items.Add(item);
+        }
+        Total = reader.ReadU16();
+        Unread = reader.ReadU16();
+    }
+}
+
+/// <summary>우편을 읽는다 (읽음 표시) → MailContent (0x0C04 · c2s)</summary>
+public sealed partial class MailOpen : IWorldMessage
+{
+    public const ushort TypeId = 0x0C04;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string MailId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(MailId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(MailId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MailId = reader.ReadString();
+    }
+}
+
+/// <summary>우편 본문 (0x0C05 · s2c)</summary>
+public sealed partial class MailContent : IWorldMessage
+{
+    public const ushort TypeId = 0x0C05;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string MailId { get; set; } = string.Empty;
+
+    public string Body { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(MailId);
+        size += WorldEncoding.StringSize(Body);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(MailId);
+        writer.WriteString(Body);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MailId = reader.ReadString();
+        Body = reader.ReadString();
+    }
+}
+
+/// <summary>이름으로 우편을 보낸다 (접속하지 않은 캐릭터도). 첨부 · 우편값은 원장 작업 하나. 결과는 MailResult(action 1) (0x0C06 · c2s)</summary>
+public sealed partial class MailSend : IWorldMessage
+{
+    public const ushort TypeId = 0x0C06;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>받을 캐릭터 이름</summary>
+    public string To { get; set; } = string.Empty;
+
+    public string Subject { get; set; } = string.Empty;
+
+    public string Body { get; set; } = string.Empty;
+
+    public uint Gold { get; set; }
+
+    public List<ItemStack> Items { get; } = new List<ItemStack>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.StringSize(To);
+        size += WorldEncoding.StringSize(Subject);
+        size += WorldEncoding.StringSize(Body);
+        size += WorldEncoding.VarUIntSize((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            size += Items[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(To);
+        writer.WriteString(Subject);
+        writer.WriteString(Body);
+        writer.WriteU32(Gold);
+        writer.WriteVarUInt((uint)Items.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            Items[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        To = reader.ReadString();
+        Subject = reader.ReadString();
+        Body = reader.ReadString();
+        Gold = reader.ReadU32();
+        Items.Clear();
+        var itemsCount = reader.ReadCount();
+        if (Items.Capacity < itemsCount) Items.Capacity = itemsCount;
+        for (var i = 0; i < itemsCount; i++)
+        {
+            var item = default(ItemStack);
+            item.Read(ref reader);
+            Items.Add(item);
+        }
+    }
+}
+
+/// <summary>첨부를 모두 받는다 (원장 작업 하나 — 한 번만) (0x0C07 · c2s)</summary>
+public sealed partial class MailClaim : IWorldMessage
+{
+    public const ushort TypeId = 0x0C07;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string MailId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(MailId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(MailId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MailId = reader.ReadString();
+    }
+}
+
+/// <summary>우편을 지운다 (받지 않은 첨부가 있으면 거절) (0x0C08 · c2s)</summary>
+public sealed partial class MailDelete : IWorldMessage
+{
+    public const ushort TypeId = 0x0C08;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string MailId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(MailId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(MailId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MailId = reader.ReadString();
+    }
+}
+
+/// <summary>새 우편이 왔다 (어느 존 서버에 있든) (0x0C09 · s2c)</summary>
+public sealed partial class MailArrived : IWorldMessage
+{
+    public const ushort TypeId = 0x0C09;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>읽지 않은 우편 수</summary>
+    public ushort Unread { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Unread);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Unread = reader.ReadU16();
+    }
+}
+
+/// <summary>우편 요청 결과 (MailActions · MailResultCodes — 0 성공) (0x0C0A · s2c)</summary>
+public sealed partial class MailResult : IWorldMessage
+{
+    public const ushort TypeId = 0x0C0A;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>MailActions: 1 보내기 · 2 목록 · 3 읽기 · 4 받기 · 5 지우기</summary>
+    public byte Action { get; set; }
+
+    /// <summary>MailResultCodes</summary>
+    public byte Code { get; set; }
+
+    /// <summary>그 우편 (보내기 성공이면 새 우편 ID)</summary>
+    public string MailId { get; set; } = string.Empty;
+
+    /// <summary>문제가 된 아이템 (있으면)</summary>
+    public ushort ItemId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.StringSize(MailId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Action);
+        writer.WriteU8(Code);
+        writer.WriteString(MailId);
+        writer.WriteU16(ItemId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Action = reader.ReadU8();
+        Code = reader.ReadU8();
+        MailId = reader.ReadString();
+        ItemId = reader.ReadU16();
+    }
+}
+
+/// <summary>경매장 (입장 때, 경매장을 켠 서버) — npcs 가 비면 어디서나 쓴다 (0x0D01 · s2c)</summary>
+public sealed partial class AuctionCatalog : IWorldMessage
+{
+    public const ushort TypeId = 0x0D01;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public List<QuestNpcInfo> Npcs { get; } = new List<QuestNpcInfo>();
+
+    /// <summary>고를 수 있는 기간 (초) — AuctionCreate.duration 은 순번</summary>
+    public List<uint> Durations { get; } = new List<uint>();
+
+    /// <summary>올리는 값 (골드, 돌려받지 않는다)</summary>
+    public uint ListingFee { get; set; }
+
+    /// <summary>팔렸을 때 떼는 수수료 (%)</summary>
+    public byte SaleFeePercent { get; set; }
+
+    /// <summary>한 캐릭터가 동시에 올릴 수 있는 수</summary>
+    public byte MaxListings { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 6;
+        size += WorldEncoding.VarUIntSize((uint)Npcs.Count);
+        for (var i = 0; i < Npcs.Count; i++)
+        {
+            size += Npcs[i].GetSize();
+        }
+        size += WorldEncoding.VarUIntSize((uint)Durations.Count);
+        size += Durations.Count * 4;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt((uint)Npcs.Count);
+        for (var i = 0; i < Npcs.Count; i++)
+        {
+            Npcs[i].Write(ref writer);
+        }
+        writer.WriteVarUInt((uint)Durations.Count);
+        for (var i = 0; i < Durations.Count; i++)
+        {
+            writer.WriteU32(Durations[i]);
+        }
+        writer.WriteU32(ListingFee);
+        writer.WriteU8(SaleFeePercent);
+        writer.WriteU8(MaxListings);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Npcs.Clear();
+        var npcsCount = reader.ReadCount();
+        if (Npcs.Capacity < npcsCount) Npcs.Capacity = npcsCount;
+        for (var i = 0; i < npcsCount; i++)
+        {
+            var item = default(QuestNpcInfo);
+            item.Read(ref reader);
+            Npcs.Add(item);
+        }
+        Durations.Clear();
+        var durationsCount = reader.ReadCount();
+        if (Durations.Capacity < durationsCount) Durations.Capacity = durationsCount;
+        for (var i = 0; i < durationsCount; i++)
+        {
+            Durations.Add(reader.ReadU32());
+        }
+        ListingFee = reader.ReadU32();
+        SaleFeePercent = reader.ReadU8();
+        MaxListings = reader.ReadU8();
+    }
+}
+
+/// <summary>경매를 찾는다 → AuctionPage (0x0D02 · c2s)</summary>
+public sealed partial class AuctionSearch : IWorldMessage
+{
+    public const ushort TypeId = 0x0D02;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>AuctionScopes: 0 전체 · 1 내가 올린 것 · 2 내가 최고 입찰자인 것</summary>
+    public byte Scope { get; set; }
+
+    /// <summary>이 아이템만 (0 = 모두)</summary>
+    public ushort ItemId { get; set; }
+
+    /// <summary>아이템 이름에 든 글자 (비우면 모두)</summary>
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>AuctionSorts: 0 곧 끝남 · 1 낮은 가격 · 2 높은 가격 · 3 새것</summary>
+    public byte Sort { get; set; }
+
+    /// <summary>0 부터</summary>
+    public ushort Page { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 6;
+        size += WorldEncoding.StringSize(Text);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Scope);
+        writer.WriteU16(ItemId);
+        writer.WriteString(Text);
+        writer.WriteU8(Sort);
+        writer.WriteU16(Page);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Scope = reader.ReadU8();
+        ItemId = reader.ReadU16();
+        Text = reader.ReadString();
+        Sort = reader.ReadU8();
+        Page = reader.ReadU16();
+    }
+}
+
+/// <summary>찾은 경매 한 쪽 (0x0D03 · s2c)</summary>
+public sealed partial class AuctionPage : IWorldMessage
+{
+    public const ushort TypeId = 0x0D03;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public byte Scope { get; set; }
+
+    public ushort Page { get; set; }
+
+    /// <summary>다음 쪽이 있다</summary>
+    public bool More { get; set; }
+
+    public List<AuctionInfo> Auctions { get; } = new List<AuctionInfo>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.VarUIntSize((uint)Auctions.Count);
+        for (var i = 0; i < Auctions.Count; i++)
+        {
+            size += Auctions[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Scope);
+        writer.WriteU16(Page);
+        writer.WriteBool(More);
+        writer.WriteVarUInt((uint)Auctions.Count);
+        for (var i = 0; i < Auctions.Count; i++)
+        {
+            Auctions[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Scope = reader.ReadU8();
+        Page = reader.ReadU16();
+        More = reader.ReadBool();
+        Auctions.Clear();
+        var auctionsCount = reader.ReadCount();
+        if (Auctions.Capacity < auctionsCount) Auctions.Capacity = auctionsCount;
+        for (var i = 0; i < auctionsCount; i++)
+        {
+            var item = default(AuctionInfo);
+            item.Read(ref reader);
+            Auctions.Add(item);
+        }
+    }
+}
+
+/// <summary>가방의 아이템을 경매에 올린다 — 아이템은 경매장 보관(원장)으로 옮겨진다 (0x0D04 · c2s)</summary>
+public sealed partial class AuctionCreate : IWorldMessage
+{
+    public const ushort TypeId = 0x0D04;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort ItemId { get; set; }
+
+    public uint Count { get; set; }
+
+    public uint StartPrice { get; set; }
+
+    /// <summary>즉시 구매가 (0 = 없음, 있으면 시작가 이상)</summary>
+    public uint Buyout { get; set; }
+
+    /// <summary>AuctionCatalog.durations 의 순번</summary>
+    public byte Duration { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 15;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(ItemId);
+        writer.WriteU32(Count);
+        writer.WriteU32(StartPrice);
+        writer.WriteU32(Buyout);
+        writer.WriteU8(Duration);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        ItemId = reader.ReadU16();
+        Count = reader.ReadU32();
+        StartPrice = reader.ReadU32();
+        Buyout = reader.ReadU32();
+        Duration = reader.ReadU8();
+    }
+}
+
+/// <summary>입찰한다 — 골드는 바로 맡겨지고, 밀려나면 우편으로 돌아온다. 즉시 구매가 이상이면 즉시 구매 (0x0D05 · c2s)</summary>
+public sealed partial class AuctionBid : IWorldMessage
+{
+    public const ushort TypeId = 0x0D05;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string AuctionId { get; set; } = string.Empty;
+
+    public uint Amount { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 4;
+        size += WorldEncoding.StringSize(AuctionId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(AuctionId);
+        writer.WriteU32(Amount);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        AuctionId = reader.ReadString();
+        Amount = reader.ReadU32();
+    }
+}
+
+/// <summary>즉시 구매한다 — 물건은 우편으로 온다 (0x0D06 · c2s)</summary>
+public sealed partial class AuctionBuyout : IWorldMessage
+{
+    public const ushort TypeId = 0x0D06;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string AuctionId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(AuctionId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(AuctionId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        AuctionId = reader.ReadString();
+    }
+}
+
+/// <summary>내가 올린 경매를 거둔다 (입찰이 없을 때만) — 물건은 우편으로 돌아온다 (0x0D07 · c2s)</summary>
+public sealed partial class AuctionCancel : IWorldMessage
+{
+    public const ushort TypeId = 0x0D07;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string AuctionId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.StringSize(AuctionId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(AuctionId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        AuctionId = reader.ReadString();
+    }
+}
+
+/// <summary>경매 요청 결과 (AuctionActions · AuctionResultCodes — 0 성공) (0x0D08 · s2c)</summary>
+public sealed partial class AuctionResult : IWorldMessage
+{
+    public const ushort TypeId = 0x0D08;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>AuctionActions: 1 찾기 · 2 올리기 · 3 입찰 · 4 즉시 구매 · 5 거두기</summary>
+    public byte Action { get; set; }
+
+    /// <summary>AuctionResultCodes</summary>
+    public byte Code { get; set; }
+
+    public string AuctionId { get; set; } = string.Empty;
+
+    /// <summary>성공: 낸 가격 · BidTooLow: 지금 최소 입찰가</summary>
+    public uint Price { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 6;
+        size += WorldEncoding.StringSize(AuctionId);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU8(Action);
+        writer.WriteU8(Code);
+        writer.WriteString(AuctionId);
+        writer.WriteU32(Price);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Action = reader.ReadU8();
+        Code = reader.ReadU8();
+        AuctionId = reader.ReadString();
+        Price = reader.ReadU32();
     }
 }

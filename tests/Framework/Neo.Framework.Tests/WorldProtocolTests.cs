@@ -433,6 +433,37 @@ public sealed class WorldProtocolTests
             withdraw.Items.Add(new ItemStack { ItemId = 7, Count = 3 });
             yield return ("StorageWithdraw", withdraw, () => new StorageWithdraw());
             yield return ("StorageResult", new StorageResult { Action = 2, Code = 7, ItemId = 21 }, () => new StorageResult());
+            var mailCatalog = new MailCatalog { Postage = 1, MaxItems = 5, Unread = 3 };
+            mailCatalog.Npcs.Add(new QuestNpcInfo { Id = 60, Name = "우편함", MapId = 1, X = 60, Z = 62 });
+            yield return ("MailCatalog", mailCatalog, () => new MailCatalog());
+            yield return ("MailListRequest", new MailListRequest(), () => new MailListRequest());
+            var mailList = new MailList { Total = 300, Unread = 1 };
+            mailList.Mails.Add(new MailInfo { Id = "m-1", Kind = 1, FromName = "앨리스", Subject = "선물", Gold = 100, Claimable = true, Opened = false, AgeSeconds = 60, ExpiresInSeconds = 86400 });
+            mailList.Mails.Add(new MailInfo { Id = "m-2", Kind = 5, FromName = "", Subject = "", Gold = 70000, Claimable = false, Opened = true, AgeSeconds = 300, ExpiresInSeconds = 0, AboutItemId = 1001, AboutCount = 1 });
+            mailList.Items.Add(new MailItem { Mail = 0, ItemId = 7, Count = 300 });
+            yield return ("MailList", mailList, () => new MailList());
+            yield return ("MailOpen", new MailOpen { MailId = "m-1" }, () => new MailOpen());
+            yield return ("MailContent", new MailContent { MailId = "m-1", Body = "잘 써\n— 앨리스" }, () => new MailContent());
+            var mailSend = new MailSend { To = "밥", Subject = "선물", Body = "잘 써", Gold = 100 };
+            mailSend.Items.Add(new ItemStack { ItemId = 7, Count = 3 });
+            yield return ("MailSend", mailSend, () => new MailSend());
+            yield return ("MailClaim", new MailClaim { MailId = "m-1" }, () => new MailClaim());
+            yield return ("MailDelete", new MailDelete { MailId = "m-1" }, () => new MailDelete());
+            yield return ("MailArrived", new MailArrived { Unread = 4 }, () => new MailArrived());
+            yield return ("MailResult", new MailResult { Action = 1, Code = 7, MailId = "", ItemId = 21 }, () => new MailResult());
+            var auctionCatalog = new AuctionCatalog { ListingFee = 1, SaleFeePercent = 5, MaxListings = 10 };
+            auctionCatalog.Npcs.Add(new QuestNpcInfo { Id = 70, Name = "경매인", MapId = 1, X = 68, Z = 62 });
+            auctionCatalog.Durations.AddRange([7200u, 43200u, 86400u]);
+            yield return ("AuctionCatalog", auctionCatalog, () => new AuctionCatalog());
+            yield return ("AuctionSearch", new AuctionSearch { Scope = 0, ItemId = 0, Text = "검", Sort = 1, Page = 2 }, () => new AuctionSearch());
+            var auctionPage = new AuctionPage { Scope = 0, Page = 2, More = true };
+            auctionPage.Auctions.Add(new AuctionInfo { Id = "a-1", SellerName = "앨리스", ItemId = 1001, Count = 1, Price = 100, MinBid = 105, Buyout = 70000, Bids = 3, EndsInSeconds = 7200, Flags = 2 });
+            yield return ("AuctionPage", auctionPage, () => new AuctionPage());
+            yield return ("AuctionCreate", new AuctionCreate { ItemId = 1001, Count = 1, StartPrice = 100, Buyout = 500, Duration = 2 }, () => new AuctionCreate());
+            yield return ("AuctionBid", new AuctionBid { AuctionId = "a-1", Amount = 105 }, () => new AuctionBid());
+            yield return ("AuctionBuyout", new AuctionBuyout { AuctionId = "a-1" }, () => new AuctionBuyout());
+            yield return ("AuctionCancel", new AuctionCancel { AuctionId = "a-1" }, () => new AuctionCancel());
+            yield return ("AuctionResult", new AuctionResult { Action = 3, Code = 9, AuctionId = "a-1", Price = 105 }, () => new AuctionResult());
         }
 
         public static LootReceived Loot()

@@ -13,6 +13,9 @@ public interface ICharacterStore
 
     Task<CharacterRecord?> GetAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>이름으로 찾는다 (대소문자 무시 — 우편 받는 사람, M10). 없으면 null.</summary>
+    Task<CharacterRecord?> FindByNameAsync(string name, CancellationToken cancellationToken = default);
+
     /// <summary>만든다. 이름이 이미 있으면 409 <see cref="WorldCharacterErrors.NameTaken"/>, 계정 상한이면 409 <see cref="WorldCharacterErrors.Limit"/>.</summary>
     Task<Result<CharacterRecord>> CreateAsync(string userId, string name, int mapId, float x, float z, int maxPerAccount, CancellationToken cancellationToken = default);
 
@@ -39,6 +42,15 @@ public sealed class EfCharacterStore<TContext>(IServiceScopeFactory scopes, Time
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<TContext>();
         var row = await db.Set<NeoWorldCharacter>().AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, cancellationToken).ConfigureAwait(false);
+        return row is null ? null : CharacterRecord.From(row);
+    }
+
+    public async Task<CharacterRecord?> FindByNameAsync(string name, CancellationToken cancellationToken = default)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<TContext>();
+        var normalized = WorldCharacterModel.Normalize(name);
+        var row = await db.Set<NeoWorldCharacter>().AsNoTracking().FirstOrDefaultAsync(c => c.NormalizedName == normalized, cancellationToken).ConfigureAwait(false);
         return row is null ? null : CharacterRecord.From(row);
     }
 
@@ -137,6 +149,12 @@ public sealed class InMemoryCharacterStore(TimeProvider? time = null) : ICharact
 
     public Task<CharacterRecord?> GetAsync(Guid id, CancellationToken cancellationToken = default)
         => Task.FromResult(_rows.TryGetValue(id, out var row) ? row : null);
+
+    public Task<CharacterRecord?> FindByNameAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var normalized = WorldCharacterModel.Normalize(name);
+        return Task.FromResult(_rows.Values.FirstOrDefault(c => WorldCharacterModel.Normalize(c.Name) == normalized));
+    }
 
     public Task<Result<CharacterRecord>> CreateAsync(string userId, string name, int mapId, float x, float z, int maxPerAccount, CancellationToken cancellationToken = default)
     {

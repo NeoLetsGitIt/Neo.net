@@ -58,6 +58,12 @@ public static class WorldLedgerReasons
 
     /// <summary>계정 창고 넣기 · 꺼내기 (M9).</summary>
     public const string Storage = "world.storage";
+
+    /// <summary>우편 보내기 · 받기 · 반송 (M10).</summary>
+    public const string Mail = "world.mail";
+
+    /// <summary>경매 올리기 · 입찰 · 구매 · 정산 (M10).</summary>
+    public const string Auction = "world.auction";
 }
 
 /// <summary>
