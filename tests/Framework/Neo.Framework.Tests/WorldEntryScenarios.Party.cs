@@ -178,7 +178,8 @@ public abstract partial class WorldEntryScenarios
             map.ReturnMapId = 1;
             o.Instances.EmptyTimeout = TimeSpan.Zero;
         });
-        var entry = Gateway().GetRequiredService<WorldEntryService>();
+        var gateway = Gateway();
+        var entry = gateway.GetRequiredService<WorldEntryService>();
 
         async Task<(EntryClient Client, EnterResult Entered)> Enter(string userId)
         {
@@ -239,6 +240,9 @@ public abstract partial class WorldEntryScenarios
         aliceIn.Dispose();
         bobIn.Dispose();
         await WaitUntilAsync(() => Task.FromResult(Host(b).InstanceCount == 1), TimeSpan.FromSeconds(10));
+
+        // 던전은 퇴장이 끝나기 전에 닫힐 수 있다 — 세션 잠금까지 풀려야 유예 중인 캐릭터의 서버(던전)로 돌아가지 않는다
+        await WaitUntilAsync(async () => await gateway.GetRequiredService<IWorldSessionStore>().GetAsync("alice") is null, TimeSpan.FromSeconds(10));
 
         // 다시 들어오면 (인스턴스 밖 — 돌아갈 맵 1 에서) 파티장이 새 인스턴스를 연다
         var (again, againAt) = await Enter("alice");
