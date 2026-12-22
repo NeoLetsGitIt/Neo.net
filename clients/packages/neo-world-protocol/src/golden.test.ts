@@ -103,6 +103,7 @@ import {
   TradeResult,
   TradeState,
   Transfer,
+  UdpOffer,
   Unequip,
   UseSkill,
   Vitals,
@@ -162,6 +163,11 @@ const samples: [string, WorldMessageCodec<any>, unknown][] = [
     { channel: 3, speakerId: 2097152, from: "앨리스", to: "Bob", text: "안녕 👋 world" },
   ],
   ["ChatResult", ChatResult, { channel: 3, code: 5 }],
+  [
+    "UdpOffer",
+    UdpOffer,
+    { port: 7777, channelId: 4000000000, key: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" },
+  ],
   [
     "ZoneInfo",
     ZoneInfo,

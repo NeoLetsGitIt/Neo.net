@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0x356EEA61;
+export const SCHEMA_HASH = 0xD16524E5;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -24,6 +24,7 @@ export const MessageIds = {
   Enter: 0x0010,
   EnterResult: 0x0011,
   ZoneInfo: 0x0012,
+  UdpOffer: 0x0014,
   Transfer: 0x0013,
   MoveInput: 0x0101,
   MoveAck: 0x0102,
@@ -853,6 +854,36 @@ export const ZoneInfo: WorldMessageCodec<ZoneInfo> = {
     viewRadius: r.readU16(),
     tickRate: r.readU8(),
     maxSpeed: r.readU16(),
+  }),
+};
+
+/** UDP 이동 채널 안내 (§4.3) — ZoneInfo 바로 뒤. 같은 호스트의 port 로 서명한 데이터그램(WorldDatagram)을 보내면 이동 · 상태 갱신이 UDP 로 온다. 쓰지 않으면 무시한다 (TCP 그대로). 존에 들어갈 때마다 새로 준다 (0x0014 · s2c) */
+export interface UdpOffer {
+  /** UDP 포트 */
+  port: number;
+  /** 채널 번호 (데이터그램 머리에 싣는다) */
+  channelId: number;
+  /** 서명 키 (HMAC-SHA256, 32바이트 base64) */
+  key: string;
+}
+
+export const UdpOffer: WorldMessageCodec<UdpOffer> = {
+  id: 0x0014,
+  name: "UdpOffer",
+  size: (m) => {
+    let size = 6;
+    size += stringSize(m.key);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeU16(m.port);
+    w.writeU32(m.channelId);
+    w.writeString(m.key);
+  },
+  read: (r) => ({
+    port: r.readU16(),
+    channelId: r.readU32(),
+    key: r.readString(),
   }),
 };
 
@@ -3312,6 +3343,7 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0010, Enter as WorldMessageCodec<unknown>],
   [0x0011, EnterResult as WorldMessageCodec<unknown>],
   [0x0012, ZoneInfo as WorldMessageCodec<unknown>],
+  [0x0014, UdpOffer as WorldMessageCodec<unknown>],
   [0x0013, Transfer as WorldMessageCodec<unknown>],
   [0x0101, MoveInput as WorldMessageCodec<unknown>],
   [0x0102, MoveAck as WorldMessageCodec<unknown>],

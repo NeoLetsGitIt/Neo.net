@@ -170,6 +170,9 @@ public sealed class WorldZones : IHostedService, IDisposable
     private readonly ILogger<WorldZones> _logger;
     private TickWorker[] _workers = [];
 
+    /// <summary>존에 들어온 세션의 UDP 채널을 연다 (<c>WorldUdp</c> 가 켜져 있을 때).</summary>
+    internal Func<IWorldSession, Neo.World.Udp.UdpChannel?>? OpenUdp { get; set; }
+
     public WorldZones(IOptions<WorldOptions> options, WorldMetrics metrics, ILogger<WorldZones> logger, IHostEnvironment environment)
     {
         _options = options.Value;
@@ -262,6 +265,7 @@ public sealed class WorldZones : IHostedService, IDisposable
             var zone = new Zone(id, definition, _options, seed: HashCode.Combine(id.MapId, id.Channel, id.Instance))
             {
                 Metrics = _metrics,
+                OpenUdp = session => OpenUdp?.Invoke(session),
                 ExitReached = (z, session, exit) => ExitReached?.Invoke(z, session, exit),
                 GoldPicked = (z, session, amount) => GoldPicked?.Invoke(z, session, amount),
                 MonsterKilled = (z, session, monster, entity, shares) => MonsterKilled?.Invoke(z, session, monster, entity, shares),

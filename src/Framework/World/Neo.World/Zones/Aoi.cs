@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Neo.World.Protocol;
+using Neo.World.Udp;
 
 namespace Neo.World.Zones;
 
@@ -100,6 +101,44 @@ internal sealed class AoiObserver
     public bool AckPending;
     public ushort AckSeq;
     public bool AckCorrected;
+
+    /// <summary>마지막으로 보낸 확인이 보정이었나 (UDP 에서 다시 보낼 때).</summary>
+    public bool LastAckCorrected;
+
+    // UDP 이동 채널 (§4.3) — null 이면 모두 TCP
+    public UdpChannel? Udp;
+    public bool UdpActive;
+    private uint _ackProgress;
+    private uint _ackProgressTick;
+    public uint UdpSentTick;
+    public uint UdpEchoed;
+
+    /// <summary>새 확인이 계속 오면 UDP 를 쓴다. 한동안 없으면 TCP 로 돌아간다.</summary>
+    public void TrackUdp(in UdpAcks acks, uint tick, uint timeoutTicks)
+    {
+        if (acks.Acked.Latest > _ackProgress)
+        {
+            _ackProgress = acks.Acked.Latest;
+            _ackProgressTick = tick;
+            UdpActive = true;
+        }
+        else if (UdpActive && tick - _ackProgressTick > timeoutTicks)
+        {
+            UdpActive = false;
+        }
+    }
+}
+
+/// <summary><see cref="EntityDelta"/> 의 필드 (UDP 에서 아직 확인되지 않은 것을 적는다).</summary>
+[Flags]
+internal enum DeltaFields : byte
+{
+    None = 0,
+    X = 1,
+    Z = 2,
+    Yaw = 4,
+    HpPct = 8,
+    Anim = 16,
 }
 
 /// <summary>관찰자가 알고 있는 엔터티 하나 — 마지막으로 보낸 양자화 값.</summary>
@@ -113,6 +152,13 @@ internal struct KnownEntity
     public byte Yaw;
     public byte HpPct;
     public byte Anim;
+
+    /// <summary>나타남(TCP)을 보낸 틱 — 클라이언트가 이 틱까지 적용했다고 알리기 전에는 UDP 로 보내지 않는다 (모르는 엔터티의 변화가 먼저 닿지 않게).</summary>
+    public uint AppearTick;
+
+    /// <summary>UDP 로 보냈지만 아직 확인되지 않은 필드와, 그것을 마지막으로 실은 순번.</summary>
+    public DeltaFields Unacked;
+    public uint SentSequence;
 }
 
 /// <summary>예산 안에 넣을 후보 (가까운 · 파티 순).</summary>
@@ -132,6 +178,7 @@ internal struct AoiCandidate
 internal sealed class AoiSystem
 {
     private readonly AoiUpdate _update = new();
+    private readonly AoiUpdate _udpUpdate = new();
     private readonly MoveAck _ack = new();
     private readonly WorldAoiOptions _options;
     private readonly float _near2;
@@ -142,8 +189,22 @@ internal sealed class AoiSystem
     private AoiCandidate[] _updates = new AoiCandidate[256];
     private uint _generation;
 
-    public AoiSystem(ZoneDefinition definition, WorldAoiOptions options)
+    private readonly uint _udpResendTicks;
+    private readonly uint _udpKeepAliveTicks;
+    private readonly uint _udpTimeoutTicks;
+
+    /// <summary>빈 갱신 하나의 크기: 프레임 머리 + tick + 목록 개수 셋 (바뀐 것 개수는 2바이트까지).</summary>
+    private const int UpdateOverhead = WorldFrame.HeaderSize + 4 + 4;
+
+    private static readonly int s_datagramRoom = WorldDatagram.MaxSize - WorldDatagram.Overhead;
+
+    public AoiSystem(ZoneDefinition definition, WorldAoiOptions options, WorldUdpOptions? udp = null)
     {
+        udp ??= new WorldUdpOptions();
+        uint Ticks(TimeSpan time) => (uint)Math.Max(1, Math.Ceiling(time.TotalSeconds * definition.TickRate));
+        _udpResendTicks = Ticks(udp.ResendInterval);
+        _udpKeepAliveTicks = Ticks(udp.KeepAlive);
+        _udpTimeoutTicks = Ticks(udp.Timeout);
         _options = options;
         _radius2 = definition.ViewRadius * definition.ViewRadius;
         var near = definition.ViewRadius * options.NearFraction;
@@ -166,23 +227,47 @@ internal sealed class AoiSystem
         var oz = store.Z[observerSlot];
         var party = store.Party[observerSlot]?.Key ?? 0;
         var sent = 0;
+        var udp = observer.Udp;
+        var acks = default(UdpAcks);
+        if (udp is not null)
+        {
+            acks = udp.Poll();
+            observer.TrackUdp(acks, tick, _udpTimeoutTicks);
+        }
 
+        var active = udp is not null && observer.UdpActive;
+        var udpRoom = s_datagramRoom - UpdateOverhead;
+        var udpPending = false; // 닫지 않은 데이터그램에 이동 확인이 있다
         if (observer.AckPending)
         {
             _ack.Seq = observer.AckSeq;
             _ack.X = QX(ox);
             _ack.Z = QZ(oz);
             _ack.Corrected = observer.AckCorrected;
+            observer.LastAckCorrected = observer.AckCorrected;
             observer.AckPending = false;
             observer.AckCorrected = false;
-            session.Send(_ack);
-            sent += WorldFrame.HeaderSize + _ack.GetSize();
+            var size = WorldFrame.HeaderSize + _ack.GetSize();
+            if (active)
+            {
+                udpPending = udp!.TryWrite(_ack);
+                udpRoom -= size;
+            }
+
+            // 보정은 꼭 닿아야 한다 — UDP 로 먼저, TCP 로도 (클라이언트는 같은 순번을 한 번만 적용한다)
+            if (!active || _ack.Corrected)
+            {
+                session.Send(_ack);
+                sent += size;
+            }
         }
 
         _update.Tick = tick;
         _update.Appear.Clear();
         _update.Disappear.Clear();
         _update.Updates.Clear();
+        _udpUpdate.Tick = tick;
+        _udpUpdate.Updates.Clear();
         var budget = _options.TickBudgetBytes - WorldFrame.HeaderSize - 4 - 3; // 헤더 + tick + 목록 개수 3개
         var appearCount = 0;
         var updateCount = 0;
@@ -260,7 +345,7 @@ internal sealed class AoiSystem
                 _update.Appear.Add(state);
                 observer.Known[state.Id] = new KnownEntity
                 {
-                    Slot = slot, SeenGeneration = generation, LastSentTick = tick, X = state.X, Z = state.Z, Yaw = state.Yaw, HpPct = state.HpPct, Anim = state.Anim,
+                    Slot = slot, SeenGeneration = generation, LastSentTick = tick, AppearTick = tick, X = state.X, Z = state.Z, Yaw = state.Yaw, HpPct = state.HpPct, Anim = state.Anim,
                 };
             }
         }
@@ -274,6 +359,12 @@ internal sealed class AoiSystem
             }
 
             var slot = known.Slot;
+            var unacked = known.Unacked;
+            if (unacked != DeltaFields.None && acks.Acked.Contains(known.SentSequence))
+            {
+                CollectionsMarshal.GetValueRefOrNullRef(observer.Known, id).Unacked = unacked = DeltaFields.None;
+            }
+
             var dx = store.X[slot] - ox;
             var dz = store.Z[slot] - oz;
             var d2 = dx * dx + dz * dz;
@@ -284,9 +375,10 @@ internal sealed class AoiSystem
             }
 
             if (QX(store.X[slot]) == known.X && QZ(store.Z[slot]) == known.Z && store.Yaw[slot] == known.Yaw
-                && store.HpPct(slot) == known.HpPct && store.Anim[slot] == known.Anim)
+                && store.HpPct(slot) == known.HpPct && store.Anim[slot] == known.Anim
+                && (unacked == DeltaFields.None || (active && tick - known.LastSentTick < _udpResendTicks)))
             {
-                continue;
+                continue; // 바뀌지 않았고, 잃어버린 것으로 볼 만큼 오래된 미확인 값도 없다
             }
 
             Push(ref _updates, ref updateCount, new AoiCandidate { Slot = slot, Id = id, Priority = Priority(party, store, slot, ox, oz) });
@@ -302,14 +394,19 @@ internal sealed class AoiSystem
             var yaw = store.Yaw[slot];
             var hp = store.HpPct(slot);
             var anim = store.Anim[slot];
+
+            // 바뀐 필드 + 아직 확인되지 않은 필드 (앞 데이터그램을 잃었어도 이것 하나로 맞는다)
+            var fields = known.Unacked
+                | (x != known.X ? DeltaFields.X : 0) | (z != known.Z ? DeltaFields.Z : 0) | (yaw != known.Yaw ? DeltaFields.Yaw : 0)
+                | (hp != known.HpPct ? DeltaFields.HpPct : 0) | (anim != known.Anim ? DeltaFields.Anim : 0);
             var delta = new EntityDelta
             {
                 Id = _updates[i].Id,
-                X = x != known.X ? x : null,
-                Z = z != known.Z ? z : null,
-                Yaw = yaw != known.Yaw ? yaw : null,
-                HpPct = hp != known.HpPct ? hp : null,
-                Anim = anim != known.Anim ? anim : null,
+                X = (fields & DeltaFields.X) != 0 ? x : null,
+                Z = (fields & DeltaFields.Z) != 0 ? z : null,
+                Yaw = (fields & DeltaFields.Yaw) != 0 ? yaw : null,
+                HpPct = (fields & DeltaFields.HpPct) != 0 ? hp : null,
+                Anim = (fields & DeltaFields.Anim) != 0 ? anim : null,
             };
             var size = delta.GetSize();
             if (size > budget)
@@ -318,7 +415,26 @@ internal sealed class AoiSystem
             }
 
             budget -= size;
-            _update.Updates.Add(delta);
+            if (active && acks.ReliableTick >= known.AppearTick)
+            {
+                if (size > udpRoom)
+                {
+                    sent += CommitUdp(udp!, observer, tick, acks);
+                    udpPending = false;
+                    udpRoom = s_datagramRoom - UpdateOverhead;
+                }
+
+                udpRoom -= size;
+                _udpUpdate.Updates.Add(delta);
+                known.Unacked = fields;
+                known.SentSequence = udp!.NextSequence;
+            }
+            else
+            {
+                _update.Updates.Add(delta);
+                known.Unacked = DeltaFields.None;
+            }
+
             known.X = x;
             known.Z = z;
             known.Yaw = yaw;
@@ -333,7 +449,27 @@ internal sealed class AoiSystem
             sent += WorldFrame.HeaderSize + _update.GetSize();
         }
 
+        if (udp is not null && udp.Remote is not null
+            && (udpPending || _udpUpdate.Updates.Count > 0
+                || (observer.UdpSentTick != tick && (tick - observer.UdpSentTick >= _udpKeepAliveTicks || (!active && acks.Received != observer.UdpEchoed)))))
+        {
+            sent += CommitUdp(udp, observer, tick, acks);
+        }
+
         return sent;
+    }
+
+    private int CommitUdp(UdpChannel udp, AoiObserver observer, uint tick, in UdpAcks acks)
+    {
+        if (_udpUpdate.Updates.Count > 0)
+        {
+            udp.TryWrite(_udpUpdate);
+            _udpUpdate.Updates.Clear();
+        }
+
+        observer.UdpSentTick = tick;
+        observer.UdpEchoed = acks.Received;
+        return udp.Commit();
     }
 
     /// <summary>작을수록 먼저: 파티원(가까운 순) → 거리.</summary>

@@ -24,6 +24,13 @@ public sealed class WorldEntity
     private int _start;
     private int _count;
 
+    // 필드마다 마지막으로 적용한 틱 — UDP 와 TCP 로 온 갱신은 순서가 바뀔 수 있다
+    private uint _xTick;
+    private uint _zTick;
+    private uint _yawTick;
+    private uint _hpTick;
+    private uint _animTick;
+
     internal WorldEntity(uint id) => Id = id;
 
     public uint Id { get; }
@@ -48,6 +55,48 @@ public sealed class WorldEntity
 
     /// <summary>방향 (라디안).</summary>
     public float YawRadians => Yaw / 256f * MathF.PI * 2;
+
+    /// <summary>전체 상태 (나타남 · 스냅샷).</summary>
+    internal void Set(in EntityState state, uint tick, float x, float z)
+    {
+        Kind = state.Kind;
+        Yaw = state.Yaw;
+        HpPct = state.HpPct;
+        Anim = state.Anim;
+        _xTick = _zTick = _yawTick = _hpTick = _animTick = tick;
+        Record(tick, x, z);
+    }
+
+    /// <summary>바뀐 필드 — 이미 더 새 틱의 값을 받은 필드는 그대로 둔다.</summary>
+    internal void Apply(in EntityDelta delta, uint tick, float? x, float? z)
+    {
+        var newX = x.HasValue && tick >= _xTick;
+        var newZ = z.HasValue && tick >= _zTick;
+        if (newX || newZ)
+        {
+            _xTick = newX ? tick : _xTick;
+            _zTick = newZ ? tick : _zTick;
+            Record(Math.Max(tick, LastTick), newX ? x!.Value : X, newZ ? z!.Value : Z);
+        }
+
+        if (delta.Yaw is { } yaw && tick >= _yawTick)
+        {
+            Yaw = yaw;
+            _yawTick = tick;
+        }
+
+        if (delta.HpPct is { } hp && tick >= _hpTick)
+        {
+            HpPct = hp;
+            _hpTick = tick;
+        }
+
+        if (delta.Anim is { } anim && tick >= _animTick)
+        {
+            Anim = anim;
+            _animTick = tick;
+        }
+    }
 
     internal void Record(uint tick, float x, float z)
     {
@@ -233,27 +282,7 @@ public sealed class WorldEntities
                 continue;
             }
 
-            var x = delta.X is { } qx ? DecodeX(qx) : entity.X;
-            var z = delta.Z is { } qz ? DecodeZ(qz) : entity.Z;
-            if (delta.X.HasValue || delta.Z.HasValue)
-            {
-                entity.Record(update.Tick, x, z);
-            }
-
-            if (delta.Yaw is { } yaw)
-            {
-                entity.Yaw = yaw;
-            }
-
-            if (delta.HpPct is { } hp)
-            {
-                entity.HpPct = hp;
-            }
-
-            if (delta.Anim is { } anim)
-            {
-                entity.Anim = anim;
-            }
+            entity.Apply(delta, update.Tick, delta.X is { } qx ? DecodeX(qx) : (float?)null, delta.Z is { } qz ? DecodeZ(qz) : (float?)null);
         }
     }
 
@@ -275,11 +304,7 @@ public sealed class WorldEntities
             _entities[state.Id] = entity;
         }
 
-        entity!.Kind = state.Kind;
-        entity.Yaw = state.Yaw;
-        entity.HpPct = state.HpPct;
-        entity.Anim = state.Anim;
-        entity.Record(tick, DecodeX(state.X), DecodeZ(state.Z));
+        entity!.Set(state, tick, DecodeX(state.X), DecodeZ(state.Z));
         if (isNew)
         {
             Appeared?.Invoke(entity);
@@ -309,6 +334,7 @@ public sealed class MovementPredictor
 {
     private readonly Queue<ushort> _pending = new();
     private ushort _seq;
+    private ushort? _lastAck;
 
     /// <summary>예측한 내 위치 (m) — 그릴 때 쓴다.</summary>
     public float X { get; private set; }
@@ -332,6 +358,7 @@ public sealed class MovementPredictor
         X = ConfirmedX = x;
         Z = ConfirmedZ = z;
         _pending.Clear();
+        _lastAck = null;
     }
 
     /// <summary>새 입력: 위치를 바로 반영하고 순번을 돌려준다 (보낼 MoveInput 의 Seq).</summary>
@@ -349,9 +376,15 @@ public sealed class MovementPredictor
         return _seq;
     }
 
-    /// <summary>서버 확인.</summary>
+    /// <summary>서버 확인. 이미 본 순번 · 더 오래된 순번은 무시한다 (UDP 는 같은 확인이 두 번, 순서가 바뀌어 올 수 있다).</summary>
     public void Acknowledge(ushort seq, float x, float z, bool corrected)
     {
+        if (_lastAck is { } last && unchecked((short)(seq - last)) <= 0)
+        {
+            return;
+        }
+
+        _lastAck = seq;
         while (_pending.Count > 0 && (short)(_pending.Peek() - seq) <= 0)
         {
             _pending.Dequeue();

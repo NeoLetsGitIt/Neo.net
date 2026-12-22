@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0x356EEA61;
+    public const uint SchemaHash = 0xD16524E5;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -24,6 +24,7 @@ public static partial class WorldMessageIds
     public const ushort Enter = 0x0010;
     public const ushort EnterResult = 0x0011;
     public const ushort ZoneInfo = 0x0012;
+    public const ushort UdpOffer = 0x0014;
     public const ushort Transfer = 0x0013;
     public const ushort MoveInput = 0x0101;
     public const ushort MoveAck = 0x0102;
@@ -1224,6 +1225,48 @@ public sealed partial class ZoneInfo : IWorldMessage
         ViewRadius = reader.ReadU16();
         TickRate = reader.ReadU8();
         MaxSpeed = reader.ReadU16();
+    }
+}
+
+/// <summary>UDP 이동 채널 안내 (§4.3) — ZoneInfo 바로 뒤. 같은 호스트의 port 로 서명한 데이터그램(WorldDatagram)을 보내면 이동 · 상태 갱신이 UDP 로 온다. 쓰지 않으면 무시한다 (TCP 그대로). 존에 들어갈 때마다 새로 준다 (0x0014 · s2c)</summary>
+public sealed partial class UdpOffer : IWorldMessage
+{
+    public const ushort TypeId = 0x0014;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    /// <summary>UDP 포트</summary>
+    public ushort Port { get; set; }
+
+    /// <summary>채널 번호 (데이터그램 머리에 싣는다)</summary>
+    public uint ChannelId { get; set; }
+
+    /// <summary>서명 키 (HMAC-SHA256, 32바이트 base64)</summary>
+    public string Key { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 6;
+        size += WorldEncoding.StringSize(Key);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(Port);
+        writer.WriteU32(ChannelId);
+        writer.WriteString(Key);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Port = reader.ReadU16();
+        ChannelId = reader.ReadU32();
+        Key = reader.ReadString();
     }
 }
 

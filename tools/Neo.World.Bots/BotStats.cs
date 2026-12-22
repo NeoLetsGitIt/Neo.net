@@ -226,6 +226,28 @@ public sealed class BotStats
 
     public void Moved() => Interlocked.Increment(ref _moves);
 
+    // 이동 확인 시간 — 1ms 칸 (마지막 칸 = 그 이상). 수십만 건이라 값을 쌓지 않고 센다
+    private readonly long[] _ackMs = new long[2001];
+
+    /// <summary>이동 입력을 보낸 뒤 서버의 확인까지.</summary>
+    public void MoveAcked(TimeSpan took) => Interlocked.Increment(ref _ackMs[Math.Min(_ackMs.Length - 1, (int)took.TotalMilliseconds)]);
+
+    private int AckPercentile(double p)
+    {
+        var target = _ackMs.Sum() * p;
+        long seen = 0;
+        for (var i = 0; i < _ackMs.Length; i++)
+        {
+            seen += _ackMs[i];
+            if (seen > 0 && seen >= target)
+            {
+                return i;
+            }
+        }
+
+        return 0;
+    }
+
     public void PartyInvite() => Interlocked.Increment(ref _partyInvites);
 
     public void PartyFormed(TimeSpan took) => _partyFormMs.Add(took.TotalMilliseconds);
@@ -352,6 +374,8 @@ public sealed class BotStats
             text.AppendLine($"재접속 물결    끊음 {_dropped} · 돌아옴 {recoverMs.Count} (p50 {Pct(recoverMs, 0.5):0}ms · p99 {Pct(recoverMs, 0.99):0}ms · 최대 {recoverMs.DefaultIfEmpty(0).Max():0}ms) · 못 돌아옴 {notRecovered}");
         }
 
+        text.AppendLine($"이동 확인     p50 {AckPercentile(0.5)}ms · p95 {AckPercentile(0.95)}ms · p99 {AckPercentile(0.99)}ms ({_ackMs.Sum():N0}건)");
+        text.AppendLine($"UDP           쓰는 중 {live.Count(c => c.IsUdpActive)} / {live.Count} · 보냄 {live.Sum(c => c.UdpDatagramsSent):N0} · 받음 {live.Sum(c => c.UdpDatagramsReceived):N0} 데이터그램");
         text.AppendLine($"RTT           p50 {Pct(rtts, 0.5):0.0}ms · p99 {Pct(rtts, 0.99):0.0}ms");
         text.AppendLine($"세션당 받음    {received / (double)sessions / elapsed / 1024:0.00} KB/s · 보냄 {sent / (double)sessions / elapsed / 1024:0.00} KB/s");
         text.AppendLine($"오류          {counters.Errors} ({string.Join(", ", _errors.Select(e => $"{e.Key} {e.Value}"))})");
@@ -398,6 +422,12 @@ public sealed class BotStats
             counters.Gold,
             Transfers = live.Sum(c => c.Transfers),
             Reconnects = live.Sum(c => c.Reconnects),
+            MoveAckP50Ms = AckPercentile(0.5),
+            MoveAckP95Ms = AckPercentile(0.95),
+            MoveAckP99Ms = AckPercentile(0.99),
+            UdpActive = live.Count(c => c.IsUdpActive),
+            UdpSent = live.Sum(c => c.UdpDatagramsSent),
+            UdpReceived = live.Sum(c => c.UdpDatagramsReceived),
             RttP50Ms = Pct(rtts, 0.5),
             RttP99Ms = Pct(rtts, 0.99),
             ReceivedKBpsPerSession = received / (double)sessions / elapsed / 1024,
