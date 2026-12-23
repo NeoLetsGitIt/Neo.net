@@ -46,6 +46,13 @@ $env:Wander__SplitMaps="true"; dotnet run --project samples/World/Neo.Wander.Ser
 # 이동을 UDP 로 (선택, UDP 7777. 맵을 나누면 두 번째 서버는 7778) — 막힌 망에서는 저절로 TCP
 $env:Neo__World__Udp__Port="7777"; dotnet run --project samples/World/Neo.Wander.Server --urls http://localhost:5090
 
+# TCP 를 TLS 로 (선택) — 개발용 자체 서명 인증서. 클라이언트에는 그 지문을 준다 (공인 인증서면 지문은 필요 없다)
+$pfx = "$env:TEMP\wander.pfx"; dotnet dev-certs https --export-path $pfx --password dev
+$env:Neo__World__TlsCertificatePath=$pfx; $env:Neo__World__TlsCertificatePassword="dev"; dotnet run --project samples/World/Neo.Wander.Server --urls http://localhost:5090
+$cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new("$env:TEMP\wander.pfx", "dev")   # 다른 창에서
+$pin = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData))
+godot --path samples/World/godot -- --server=http://localhost:5090 "--tls-pin=$pin"                       # 봇은 --tls-pin $pin
+
 # 2) 클라이언트 — Godot 4.7 .NET 편집기에서 samples/World/godot 를 열고 실행 (F5), 또는 (처음 한 번 --import)
 godot --path samples/World/godot --import --headless
 godot --path samples/World/godot -- --server=http://localhost:5090 --profile=player1
