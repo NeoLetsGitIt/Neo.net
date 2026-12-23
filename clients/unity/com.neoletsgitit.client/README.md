@@ -2,7 +2,8 @@
 
 > **엔진 검증: Unity 6 (6000.0.64f1)** — 이 패키지(`pack-unity.ps1` 로 채운 Plugins 포함)를 프로젝트에 넣고 batchmode 로 컴파일 · 빌드해 실제 서버에 붙였다.
 > Windows Standalone(Mono) 과 WebGL(IL2CPP, Chrome) 모두에서 가입 · 로그인 · 만료 뒤 자동 갱신 · PlayerPrefs 저장과 복원 · 게스트(같은 기기 → 같은 계정) ·
-> 허브 연결과 푸시 · `neo.kicked` · 메인 스레드 전달 · 로그아웃까지 22개 항목을 확인했다. Android · iOS · Standalone IL2CPP 는 아직 확인하지 않았다.
+> 허브 연결과 푸시 · `neo.kicked` · 메인 스레드 전달 · 로그아웃까지 22개 항목을 확인했다.
+> 월드(존 서버)의 TLS · UDP 이동 채널은 Windows Standalone(Mono, 6000.0.64f1 · 6000.7.0f1)에서 확인했다. Android · iOS · Standalone IL2CPP 는 아직 확인하지 않았다.
 > SDK 본체(`Neo.Client`, `Neo.Client.Realtime`)는 저장소의 통합 테스트(`tests/Framework/Neo.Client.Tests`)로도 실제 서버에 붙여 검증한다.
 
 Neo.net 서버(Neo.Identity · Neo.Realtime)에 붙는 게임 클라이언트 SDK 의 Unity 패키지다.

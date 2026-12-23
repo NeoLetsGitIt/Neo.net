@@ -709,13 +709,15 @@ public sealed class WorldConnection : IAsyncDisposable
     private async Task<(EnterResult? Result, ApiError? Error)> OpenAsync(WorldEndpoint endpoint, string ticket, CancellationToken cancellationToken)
     {
         var transport = _options.TransportFactory?.Invoke(endpoint);
+        var address = endpoint.ToString(); // 오류 문구에 쓸, 실제로 붙는 주소
         if (transport is null)
         {
             var webSocket = _options.PreferWebSocket && endpoint.WebSocketUrl is not null;
             var encrypted = webSocket ? endpoint.WebSocketUrl!.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) : endpoint.Tls;
+            address = webSocket ? endpoint.WebSocketUrl! : $"{endpoint.Host}:{endpoint.Port}";
             if (_options.RequireTls && !encrypted)
             {
-                return (null, new ApiError(WorldErrorCodes.TlsFailed, $"존 서버({endpoint})가 암호화되지 않은 연결만 받습니다 (RequireTls).", 0));
+                return (null, new ApiError(WorldErrorCodes.TlsFailed, $"존 서버({address})가 암호화되지 않은 연결만 받습니다 (RequireTls).", 0));
             }
 
             transport = webSocket ? new WebSocketWorldTransport() : new TcpWorldTransport(_options.TlsPinnedCertificates);
@@ -730,12 +732,12 @@ public sealed class WorldConnection : IAsyncDisposable
         catch (Exception ex) when (IsConnectionError(ex) || ex is OperationCanceledException)
         {
             transport.Dispose();
-            return (null, new ApiError(WorldErrorCodes.ConnectFailed, $"존 서버({endpoint})에 붙지 못했습니다: {ex.Message}", 0));
+            return (null, new ApiError(WorldErrorCodes.ConnectFailed, $"존 서버({address})에 붙지 못했습니다: {ex.Message}", 0));
         }
         catch (AuthenticationException ex)
         {
             transport.Dispose();
-            return (null, new ApiError(WorldErrorCodes.TlsFailed, $"존 서버({endpoint})의 TLS 인증서를 확인하지 못했습니다: {ex.Message}", 0));
+            return (null, new ApiError(WorldErrorCodes.TlsFailed, $"존 서버({address})의 TLS 인증서를 확인하지 못했습니다: {ex.Message}", 0));
         }
 
         var enter = new TaskCompletionSource<EnterResult?>(ContinuationOptions);
@@ -745,7 +747,7 @@ public sealed class WorldConnection : IAsyncDisposable
         _lastDisconnect = null;
         _lastKick = null;
         _transport = transport;
-        _host = endpoint.Host;
+        _host = (transport as TcpWorldTransport)?.RemoteAddress?.ToString() ?? endpoint.Host; // UDP 도 TCP 가 붙은 그 주소로
         _reader = ReadLoopAsync(transport);
 
         var hello = new Enter { Ticket = ticket, SchemaHash = WorldProtocolInfo.SchemaHash, ClientVersion = _options.ClientVersion };
