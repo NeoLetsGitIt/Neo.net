@@ -30,7 +30,7 @@ public sealed class WorldConnectionOptions
     public bool RequireTls { get; set; }
 
     /// <summary>
-    /// 받아들일 존 서버 인증서의 SHA-256 지문 (16진수, <c>:</c> 있어도 된다). 주면 <b>이 인증서만</b> 받고 이름 · 만료 · 발급자는 보지 않는다 —
+    /// 받아들일 존 서버 인증서의 SHA-256 지문 (16진수, <c>:</c> · <c>-</c> 있어도 된다). 주면 <b>이 인증서만</b> 받고 이름 · 만료 · 발급자는 보지 않는다 —
     /// 자체 서명 인증서(개발 · 사설 망)에 쓴다. 인증서를 바꿀 때는 새 지문을 넣은 클라이언트를 먼저 배포한다. TCP 에만 쓴다. 비우면 운영체제의 신뢰 목록으로 확인한다.
     /// </summary>
     public IReadOnlyList<string>? TlsPinnedCertificates { get; set; }

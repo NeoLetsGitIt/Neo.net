@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Neo.World;
 using Neo.World.Zones;
@@ -74,8 +76,23 @@ public static class WorldServiceCollectionExtensions
     }
 
     /// <summary>코드에서 원시 TCP 포트를 연다 (설정 대신 · 테스트).</summary>
-    public static ListenOptions UseNeoWorld(this ListenOptions listen)
+    public static ListenOptions UseNeoWorld(this ListenOptions listen) => listen.UseNeoWorld(null);
+
+    /// <summary>
+    /// 코드에서 원시 TCP 포트를 TLS 로 연다. <c>UseHttps</c> 대신 이것을 쓴다 — <c>UseHttps</c> 는 그 포트를 웹의 HTTPS 주소로 올려
+    /// <c>UseHttpsRedirection</c> 이 HTTP 요청을 존 포트로 보내게 한다. 클라이언트에 알리려면 <c>Neo:World:Entry:PublicTcpTls = true</c>.
+    /// </summary>
+    /// <param name="listen">열 포트.</param>
+    /// <param name="certificate">비밀 키가 든 서버 인증서. null 이면 평문.</param>
+    /// <param name="intermediates">함께 보낼 중간 인증서 — 공인 인증서는 이것이 없으면 클라이언트가 발급자를 확인하지 못할 수 있다.</param>
+    public static ListenOptions UseNeoWorld(this ListenOptions listen, X509Certificate2? certificate, X509Certificate2Collection? intermediates = null)
     {
+        if (certificate is not null)
+        {
+            var logger = listen.ApplicationServices.GetRequiredService<ILoggerFactory>().CreateLogger<WorldServer>();
+            listen.Use(next => new WorldTls(next, certificate, intermediates, logger).OnConnectedAsync);
+        }
+
         listen.UseConnectionHandler<WorldConnectionHandler>();
         return listen;
     }
@@ -120,12 +137,18 @@ internal sealed class WorldKestrelSetup(IOptions<WorldOptions> options, IConfigu
 
         kestrel.Listen(IPAddress.Parse(o.TcpAddress), o.TcpPort, listen =>
         {
-            if (!string.IsNullOrEmpty(o.TlsCertificatePath))
+            if (string.IsNullOrEmpty(o.TlsCertificatePath))
             {
-                listen.UseHttps(o.TlsCertificatePath, o.TlsCertificatePassword);
+                listen.UseNeoWorld();
+                return;
             }
 
-            listen.UseNeoWorld();
+            // PFX 에 함께 든 중간 인증서도 보낸다
+            var chain = X509CertificateLoader.LoadPkcs12CollectionFromFile(o.TlsCertificatePath, o.TlsCertificatePassword);
+            var certificate = chain.FirstOrDefault(c => c.HasPrivateKey)
+                ?? throw new InvalidOperationException("Neo:World:TlsCertificatePath 의 PFX 에 비밀 키가 든 인증서가 없습니다.");
+            chain.Remove(certificate);
+            listen.UseNeoWorld(certificate, chain);
         });
     }
 }

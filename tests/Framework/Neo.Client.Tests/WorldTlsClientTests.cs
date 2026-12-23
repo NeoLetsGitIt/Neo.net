@@ -142,8 +142,11 @@ public sealed class WorldTlsClientTests : IAsyncDisposable
     }
 
     [Fact]
-    public void Fingerprints_must_be_sha256_hex()
-        => Assert.Throws<ArgumentException>(() => new TcpWorldTransport(["not-a-fingerprint"]));
+    public void Fingerprints_must_be_sha256_hex_with_optional_separators()
+    {
+        Assert.Throws<ArgumentException>(() => new TcpWorldTransport(["not-a-fingerprint"]));
+        new TcpWorldTransport([BitConverter.ToString(new byte[32])]).Dispose(); // AB-CD-…
+    }
 
     private static int FreeUdpPort()
     {

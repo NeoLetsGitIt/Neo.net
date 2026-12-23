@@ -248,6 +248,95 @@ public sealed class WorldServerTests
         Assert.Equal(5u, Decode<Pong>(body).ClientTime);
     }
 
+    /// <summary>PFX 에 든 중간 인증서를 함께 보낸다 (공인 인증서는 이것이 없으면 클라이언트가 발급자를 찾지 못한다).</summary>
+    [Fact]
+    public async Task Tls_sends_the_intermediate_certificates_in_the_pfx()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // Windows 는 중간 인증서를 사용자 인증서 저장소에 넣는다 — 개발 PC 를 건드리지 않게 Linux(CI)에서만
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        using var rootKey = RSA.Create(2048);
+        using var middleKey = RSA.Create(2048);
+        using var leafKey = RSA.Create(2048);
+        CertificateRequest Request(string name, RSA key, bool ca)
+        {
+            var request = new CertificateRequest(name, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(ca, false, 0, true));
+            return request;
+        }
+
+        using var root = Request("CN=neo-root", rootKey, true).CreateSelfSigned(now.AddMinutes(-5), now.AddHours(3));
+        using var middleOnly = Request("CN=neo-middle", middleKey, true).Create(root, now.AddMinutes(-5), now.AddHours(2), [1, 2]);
+        using var middle = middleOnly.CopyWithPrivateKey(middleKey);
+        using var leafOnly = Request("CN=localhost", leafKey, false).Create(middle, now.AddMinutes(-5), now.AddHours(1), [3, 4]);
+        using var leaf = leafOnly.CopyWithPrivateKey(leafKey);
+        var pfx = Path.Combine(Path.GetTempPath(), $"neo-world-{Guid.NewGuid():N}.pfx");
+        await File.WriteAllBytesAsync(pfx, new X509Certificate2Collection { leaf, middleOnly }.Export(X509ContentType.Pfx, "pw")!);
+        try
+        {
+            await using var host = await WorldTestHost.StartAsync(new Dictionary<string, string?>
+            {
+                ["Neo:World:TlsCertificatePath"] = pfx,
+                ["Neo:World:TlsCertificatePassword"] = "pw",
+            });
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, host.TcpPort);
+            List<string> sent = [];
+            await using var ssl = new SslStream(tcp.GetStream(), false, (_, _, chain, _) =>
+            {
+                sent.AddRange(chain!.ChainPolicy.ExtraStore.Select(c => c.Subject));
+                return true;
+            });
+            await ssl.AuthenticateAsClientAsync("localhost");
+            Assert.Contains("CN=neo-middle", sent);
+        }
+        finally
+        {
+            File.Delete(pfx);
+        }
+    }
+
+    /// <summary>TLS 를 켠 존 포트를 HTTPS 리디렉션이 웹 포트로 알면, 같은 프로세스의 게이트웨이 API 가 모두 존 포트로 간다.</summary>
+    [Fact]
+    public async Task Tls_on_the_world_port_does_not_redirect_http_requests_to_it()
+    {
+        var pfx = Path.Combine(Path.GetTempPath(), $"neo-world-{Guid.NewGuid():N}.pfx");
+        using (var certificate = SelfSigned())
+        {
+            await File.WriteAllBytesAsync(pfx, certificate.Export(X509ContentType.Pfx, "pw"));
+        }
+
+        try
+        {
+            var (httpPort, tcpPort) = (WorldTestHost.FreePort(), WorldTestHost.FreePort());
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.Logging.ClearProviders();
+            builder.WebHost.UseUrls($"http://127.0.0.1:{httpPort}");
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Neo:World:TcpAddress"] = "127.0.0.1",
+                ["Neo:World:TcpPort"] = tcpPort.ToString(),
+                ["Neo:World:TlsCertificatePath"] = pfx,
+                ["Neo:World:TlsCertificatePassword"] = "pw",
+            });
+            builder.Services.AddNeoWorld(builder.Configuration).UseHandler<EchoHandler>();
+            await using var app = builder.Build();
+            app.UseHttpsRedirection();
+            app.MapGet("/api", () => "ok");
+            await app.StartAsync();
+
+            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+            Assert.Equal("ok", await http.GetStringAsync($"http://127.0.0.1:{httpPort}/api"));
+        }
+        finally
+        {
+            File.Delete(pfx);
+        }
+    }
+
     [Fact]
     public void Outbound_buffer_rejects_writes_past_the_pending_limit()
     {
@@ -392,7 +481,7 @@ public sealed class WorldServerTests
         var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false));
         using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
-        return X509CertificateLoader.LoadPkcs12(cert.Export(X509ContentType.Pfx), null);
+        return X509CertificateLoader.LoadPkcs12(cert.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.Exportable);
     }
 
     /// <summary>실제 Kestrel: HTTP(WebSocket) 포트 + 원시 TCP 포트 (설정 Neo:World:TcpPort 로).</summary>
@@ -437,7 +526,7 @@ public sealed class WorldServerTests
                 if (tls is not null)
                 {
                     // 코드로 여는 방법 + TLS (설정의 Neo:World:TlsCertificatePath 와 같은 경로)
-                    k.Listen(IPAddress.Loopback, tcpPort, o => o.UseHttps(tls).UseNeoWorld());
+                    k.Listen(IPAddress.Loopback, tcpPort, o => o.UseNeoWorld(tls));
                 }
             });
 
@@ -470,7 +559,7 @@ public sealed class WorldServerTests
             await _app.DisposeAsync();
         }
 
-        private static int FreePort()
+        internal static int FreePort()
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();

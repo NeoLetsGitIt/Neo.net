@@ -91,10 +91,10 @@ public sealed class TcpWorldTransport : IWorldTransport
         return Array.IndexOf(_pinned!, hash) >= 0;
     }
 
-    /// <summary><c>AB:CD:…</c> · 소문자 · 빈칸을 받는다 (openssl · 브라우저가 보여 주는 꼴).</summary>
+    /// <summary><c>AB:CD:…</c> · <c>AB-CD-…</c> · 소문자 · 빈칸을 받는다 (openssl · .NET · 브라우저가 보여 주는 꼴).</summary>
     private static string Normalize(string fingerprint)
     {
-        var hex = fingerprint.Replace(":", "").Replace(" ", "").ToUpperInvariant();
+        var hex = fingerprint.Replace(":", "").Replace("-", "").Replace(" ", "").ToUpperInvariant();
         return hex.Length == 64 && hex.All(Uri.IsHexDigit)
             ? hex
             : throw new ArgumentException($"SHA-256 인증서 지문(16진수 64자)이 아닙니다: {fingerprint}", nameof(fingerprint));
