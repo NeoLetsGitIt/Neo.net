@@ -90,6 +90,9 @@ import {
   TradeRespond,
   TradeState,
   Transfer,
+  BorderCancel,
+  BorderPrepare,
+  ZoneCrossed,
   UseSkill,
   Vitals,
   type WorldMessageCodec,
@@ -178,6 +181,22 @@ class FakeSocket implements WorldSocket {
   }
 }
 
+const land = {
+  mapId: 1,
+  channel: 1,
+  instance: 0,
+  width: size,
+  height: size,
+  viewRadius: 32,
+  tickRate: 20,
+  maxSpeed: 700,
+  continent: 0,
+  originX: 0,
+  originZ: 0,
+  zoneWidth: 80,
+  zoneHeight: size,
+};
+
 /** 티켓 "{서버}:{사용자}:{n}" 만 받는 존 서버. 엔터티 ID 는 사용자마다 고정 (유예 안 재입장 흉내). */
 class FakeZoneServer {
   readonly sockets: FakeSocket[] = [];
@@ -192,6 +211,8 @@ class FakeZoneServer {
   readonly auctionSearches: AuctionSearch[] = [];
   tick = 100;
   skillUses = 0;
+  /** 심리스 경계: 미리 붙은 연결은 세워 두고 admit 까지 아무 답도 하지 않는다. */
+  park = false;
   /** ZoneInfo 를 EnterResult 보다 늦게 보낸다 (다른 WebSocket 메시지로). */
   zoneInfoDelayMs = 0;
 
@@ -207,8 +228,26 @@ class FakeZoneServer {
     return socket;
   }
 
+  /** 세워 둔 연결로 플레이어를 맡는다 (대륙: 가로 128 안에서 맵 2 는 x 80 부터라고 하자). */
+  admit(socket: FakeSocket, x: number, tick: number): void {
+    socket.push(EnterResult, {
+      ok: true,
+      code: 0,
+      entityId: 7,
+      zone: this.mapId,
+      channel: 1,
+      tick,
+      spawn: { id: 7, x: q(x), z: q(64), yaw: 0, hpPct: 100, anim: 0, kind: 1 },
+    });
+    socket.push(ZoneInfo, { ...land, mapId: this.mapId, originX: 80 });
+  }
+
   receive(socket: FakeSocket, id: number, body: Uint8Array): void {
     this.received.push(id);
+    if (id === Enter.id && this.park) {
+      this.tickets.push(decodeBody(Enter, body).ticket);
+      return;
+    }
     if (id === TradeOffer.id) this.offers.push(decodeBody(TradeOffer, body));
     if (id === StorageDeposit.id) this.deposits.push(decodeBody(StorageDeposit, body));
     if (id === MailSend.id) this.mailSends.push(decodeBody(MailSend, body));
@@ -228,16 +267,7 @@ class FakeZoneServer {
         tick: this.tick,
         spawn: { id: 7, x: q(64), z: q(64), yaw: 0, hpPct: 100, anim: 0, kind: 1 },
       });
-      const info = {
-        mapId: this.mapId,
-        channel: 1,
-        instance: 0,
-        width: size,
-        height: size,
-        viewRadius: 32,
-        tickRate: 20,
-        maxSpeed: 700,
-      };
+      const info = { ...land, mapId: this.mapId };
       if (!ok) socket.close();
       else if (this.zoneInfoDelayMs > 0)
         setTimeout(() => socket.push(ZoneInfo, info), this.zoneInfoDelayMs);
@@ -554,6 +584,107 @@ describe("NeoWorld / WorldConnection", () => {
     expect(conn.state).toBe("entered");
     expect(b.tickets).toEqual(["b:me:t"]);
     conn.close();
+  });
+
+  it("crosses a seamless border on the same server without touching anything but the zone", async () => {
+    const zone = new FakeZoneServer("a", 1);
+    const { world } = setup([zone]);
+    const conn = await enter(world);
+    const events: string[] = [];
+    conn.zoneChanged.on(() => events.push("zone"));
+    conn.zoneCrossed.on((z) => events.push(`crossed ${z.mapId}`));
+    conn.entities.onDisappeared(() => events.push("gone"));
+    const state = { id: 9, x: q(90), z: q(64), yaw: 0, hpPct: 100, anim: 0, kind: 1 };
+    zone.last.push(AoiUpdate, { tick: 101, appear: [state], disappear: [], updates: [] });
+    zone.last.push(ZoneCrossed, {
+      mapId: 2,
+      channel: 1,
+      originX: 80,
+      originZ: 0,
+      zoneWidth: 48,
+      zoneHeight: size,
+    });
+    expect(events).toEqual(["crossed 2"]);
+    expect(conn.zone).toMatchObject({ mapId: 2, originX: 80, width: size, tickRate: 20 });
+    expect(conn.entities.get(9)).toBeDefined();
+    expect(conn.crossings).toBe(1);
+  });
+
+  it("crosses to another server on the standby connection and keeps the screen", async () => {
+    const a = new FakeZoneServer("a", 1);
+    const b = new FakeZoneServer("b", 2);
+    b.park = true;
+    const { world, grants } = setup([a, b]);
+    const conn = await enter(world);
+    const events: string[] = [];
+    conn.entered.on(() => events.push("entered"));
+    conn.zoneCrossed.on((z) => events.push(`crossed ${z.mapId}`));
+    conn.transferring.on(() => events.push("transfer"));
+    conn.reconnecting.on(() => events.push("reconnect"));
+    conn.entities.onDisappeared((e) => events.push(`gone ${e.id}`));
+    const at = (id: number, x: number) => ({
+      id,
+      x: q(x),
+      z: q(64),
+      yaw: 0,
+      hpPct: 100,
+      anim: 0,
+      kind: 1,
+    });
+    a.last.push(AoiUpdate, {
+      tick: 101,
+      appear: [at(8, 60), at(9, 90)],
+      disappear: [],
+      updates: [],
+    });
+    const prepare = {
+      host: "",
+      port: 0,
+      wsUrl: "ws://b/world",
+      ticket: "b:me:s",
+      mapId: 2,
+      channel: 1,
+      tls: false,
+    };
+
+    // 다가갔다가 멀어지면 닫는다
+    a.last.push(BorderPrepare, prepare);
+    await until(() => b.tickets.length === 1);
+    a.last.push(BorderCancel, { mapId: 2 });
+    expect(b.last.closed).toBe(true);
+
+    a.last.push(BorderPrepare, prepare);
+    await until(() => b.tickets.length === 2);
+    expect(conn.state).toBe("entered");
+    for (let i = 1; i <= 8; i++) conn.move(64 + i, 64);
+
+    // 옛 연결이 먼저 닫힌 뒤에 새 서버가 받아 준다 (순서는 어느 쪽이든)
+    a.last.push(Disconnect, { reason: WorldDisconnectReasons.transferred, retryAfterMs: 0 });
+    a.last.close();
+    await tick();
+    await tick();
+    expect(conn.state).toBe("entered");
+    b.admit(b.last, 71, 105);
+    expect(events).toEqual(["crossed 2"]);
+    expect(conn.zone?.mapId).toBe(2);
+    expect(conn.movement.x).toBeCloseTo(72, 1); // 예측 위치는 서버가 받은 자리(71)로 튀지 않는다
+    expect(conn.move(72.5, 64)).toBe(9); // 순번도 이어진다
+    expect(b.moves).toHaveLength(0); // 가짜 서버: 64 에서 뛰었다고 거절
+    await until(() => conn.movement.corrections === 1);
+
+    // 새 서버가 다시 보내지 않은 것만 1초 뒤에 사라진다
+    b.last.push(AoiUpdate, { tick: 106, appear: [at(9, 91)], disappear: [], updates: [] });
+    expect(conn.entities.get(8)).toBeDefined();
+    expect(conn.entities.get(9)?.x).toBeCloseTo(91, 1);
+    await new Promise((r) => setTimeout(r, 1_050));
+    b.last.push(AoiUpdate, { tick: 127, appear: [], disappear: [], updates: [] });
+    expect(events).toEqual(["crossed 2", "gone 8"]);
+    expect(grants).toHaveLength(1);
+
+    // 넘어간 뒤 이 연결이 끊기면 보통 재접속
+    b.park = false;
+    b.last.close();
+    await until(() => conn.state === "entered" && conn.reconnects === 1);
   });
 
   it("finishes enter and transfer only after ZoneInfo, even when it comes later", async () => {

@@ -109,6 +109,9 @@ import {
   TradeResult,
   TradeState,
   Transfer,
+  BorderCancel,
+  BorderPrepare,
+  ZoneCrossed,
   Unequip,
   UseSkill,
   Vitals,
@@ -358,9 +361,16 @@ export class WorldConnection {
   bytesReceived = 0;
   transfers = 0;
   reconnects = 0;
+  /** 걸어서 이웃 존으로 넘어간 횟수 (심리스 대륙 — 같은 서버 · 다른 서버). */
+  crossings = 0;
 
   readonly entered = new Signal<EnterResult>();
   readonly zoneChanged = new Signal<ZoneInfo>();
+  /**
+   * 걸어서 이웃 존으로 넘어갔다: zone 만 바뀌고 엔터티 · 내 위치 · 전투 상태는 이어진다 — 로딩 화면을 띄우지 않는다.
+   * entered · zoneChanged 는 부르지 않는다.
+   */
+  readonly zoneCrossed = new Signal<ZoneInfo>();
   readonly transferring = new Signal<Transfer>();
   readonly reconnecting = new Signal<void>();
   readonly kicked = new Signal<string>();
@@ -378,6 +388,10 @@ export class WorldConnection {
   private socket?: WorldSocket;
   private decoder = new FrameDecoder();
   private pendingTransfer?: Transfer;
+  /** 다른 서버의 이웃 존에 미리 붙은 연결 (심리스 경계). done: true = 본 연결이 되었다, false = 닫혔다. */
+  private standby?: { socket: WorldSocket; mapId: number; done: (promoted: boolean) => void; promoted: Promise<boolean> };
+  /** 넘어온 연결의 EnterResult 를 받았다 — 바로 뒤의 ZoneInfo 도 이어서 적용한다. */
+  private crossing = false;
   private lastDisconnect?: number;
   private lastKick?: string;
   private spawn?: EntityState;
@@ -731,6 +745,7 @@ export class WorldConnection {
     if (this.closing) return;
     this.closing = true;
     if (this.pingTimer) clearInterval(this.pingTimer);
+    this.dropStandby();
     this.socket?.close();
     this.finish({ reason: WorldDisconnectReasons.clientClosed });
   }
@@ -766,6 +781,7 @@ export class WorldConnection {
         ),
       });
     }
+    this.dropStandby();
     return new Promise((resolve) => {
       let socket: WorldSocket;
       try {
@@ -826,7 +842,8 @@ export class WorldConnection {
           }),
           socket,
         );
-      socket.onmessage = (event) => this.receive(event.data);
+      const decoder = this.decoder;
+      socket.onmessage = (event) => this.receive(event.data, socket, decoder);
       socket.onerror = () => {};
       socket.onclose = () => {
         if (!settled) {
@@ -844,6 +861,66 @@ export class WorldConnection {
     });
   }
 
+  // ── 심리스 경계: 다른 서버의 이웃 존에 미리 붙기 ──
+
+  private prepare(prepare: BorderPrepare): void {
+    this.dropStandby();
+    if (!prepare.wsUrl) return; // 붙을 주소가 없다 — 넘을 때 서버가 Transfer 로 옮긴다
+    let socket: WorldSocket;
+    try {
+      socket = this.options.createSocket(prepare.wsUrl);
+    } catch {
+      return;
+    }
+    socket.binaryType = "arraybuffer";
+    let done: (promoted: boolean) => void = () => {};
+    const promoted = new Promise<boolean>((resolve) => {
+      done = resolve;
+    });
+    const standby = { socket, mapId: prepare.mapId, done, promoted };
+    this.standby = standby;
+    const decoder = new FrameDecoder();
+    socket.onopen = () =>
+      this.write(
+        encodeFrame(Enter, {
+          ticket: prepare.ticket,
+          schemaHash: SCHEMA_HASH,
+          clientVersion: this.options.clientVersion,
+        }),
+        socket,
+      );
+    socket.onerror = () => {};
+    socket.onmessage = (event) => this.receive(event.data, socket, decoder);
+    socket.onclose = () => {
+      if (this.standby === standby) this.dropStandby();
+      else if (this.socket === socket) void this.onClosed();
+    };
+  }
+
+  private dropStandby(): void {
+    const standby = this.standby;
+    if (!standby) return;
+    this.standby = undefined;
+    standby.socket.onclose = null;
+    standby.socket.close();
+    standby.done(false);
+  }
+
+  /** 미리 붙은 연결이 본 연결이 된다 (그 연결의 EnterResult 를 받고). */
+  private promote(socket: WorldSocket): void {
+    const standby = this.standby;
+    const old = this.socket;
+    this.standby = undefined;
+    this.socket = socket;
+    this.lastDisconnect = undefined;
+    this.crossing = true;
+    if (old) {
+      old.onclose = null;
+      old.close();
+    }
+    standby?.done(true);
+  }
+
   private write(frame: Uint8Array, socket = this.socket): boolean {
     if (!socket) return false;
     try {
@@ -859,6 +936,21 @@ export class WorldConnection {
   private async onClosed(): Promise<void> {
     this.socket = undefined;
     if (this.closing) return;
+    // 걸어서 다른 서버로 넘어가는 중인데 옛 연결이 먼저 닫혔다 — 미리 붙은 연결이 곧 이어받는다
+    if (
+      this.standby &&
+      !this.pendingTransfer &&
+      this.lastDisconnect === WorldDisconnectReasons.transferred
+    ) {
+      const standby = this.standby;
+      const timer = setTimeout(() => {
+        if (this.standby === standby) this.dropStandby();
+      }, this.options.connectTimeoutMs);
+      const promoted = await standby.promoted;
+      clearTimeout(timer);
+      if (promoted || this.closing) return;
+    }
+    this.dropStandby();
     const transfer = this.pendingTransfer;
     this.pendingTransfer = undefined;
     if (transfer) {
@@ -926,7 +1018,7 @@ export class WorldConnection {
 
   // ── 받기 ──────────────────────────────────────────
 
-  private receive(data: unknown): void {
+  private receive(data: unknown, socket = this.socket, decoder = this.decoder): void {
     const bytes =
       data instanceof ArrayBuffer
         ? new Uint8Array(data)
@@ -935,11 +1027,41 @@ export class WorldConnection {
           : undefined;
     if (!bytes) return; // 텍스트는 쓰지 않는다
     this.bytesReceived += bytes.length;
-    for (const frame of this.decoder.push(bytes)) {
+    for (const frame of decoder.push(bytes)) {
       const codec = codecsById.get(frame.id);
       if (!codec) continue; // 모르는 메시지 — 새 서버 기능
-      this.handle(frame.id, decodeBody(codec, frame.body));
+      const message = decodeBody(codec, frame.body);
+      if (socket !== this.socket) {
+        // 미리 붙은 연결의 입장 허락이면 이것이 본 연결이 된다. 넘어간 뒤 옛 연결에 남아 있던 것은 버린다
+        if (this.standby?.socket !== socket || frame.id !== EnterResult.id) return;
+        if (!socket || !(message as EnterResult).ok) {
+          this.dropStandby();
+          return;
+        }
+        this.promote(socket);
+      }
+      if (this.crossing && (frame.id === EnterResult.id || frame.id === ZoneInfo.id)) {
+        this.handleCrossing(frame.id, message);
+        this.notify(frame.id, message);
+      } else {
+        this.handle(frame.id, message);
+      }
     }
+  }
+
+  /** 걸어서 다른 서버로 넘어왔다 — 화면은 그대로 두고 연결 · 존 정보만 바꾼다. */
+  private handleCrossing(id: number, message: unknown): void {
+    if (id === EnterResult.id) {
+      this.entityId = (message as EnterResult).entityId;
+      this.entities.continue();
+      this.trade.reset(); // 거래 · 창고는 서버가 닫았다
+      this.storage.reset();
+      return;
+    }
+    this.crossing = false;
+    this.zone = message as ZoneInfo;
+    this.crossings++;
+    this.zoneCrossed.emit(this.zone);
   }
 
   private handle(id: number, message: unknown): void {
@@ -950,6 +1072,19 @@ export class WorldConnection {
         this.rttMs = this.rttMs < 0 ? rtt : this.rttMs + (rtt - this.rttMs) * 0.2;
         break;
       }
+      case BorderPrepare.id:
+        this.prepare(message as BorderPrepare);
+        break;
+      case BorderCancel.id:
+        if (this.standby?.mapId === (message as BorderCancel).mapId) this.dropStandby();
+        break;
+      case ZoneCrossed.id:
+        if (this.zone) {
+          this.zone = { ...this.zone, ...(message as ZoneCrossed) };
+          this.crossings++;
+          this.zoneCrossed.emit(this.zone);
+        }
+        break;
       case Transfer.id:
         this.pendingTransfer = message as Transfer;
         break;
@@ -1143,6 +1278,10 @@ export class WorldConnection {
         this.auction.result.emit(message as AuctionResult);
         break;
     }
+    this.notify(id, message);
+  }
+
+  private notify(id: number, message: unknown): void {
     const set = this.handlers.get(id);
     if (set) for (const handler of [...set]) handler(message);
   }

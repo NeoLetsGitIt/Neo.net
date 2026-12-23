@@ -171,7 +171,11 @@ public sealed partial class Zone
         for (var i = 0; i < _playerCount; i++)
         {
             var slot = _players[i];
-            _store.MoveBudget[slot] = MathF.Min(_budgetCap, _store.MoveBudget[slot] + _budgetPerTick);
+            if (_store.MoveBudget[slot] < _budgetCap) // 다른 서버에서 넘어온 사람은 넘어오는 동안의 몫만큼 더 갖고 있을 수 있다
+            {
+                _store.MoveBudget[slot] = MathF.Min(_budgetCap, _store.MoveBudget[slot] + _budgetPerTick);
+            }
+
             if (_store.Anim[slot] == EntityAnim.Attack && tick - _store.CombatTick[slot] > (uint)Definition.TickRate)
             {
                 _store.Anim[slot] = EntityAnim.Idle; // 공격 동작은 1초

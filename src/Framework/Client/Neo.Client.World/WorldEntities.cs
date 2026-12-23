@@ -33,6 +33,9 @@ public sealed class WorldEntity
 
     internal WorldEntity(uint id) => Id = id;
 
+    /// <summary>존 서버가 바뀐 뒤 새 서버가 아직 다시 보내지 않았다.</summary>
+    internal bool Stale { get; set; }
+
     public uint Id { get; }
 
     /// <summary><see cref="WorldEntityKinds"/>.</summary>
@@ -208,6 +211,7 @@ public sealed class WorldEntities
     private readonly Dictionary<uint, WorldEntity> _entities = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private double _tickOffset = double.NaN;
+    private double _staleUntil = double.NaN;
 
     /// <summary>얼마나 과거를 그릴지 (틱). 기본 2 = 20Hz 에서 100ms — 패킷 하나가 늦어도 끊기지 않는다.</summary>
     public double InterpolationDelayTicks { get; set; } = 2;
@@ -259,6 +263,43 @@ public sealed class WorldEntities
         return true;
     }
 
+    /// <summary>
+    /// 걸어서 다른 서버의 이웃 존으로 넘어갔다 (심리스): 표는 그대로 두고, 새 서버가 1초 안에 다시 보내지 않은 것만 지운다 — 화면이 깜빡이지 않는다.
+    /// </summary>
+    internal void Continue()
+    {
+        foreach (var entity in _entities.Values)
+        {
+            entity.Stale = true;
+        }
+
+        _staleUntil = Now + 1;
+    }
+
+    private void RemoveStale()
+    {
+        if (double.IsNaN(_staleUntil) || Now < _staleUntil)
+        {
+            return;
+        }
+
+        _staleUntil = double.NaN;
+        var gone = new List<WorldEntity>();
+        foreach (var entity in _entities.Values)
+        {
+            if (entity.Stale)
+            {
+                gone.Add(entity);
+            }
+        }
+
+        foreach (var entity in gone)
+        {
+            _entities.Remove(entity.Id);
+            Disappeared?.Invoke(entity);
+        }
+    }
+
     /// <summary>새 존 — 표를 비운다 (모두 Disappeared).</summary>
     public void Reset(ZoneInfo zone)
     {
@@ -271,6 +312,7 @@ public sealed class WorldEntities
 
     public void Clear()
     {
+        _staleUntil = double.NaN;
         if (_entities.Count == 0)
         {
             return;
@@ -300,6 +342,8 @@ public sealed class WorldEntities
         {
             Upsert(state, update.Tick);
         }
+
+        RemoveStale();
 
         foreach (var delta in update.Updates)
         {
@@ -342,7 +386,8 @@ public sealed class WorldEntities
             _entities[state.Id] = entity;
         }
 
-        entity!.Set(state, tick, DecodeX(state.X), DecodeZ(state.Z));
+        entity!.Stale = false;
+        entity.Set(state, tick, DecodeX(state.X), DecodeZ(state.Z));
         if (isNew)
         {
             Appeared?.Invoke(entity);

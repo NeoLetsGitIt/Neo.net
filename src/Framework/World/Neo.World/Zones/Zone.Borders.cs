@@ -515,7 +515,9 @@ public sealed partial class Zone
         {
             // 다른 서버에서: 새 연결이라 모두 새로 보낸다. 클라이언트의 틱은 이어지게 — 넘어오는 동안 지난 틱은 이웃 프레임의 틱으로 안다
             var elapsed = BorderOf(player.FromMap) is { } from ? (int)(Volatile.Read(ref from.RemoteTick) - player.Tick) : 0;
-            player.Observer.TickOffset = unchecked(player.ClientTick + (uint)Math.Clamp(elapsed, 0, 200) + 1 - tick);
+            elapsed = Math.Clamp(elapsed, 0, 200);
+            player.Observer.TickOffset = unchecked(player.ClientTick + (uint)elapsed + 1 - tick);
+            _store.MoveBudget[slot] += elapsed * _budgetPerTick; // 넘어오는 동안에도 클라이언트는 걸었다
             _slotBySession[player.Session.Id] = slot;
             AddPlayer(slot);
             SendWelcome(player.Session, slot, tick);

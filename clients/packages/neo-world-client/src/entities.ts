@@ -36,6 +36,8 @@ export class WorldEntity {
   armor = 0;
   /** 마지막으로 바뀐 틱. */
   lastTick = 0;
+  /** @internal 존 서버가 바뀐 뒤 새 서버가 아직 다시 보내지 않았다. */
+  stale = false;
   private readonly ticks: number[] = [];
   private readonly xs: number[] = [];
   private readonly zs: number[] = [];
@@ -105,6 +107,7 @@ export class WorldEntities {
   latestTick = 0;
   private readonly map = new Map<number, WorldEntity>();
   private tickOffset = Number.NaN;
+  private staleUntil?: number;
   private readonly appeared = new Set<(entity: WorldEntity) => void>();
   private readonly disappeared = new Set<(entity: WorldEntity) => void>();
   private readonly infoChanged = new Set<(entity: WorldEntity) => void>();
@@ -165,7 +168,26 @@ export class WorldEntities {
     this.tickOffset = Number.NaN;
   }
 
+  /**
+   * @internal 걸어서 다른 서버의 이웃 존으로 넘어갔다 (심리스): 표는 그대로 두고, 새 서버가 1초 안에 다시 보내지 않은 것만 지운다.
+   */
+  continue(): void {
+    for (const entity of this.map.values()) entity.stale = true;
+    this.staleUntil = this.now() + 1_000;
+  }
+
+  private removeStale(): void {
+    if (this.staleUntil === undefined || this.now() < this.staleUntil) return;
+    this.staleUntil = undefined;
+    for (const entity of [...this.map.values()]) {
+      if (!entity.stale) continue;
+      this.map.delete(entity.id);
+      for (const h of this.disappeared) h(entity);
+    }
+  }
+
   clear(): void {
+    this.staleUntil = undefined;
     const gone = [...this.map.values()];
     this.map.clear();
     for (const entity of gone) for (const h of this.disappeared) h(entity);
@@ -180,6 +202,7 @@ export class WorldEntities {
       for (const h of this.disappeared) h(entity);
     }
     for (const state of update.appear) this.upsert(state, update.tick);
+    this.removeStale();
     for (const delta of update.updates) {
       const entity = this.map.get(delta.id);
       if (!entity) continue;
@@ -221,6 +244,7 @@ export class WorldEntities {
       entity = new WorldEntity(state.id);
       this.map.set(state.id, entity);
     }
+    entity.stale = false;
     entity.kind = state.kind;
     entity.yaw = state.yaw;
     entity.hpPct = state.hpPct;
