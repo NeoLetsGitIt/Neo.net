@@ -29,7 +29,8 @@ Neo.net 의 월드 기능(docs/MMORPG_SERVER_DESIGN.md · ARCHITECTURE §5.7)을
 ```
 samples/World/
 ├─ Neo.Wander.Server/   # 게이트웨이 + 존 서버 한 프로세스 (파일 SQLite — 설치 없이 실행), 수치 API api/wander/stats
-└─ godot/               # Godot 4 .NET 클라이언트 (화면 + 헤드리스 검증 시나리오)
+├─ godot/               # Godot 4 .NET 클라이언트 — 위에서 본 2D 지도 (모든 기능의 헤드리스 검증 시나리오)
+└─ godot3d/             # Godot 4 .NET 클라이언트 — 쿼터뷰 3D (아래 "3D 클라이언트")
 tests/Samples/Neo.Wander.Tests   # CI: 샘플 서버를 실제 포트로 띄워 SDK 로 같은 흐름 (TCP · WebSocket · 서버 두 대)
 tools/Neo.World.Bots             # 봇 · 부하 도구
 ```
@@ -70,7 +71,36 @@ godot --path samples/World/godot -- --server=http://localhost:5090 --profile=pla
 우편 · 경매: M 으로 우편 창 — 받는 사람 · 제목을 쓰고 골드 · 가방에서 고른 아이템을 붙여 보낸다, 온 우편은 골라서 "첨부 받기". N 으로 경매 창 — 가방에서 고른 아이템을 시작가 · 즉시 구매가 · 기간을 정해 올리고, 찾은 경매에 입찰 · 즉시 구매. 산 물건과 판 대금은 우편함에서 받는다.
 던전: 숲 서쪽 도착점 바로 남쪽의 동굴 입구로 들어간다. 파티면 파티장이 먼저(파티원이 먼저 가면 "파티장이 먼저"), 파티가 없으면 혼자 쓰는 동굴.
 
-### 헤드리스 검증 시나리오
+### 3D 클라이언트 (쿼터뷰)
+
+```powershell
+dotnet build samples/World/godot3d
+godot --path samples/World/godot3d --import --headless        # 처음 한 번 (모델 들여오기)
+godot --path samples/World/godot3d -- --server=http://localhost:5090 --profile=player1
+```
+
+2D 클라이언트와 같은 서버 · 계정 · 캐릭터를 쓴다 (`--profile` 이 같아도 Godot 프로젝트가 달라 저장 폴더가 다르다 — 게스트 계정은 따로 생긴다).
+
+| 조작 | |
+| --- | --- |
+| 왼쪽 클릭 | 바닥 = 걸어가기 (누르고 있으면 따라간다, 장애물은 돌아간다) · 몬스터 = 쫓아가 쓰러질 때까지 공격 · NPC = 다가가 용건 열기 |
+| WASD · 방향키 / 휠 | 화면 방향으로 걷기 / 카메라 거리 |
+| 1 · 2 · Tab · R | 공격 · 강타 · 가까운 몬스터 타깃 · 부활 |
+| I · Q · P · G · M · N | 가방 · 퀘스트/거래 · 파티 · 길드/창고 · 우편 · 경매 창 |
+| T · B | 가까운 퀘스트 NPC · 창고지기에게 걸어가기 |
+| Enter · Esc | 채팅 · 창 닫기(없으면 타깃 풀기) |
+
+- 겉모습은 `EntityInfos` (이름 · 몬스터 종류 · 레벨 · 무기 · 갑옷) 로 고른다 — 가죽 갑옷을 입으면 기사, 무기를 끼면 손에 든다. 다른 플레이어에게도 보인다.
+- 장애물 · 출구의 자리는 서버가 보내지 않아 `WanderMaps.cs` 에 함께 갖는다. 서버 `appsettings.json` 의 `Zones` 를 바꾸면 같이 바꾼다 (`Neo.Wander.Tests` 의 `WanderMapTests` 가 다르면 실패한다). 판정은 언제나 서버가 한다.
+- 길찾기(`WanderPath`)는 서버와 같은 1m 격자의 A*. WASD 로는 벽에 부딪혀 되돌려질 수 있다. 숲의 동굴 입구 바위는 장식이라 서버에서는 막혀 있지 않다.
+- 땅은 평평하고(서버 위치가 x · z 뿐) 전투는 타깃 방식이다 — 바닥을 겨누는 스킬 · 구르기는 없다.
+- 퀘스트/거래 · 길드/창고 · 우편/경매 창의 내용은 2D 클라이언트의 패널을 그대로 쓴다 (`NeoWander3D.csproj` 의 링크).
+- 모델은 모두 CC0 — [godot3d/assets/README.md](godot3d/assets/README.md).
+
+검증: `godot --headless --path samples/World/godot3d -- --scenario --server=http://localhost:5090` (`--websocket`). 로비 → 입장 → 클릭 이동 · 장애물 돌아가기 · NPC 창 · 클릭 사냥 · 퀘스트 반납 · 장비 겉모습 · 맵 바뀜 · 파티 던전, 29항목 (장비가 떨어지지 않으면 27). 헤드리스가 아니면 `--shots=폴더` 로 화면을 저장한다.
+확인한 환경: Godot 4.7.2 .NET (Linux, 헤드리스 · 소프트웨어 Vulkan 화면). 실제 GPU 의 프레임 수는 재지 않았다.
+
+### 헤드리스 검증 시나리오 (2D 클라이언트)
 
 ```powershell
 godot --headless --path samples/World/godot -- --scenario --server=http://localhost:5090            # TCP

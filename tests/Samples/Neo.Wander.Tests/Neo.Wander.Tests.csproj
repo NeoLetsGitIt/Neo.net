@@ -8,6 +8,8 @@
     <ProjectReference Include="..\..\..\samples\World\Neo.Wander.Server\Neo.Wander.Server.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.World\Neo.Client.World.csproj" />
+    <!-- 3D 클라이언트의 맵 표 · 길찾기 (Godot 을 쓰지 않는 파일) — 서버 설정과 맞는지 본다 -->
+    <Compile Include="..\..\..\samples\World\godot3d\WanderMaps.cs" Link="Client3D\WanderMaps.cs" />
   </ItemGroup>
 
 </Project>

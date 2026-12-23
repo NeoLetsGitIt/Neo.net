@@ -162,8 +162,7 @@ public partial class MarketPanel : VBoxContainer
         };
         c.Auction.CatalogChanged += () =>
         {
-            _duration.Clear();
-            foreach (var d in c.Auction.Durations) _duration.AddItem(Span(d));
+            FillDurations(c);
             Refresh();
         };
         c.Auction.Changed += Refresh;
@@ -176,7 +175,14 @@ public partial class MarketPanel : VBoxContainer
                 Search(_scope);
             }
         };
+        FillDurations(c); // 정의는 입장하면서 이미 왔을 수 있다
         Refresh();
+    }
+
+    private void FillDurations(WorldConnection c)
+    {
+        _duration.Clear();
+        foreach (var d in c.Auction.Durations) _duration.AddItem(Span(d));
     }
 
     /// <summary>M: 우편을 보이거나 숨긴다.</summary>

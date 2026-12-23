@@ -267,7 +267,7 @@ public partial class TradeQuestPanel : VBoxContainer
 
     private string QuestName(ushort id) => _c?.Quests.Find(id)?.Name ?? $"퀘스트 {id}";
 
-    private static string ObjectiveName(WorldConnection c, QuestObjectiveInfo o) => o.Kind switch
+    internal static string ObjectiveName(WorldConnection c, QuestObjectiveInfo o) => o.Kind switch
     {
         WorldQuestObjectiveKinds.Kill => o.Target switch { 1 => "슬라임", 2 => "늑대", _ => $"몬스터 {o.Target}" },
         WorldQuestObjectiveKinds.Collect => WanderItems.Name(o.Target),
