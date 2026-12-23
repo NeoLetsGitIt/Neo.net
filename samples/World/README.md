@@ -136,7 +136,7 @@ godot --headless --path samples/World/godot -- --scenario --websocket --server=h
 ```powershell
 # 서버 (Release, 로그 줄이기, 게스트 가입 요청 제한 풀기 — 봇은 한 IP 에서 수천 번 가입한다)
 dotnet build samples/World/Neo.Wander.Server -c Release
-$env:Neo__Web__RateLimit__Policies__app-login__PermitLimit="100000"; $env:Logging__LogLevel__Default="Warning"
+${env:Neo__Web__RateLimit__Policies__app-login__PermitLimit}="100000"; $env:Logging__LogLevel__Default="Warning"
 dotnet samples/World/Neo.Wander.Server/bin/Release/net10.0/Neo.Wander.Server.dll --urls http://localhost:5090
 
 # 봇 1,000개 — 100초에 걸쳐 들여보내고 120초 측정 (--exit-chance 로 출구 · 존 이동, --websocket)
@@ -145,6 +145,9 @@ dotnet run -c Release --project tools/Neo.World.Bots -- --bots 1000 --duration 1
 
 봇은 게스트 가입 → 캐릭터 → 입장 → 20Hz 로 걷기(보이는 골드 쪽 · 아무 곳 · 가끔 출구)를 하고 (`--hunt 0.5` 면 절반은 가까운 몬스터를 타깃해 다가가 쿨다운마다 스킬 · 쓰러지면 부활, `--party 0.4 --party-size 4` 면 40%가 4명 파티 — 파티장이 이름으로 초대 · 나머지 수락 · 가끔 파티 채팅 · 숲의 동굴 던전으로), 끝에 클라이언트 수치(입장 수 · 이동 · 보정 · 골드 · 존 이동 · 재접속 · RTT · 바이트 · 오류)와
 서버 수치(`GET api/wander/stats?seconds=N` — 틱 p50 · p95 · p99 · 최대 · 밀린 틱 · CPU · 메모리 · 송신량)를 찍는다. 측정 결과는 docs/MMORPG_SERVER_DESIGN.md §10 M5.
+
+> **Windows 노트북에서 잴 때**: 백그라운드로 띄운 프로세스는 저전력 코어에만 놓일 수 있다. 샘플 서버와 봇은 시작할 때 이것을 끈다(`samples/Shared/ProcessSpeed.cs`).
+> 끝에 찍는 RTT 는 측정 구간 전체가 아니라 연결마다 끝 무렵 10초쯤의 이동 평균이다.
 
 > **파일 SQLite 는 한 대 · 개발용이다.** 봇 1,000개가 한꺼번에 나가면(퇴장 저장 1,000건 · 골드 반영) SQLite 한 파일이 쓰기를 차례로 받느라 몇 분 걸리고,
 > 그 사이 바로 다시 1,000개가 들어오면 가입 · 캐릭터 읽기가 밀려 입장 시간 초과가 난다. 많은 접속 · 대량 재접속은 서버 DB(PostgreSQL · SQL Server · MySQL · MariaDB —
@@ -169,7 +172,7 @@ dotnet Neo.Wander.Server.dll @common --Wander:Role=Zone --Wander:Maps:0=2 --Wand
 봇은 게이트웨이로 붙고, 서버 수치는 프로세스마다 읽는다 (`--stats` 여러 번). 재접속 물결(`--drop-at`)은 들여보낸 뒤 그 시각에 봇 일부의 연결을 갑자기 끊는다.
 
 ```powershell
-$env:Neo__Web__RateLimit__Policies__app-login__PermitLimit = '100000'   # 게이트웨이를 띄우기 전에 (봇 게스트 로그인)
+${env:Neo__Web__RateLimit__Policies__app-login__PermitLimit} = '100000'   # 게이트웨이를 띄우기 전에 (봇 게스트 로그인)
 dotnet tools/Neo.World.Bots/bin/Release/net10.0/neo-world-bots.dll --server http://localhost:5090 --bots 1000 --ramp 60 --duration 120 --exit-chance 1 --drop-at 60 --drop-fraction 0.3 --stats http://localhost:5090 --stats http://localhost:5091 --stats http://localhost:5092
 ```
 

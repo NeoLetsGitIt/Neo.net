@@ -16,4 +16,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\Shared\ProcessSpeed.cs" Link="ProcessSpeed.cs" />
+  </ItemGroup>
+
 </Project>

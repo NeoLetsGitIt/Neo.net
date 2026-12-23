@@ -15,6 +15,7 @@ using Neo.Web;
 
 // Neo Clicker 샘플 서버 — 프레임워크 기능만으로 만든 작은 게임 서버.
 //   게스트 로그인(Neo.Identity) · 실시간 허브(Neo.Realtime: 접속자 목록 · 수 · 접속 / 퇴장 알림 · 중복 접속 kick) · 재화 원장(Neo.Economy) · 요청 제한 · 멱등 키(Neo.Web)
+Neo.Samples.ProcessSpeed.UseAllCores();   // 백그라운드 · 최소화된 창으로 띄워도 저전력 코어에만 몰리지 않게 (Windows)
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();

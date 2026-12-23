@@ -18,4 +18,8 @@
     <ProjectReference Include="..\..\src\Framework\Client\Neo.Client.World\Neo.Client.World.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\samples\Shared\ProcessSpeed.cs" Link="ProcessSpeed.cs" />
+  </ItemGroup>
+
 </Project>

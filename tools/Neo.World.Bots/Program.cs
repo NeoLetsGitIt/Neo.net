@@ -8,6 +8,7 @@ using Neo.World.Bots;
 
 // neo-world-bots — 월드 봇 · 부하 도구.
 //   dotnet run -c Release --project tools/Neo.World.Bots -- --server http://localhost:5090 --bots 1000 --duration 120 --ramp 30
+Neo.Samples.ProcessSpeed.UseAllCores();   // 백그라운드 · 최소화된 창으로 띄워도 저전력 코어에만 몰리지 않게 (Windows)
 var options = BotOptions.Parse(args);
 if (options is null)
 {
