@@ -13,6 +13,7 @@ using Neo.Web;
 // Neo Chess 샘플 서버 — 두 사람이 실시간으로 두는 체스.
 //   로그인(Neo.Identity 게스트) · 방 / 빠른 대전(REST) · 수 · 기권(허브, 서버가 규칙 판정) · 재접속 후 이어 두기(수 목록이 DB 에) ·
 //   중복 접속 kick · 접속자 목록(Neo.Realtime 프레즌스)
+Neo.Samples.ProcessSpeed.UseAllCores();   // 백그라운드 · 최소화된 창으로 띄워도 저전력 코어에만 몰리지 않게 (Windows)
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();

@@ -14,6 +14,7 @@ using Neo.Web;
 // Neo Drop 샘플 서버 — 낙하 블록 퍼즐.
 //   게스트 로그인(Neo.Identity) · 점수 제출(서버가 입력 기록을 다시 두어 검증, 멱등 키 · 요청 제한 — Neo.Web) · 전체 / 일간 랭킹 ·
 //   플레이 보상 coin(Neo.Economy) · 접속자 수(Neo.Realtime 프레즌스) · 순위 변경 알림
+Neo.Samples.ProcessSpeed.UseAllCores();   // 백그라운드 · 최소화된 창으로 띄워도 저전력 코어에만 몰리지 않게 (Windows)
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();
