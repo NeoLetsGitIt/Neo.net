@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Net.WebSockets;
@@ -30,11 +31,15 @@ public interface IWorldTransport : IDisposable
 /// <summary>
 /// TCP (Nagle 끔). 서버가 TLS 를 받으면(<see cref="WorldEndpoint.Tls"/>) TLS 로 붙는다 — 인증서는 운영체제의 신뢰 목록과 <see cref="WorldEndpoint.Host"/> 이름으로 확인하고,
 /// 지문을 주면 그 인증서만 받는다. 확인에 실패하면 <see cref="System.Security.Authentication.AuthenticationException"/> (평문으로 다시 붙지 않는다).
+/// 이름에 주소가 여럿이면(IPv6 · IPv4) 운영체제가 준 순서대로 0.25초 간격을 두고 시도해 먼저 붙은 것을 쓴다 —
+/// Unity(Mono)의 <c>TcpClient</c> 는 IPv4 소켓만 만들어 IPv6 만 있는 망(NAT64 모바일 망)에서 붙지 못한다.
 /// </summary>
 public sealed class TcpWorldTransport : IWorldTransport
 {
+    private static readonly TimeSpan NextAddressDelay = TimeSpan.FromMilliseconds(250);
+
     private readonly string[]? _pinned;
-    private TcpClient? _tcp;
+    private Socket? _socket;
     private Stream? _stream;
 
     public TcpWorldTransport()
@@ -48,18 +53,103 @@ public sealed class TcpWorldTransport : IWorldTransport
 
     public async Task ConnectAsync(WorldEndpoint endpoint, CancellationToken cancellationToken)
     {
-        _tcp = new TcpClient { NoDelay = true };
-        using (cancellationToken.Register(() => _tcp.Dispose()))
+        var socket = _socket = await ConnectAnyAsync(endpoint.Host, endpoint.Port, cancellationToken).ConfigureAwait(false);
+        RemoteAddress = (socket.RemoteEndPoint as IPEndPoint)?.Address;
+        using (cancellationToken.Register(() => socket.Dispose()))
         {
             try
             {
-                await _tcp.ConnectAsync(endpoint.Host, endpoint.Port).ConfigureAwait(false);
-                _stream = endpoint.Tls ? await AuthenticateAsync(_tcp.GetStream(), endpoint.Host, cancellationToken).ConfigureAwait(false) : _tcp.GetStream();
+                var stream = new NetworkStream(socket, ownsSocket: true);
+                _stream = endpoint.Tls ? await AuthenticateAsync(stream, endpoint.Host, cancellationToken).ConfigureAwait(false) : stream;
             }
             catch (Exception ex) when (cancellationToken.IsCancellationRequested && ex is not OperationCanceledException)
             {
                 throw new OperationCanceledException(cancellationToken);
             }
+        }
+    }
+
+    /// <summary>붙은 서버 주소 — UDP 이동 채널도 이 주소로 보낸다.</summary>
+    internal IPAddress? RemoteAddress { get; private set; }
+
+    private static async Task<Socket> ConnectAnyAsync(string host, int port, CancellationToken cancellationToken)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var attempts = new List<Task<Socket>>();
+        try
+        {
+            var resolve = Dns.GetHostAddressesAsync(host);
+            await Task.WhenAny(resolve, Task.Delay(Timeout.Infinite, stop.Token)).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var addresses = await resolve.ConfigureAwait(false);
+            Exception error = new SocketException((int)SocketError.HostNotFound);
+            for (var next = 0; next < addresses.Length || attempts.Count > 0;)
+            {
+                if (next < addresses.Length)
+                {
+                    attempts.Add(ConnectOneAsync(addresses[next++], port, stop.Token));
+                }
+
+                // 다음 주소가 남아 있으면 잠깐만, 없으면 끝날 때까지 기다린다
+                var finished = Task.WhenAny(attempts);
+                await Task.WhenAny(finished, Task.Delay(next < addresses.Length ? NextAddressDelay : Timeout.InfiniteTimeSpan, stop.Token)).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!finished.IsCompleted)
+                {
+                    continue;
+                }
+
+                var attempt = await finished.ConfigureAwait(false);
+                attempts.Remove(attempt);
+                try
+                {
+                    return await attempt.ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+                {
+                    error = ex;
+                }
+            }
+
+            throw error;
+        }
+        finally
+        {
+            stop.Cancel();
+            foreach (var late in attempts)
+            {
+                _ = late.ContinueWith(static t =>
+                {
+                    if (t.Status == TaskStatus.RanToCompletion)
+                    {
+                        t.Result.Dispose();
+                    }
+                    else
+                    {
+                        _ = t.Exception; // 진 시도의 오류는 본 것으로
+                    }
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+        }
+    }
+
+    private static async Task<Socket> ConnectOneAsync(IPAddress address, int port, CancellationToken cancellationToken)
+    {
+        var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            socket.NoDelay = true;
+            using (cancellationToken.Register(() => socket.Dispose()))
+            {
+                await socket.ConnectAsync(new IPEndPoint(address, port)).ConfigureAwait(false);
+            }
+
+            return socket;
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
         }
     }
 
@@ -111,7 +201,7 @@ public sealed class TcpWorldTransport : IWorldTransport
     public void Dispose()
     {
         _stream?.Dispose();
-        _tcp?.Dispose();
+        _socket?.Dispose();
     }
 }
 

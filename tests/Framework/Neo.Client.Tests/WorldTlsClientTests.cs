@@ -141,6 +141,40 @@ public sealed class WorldTlsClientTests : IAsyncDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transport.ConnectAsync(endpoint, timeout.Token).WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
+    /// <summary>localhost 는 보통 ::1 과 127.0.0.1 이다 — 어느 쪽에서만 듣는 서버든 붙는다.</summary>
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("::1")]
+    public async Task Connects_to_whichever_address_of_the_name_answers(string listen)
+    {
+        var address = IPAddress.Parse(listen);
+        var resolved = await Dns.GetHostAddressesAsync("localhost");
+        if (!resolved.Contains(address))
+        {
+            return; // 이 PC 의 localhost 에는 이 주소가 없다 (IPv6 를 끈 환경)
+        }
+
+        using var server = new TcpListener(address, 0);
+        server.Start();
+        using var transport = new TcpWorldTransport();
+        var endpoint = new WorldEndpoint("localhost", ((IPEndPoint)server.LocalEndpoint).Port, null);
+        await transport.ConnectAsync(endpoint, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        using var accepted = await server.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await transport.SendAsync(new byte[] { 42 }, CancellationToken.None);
+        Assert.Equal(42, accepted.GetStream().ReadByte());
+    }
+
+    [Fact]
+    public async Task Refused_connection_is_a_socket_error()
+    {
+        using var closed = new TcpListener(IPAddress.Loopback, 0);
+        closed.Start();
+        var port = ((IPEndPoint)closed.LocalEndpoint).Port;
+        closed.Stop();
+        using var transport = new TcpWorldTransport();
+        await Assert.ThrowsAsync<SocketException>(() => transport.ConnectAsync(new WorldEndpoint("127.0.0.1", port, null), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20)));
+    }
+
     [Fact]
     public void Fingerprints_must_be_sha256_hex_with_optional_separators()
     {

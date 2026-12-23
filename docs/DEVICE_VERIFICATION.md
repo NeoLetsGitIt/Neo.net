@@ -5,7 +5,7 @@
 
 | 대상 | 상태 (이 문서 작성 시점) |
 | --- | --- |
-| Unity 6 Windows Standalone (Mono) · WebGL (IL2CPP) | 확인함 — 22개 항목 |
+| Unity 6 Windows Standalone (Mono) · WebGL (IL2CPP) | 확인함 — 22개 항목. 월드의 TLS · UDP 는 Standalone (Mono) 에서 확인함 (ARCHITECTURE §6.5) |
 | Godot 4.7.2 .NET Windows (헤드리스) | 확인함 — 19개 항목, `samples/Clicker` 29개 항목 |
 | Cocos Creator 3.8.8 웹 | 확인함 — 12개 항목 |
 | **Unity Standalone IL2CPP (Windows)** | 미확인 — §4 |
