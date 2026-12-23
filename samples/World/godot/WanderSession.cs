@@ -59,7 +59,8 @@ public sealed class WanderSession : IDisposable
 
     /// <param name="profile">기기 자격 파일 이름 (같으면 같은 게스트 계정).</param>
     /// <param name="tokenProfile">토큰 파일 이름 (없으면 profile) — 같은 계정의 "다른 기기"를 흉내 낼 때.</param>
-    public WanderSession(Uri server, IMainThreadDispatcher dispatcher, string profile = "player", string? tokenProfile = null, bool webSocket = false)
+    /// <param name="tlsPin">존 서버 인증서의 SHA-256 지문 (자체 서명 인증서로 TLS 를 켠 서버).</param>
+    public WanderSession(Uri server, IMainThreadDispatcher dispatcher, string profile = "player", string? tokenProfile = null, bool webSocket = false, string? tlsPin = null)
     {
         Neo = new NeoClient(new NeoClientOptions
         {
@@ -71,7 +72,7 @@ public sealed class WanderSession : IDisposable
             TokenStore = new FileTokenStore($"user://wander_{tokenProfile ?? profile}_tokens.json"),
             DeviceCredentialStore = new FileDeviceCredentialStore($"user://wander_{profile}_device.json"),
         });
-        World = new NeoWorld(Neo, new WorldConnectionOptions { ClientVersion = "neo-wander/1.0", PreferWebSocket = webSocket });
+        World = new NeoWorld(Neo, new WorldConnectionOptions { ClientVersion = "neo-wander/1.0", PreferWebSocket = webSocket, TlsPinnedCertificates = tlsPin is null ? null : [tlsPin] });
     }
 
     public NeoClient Neo { get; }

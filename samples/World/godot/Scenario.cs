@@ -17,15 +17,17 @@ public sealed class Scenario
     private readonly Uri _server;
     private readonly QueueDispatcher _queue;
     private readonly bool _webSocket;
+    private readonly string? _tlsPin;
     private readonly int _mainThread = System.Environment.CurrentManagedThreadId;
     private int _passed;
     private int _failed;
 
-    public Scenario(Uri server, QueueDispatcher queue, bool webSocket)
+    public Scenario(Uri server, QueueDispatcher queue, bool webSocket, string? tlsPin = null)
     {
         _server = server;
         _queue = queue;
         _webSocket = webSocket;
+        _tlsPin = tlsPin;
     }
 
     public async Task<int> RunAsync()
@@ -47,8 +49,8 @@ public sealed class Scenario
 
     private async Task RunCoreAsync(string run)
     {
-        using var a = new WanderSession(_server, _queue, "scenario-a-" + run, webSocket: _webSocket);
-        using var b = new WanderSession(_server, _queue, "scenario-b-" + run, webSocket: _webSocket);
+        using var a = new WanderSession(_server, _queue, "scenario-a-" + run, webSocket: _webSocket, tlsPin: _tlsPin);
+        using var b = new WanderSession(_server, _queue, "scenario-b-" + run, webSocket: _webSocket, tlsPin: _tlsPin);
 
         // 1) 로그인 · 캐릭터
         Check("A 게스트 로그인", (await a.SignInAsync()).IsSuccess);
@@ -321,7 +323,7 @@ public sealed class Scenario
         // 7) 같은 계정이 다른 기기로 들어오면 앞 연결이 끊긴다
         var kicked = false;
         cb.Kicked += _ => kicked = true;
-        using (var b2 = new WanderSession(_server, _queue, "scenario-b-" + run, tokenProfile: "scenario-b2-" + run, webSocket: _webSocket))
+        using (var b2 = new WanderSession(_server, _queue, "scenario-b-" + run, tokenProfile: "scenario-b2-" + run, webSocket: _webSocket, tlsPin: _tlsPin))
         {
             Check("같은 기기 자격 → 같은 계정", (await b2.SignInAsync()).IsSuccess && b2.User?.Id == b.User?.Id);
             var again = await b2.EnterAsync((await b2.CharactersAsync())[0]);

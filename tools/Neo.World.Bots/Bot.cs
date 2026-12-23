@@ -36,6 +36,7 @@ public sealed class BotOptions
           --auction <0~1>       경매하는 봇 비율 (기본 0) — 우편 봇 다음 번호부터, 짝수는 젤리를 1분 경매로 올리고 홀수는 찾아서 입찰 · 즉시 구매.
                                 물건 · 대금 · 환불은 옆 우편함에서 받는다. 출구로 가지 않는다
           --websocket           TCP 대신 WebSocket
+          --tls-pin HEX         존 서버 인증서의 SHA-256 지문 (자체 서명 인증서로 TLS 를 켠 서버)
           --no-udp              서버가 UDP 이동 채널을 줘도 쓰지 않는다 (TCP 와 비교)
           --drop-at <초>        올린 뒤 이 시각에 재접속 물결 — 봇 일부의 연결을 갑자기 끊는다 (SDK 가 유예 안에 다시 들어온다)
           --drop-fraction <0~1> 재접속 물결에서 끊을 봇 비율 (기본 0.3)
@@ -63,6 +64,8 @@ public sealed class BotOptions
     public double AuctionFraction { get; private set; }
     public bool WebSocket { get; private set; }
     public bool Udp { get; private set; } = true;
+
+    public string[]? TlsPins { get; private set; }
     public string? Output { get; private set; }
     public TimeSpan? DropAt { get; private set; }
     public double DropFraction { get; private set; } = 0.3;
@@ -97,6 +100,7 @@ public sealed class BotOptions
                 case "--auction": o.AuctionFraction = Number(); break;
                 case "--websocket": o.WebSocket = true; break;
                 case "--no-udp": o.Udp = false; break;
+                case "--tls-pin": o.TlsPins = [Next()]; break;
                 case "--out": o.Output = Next(); break;
                 case "--drop-at": o.DropAt = TimeSpan.FromSeconds(Number()); break;
                 case "--drop-fraction": o.DropFraction = Number(); break;
@@ -295,7 +299,7 @@ public sealed class Bot
                 PreferWebSocket = _options.WebSocket,
                 EnableUdp = _options.Udp,
                 // 재접속 물결용 — 지금 연결을 갑자기 끊을 수 있게 감싼다
-                TransportFactory = endpoint => _transport = new DroppableTransport(_options.WebSocket && endpoint.WebSocketUrl is not null ? new WebSocketWorldTransport() : new TcpWorldTransport()),
+                TransportFactory = endpoint => _transport = new DroppableTransport(_options.WebSocket && endpoint.WebSocketUrl is not null ? new WebSocketWorldTransport() : new TcpWorldTransport(_options.TlsPins)),
             });
             var created = await world.CreateCharacterAsync(Name(_index), cancellationToken);
             if (created.IsFailure)

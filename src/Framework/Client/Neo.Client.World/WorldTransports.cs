@@ -1,7 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,11 +27,24 @@ public interface IWorldTransport : IDisposable
     Task<int> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken);
 }
 
-/// <summary>TCP (Nagle 끔).</summary>
+/// <summary>
+/// TCP (Nagle 끔). 서버가 TLS 를 받으면(<see cref="WorldEndpoint.Tls"/>) TLS 로 붙는다 — 인증서는 운영체제의 신뢰 목록과 <see cref="WorldEndpoint.Host"/> 이름으로 확인하고,
+/// 지문을 주면 그 인증서만 받는다. 확인에 실패하면 <see cref="System.Security.Authentication.AuthenticationException"/> (평문으로 다시 붙지 않는다).
+/// </summary>
 public sealed class TcpWorldTransport : IWorldTransport
 {
+    private readonly string[]? _pinned;
     private TcpClient? _tcp;
-    private NetworkStream? _stream;
+    private Stream? _stream;
+
+    public TcpWorldTransport()
+        : this(null)
+    {
+    }
+
+    /// <param name="pinnedCertificates">받아들일 서버 인증서의 SHA-256 지문 (<see cref="WorldConnectionOptions.TlsPinnedCertificates"/>). 없으면 보통의 인증서 확인.</param>
+    public TcpWorldTransport(IReadOnlyList<string>? pinnedCertificates)
+        => _pinned = pinnedCertificates is { Count: > 0 } ? pinnedCertificates.Select(Normalize).ToArray() : null;
 
     public async Task ConnectAsync(WorldEndpoint endpoint, CancellationToken cancellationToken)
     {
@@ -36,14 +54,50 @@ public sealed class TcpWorldTransport : IWorldTransport
             try
             {
                 await _tcp.ConnectAsync(endpoint.Host, endpoint.Port).ConfigureAwait(false);
+                _stream = endpoint.Tls ? await AuthenticateAsync(_tcp.GetStream(), endpoint.Host, cancellationToken).ConfigureAwait(false) : _tcp.GetStream();
             }
-            catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (cancellationToken.IsCancellationRequested && ex is not OperationCanceledException)
             {
                 throw new OperationCanceledException(cancellationToken);
             }
         }
+    }
 
-        _stream = _tcp.GetStream();
+    private async Task<Stream> AuthenticateAsync(NetworkStream stream, string host, CancellationToken cancellationToken)
+    {
+        var ssl = new SslStream(stream, leaveInnerStreamOpen: false);
+        try
+        {
+            var options = new SslClientAuthenticationOptions { TargetHost = host };
+            if (_pinned is not null)
+            {
+                options.RemoteCertificateValidationCallback = (_, certificate, _, _) => certificate is not null && IsPinned(certificate);
+            }
+
+            await ssl.AuthenticateAsClientAsync(options, cancellationToken).ConfigureAwait(false);
+            return ssl;
+        }
+        catch
+        {
+            ssl.Dispose();
+            throw;
+        }
+    }
+
+    private bool IsPinned(X509Certificate certificate)
+    {
+        using var sha = SHA256.Create();
+        var hash = BitConverter.ToString(sha.ComputeHash(certificate.GetRawCertData())).Replace("-", "");
+        return Array.IndexOf(_pinned!, hash) >= 0;
+    }
+
+    /// <summary><c>AB:CD:…</c> · <c>AB-CD-…</c> · 소문자 · 빈칸을 받는다 (openssl · .NET · 브라우저가 보여 주는 꼴).</summary>
+    private static string Normalize(string fingerprint)
+    {
+        var hex = fingerprint.Replace(":", "").Replace("-", "").Replace(" ", "").ToUpperInvariant();
+        return hex.Length == 64 && hex.All(Uri.IsHexDigit)
+            ? hex
+            : throw new ArgumentException($"SHA-256 인증서 지문(16진수 64자)이 아닙니다: {fingerprint}", nameof(fingerprint));
     }
 
     public Task SendAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
@@ -52,7 +106,7 @@ public sealed class TcpWorldTransport : IWorldTransport
     public async Task<int> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken)
         => await Stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
 
-    private NetworkStream Stream => _stream ?? throw new InvalidOperationException("연결하지 않았습니다.");
+    private Stream Stream => _stream ?? throw new InvalidOperationException("연결하지 않았습니다.");
 
     public void Dispose()
     {

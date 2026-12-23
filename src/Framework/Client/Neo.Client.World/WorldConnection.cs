@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Threading;
 using System.Threading.Tasks;
 using Neo.World.Protocol;
@@ -21,6 +22,18 @@ public sealed class WorldConnectionOptions
 
     /// <summary>전송을 직접 만든다 (Unity WebGL 브리지 · 테스트). 없으면 TCP, 또는 <see cref="PreferWebSocket"/> 이면 WebSocket.</summary>
     public Func<WorldEndpoint, IWorldTransport>? TransportFactory { get; set; }
+
+    /// <summary>
+    /// 암호화된 연결만 쓴다: 서버가 평문 TCP(또는 <c>ws://</c>)를 알려 주면 붙지 않고 <see cref="WorldErrorCodes.TlsFailed"/>. 출시 빌드에서 켜 두기를 권한다.
+    /// 꺼 두어도 서버가 TLS 를 받으면 TLS 로 붙는다. <see cref="TransportFactory"/> 로 만든 전송은 확인하지 않는다.
+    /// </summary>
+    public bool RequireTls { get; set; }
+
+    /// <summary>
+    /// 받아들일 존 서버 인증서의 SHA-256 지문 (16진수, <c>:</c> · <c>-</c> 있어도 된다). 주면 <b>이 인증서만</b> 받고 이름 · 만료 · 발급자는 보지 않는다 —
+    /// 자체 서명 인증서(개발 · 사설 망)에 쓴다. 인증서를 바꿀 때는 새 지문을 넣은 클라이언트를 먼저 배포한다. TCP 에만 쓴다. 비우면 운영체제의 신뢰 목록으로 확인한다.
+    /// </summary>
+    public IReadOnlyList<string>? TlsPinnedCertificates { get; set; }
 
     /// <summary>
     /// 서버가 UDP 이동 채널을 주면(<c>Neo:World:Udp</c>) 이동 입력 · 주변 상태를 UDP 로 주고받는다. UDP 가 막혀 있으면 저절로 TCP 로 간다.
@@ -689,13 +702,24 @@ public sealed class WorldConnection : IAsyncDisposable
     private static ApiError Rejected(EnterResult? result) => new(WorldErrorCodes.EnterRejected,
         result is null ? "존 서버가 입장 전에 연결을 닫았습니다." : $"존 서버가 입장을 거절했습니다 (EnterResult {result.Code}).", 0);
 
-    private WorldEndpoint EndpointOf(WorldEntryGrantDto grant) => new(grant.Host, grant.Port, grant.WsUrl);
+    private WorldEndpoint EndpointOf(WorldEntryGrantDto grant) => new(grant.Host, grant.Port, grant.WsUrl, grant.Tls);
 
     /// <summary>존 서버에 붙어 Enter 를 보내고 EnterResult 를 기다린다. 받기 작업을 띄운다 (실패면 닫고 끝낸다).</summary>
     private async Task<(EnterResult? Result, ApiError? Error)> OpenAsync(WorldEndpoint endpoint, string ticket, CancellationToken cancellationToken)
     {
-        var transport = _options.TransportFactory?.Invoke(endpoint)
-            ?? (_options.PreferWebSocket && endpoint.WebSocketUrl is not null ? new WebSocketWorldTransport() : new TcpWorldTransport());
+        var transport = _options.TransportFactory?.Invoke(endpoint);
+        if (transport is null)
+        {
+            var webSocket = _options.PreferWebSocket && endpoint.WebSocketUrl is not null;
+            var encrypted = webSocket ? endpoint.WebSocketUrl!.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) : endpoint.Tls;
+            if (_options.RequireTls && !encrypted)
+            {
+                return (null, new ApiError(WorldErrorCodes.TlsFailed, $"존 서버({endpoint})가 암호화되지 않은 연결만 받습니다 (RequireTls).", 0));
+            }
+
+            transport = webSocket ? new WebSocketWorldTransport() : new TcpWorldTransport(_options.TlsPinnedCertificates);
+        }
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closing.Token);
         CancelAfter(timeout, _options.ConnectTimeout);
         try
@@ -706,6 +730,11 @@ public sealed class WorldConnection : IAsyncDisposable
         {
             transport.Dispose();
             return (null, new ApiError(WorldErrorCodes.ConnectFailed, $"존 서버({endpoint})에 붙지 못했습니다: {ex.Message}", 0));
+        }
+        catch (AuthenticationException ex)
+        {
+            transport.Dispose();
+            return (null, new ApiError(WorldErrorCodes.TlsFailed, $"존 서버({endpoint})의 TLS 인증서를 확인하지 못했습니다: {ex.Message}", 0));
         }
 
         var enter = new TaskCompletionSource<EnterResult?>(ContinuationOptions);
@@ -762,7 +791,7 @@ public sealed class WorldConnection : IAsyncDisposable
                     _state = WorldConnectionState.Transferring;
                     Transfers++;
                     Post(() => Transferring?.Invoke(transfer));
-                    var (moved, _) = await OpenAsync(new WorldEndpoint(transfer.Host, transfer.Port, transfer.WsUrl), transfer.Ticket, CancellationToken.None).ConfigureAwait(false);
+                    var (moved, _) = await OpenAsync(new WorldEndpoint(transfer.Host, transfer.Port, transfer.WsUrl, transfer.Tls), transfer.Ticket, CancellationToken.None).ConfigureAwait(false);
                     if (moved is { Ok: true })
                     {
                         continue;

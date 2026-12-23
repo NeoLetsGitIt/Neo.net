@@ -206,6 +206,7 @@ const samples: [string, WorldMessageCodec<any>, unknown][] = [
       mapId: 2,
       channel: 3,
       instance: 0,
+      tls: true,
     },
   ],
   ["GoldPickup", GoldPickup, { entityId: 4097, amount: 25 }],

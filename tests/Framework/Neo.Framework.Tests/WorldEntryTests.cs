@@ -137,11 +137,12 @@ public sealed class WorldEntryTests : WorldEntryScenarios
         var notMine = await http.PostAsJsonAsync("/" + WorldRoutes.Enter, new WorldEnterRequest("someone-else"));
         Assert.Equal(HttpStatusCode.NotFound, notMine.StatusCode);
 
-        await _backplane.RegisterAsync(new WorldServerInfo { ServerId = "z1", Host = "zone-1.test", TcpPort = 7777, WebSocketUrl = "wss://zone-1.test/world", Maps = [1] }, TimeSpan.FromMinutes(1));
+        await _backplane.RegisterAsync(new WorldServerInfo { ServerId = "z1", Host = "zone-1.test", TcpPort = 7777, TcpTls = true, WebSocketUrl = "wss://zone-1.test/world", Maps = [1] }, TimeSpan.FromMinutes(1));
         var ok = await http.PostAsJsonAsync("/" + WorldRoutes.Enter, new WorldEnterRequest("ivy"));
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         var grant = (await ok.Content.ReadFromJsonAsync<WorldEntryGrant>())!;
         Assert.Equal(("zone-1.test", 7777, "wss://zone-1.test/world", (ushort)1, (ushort)1, 30), (grant.Host, grant.Port, grant.WsUrl, grant.MapId, grant.Channel, grant.ExpiresInSeconds));
+        Assert.True(grant.Tls);
 
         var ticket = (await _backplane.ConsumeAsync(grant.Ticket))!;
         Assert.Equal(("ivy", "ivy", "z1"), (ticket.UserId, ticket.CharacterId, ticket.ServerId));
@@ -178,8 +179,9 @@ public sealed class WorldEntryTests : WorldEntryScenarios
     public void Backplane_records_round_trip_as_json()
     {
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        var server = new WorldServerInfo { ServerId = "z", Host = "h", TcpPort = 7, WebSocketUrl = "wss://h/world", Maps = [1, 2], Sessions = 3, TickHeadroom = 0.5, Zones = new Dictionary<string, int> { ["1-1"] = 3 } };
+        var server = new WorldServerInfo { ServerId = "z", Host = "h", TcpPort = 7, TcpTls = true, WebSocketUrl = "wss://h/world", Maps = [1, 2], Sessions = 3, TickHeadroom = 0.5, Zones = new Dictionary<string, int> { ["1-1"] = 3 } };
         var back = JsonSerializer.Deserialize<WorldServerInfo>(JsonSerializer.Serialize(server, json), json)!;
+        Assert.Equal(server.TcpTls, back.TcpTls);
         Assert.Equal((server.ServerId, server.Host, server.TcpPort, server.WebSocketUrl, server.Sessions, server.TickHeadroom), (back.ServerId, back.Host, back.TcpPort, back.WebSocketUrl, back.Sessions, back.TickHeadroom));
         Assert.Equal([1, 2], back.Maps.Select(m => (int)m));
         Assert.Equal(3, back.PlayersIn(new ZoneId(1, 1)));

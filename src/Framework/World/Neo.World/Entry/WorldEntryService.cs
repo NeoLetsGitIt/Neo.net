@@ -168,7 +168,7 @@ public sealed class WorldEntryService(
             InstanceOwner = instanceOwner,
         };
         await tickets.StoreAsync(token, ticket, _options.TicketLifetime, cancellationToken).ConfigureAwait(false);
-        return new WorldEntryGrant(server.Host, server.TcpPort, server.WebSocketUrl, token, zone.MapId, zone.Channel, zone.Instance, (int)_options.TicketLifetime.TotalSeconds);
+        return new WorldEntryGrant(server.Host, server.TcpPort, server.WebSocketUrl, token, zone.MapId, zone.Channel, zone.Instance, (int)_options.TicketLifetime.TotalSeconds, server.TcpTls);
     }
 
     /// <summary>32바이트 난수, base64url (43자).</summary>

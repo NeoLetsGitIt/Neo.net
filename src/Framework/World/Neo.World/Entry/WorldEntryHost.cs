@@ -187,7 +187,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             _auctionLoop = Task.Run(() => AuctionLoopAsync(_stopping.Token), CancellationToken.None);
         }
 
-        _logger.LogInformation("존 서버 {Server} 디렉터리 등록 ({Host}:{Port}, 맵 {Maps})", ServerId, Info().Host, Info().TcpPort, string.Join(",", _zones.Maps));
+        _logger.LogInformation("존 서버 {Server} 디렉터리 등록 ({Host}:{Port}{Tls}, 맵 {Maps})", ServerId, Info().Host, Info().TcpPort, _world.TcpUsesTls ? " TLS" : "", string.Join(",", _zones.Maps));
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -839,6 +839,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 MapId = grant.MapId,
                 Channel = grant.Channel,
                 Instance = grant.Instance,
+                Tls = grant.Tls,
             });
             session.Close(WorldDisconnectReason.Transferred);
             Nudge();
@@ -875,6 +876,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             ServerId = ServerId,
             Host = host,
             TcpPort = _options.PublicTcpPort > 0 ? _options.PublicTcpPort : _world.TcpPort,
+            TcpTls = _world.TcpUsesTls,
             WebSocketUrl = string.IsNullOrWhiteSpace(_options.PublicWebSocketUrl) ? null : _options.PublicWebSocketUrl,
             Maps = _zones.Maps,
             Sessions = _players.Count,
