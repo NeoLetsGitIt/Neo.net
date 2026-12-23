@@ -231,6 +231,8 @@ export interface WorldEntryGrantDto {
   channel: number;
   instance: number;
   expiresInSeconds: number;
+  /** TCP(host:port)가 TLS 를 받는다 — 이 SDK 는 WebSocket 만 쓴다 (암호화는 wsUrl 의 wss://). */
+  tls?: boolean;
 }
 
 /** WebSocket 처럼 동작하는 것 (브라우저 · Cocos · Node 의 WebSocket, 테스트의 가짜). */

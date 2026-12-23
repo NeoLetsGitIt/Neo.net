@@ -17,6 +17,12 @@ public sealed class WorldEntryOptions
     /// <summary>클라이언트가 붙을 TCP 포트. 0 이면 <c>Neo:World:TcpPort</c>.</summary>
     public int PublicTcpPort { get; set; }
 
+    /// <summary>
+    /// 클라이언트가 TCP 에 TLS 로 붙는지. 비우면 <c>Neo:World:TlsCertificatePath</c> 가 있을 때 true.
+    /// 코드로 TLS 포트를 열었거나 앞단(L4 로드 밸런서)이 TLS 를 풀어 주면 true 로 준다.
+    /// </summary>
+    public bool? PublicTcpTls { get; set; }
+
     /// <summary>클라이언트가 붙을 WebSocket 주소 (예: <c>wss://zone-1.example.com/world</c>). 비우면 WebSocket 은 알리지 않는다.</summary>
     public string? PublicWebSocketUrl { get; set; }
 
@@ -72,6 +78,9 @@ public sealed record WorldServerInfo
 
     public int TcpPort { get; init; }
 
+    /// <summary>TCP 포트가 TLS 를 받는다.</summary>
+    public bool TcpTls { get; init; }
+
     public string? WebSocketUrl { get; init; }
 
     /// <summary>띄울 수 있는 맵.</summary>
@@ -121,8 +130,8 @@ public sealed record WorldTicket
     public ZoneId Zone => new(MapId, Channel, Instance);
 }
 
-/// <summary>게이트웨이 응답 · Transfer 내용: 어디에 무엇을 들고 붙을지.</summary>
-public sealed record WorldEntryGrant(string Host, int Port, string? WsUrl, string Ticket, ushort MapId, ushort Channel, uint Instance, int ExpiresInSeconds);
+/// <summary>게이트웨이 응답 · Transfer 내용: 어디에 무엇을 들고 붙을지. <c>Tls</c> 면 TCP 는 TLS 로 붙는다 (인증서 이름은 <c>Host</c>).</summary>
+public sealed record WorldEntryGrant(string Host, int Port, string? WsUrl, string Ticket, ushort MapId, ushort Channel, uint Instance, int ExpiresInSeconds, bool Tls = false);
 
 /// <summary>
 /// 계정 단위 월드 세션 잠금 (<c>world:session:{userId}</c>, §6) — 한 계정은 월드에 한 곳에만 있다.

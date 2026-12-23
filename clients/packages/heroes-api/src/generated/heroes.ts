@@ -295,6 +295,7 @@ export interface WorldEntryGrant {
   channel: number;
   instance: number;
   expiresInSeconds: number;
+  tls: boolean;
 }
 
 export type GetMyLedgerParams = {

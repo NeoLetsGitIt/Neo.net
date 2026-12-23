@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0xD16524E5;
+export const SCHEMA_HASH = 0x574FA7E5;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -896,13 +896,15 @@ export interface Transfer {
   mapId: number;
   channel: number;
   instance: number;
+  /** host:port(TCP) 가 TLS 를 받는다 */
+  tls: boolean;
 }
 
 export const Transfer: WorldMessageCodec<Transfer> = {
   id: 0x0013,
   name: "Transfer",
   size: (m) => {
-    let size = 10;
+    let size = 11;
     size += stringSize(m.host);
     size += stringSize(m.wsUrl);
     size += stringSize(m.ticket);
@@ -916,6 +918,7 @@ export const Transfer: WorldMessageCodec<Transfer> = {
     w.writeU16(m.mapId);
     w.writeU16(m.channel);
     w.writeU32(m.instance);
+    w.writeBool(m.tls);
   },
   read: (r) => ({
     host: r.readString(),
@@ -925,6 +928,7 @@ export const Transfer: WorldMessageCodec<Transfer> = {
     mapId: r.readU16(),
     channel: r.readU16(),
     instance: r.readU32(),
+    tls: r.readBool(),
   }),
 };
 

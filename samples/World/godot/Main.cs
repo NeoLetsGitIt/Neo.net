@@ -17,7 +17,7 @@ namespace NeoWander;
 /// 우편 · 경매장(M10): 하늘색 네모가 우편함(M), 금색 네모가 경매인(N) — 가까이 가서 연다. 경매의 물건 · 대금 · 환불은 우편으로 온다.
 /// 파티(오른쪽 아래): 이름으로 초대 · 받은 초대 수락 · 거절 · 떠나기, 파티원 HP · 어느 맵에 있는지. 숲 서쪽 남쪽의 동굴 입구는 파티 던전(파티장이 먼저).
 /// 다른 플레이어(파랑) · NPC(주황)는 서버 틱 사이를 보간해 그린다. 맵 끝의 출구(초원 동쪽 · 숲 서쪽)로 가면 다른 맵(서버를 나눴으면 다른 존 서버)으로 옮긴다.
-/// 실행 인자: <c>-- --server=http://localhost:5090</c> · <c>--profile=이름</c> · <c>--websocket</c> · <c>--scenario</c> (헤드리스 검증 후 종료).
+/// 실행 인자: <c>-- --server=http://localhost:5090</c> · <c>--profile=이름</c> · <c>--websocket</c> · <c>--tls-pin=지문</c> · <c>--scenario</c> (헤드리스 검증 후 종료).
 /// </summary>
 public partial class Main : Control
 {
@@ -60,16 +60,17 @@ public partial class Main : Control
         var args = OS.GetCmdlineUserArgs().ToDictionary(a => a.Split('=')[0], a => a.Contains('=') ? a[(a.IndexOf('=') + 1)..] : "");
         var server = new Uri(args.TryGetValue("--server", out var url) && url.Length > 0 ? url : "http://localhost:5090/");
         var webSocket = args.ContainsKey("--websocket");
+        var tlsPin = args.TryGetValue("--tls-pin", out var pin) && pin.Length > 0 ? pin : null;
 
         if (args.ContainsKey("--scenario"))
         {
-            var code = await new Scenario(server, _queue, webSocket).RunAsync();
+            var code = await new Scenario(server, _queue, webSocket, tlsPin).RunAsync();
             GetTree().Quit(code);
             return;
         }
 
         BuildUi();
-        _session = new WanderSession(server, _queue, args.TryGetValue("--profile", out var profile) && profile.Length > 0 ? profile : "player", webSocket: webSocket);
+        _session = new WanderSession(server, _queue, args.TryGetValue("--profile", out var profile) && profile.Length > 0 ? profile : "player", webSocket: webSocket, tlsPin: tlsPin);
         var signIn = await _session.SignInAsync();
         if (signIn.IsFailure)
         {

@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0xD16524E5;
+    public const uint SchemaHash = 0x574FA7E5;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -1292,10 +1292,13 @@ public sealed partial class Transfer : IWorldMessage
 
     public uint Instance { get; set; }
 
+    /// <summary>host:port(TCP) 가 TLS 를 받는다</summary>
+    public bool Tls { get; set; }
+
     /// <inheritdoc />
     public int GetSize()
     {
-        var size = 10;
+        var size = 11;
         size += WorldEncoding.StringSize(Host);
         size += WorldEncoding.StringSize(WsUrl);
         size += WorldEncoding.StringSize(Ticket);
@@ -1312,6 +1315,7 @@ public sealed partial class Transfer : IWorldMessage
         writer.WriteU16(MapId);
         writer.WriteU16(Channel);
         writer.WriteU32(Instance);
+        writer.WriteBool(Tls);
     }
 
     /// <inheritdoc />
@@ -1324,6 +1328,7 @@ public sealed partial class Transfer : IWorldMessage
         MapId = reader.ReadU16();
         Channel = reader.ReadU16();
         Instance = reader.ReadU32();
+        Tls = reader.ReadBool();
     }
 }
 

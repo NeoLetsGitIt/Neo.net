@@ -261,7 +261,8 @@
         "ticket": "string",
         "mapId": "u16",
         "channel": "u16",
-        "instance": "u32"
+        "instance": "u32",
+        "tls": { "type": "bool", "doc": "host:port(TCP) 가 TLS 를 받는다" }
       }
     },
     "MoveInput": {

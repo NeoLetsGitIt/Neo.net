@@ -93,6 +93,11 @@ internal sealed class WorldUdp : IHostedService, IUdpOutput, IDisposable
         _server.SessionClosed += Close;
         _zones.OpenUdp = Open;
         _logger.LogInformation("월드 UDP 이동 채널: {Address}:{Port}", address, udp.Port);
+        if (!_options.TcpUsesTls)
+        {
+            _logger.LogWarning("UDP 서명 키가 평문 TCP 로 갑니다 — 공용 망에서는 Neo:World:TlsCertificatePath 로 TLS 를 켜세요.");
+        }
+
         return Task.CompletedTask;
     }
 

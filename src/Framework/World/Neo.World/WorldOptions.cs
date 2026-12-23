@@ -21,7 +21,10 @@ public sealed class WorldOptions
     /// <summary>TCP 를 받을 주소 (기본: 모든 주소).</summary>
     public string TcpAddress { get; set; } = "0.0.0.0";
 
-    /// <summary>원시 TCP 에 TLS 를 씌울 인증서 (PFX). 비우면 평문 — §11-D 는 TLS 를 권한다.</summary>
+    /// <summary>
+    /// 원시 TCP 에 TLS 를 씌울 인증서 (PFX). 비우면 평문 — §11-D 는 TLS 를 권한다. 클라이언트에는 입장권 · Transfer 로 알린다
+    /// (C# SDK 가 저절로 TLS 로 붙는다). 인증서 이름은 <c>Neo:World:Entry:PublicHost</c> 와 맞아야 한다.
+    /// </summary>
     public string? TlsCertificatePath { get; set; }
 
     /// <summary>인증서 암호 (비밀 저장소에서).</summary>
@@ -95,6 +98,9 @@ public sealed class WorldOptions
 
     /// <summary>경매장 (M10, <c>Neo:World:Auction</c>) — 경매인 · 기간 · 수수료.</summary>
     public Neo.World.Auction.WorldAuctionOptions Auction { get; set; } = new();
+
+    /// <summary>클라이언트가 원시 TCP 에 TLS 로 붙는다 (<c>Entry:PublicTcpTls</c>, 없으면 인증서가 있는지로).</summary>
+    internal bool TcpUsesTls => Entry.PublicTcpTls ?? !string.IsNullOrEmpty(TlsCertificatePath);
 
     internal void Validate()
     {

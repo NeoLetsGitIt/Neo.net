@@ -77,6 +77,9 @@ public static class WorldErrorCodes
 
     /// <summary>존 서버에 붙지 못했다 (연결 · 시간 초과).</summary>
     public const string ConnectFailed = "world.connect_failed";
+
+    /// <summary>존 서버와 안전하게 연결하지 못했다: 인증서를 믿을 수 없거나(이름 · 만료 · 발급자 · 지문), <see cref="WorldConnectionOptions.RequireTls"/> 인데 서버가 평문이다.</summary>
+    public const string TlsFailed = "world.tls_failed";
 }
 
 /// <summary>내 캐릭터 하나.</summary>
@@ -127,16 +130,25 @@ public sealed class WorldEntryGrantDto
     public long Instance { get; set; }
 
     public int ExpiresInSeconds { get; set; }
+
+    /// <summary>TCP(<see cref="Host"/>:<see cref="Port"/>)가 TLS 를 받는다.</summary>
+    public bool Tls { get; set; }
 }
 
 /// <summary>존 서버 주소 (TCP 호스트 · 포트, 또는 WebSocket URL).</summary>
 public readonly struct WorldEndpoint
 {
     public WorldEndpoint(string host, int port, string? webSocketUrl)
+        : this(host, port, webSocketUrl, tls: false)
+    {
+    }
+
+    public WorldEndpoint(string host, int port, string? webSocketUrl, bool tls)
     {
         Host = host;
         Port = port;
         WebSocketUrl = string.IsNullOrEmpty(webSocketUrl) ? null : webSocketUrl;
+        Tls = tls;
     }
 
     public string Host { get; }
@@ -144,6 +156,9 @@ public readonly struct WorldEndpoint
     public int Port { get; }
 
     public string? WebSocketUrl { get; }
+
+    /// <summary>TCP 에 TLS 로 붙는다 — 인증서는 <see cref="Host"/> 이름으로 확인한다.</summary>
+    public bool Tls { get; }
 
     public override string ToString() => WebSocketUrl ?? $"{Host}:{Port}";
 }

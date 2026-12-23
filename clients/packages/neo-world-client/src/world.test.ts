@@ -545,6 +545,7 @@ describe("NeoWorld / WorldConnection", () => {
       mapId: 2,
       channel: 1,
       instance: 0,
+      tls: false,
     });
     a.last.push(Disconnect, { reason: WorldDisconnectReasons.transferred, retryAfterMs: 0 });
     a.last.close();
@@ -573,6 +574,7 @@ describe("NeoWorld / WorldConnection", () => {
       mapId: 2,
       channel: 1,
       instance: 0,
+      tls: false,
     });
     a.last.push(Disconnect, { reason: WorldDisconnectReasons.transferred, retryAfterMs: 0 });
     a.last.close();
