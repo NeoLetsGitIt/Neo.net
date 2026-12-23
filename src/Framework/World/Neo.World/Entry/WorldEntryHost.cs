@@ -94,6 +94,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _zones.ExitReached += (_, sessionId, exit) => _transfers.Writer.TryWrite((sessionId, exit));
         _zones.GoldPicked += OnGoldPicked;
         _zones.MonsterKilled += OnMonsterKilled;
+        InitializeBorders();
     }
 
     /// <summary>디렉터리 · 티켓 · 세션 잠금에서 이 서버를 가리키는 ID.</summary>
@@ -167,6 +168,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         await RegisterAsync(cancellationToken).ConfigureAwait(false);
         _housekeeping = Task.Run(() => HousekeepingAsync(_stopping.Token), CancellationToken.None);
         _transferLoop = Task.Run(() => TransferLoopAsync(_stopping.Token), CancellationToken.None);
+        if (_places.Count > 0)
+        {
+            _borderLoop = Task.Run(() => BorderLoopAsync(_stopping.Token), CancellationToken.None);
+        }
+
         if (_partyStore is not null)
         {
             _vitalsLoop = Task.Run(() => PartyVitalsLoopAsync(_stopping.Token), CancellationToken.None);
@@ -194,7 +200,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     {
         await _stopping.CancelAsync().ConfigureAwait(false);
         _transfers.Writer.TryComplete();
-        await Task.WhenAll(new[] { _housekeeping, _transferLoop, _vitalsLoop, _tradeLoop, _mailLoop, _auctionLoop }.Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
+        await Task.WhenAll(new[] { _housekeeping, _transferLoop, _vitalsLoop, _tradeLoop, _mailLoop, _auctionLoop, _borderLoop }.Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
         if (_crashed)
         {
             return;
@@ -900,6 +906,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
                 var now = _time.GetUtcNow();
                 await InstanceHousekeepingAsync(now).ConfigureAwait(false);
+                RetryNeighbors();
                 if (_persistence is not null && now - lastSave >= _persistence.Options.SaveInterval)
                 {
                     lastSave = now;

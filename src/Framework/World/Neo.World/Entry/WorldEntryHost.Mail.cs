@@ -436,7 +436,7 @@ public sealed partial class WorldEntryHost
         }
 
         return await PositionOrNullAsync(player.Session.Id).ConfigureAwait(false) is { } at
-            && npcs.Exists(n => n.MapId == at.Zone.MapId && (at.X - n.X) * (at.X - n.X) + (at.Z - n.Z) * (at.Z - n.Z) <= range * range);
+            && npcs.Exists(n => IsNear(at, n.MapId, n.X, n.Z, range));
     }
 
     /// <summary>
@@ -483,8 +483,7 @@ public sealed partial class WorldEntryHost
         }
     }
 
-    private static QuestNpcInfo NpcInfo(StorageNpcDefinition npc)
-        => new() { Id = npc.Id, Name = npc.Name, MapId = npc.MapId, X = (ushort)Math.Clamp(npc.X, 0, ushort.MaxValue), Z = (ushort)Math.Clamp(npc.Z, 0, ushort.MaxValue) };
+    private QuestNpcInfo NpcInfo(StorageNpcDefinition npc) => NpcInfo(npc.Id, npc.Name, npc.MapId, npc.X, npc.Z);
 
     private static uint ToUInt(long value) => (uint)Math.Clamp(value, 0, uint.MaxValue);
 

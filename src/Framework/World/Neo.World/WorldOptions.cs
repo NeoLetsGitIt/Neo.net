@@ -51,6 +51,18 @@ public sealed class WorldOptions
     /// <summary>맵 정의 (<c>Neo:World:Zones:0:MapId</c> …). 채널 · 인스턴스는 같은 정의로 만든다.</summary>
     public List<ZoneDefinition> Zones { get; set; } = [];
 
+    /// <summary>이 서버가 띄울 맵 (비우면 <see cref="Zones"/> 전부). 심리스 대륙을 여러 서버로 나눌 때도 정의는 이웃 맵까지 모두 갖는다.</summary>
+    public List<ushort> Maps { get; set; } = [];
+
+    /// <summary>심리스 대륙 — 맵을 이어 붙여 경계를 걸어서 넘는다 (§13).</summary>
+    public List<WorldContinentDefinition> Continents { get; set; } = [];
+
+    /// <summary>이 서버가 이 맵을 띄우는가.</summary>
+    internal bool Hosts(ushort mapId) => (Maps.Count == 0 || Maps.Contains(mapId)) && Zones.Exists(z => z.MapId == mapId);
+
+    /// <summary>대륙 안의 자리 (대륙에 없는 맵이면 null).</summary>
+    internal ContinentPlace? PlaceOf(ushort mapId) => Continents.Count == 0 ? null : ContinentPlace.Build(this).GetValueOrDefault(mapId);
+
     /// <summary>AOI 전송 (송신 예산 · 거리별 주기).</summary>
     public WorldAoiOptions Aoi { get; set; } = new();
 
@@ -138,6 +150,12 @@ public sealed class WorldOptions
                     throw new InvalidOperationException($"존 {zone.MapId}: Monsters 의 Type {spawn.Type} 이 Neo:World:Combat:Monsters 에 없거나 Count · Radius 가 음수입니다.");
                 }
             }
+        }
+
+        ContinentPlace.Build(this);
+        if (Maps.Find(m => !Zones.Exists(z => z.MapId == m)) is var unknown and not 0)
+        {
+            throw new InvalidOperationException($"Neo:World:Maps 의 맵 {unknown} 이 Neo:World:Zones 에 없습니다.");
         }
 
         if (TcpPort is < 0 or > 65535)

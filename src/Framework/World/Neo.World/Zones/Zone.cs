@@ -32,13 +32,21 @@ public sealed partial class Zone
         definition.Validate();
         Id = id;
         Definition = definition;
+        _place = id.IsInstance ? null : options.PlaceOf(id.MapId);
+        if (_place is not null)
+        {
+            _originX = _place.OriginX;
+            _originZ = _place.OriginZ;
+            _borders = [.. _place.Neighbors.Select((n, i) => new ZoneBorder(n, i))];
+        }
+
         _combat = options.Combat;
         _shareRadius2 = options.Party.ShareRadius * options.Party.ShareRadius;
         _skills = [.. _combat.ResolvedSkills];
-        _store = new EntityStore(definition.MaxPlayers + definition.Npcs + definition.GoldPickups + definition.Monsters.Sum(m => m.Count) + 16);
-        _collision = new CollisionGrid(definition);
-        Grid = new AoiGrid(definition.Width, definition.Height, definition.ViewRadius);
-        _aoi = new AoiSystem(definition, options.Aoi, options.Udp);
+        _store = new EntityStore(definition.MaxPlayers + definition.Npcs + definition.GoldPickups + definition.Monsters.Sum(m => m.Count) + 16, _place?.Count ?? 1, _place?.Index ?? 0);
+        _collision = new CollisionGrid(definition, _place);
+        Grid = new AoiGrid(definition.Width, definition.Height, definition.ViewRadius, _borders.Length > 0 ? _place!.Depth : 0);
+        _aoi = new AoiSystem(definition, options.Aoi, options.Udp, _place);
         _random = new Random(seed);
         _dt = 1f / definition.TickRate;
         _skillCooldownTicks = [.. _skills.Select(s => TicksOf(s.CooldownMs))];
@@ -153,6 +161,12 @@ public sealed partial class Zone
     {
         var tick = ++Tick;
 
+        // 0) 이웃 존에서 온 것 (심리스 대륙): 넘어온 플레이어 · 피해 → 유령
+        if (_borders.Length > 0)
+        {
+            ReadBorders(tick);
+        }
+
         // 1) 입력
         for (var i = 0; i < _playerCount; i++)
         {
@@ -166,6 +180,11 @@ public sealed partial class Zone
 
         while (_input.Reader.TryRead(out var command))
         {
+            if (_borders.Length > 0 && command.Kind != ZoneCommandKind.Join && !_slotBySession.ContainsKey(command.Session.Id) && !Arrived(command, tick))
+            {
+                continue; // 이웃 존으로 넘어간 플레이어의 것 — 그 존으로 보냈다
+            }
+
             switch (command.Kind)
             {
                 case ZoneCommandKind.Join:
@@ -240,7 +259,7 @@ public sealed partial class Zone
                 continue;
             }
 
-            if (_store.Kind[slot] == EntityKind.Npc)
+            if (_store.Kind[slot] == EntityKind.Npc && _store.Ghost[slot] == 0)
             {
                 MoveNpc(slot);
             }
@@ -264,9 +283,16 @@ public sealed partial class Zone
         {
             var slot = _players[i];
             bytes += _aoi.Update(slot, _store, Grid, tick);
-            _store.Party[slot]?.Write(_store.Ids[slot], _store.X[slot], _store.Z[slot], _store.HpPct(slot), _store.DeadUntil[slot] != 0);
+            _store.Party[slot]?.Write(_store.Ids[slot], _store.X[slot] + _originX, _store.Z[slot] + _originZ, _store.HpPct(slot), _store.DeadUntil[slot] != 0);
             SendCombatState(slot);
             _store.Session[slot]!.Flush();
+        }
+
+        // 6) 경계를 넘은 플레이어를 이웃 존으로 + 경계 근처의 엔터티를 이웃에 알린다
+        if (_borders.Length > 0)
+        {
+            CrossBorders(tick);
+            PublishBorders();
         }
 
         LastTickBytes = bytes;
@@ -305,13 +331,24 @@ public sealed partial class Zone
         _store.Session[slot] = session;
         _store.Observer[slot] = new AoiObserver();
         _slotBySession[session.Id] = slot;
+        AddPlayer(slot);
+        SendWelcome(session, slot, tick);
+    }
+
+    private void AddPlayer(int slot)
+    {
         if (_playerCount == _players.Length)
         {
             Array.Resize(ref _players, _players.Length * 2);
         }
 
         _players[_playerCount++] = slot;
-        SendWelcome(session, slot, tick);
+    }
+
+    private void RemovePlayer(int slot)
+    {
+        var index = Array.IndexOf(_players, slot, 0, _playerCount);
+        _players[index] = _players[--_playerCount];
     }
 
     /// <summary>캐릭터는 그대로 두고 세션만 바꾼다. 새 세션에는 입장처럼 EnterResult · ZoneInfo 를 보내고 시야를 처음부터 다시 보낸다.</summary>
@@ -349,8 +386,13 @@ public sealed partial class Zone
         _zoneInfo.MapId = Id.MapId;
         _zoneInfo.Channel = Id.Channel;
         _zoneInfo.Instance = Id.Instance;
-        _zoneInfo.Width = (ushort)Definition.Width;
-        _zoneInfo.Height = (ushort)Definition.Height;
+        _zoneInfo.Width = (ushort)(_place?.Width ?? Definition.Width);
+        _zoneInfo.Height = (ushort)(_place?.Height ?? Definition.Height);
+        _zoneInfo.Continent = _place?.Continent.Id ?? 0;
+        _zoneInfo.OriginX = (ushort)_originX;
+        _zoneInfo.OriginZ = (ushort)_originZ;
+        _zoneInfo.ZoneWidth = (ushort)Definition.Width;
+        _zoneInfo.ZoneHeight = (ushort)Definition.Height;
         _zoneInfo.ViewRadius = (ushort)Definition.ViewRadius;
         _zoneInfo.TickRate = (byte)Definition.TickRate;
         _zoneInfo.MaxSpeed = (ushort)Math.Min(ushort.MaxValue, Definition.MaxSpeed * 100);
@@ -359,7 +401,20 @@ public sealed partial class Zone
     }
 
     private ZonePosition? PositionOf(long sessionId)
-        => _slotBySession.TryGetValue(sessionId, out var slot) ? new ZonePosition(Id, _store.X[slot], _store.Z[slot]) : null;
+    {
+        if (!_slotBySession.TryGetValue(sessionId, out var slot))
+        {
+            return null;
+        }
+
+        var (x, z) = (_store.X[slot], _store.Z[slot]);
+
+        // 이웃 땅에 조금 들어가 있을 수 있다 — 저장하는 위치는 이 맵 안으로
+        return new ZonePosition(Id, Math.Clamp(x, 0, Definition.Width - 0.01f), Math.Clamp(z, 0, Definition.Height - 0.01f))
+        {
+            Continent = _place?.Continent.Id ?? 0, WorldX = x + _originX, WorldZ = z + _originZ,
+        };
+    }
 
     private void Leave(long sessionId, uint tick)
     {
@@ -375,8 +430,7 @@ public sealed partial class Zone
         }
 
         _store.Despawn(slot);
-        var index = Array.IndexOf(_players, slot, 0, _playerCount);
-        _players[index] = _players[--_playerCount];
+        RemovePlayer(slot);
     }
 
     /// <summary>
@@ -415,15 +469,15 @@ public sealed partial class Zone
 
         var x0 = _store.X[slot];
         var z0 = _store.Z[slot];
-        var x1 = Q16.Decode(command.X, 0, Definition.Width);
-        var z1 = Q16.Decode(command.Z, 0, Definition.Height);
+        var x1 = _aoi.X(command.X);
+        var z1 = _aoi.Z(command.Z);
         var dx = x1 - x0;
         var dz = z1 - z0;
         var distance = MathF.Sqrt(dx * dx + dz * dz);
 
         // 양자화 오차(반 칸)는 봐준다
-        var slack = MathF.Max(Definition.Width, Definition.Height) / ushort.MaxValue;
-        if (distance > _store.MoveBudget[slot] + slack || _collision.IsPathBlocked(x0, z0, x1, z1))
+        var slack = _aoi.Quantum;
+        if (distance > _store.MoveBudget[slot] + slack || _collision.IsPathBlocked(x0, z0, x1, z1) || !CanStand(x0, z0, x1, z1))
         {
             observer.AckCorrected = true;
             return;
@@ -579,7 +633,8 @@ public sealed partial class Zone
             return;
         }
 
-        var message = new ChatMessage { Channel = chat.Channel, SpeakerId = _store.Ids[speaker], From = chat.Speaker, To = "", Text = chat.Text };
+        var speakerId = _store.Ids[speaker];
+        var message = new ChatMessage { Channel = chat.Channel, SpeakerId = speakerId, From = chat.Speaker, To = "", Text = chat.Text };
         if (chat.Channel == Neo.World.Chat.ChatChannels.Zone)
         {
             for (var i = 0; i < _playerCount; i++)
@@ -591,27 +646,8 @@ public sealed partial class Zone
         }
 
         var (x, z) = (_store.X[speaker], _store.Z[speaker]);
-        var radius = Definition.ViewRadius * Definition.ViewRadius;
-        var (x0, z0, x1, z1) = Grid.Neighborhood(Grid.CellOf(x, z));
-        for (var cz = z0; cz <= z1; cz++)
-        {
-            for (var cx = x0; cx <= x1; cx++)
-            {
-                foreach (var slot in Grid.Members(cz * Grid.Columns + cx))
-                {
-                    if (_store.Kind[slot] != EntityKind.Player)
-                    {
-                        continue;
-                    }
-
-                    var (dx, dz) = (_store.X[slot] - x, _store.Z[slot] - z);
-                    if (dx * dx + dz * dz <= radius)
-                    {
-                        _store.Session[slot]?.Send(message);
-                    }
-                }
-            }
-        }
+        SendNear(x, z, message);
+        RelayNear(new BorderMessage { Kind = BorderMessageKind.Say, Source = speakerId, Flags = chat.Channel, From = chat.Speaker, Text = chat.Text }, x, z);
     }
 
     internal static long Now() => Stopwatch.GetTimestamp();

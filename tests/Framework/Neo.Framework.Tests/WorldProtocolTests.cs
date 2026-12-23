@@ -321,7 +321,10 @@ public sealed class WorldProtocolTests
             yield return ("ChatMessage", Chat(), () => new ChatMessage());
             yield return ("ChatResult", new ChatResult { Channel = 3, Code = 5 }, () => new ChatResult());
             yield return ("UdpOffer", new UdpOffer { Port = 7777, ChannelId = 4000000000, Key = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" }, () => new UdpOffer());
-            yield return ("ZoneInfo", new ZoneInfo { MapId = 7, Channel = 3, Instance = 70000, Width = 512, Height = 256, ViewRadius = 32, TickRate = 20, MaxSpeed = 700 }, () => new ZoneInfo());
+            yield return ("ZoneInfo", new ZoneInfo { MapId = 7, Channel = 3, Instance = 70000, Width = 512, Height = 256, ViewRadius = 32, TickRate = 20, MaxSpeed = 700, Continent = 1, OriginX = 192, OriginZ = 0, ZoneWidth = 320, ZoneHeight = 256 }, () => new ZoneInfo());
+            yield return ("ZoneCrossed", new ZoneCrossed { MapId = 2, Channel = 3, OriginX = 192, OriginZ = 64, ZoneWidth = 192, ZoneHeight = 300 }, () => new ZoneCrossed());
+            yield return ("BorderPrepare", new BorderPrepare { Host = "zone-2.example.com", Port = 7777, WsUrl = "", Ticket = "AbC-_123", MapId = 2, Channel = 3, Tls = true }, () => new BorderPrepare());
+            yield return ("BorderCancel", new BorderCancel { MapId = 2 }, () => new BorderCancel());
             yield return ("MoveAck", new MoveAck { Seq = 513, X = 40000, Z = 7, Corrected = true }, () => new MoveAck());
             yield return ("AoiUpdate", AoiUpdate(), () => new AoiUpdate());
             yield return ("EntityInfos", EntityInfos(), () => new EntityInfos());

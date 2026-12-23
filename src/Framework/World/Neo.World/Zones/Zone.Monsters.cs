@@ -93,7 +93,7 @@ public sealed partial class Zone
         m.NextAggroCheck = Tick + (uint)(index % 5); // 어그로 확인을 틱마다 나눠서
     }
 
-    private bool IsInvulnerable(int slot) => _store.Monster[slot] is var index and >= 0 && _monsters[index].State == MonsterAi.Return;
+    private bool IsInvulnerable(int slot) => _store.Invulnerable[slot] || _store.Monster[slot] is var index and >= 0 && _monsters[index].State == MonsterAi.Return;
 
     private void OnMonsterHit(int slot, int attacker, uint tick)
     {
@@ -124,32 +124,55 @@ public sealed partial class Zone
         m.TargetId = 0;
         m.CorpseUntil = tick + CorpseSeconds * (uint)Definition.TickRate;
         m.RespawnAt = m.CorpseUntil + TicksOf(m.Definition.RespawnSeconds * 1000);
-        if (_store.Kind[killer] == EntityKind.Player && _store.Session[killer] is { } session)
+        if (killer < 0 || _store.Kind[killer] != EntityKind.Player)
         {
-            _shares.Clear();
-            _shares.Add(session.Id);
-            if (_store.Party[killer] is { } party)
-            {
-                // 같은 파티 · 살아 있음 · 잡은 몬스터에서 ShareRadius 안
-                for (var i = 0; i < _playerCount; i++)
-                {
-                    var other = _players[i];
-                    if (other == killer || _store.Party[other]?.Key != party.Key || _store.DeadUntil[other] != 0 || _store.Session[other] is not { } mate)
-                    {
-                        continue;
-                    }
+            return;
+        }
 
-                    var dx = _store.X[other] - _store.X[slot];
-                    var dz = _store.Z[other] - _store.Z[slot];
-                    if (dx * dx + dz * dz <= _shareRadius2)
-                    {
-                        _shares.Add(mate.Id);
-                    }
+        if (_store.Ghost[killer] != 0)
+        {
+            // 이웃 존의 플레이어가 잡았다 — 보상은 그 존에서 (세션 · 파티를 안다)
+            SendTo(_store.Ghost[killer], new BorderMessage
+            {
+                Kind = BorderMessageKind.Killed, Source = _store.Ids[killer], Target = m.Id, Skill = (ushort)m.Definition.Id, X = _store.X[slot] + _originX, Z = _store.Z[slot] + _originZ,
+            });
+            return;
+        }
+
+        RewardKill(killer, m.Definition, m.Id, _store.X[slot], _store.Z[slot]);
+    }
+
+    /// <summary>이 존의 플레이어가 (x, z) 에서 몬스터를 잡았다: 나눌 파티원을 모아 알린다.</summary>
+    private void RewardKill(int killer, MonsterDefinition monster, uint monsterId, float x, float z)
+    {
+        if (_store.Session[killer] is not { } session)
+        {
+            return;
+        }
+
+        _shares.Clear();
+        _shares.Add(session.Id);
+        if (_store.Party[killer] is { } party)
+        {
+            // 같은 파티 · 살아 있음 · 잡은 몬스터에서 ShareRadius 안. 경계 너머는 같은 서버의 파티원까지 (유령의 세션 ID)
+            for (var other = 0; other < _store.High; other++)
+            {
+                if (other == killer || !_store.Alive[other] || _store.Kind[other] != EntityKind.Player || _store.Party[other]?.Key != party.Key || _store.DeadUntil[other] != 0)
+                {
+                    continue;
+                }
+
+                var mate = _store.Ghost[other] != 0 ? _store.GhostSession[other] : _store.Session[other]?.Id ?? 0;
+                var dx = _store.X[other] - x;
+                var dz = _store.Z[other] - z;
+                if (mate != 0 && dx * dx + dz * dz <= _shareRadius2)
+                {
+                    _shares.Add(mate);
                 }
             }
-
-            MonsterKilled?.Invoke(this, session.Id, m.Definition, m.Id, _shares);
         }
+
+        MonsterKilled?.Invoke(this, session.Id, monster, monsterId, _shares);
     }
 
     private void UpdateMonsters(uint tick)
@@ -236,7 +259,7 @@ public sealed partial class Zone
                 m.NextAttack = tick + TicksOf(m.Definition.AttackCooldownMs);
                 _store.Anim[slot] = EntityAnim.Attack;
                 var (amount, critical) = RollDamage(m.Definition.DamageMin, m.Definition.DamageMax, 0, _store.Defense[target]);
-                ApplyDamage(slot, target, 0, amount, critical, tick);
+                Strike(slot, target, 0, amount, critical, tick);
             }
 
             return;
@@ -321,8 +344,7 @@ public sealed partial class Zone
             }
 
             var cell = m.Path[m.PathIndex];
-            var size = _collision.CellSize;
-            (wx, wz) = ((cell % _collision.Columns + 0.5f) * size, (cell / _collision.Columns + 0.5f) * size);
+            (wx, wz) = _collision.Center(cell);
         }
 
         var (sx, sz) = (wx - x, wz - z);
@@ -341,7 +363,7 @@ public sealed partial class Zone
             (x, z) = (x + sx / length * step, z + sz / length * step);
         }
 
-        if (_collision.IsBlocked(x, z))
+        if (_collision.IsBlocked(x, z) || !CanStand(_store.X[slot], _store.Z[slot], x, z))
         {
             m.PathLength = 0;
             return false;

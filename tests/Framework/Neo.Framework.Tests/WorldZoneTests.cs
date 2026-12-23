@@ -562,6 +562,7 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
                     CombatEvent.TypeId => new CombatEvent(),
                     Died.TypeId => new Died(),
                     Respawned.TypeId => new Respawned(),
+                    ZoneCrossed.TypeId => new ZoneCrossed(),
                     _ => throw new InvalidOperationException($"모르는 메시지 0x{message.MessageId:X4}"),
                 };
                 var reader = new WorldReader(body);
@@ -583,6 +584,14 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
         }
 
         public void Clear() => _received.Clear();
+
+        /// <summary>지금까지 받은 것을 꺼내며 비운다.</summary>
+        public List<object> Take()
+        {
+            var taken = _received.ToList();
+            _received.Clear();
+            return taken;
+        }
 
         public IEnumerable<T> Of<T>() => _received.OfType<T>();
 

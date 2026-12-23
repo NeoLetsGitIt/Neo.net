@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0xF830A883;
+    public const uint SchemaHash = 0x52E2F866;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -24,6 +24,9 @@ public static partial class WorldMessageIds
     public const ushort Enter = 0x0010;
     public const ushort EnterResult = 0x0011;
     public const ushort ZoneInfo = 0x0012;
+    public const ushort ZoneCrossed = 0x0015;
+    public const ushort BorderPrepare = 0x0016;
+    public const ushort BorderCancel = 0x0017;
     public const ushort UdpOffer = 0x0014;
     public const ushort Transfer = 0x0013;
     public const ushort MoveInput = 0x0101;
@@ -1221,7 +1224,7 @@ public sealed partial class EnterResult : IWorldMessage
     }
 }
 
-/// <summary>입장 직후 존 정보 — q16 좌표는 [0, width] · [0, height] 범위 (0x0012 · s2c)</summary>
+/// <summary>입장 직후 존 정보 — q16 좌표는 [0, width] · [0, height] 범위. 심리스 대륙(§13)의 존이면 그 범위와 모든 위치가 대륙 좌표다 (0x0012 · s2c)</summary>
 public sealed partial class ZoneInfo : IWorldMessage
 {
     public const ushort TypeId = 0x0012;
@@ -1235,10 +1238,10 @@ public sealed partial class ZoneInfo : IWorldMessage
 
     public uint Instance { get; set; }
 
-    /// <summary>존 너비 (m)</summary>
+    /// <summary>좌표 범위의 너비 (m) — 존 너비, 대륙이면 대륙 너비</summary>
     public ushort Width { get; set; }
 
-    /// <summary>존 높이 (m)</summary>
+    /// <summary>좌표 범위의 높이 (m)</summary>
     public ushort Height { get; set; }
 
     /// <summary>시야 반경 (m) = AOI 셀 크기</summary>
@@ -1250,10 +1253,24 @@ public sealed partial class ZoneInfo : IWorldMessage
     /// <summary>최대 이동 속도 (cm/s)</summary>
     public ushort MaxSpeed { get; set; }
 
+    /// <summary>대륙 ID (Neo:World:Continents). 0 이면 혼자 있는 맵</summary>
+    public ushort Continent { get; set; }
+
+    /// <summary>대륙 안에서 이 맵의 왼쪽 위 (m). 대륙이 아니면 0</summary>
+    public ushort OriginX { get; set; }
+
+    public ushort OriginZ { get; set; }
+
+    /// <summary>이 맵의 너비 (m)</summary>
+    public ushort ZoneWidth { get; set; }
+
+    /// <summary>이 맵의 높이 (m)</summary>
+    public ushort ZoneHeight { get; set; }
+
     /// <inheritdoc />
     public int GetSize()
     {
-        var size = 17;
+        var size = 27;
         return size;
     }
 
@@ -1268,6 +1285,11 @@ public sealed partial class ZoneInfo : IWorldMessage
         writer.WriteU16(ViewRadius);
         writer.WriteU8(TickRate);
         writer.WriteU16(MaxSpeed);
+        writer.WriteU16(Continent);
+        writer.WriteU16(OriginX);
+        writer.WriteU16(OriginZ);
+        writer.WriteU16(ZoneWidth);
+        writer.WriteU16(ZoneHeight);
     }
 
     /// <inheritdoc />
@@ -1281,6 +1303,150 @@ public sealed partial class ZoneInfo : IWorldMessage
         ViewRadius = reader.ReadU16();
         TickRate = reader.ReadU8();
         MaxSpeed = reader.ReadU16();
+        Continent = reader.ReadU16();
+        OriginX = reader.ReadU16();
+        OriginZ = reader.ReadU16();
+        ZoneWidth = reader.ReadU16();
+        ZoneHeight = reader.ReadU16();
+    }
+}
+
+/// <summary>심리스 대륙에서 걸어서 이웃 맵으로 넘어갔다 (§13). 연결 · 좌표 · 엔터티 ID · 보이는 엔터티는 그대로다 (0x0015 · s2c)</summary>
+public sealed partial class ZoneCrossed : IWorldMessage
+{
+    public const ushort TypeId = 0x0015;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort MapId { get; set; }
+
+    public ushort Channel { get; set; }
+
+    /// <summary>대륙 안에서 새 맵의 왼쪽 위 (m)</summary>
+    public ushort OriginX { get; set; }
+
+    public ushort OriginZ { get; set; }
+
+    public ushort ZoneWidth { get; set; }
+
+    public ushort ZoneHeight { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 12;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(MapId);
+        writer.WriteU16(Channel);
+        writer.WriteU16(OriginX);
+        writer.WriteU16(OriginZ);
+        writer.WriteU16(ZoneWidth);
+        writer.WriteU16(ZoneHeight);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MapId = reader.ReadU16();
+        Channel = reader.ReadU16();
+        OriginX = reader.ReadU16();
+        OriginZ = reader.ReadU16();
+        ZoneWidth = reader.ReadU16();
+        ZoneHeight = reader.ReadU16();
+    }
+}
+
+/// <summary>다른 존 서버가 맡은 이웃 맵에 다가간다 (§13.4) — 지금 연결은 그대로 두고 두 번째 연결을 붙여 Enter{ticket} 을 보내 둔다. 넘어가면 그 연결로 EnterResult 가 온다. 무시하면 넘어갈 때 Transfer 를 받는다 (0x0016 · s2c)</summary>
+public sealed partial class BorderPrepare : IWorldMessage
+{
+    public const ushort TypeId = 0x0016;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public string Host { get; set; } = string.Empty;
+
+    public ushort Port { get; set; }
+
+    public string WsUrl { get; set; } = string.Empty;
+
+    public string Ticket { get; set; } = string.Empty;
+
+    public ushort MapId { get; set; }
+
+    public ushort Channel { get; set; }
+
+    /// <summary>host:port(TCP) 가 TLS 를 받는다</summary>
+    public bool Tls { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 7;
+        size += WorldEncoding.StringSize(Host);
+        size += WorldEncoding.StringSize(WsUrl);
+        size += WorldEncoding.StringSize(Ticket);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteString(Host);
+        writer.WriteU16(Port);
+        writer.WriteString(WsUrl);
+        writer.WriteString(Ticket);
+        writer.WriteU16(MapId);
+        writer.WriteU16(Channel);
+        writer.WriteBool(Tls);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Host = reader.ReadString();
+        Port = reader.ReadU16();
+        WsUrl = reader.ReadString();
+        Ticket = reader.ReadString();
+        MapId = reader.ReadU16();
+        Channel = reader.ReadU16();
+        Tls = reader.ReadBool();
+    }
+}
+
+/// <summary>경계에서 멀어졌다 — 미리 붙여 둔 연결을 닫는다 (0x0017 · s2c)</summary>
+public sealed partial class BorderCancel : IWorldMessage
+{
+    public const ushort TypeId = 0x0017;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public ushort MapId { get; set; }
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 2;
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteU16(MapId);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        MapId = reader.ReadU16();
     }
 }
 

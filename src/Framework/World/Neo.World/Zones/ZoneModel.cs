@@ -338,4 +338,13 @@ public static class EnterResultCodes
 }
 
 /// <summary>존 안의 위치 (저장용 — 존 틱이 읽어 준다).</summary>
-public readonly record struct ZonePosition(ZoneId Zone, float X, float Z);
+public readonly record struct ZonePosition(ZoneId Zone, float X, float Z)
+{
+    /// <summary>심리스 대륙이면 대륙 ID (아니면 0).</summary>
+    public ushort Continent { get; init; }
+
+    /// <summary>대륙 좌표 (대륙이 아니면 맵 좌표와 같다) — 이웃 존에 있는 것과의 거리를 잴 때.</summary>
+    public float WorldX { get; init; } = X;
+
+    public float WorldZ { get; init; } = Z;
+}

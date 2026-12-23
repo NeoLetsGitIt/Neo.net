@@ -12,12 +12,19 @@ internal sealed class AoiGrid
 {
     private readonly List<int>[] _cells;
     private readonly uint[] _changedTick;
+    private readonly float _margin;
 
-    public AoiGrid(float width, float height, float cellSize)
+    /// <param name="width">존 너비.</param>
+    /// <param name="height">존 높이.</param>
+    /// <param name="cellSize">셀 크기 (시야 반경).</param>
+    /// <param name="margin">존 밖으로 더 둘 폭 (심리스 대륙의 유령이 있는 자리).</param>
+    public AoiGrid(float width, float height, float cellSize, float margin = 0)
     {
         CellSize = cellSize;
-        Columns = Math.Max(1, (int)MathF.Ceiling(width / cellSize));
-        Rows = Math.Max(1, (int)MathF.Ceiling(height / cellSize));
+        var pad = (int)MathF.Ceiling(margin / cellSize);
+        _margin = pad * cellSize;
+        Columns = Math.Max(1, (int)MathF.Ceiling(width / cellSize)) + 2 * pad;
+        Rows = Math.Max(1, (int)MathF.Ceiling(height / cellSize)) + 2 * pad;
         _cells = new List<int>[Columns * Rows];
         _changedTick = new uint[_cells.Length];
         for (var i = 0; i < _cells.Length; i++)
@@ -34,8 +41,8 @@ internal sealed class AoiGrid
 
     public int CellOf(float x, float z)
     {
-        var cx = Math.Clamp((int)(x / CellSize), 0, Columns - 1);
-        var cz = Math.Clamp((int)(z / CellSize), 0, Rows - 1);
+        var cx = Math.Clamp((int)((x + _margin) / CellSize), 0, Columns - 1);
+        var cz = Math.Clamp((int)((z + _margin) / CellSize), 0, Rows - 1);
         return cz * Columns + cx;
     }
 
@@ -112,10 +119,38 @@ internal sealed class AoiObserver
     // UDP 이동 채널 (§4.3) — null 이면 모두 TCP
     public UdpChannel? Udp;
     public bool UdpActive;
+
+    /// <summary>존 틱 + 이 값 = 클라이언트에 보내는 틱. 존을 걸어서 넘어도 클라이언트가 보는 틱이 이어지게 (존마다 틱 번호가 다르다).</summary>
+    public uint TickOffset;
     private uint _ackProgress;
     private uint _ackProgressTick;
     public uint UdpSentTick;
     public uint UdpEchoed;
+
+    /// <summary>
+    /// 다른 존으로 옮긴다: 틱으로 적어 둔 값을 새 존의 틱으로 바꾸고 (<paramref name="delta"/> = 새 존 틱 − 옛 존 틱),
+    /// 보이는 집합은 처음부터 다시 계산하게 한다 (이미 보낸 것은 그대로 안다).
+    /// </summary>
+    public void Rebase(uint delta)
+    {
+        unchecked
+        {
+            TickOffset -= delta;
+            AckSentTick += delta;
+            UdpSentTick += delta;
+            _ackProgressTick += delta;
+            foreach (var id in Known.Keys)
+            {
+                ref var known = ref CollectionsMarshal.GetValueRefOrNullRef(Known, id);
+                known.LastSentTick += delta;
+                known.AppearTick += delta;
+                known.SeenGeneration = 0;
+            }
+        }
+
+        LastCell = -1;
+        Pending = true;
+    }
 
     /// <summary>새 확인이 계속 오면 UDP 를 쓴다. 한동안 없으면 TCP 로 돌아간다.</summary>
     public void TrackUdp(in UdpAcks acks, uint tick, uint timeoutTicks)
@@ -193,6 +228,8 @@ internal sealed class AoiSystem
     private readonly float _radius2;
     private readonly float _width;
     private readonly float _height;
+    private readonly float _originX;
+    private readonly float _originZ;
     private AoiCandidate[] _appear = new AoiCandidate[256];
     private AoiCandidate[] _updates = new AoiCandidate[256];
     private uint _generation;
@@ -206,7 +243,7 @@ internal sealed class AoiSystem
 
     private static readonly int s_datagramRoom = WorldDatagram.MaxSize - WorldDatagram.Overhead;
 
-    public AoiSystem(ZoneDefinition definition, WorldAoiOptions options, WorldUdpOptions? udp = null)
+    public AoiSystem(ZoneDefinition definition, WorldAoiOptions options, WorldUdpOptions? udp = null, ContinentPlace? place = null)
     {
         udp ??= new WorldUdpOptions();
         uint Ticks(TimeSpan time) => (uint)Math.Max(1, Math.Ceiling(time.TotalSeconds * definition.TickRate));
@@ -217,13 +254,24 @@ internal sealed class AoiSystem
         _radius2 = definition.ViewRadius * definition.ViewRadius;
         var near = definition.ViewRadius * options.NearFraction;
         _near2 = near * near;
-        _width = definition.Width;
-        _height = definition.Height;
+        _width = place?.Width ?? definition.Width;
+        _height = place?.Height ?? definition.Height;
+        _originX = place?.OriginX ?? 0;
+        _originZ = place?.OriginZ ?? 0;
     }
 
-    public ushort QX(float x) => Q16.Encode(x, 0, _width);
+    /// <summary>존 좌표 → 보내는 값 (대륙이면 대륙 좌표).</summary>
+    public ushort QX(float x) => Q16.Encode(x + _originX, 0, _width);
 
-    public ushort QZ(float z) => Q16.Encode(z, 0, _height);
+    public ushort QZ(float z) => Q16.Encode(z + _originZ, 0, _height);
+
+    /// <summary>받은 값 → 존 좌표.</summary>
+    public float X(ushort x) => Q16.Decode(x, 0, _width) - _originX;
+
+    public float Z(ushort z) => Q16.Decode(z, 0, _height) - _originZ;
+
+    /// <summary>양자화 한 칸 (m).</summary>
+    public float Quantum => MathF.Max(_width, _height) / ushort.MaxValue;
 
     /// <summary>한 관찰자에게 이번 틱 갱신을 보낸다. 보낸 바이트 수.</summary>
     public int Update(int observerSlot, EntityStore store, AoiGrid grid, uint tick)
@@ -290,12 +338,12 @@ internal sealed class AoiSystem
             }
         }
 
-        _update.Tick = tick;
+        _update.Tick = unchecked(tick + observer.TickOffset);
         _update.Appear.Clear();
         _update.Disappear.Clear();
         _update.Updates.Clear();
         _infos.Entities.Clear();
-        _udpUpdate.Tick = tick;
+        _udpUpdate.Tick = _update.Tick;
         _udpUpdate.Updates.Clear();
         var budget = _options.TickBudgetBytes - WorldFrame.HeaderSize - 4 - 3; // 헤더 + tick + 목록 개수 3개
         var appearCount = 0;
@@ -325,6 +373,7 @@ internal sealed class AoiSystem
                         if (!System.Runtime.CompilerServices.Unsafe.IsNullRef(ref known))
                         {
                             known.SeenGeneration = generation;
+                            known.Slot = slot; // 유령이 다시 생기면 슬롯이 다를 수 있다
                             continue;
                         }
 
@@ -395,6 +444,11 @@ internal sealed class AoiSystem
             }
 
             var slot = known.Slot;
+            if (store.Ids[slot] != id)
+            {
+                continue; // 사라졌는데 예산 때문에 아직 알리지 못했다
+            }
+
             if (known.InfoVersion != store.InfoVersion[slot] && store.Info[slot].GetSize() is var infoSize && infoSize <= budget)
             {
                 budget -= infoSize;
@@ -458,7 +512,7 @@ internal sealed class AoiSystem
             }
 
             budget -= size;
-            if (active && acks.ReliableTick >= known.AppearTick)
+            if (active && acks.ReliableTick >= unchecked(known.AppearTick + observer.TickOffset))
             {
                 if (size > udpRoom)
                 {

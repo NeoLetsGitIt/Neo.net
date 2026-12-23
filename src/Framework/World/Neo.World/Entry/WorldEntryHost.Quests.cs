@@ -516,7 +516,7 @@ public sealed partial class WorldEntryHost
 
         foreach (var npc in QuestOptions.Npcs)
         {
-            catalog.Npcs.Add(new QuestNpcInfo { Id = npc.Id, Name = npc.Name, MapId = npc.MapId, X = (ushort)Math.Clamp(npc.X, 0, ushort.MaxValue), Z = (ushort)Math.Clamp(npc.Z, 0, ushort.MaxValue) });
+            catalog.Npcs.Add(NpcInfo(npc.Id, npc.Name, npc.MapId, npc.X, npc.Z));
         }
 
         return catalog;
@@ -536,13 +536,7 @@ public sealed partial class WorldEntryHost
     /// <summary>NPC 와 같은 맵 · 말할 수 있는 거리 안 (존 틱이 위치를 답한다).</summary>
     private async Task<bool> NearNpcAsync(WorldPlayer player, QuestNpcDefinition npc)
     {
-        if (await PositionOrNullAsync(player.Session.Id).ConfigureAwait(false) is not { } at || at.Zone.MapId != npc.MapId)
-        {
-            return false;
-        }
-
-        var (dx, dz) = (at.X - npc.X, at.Z - npc.Z);
-        return dx * dx + dz * dz <= QuestOptions.TalkRange * QuestOptions.TalkRange;
+        return await PositionOrNullAsync(player.Session.Id).ConfigureAwait(false) is { } at && IsNear(at, npc.MapId, npc.X, npc.Z, QuestOptions.TalkRange);
     }
 
     private static string Key(ushort questId) => questId.ToString(CultureInfo.InvariantCulture);

@@ -118,7 +118,7 @@ public sealed partial class Zone
             _store.Anim[slot] = EntityAnim.Attack;
             FaceTowards(slot, _store.X[target], _store.Z[target]);
             var (amount, critical) = RollDamage(skill.DamageMin, skill.DamageMax, _store.Attack[slot], _store.Defense[target]);
-            ApplyDamage(slot, target, skill.Id, amount, critical, tick);
+            Strike(slot, target, skill.Id, amount, critical, tick);
         }
 
         _skillResult.Seq = command.Seq;
@@ -216,40 +216,62 @@ public sealed partial class Zone
         return (Math.Max(1, (int)Math.Round(amount) - defense), critical);
     }
 
-    private void ApplyDamage(int source, int target, ushort skillId, int amount, bool critical, uint tick)
+    /// <summary>때린다: 상대가 이웃 존의 엔터티(유령)면 주인 존에 피해를 보낸다 — HP · 어그로 · 죽음은 거기서 정한다.</summary>
+    private void Strike(int source, int target, ushort skillId, int amount, bool critical, uint tick)
+    {
+        _store.CombatTick[source] = tick;
+        if (_store.Ghost[target] != 0)
+        {
+            SendTo(_store.Ghost[target], new BorderMessage
+            {
+                Kind = BorderMessageKind.Damage, Source = _store.Ids[source], Target = _store.Ids[target], Skill = skillId, Amount = amount,
+                Flags = critical ? CombatFlags.Critical : (byte)0,
+            });
+            return;
+        }
+
+        ApplyDamage(source, _store.Ids[source], target, skillId, amount, critical, tick);
+    }
+
+    /// <param name="source">때린 엔터티의 슬롯 (이웃 존의 것이면 유령). 이 존이 모르면 -1.</param>
+    /// <param name="sourceId">때린 엔터티의 ID.</param>
+    private void ApplyDamage(int source, uint sourceId, int target, ushort skillId, int amount, bool critical, uint tick)
     {
         var hp = Math.Max(0, _store.Hp[target] - amount);
         _store.Hp[target] = hp;
-        _store.CombatTick[source] = tick;
         _store.CombatTick[target] = tick;
 
-        _combatEvent.SourceId = _store.Ids[source];
+        _combatEvent.SourceId = sourceId;
         _combatEvent.TargetId = _store.Ids[target];
         _combatEvent.SkillId = skillId;
         _combatEvent.Amount = (uint)amount;
         _combatEvent.Flags = (byte)((critical ? CombatFlags.Critical : 0) | (hp == 0 ? CombatFlags.Killed : 0));
         _combatEvent.TargetHpPct = _store.HpPct(target);
         SendNear(_store.X[target], _store.Z[target], _combatEvent);
+        RelayNear(new BorderMessage
+        {
+            Kind = BorderMessageKind.CombatEvent, Source = sourceId, Target = _combatEvent.TargetId, Skill = skillId, Amount = amount, Flags = _combatEvent.Flags, HpPct = _combatEvent.TargetHpPct,
+        }, _store.X[target], _store.Z[target]);
 
-        if (_store.Kind[target] == EntityKind.Monster)
+        if (_store.Kind[target] == EntityKind.Monster && source >= 0)
         {
             OnMonsterHit(target, source, tick);
         }
 
         if (hp == 0)
         {
-            Kill(target, source, tick);
+            Kill(target, source, sourceId, tick);
         }
     }
 
-    private void Kill(int target, int killer, uint tick)
+    private void Kill(int target, int killer, uint killerId, uint tick)
     {
         _store.Anim[target] = EntityAnim.Dead;
         if (_store.Kind[target] == EntityKind.Player)
         {
             var wait = Math.Max(1u, _respawnTicks);
             _store.DeadUntil[target] = tick + wait;
-            _died.KillerId = _store.Ids[killer];
+            _died.KillerId = killerId;
             _died.RespawnMs = MillisecondsOf(wait);
             _store.Session[target]!.Send(_died);
             return;
@@ -327,7 +349,7 @@ public sealed partial class Zone
 
         for (var slot = 0; slot < _store.High; slot++)
         {
-            if (!_store.Alive[slot] || _store.Hp[slot] <= 0 || _store.Hp[slot] >= _store.MaxHp[slot]
+            if (!_store.Alive[slot] || _store.Ghost[slot] != 0 || _store.Hp[slot] <= 0 || _store.Hp[slot] >= _store.MaxHp[slot]
                 || _store.Kind[slot] is not (EntityKind.Player or EntityKind.Monster)
                 || tick - _store.CombatTick[slot] < _outOfCombatTicks)
             {

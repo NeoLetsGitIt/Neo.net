@@ -9,10 +9,17 @@ internal sealed class EntityStore
     private readonly Dictionary<uint, int> _slotById;
     private int[] _free;
     private int _freeCount;
+    private readonly uint _idStep;
+    private readonly uint _idOffset;
     private uint _nextId;
 
-    public EntityStore(int capacity)
+    /// <param name="capacity">처음 용량.</param>
+    /// <param name="idStep">ID 간격 (대륙의 맵 수) — 이웃 존과 ID 가 겹치지 않게. 대륙이 아니면 1.</param>
+    /// <param name="idOffset">ID 나머지 (대륙 안의 맵 순번).</param>
+    public EntityStore(int capacity, int idStep = 1, int idOffset = 0)
     {
+        _idStep = (uint)idStep;
+        _idOffset = (uint)idOffset;
         Capacity = Math.Max(16, capacity);
         _slotById = new Dictionary<uint, int>(Capacity);
         _free = new int[Capacity];
@@ -46,6 +53,10 @@ internal sealed class EntityStore
         Party = new PartyLink?[Capacity];
         Info = new Neo.World.Protocol.EntityInfo[Capacity];
         InfoVersion = new ushort[Capacity];
+        Ghost = new int[Capacity];
+        GhostUntil = new uint[Capacity];
+        GhostSession = new long[Capacity];
+        Invulnerable = new bool[Capacity];
     }
 
     public int Capacity { get; private set; }
@@ -106,6 +117,18 @@ internal sealed class EntityStore
     public Neo.World.Protocol.EntityInfo[] Info;
     public ushort[] InfoVersion;
 
+    /// <summary>유령: 주인 존이 있는 경계의 <see cref="ZoneBorder.Mark"/> (0 = 이 존이 주인). 유령은 보이기만 한다 — 상태는 주인 존의 프레임이 정한다.</summary>
+    public int[] Ghost;
+
+    /// <summary>유령: 프레임에 없어도 이 틱까지는 남긴다 (존을 넘는 사이 깜빡이지 않게).</summary>
+    public uint[] GhostUntil;
+
+    /// <summary>유령 플레이어: 같은 서버면 세션 ID (경험치 나누기), 아니면 0.</summary>
+    public long[] GhostSession;
+
+    /// <summary>유령 몬스터: 때릴 수 없는 상태.</summary>
+    public bool[] Invulnerable;
+
     // AOI · 세션
     public int[] Cell;
     public IWorldSession?[] Session;
@@ -116,7 +139,8 @@ internal sealed class EntityStore
     /// <summary>슬롯이 아직 그 엔터티인가 (슬롯 재사용 확인).</summary>
     public bool Is(int slot, uint id) => slot >= 0 && slot < High && Alive[slot] && Ids[slot] == id;
 
-    public int Spawn(EntityKind kind, float x, float z)
+    /// <param name="id">정해진 ID (경계를 넘어온 엔터티 · 유령). 0 이면 새 번호.</param>
+    public int Spawn(EntityKind kind, float x, float z, uint id = 0)
     {
         int slot;
         if (_freeCount > 0)
@@ -133,7 +157,15 @@ internal sealed class EntityStore
             slot = High++;
         }
 
-        var id = ++_nextId;
+        if (id == 0)
+        {
+            do
+            {
+                id = ++_nextId * _idStep + _idOffset;
+            }
+            while (_slotById.ContainsKey(id)); // 다시 뜬 서버: 이웃 서버로 넘어간 플레이어가 아직 그 번호를 쓴다
+        }
+
         Ids[slot] = id;
         Alive[slot] = true;
         Kind[slot] = kind;
@@ -163,6 +195,10 @@ internal sealed class EntityStore
         Party[slot] = null;
         Info[slot] = default;
         InfoVersion[slot] = 0;
+        Ghost[slot] = 0;
+        GhostUntil[slot] = 0;
+        GhostSession[slot] = 0;
+        Invulnerable[slot] = false;
         _slotById[id] = slot;
         Count++;
         return slot;
@@ -236,6 +272,10 @@ internal sealed class EntityStore
         Array.Resize(ref Party, size);
         Array.Resize(ref Info, size);
         Array.Resize(ref InfoVersion, size);
+        Array.Resize(ref Ghost, size);
+        Array.Resize(ref GhostUntil, size);
+        Array.Resize(ref GhostSession, size);
+        Array.Resize(ref Invulnerable, size);
         Capacity = size;
     }
 }
@@ -247,6 +287,7 @@ internal sealed class CollisionGrid
     private readonly int _cols;
     private readonly int _rows;
     private readonly float _cell;
+    private readonly int _pad; // 대륙: 이웃 땅으로 이만큼(칸) 더 (Overlap)
 
     public int Columns => _cols;
 
@@ -256,34 +297,64 @@ internal sealed class CollisionGrid
 
     public bool IsBlockedCell(int index) => _blocked[index];
 
-    public int CellIndex(float x, float z) => Math.Clamp((int)(z / _cell), 0, _rows - 1) * _cols + Math.Clamp((int)(x / _cell), 0, _cols - 1);
+    public int CellIndex(float x, float z) => Math.Clamp(CellOf(z), 0, _rows - 1) * _cols + Math.Clamp(CellOf(x), 0, _cols - 1);
 
-    public CollisionGrid(ZoneDefinition definition)
+    /// <summary>칸의 가운데 (맵 좌표).</summary>
+    public (float X, float Z) Center(int index) => ((index % _cols - _pad + 0.5f) * _cell, (index / _cols - _pad + 0.5f) * _cell);
+
+    private int CellOf(float value) => (int)MathF.Floor(value / _cell) + _pad;
+
+    public CollisionGrid(ZoneDefinition definition, ContinentPlace? place = null)
     {
         _cell = definition.CollisionCellSize;
-        _cols = (int)MathF.Ceiling(definition.Width / _cell);
-        _rows = (int)MathF.Ceiling(definition.Height / _cell);
+        _pad = place is { Neighbors.Length: > 0 } ? (int)MathF.Ceiling(place.Overlap / _cell) : 0;
+        _cols = (int)MathF.Ceiling(definition.Width / _cell) + 2 * _pad;
+        _rows = (int)MathF.Ceiling(definition.Height / _cell) + 2 * _pad;
         _blocked = new bool[_cols * _rows];
+        if (_pad > 0)
+        {
+            // 맵 밖은 막고, 이웃 땅만 연다
+            Array.Fill(_blocked, true);
+            Fill(0, 0, definition.Width, definition.Height, false);
+            foreach (var n in place!.Neighbors)
+            {
+                Fill(n.OriginX - place.OriginX, n.OriginZ - place.OriginZ, n.Definition.Width, n.Definition.Height, false);
+            }
+
+            foreach (var n in place.Neighbors)
+            {
+                foreach (var r in n.Definition.Obstacles)
+                {
+                    Fill(r.X + n.OriginX - place.OriginX, r.Z + n.OriginZ - place.OriginZ, r.Width, r.Height, true);
+                }
+            }
+        }
+
         foreach (var r in definition.Obstacles)
         {
-            var x0 = Math.Max(0, (int)MathF.Floor(r.X / _cell));
-            var z0 = Math.Max(0, (int)MathF.Floor(r.Z / _cell));
-            var x1 = Math.Min(_cols - 1, (int)MathF.Ceiling((r.X + r.Width) / _cell) - 1);
-            var z1 = Math.Min(_rows - 1, (int)MathF.Ceiling((r.Z + r.Height) / _cell) - 1);
-            for (var z = z0; z <= z1; z++)
+            Fill(r.X, r.Z, r.Width, r.Height, true);
+        }
+    }
+
+    private void Fill(float x, float z, float width, float height, bool blocked)
+    {
+        var x0 = Math.Max(0, CellOf(x));
+        var z0 = Math.Max(0, CellOf(z));
+        var x1 = Math.Min(_cols - 1, (int)MathF.Ceiling((x + width) / _cell) - 1 + _pad);
+        var z1 = Math.Min(_rows - 1, (int)MathF.Ceiling((z + height) / _cell) - 1 + _pad);
+        for (var cz = z0; cz <= z1; cz++)
+        {
+            for (var cx = x0; cx <= x1; cx++)
             {
-                for (var x = x0; x <= x1; x++)
-                {
-                    _blocked[z * _cols + x] = true;
-                }
+                _blocked[cz * _cols + cx] = blocked;
             }
         }
     }
 
     public bool IsBlocked(float x, float z)
     {
-        var cx = (int)(x / _cell);
-        var cz = (int)(z / _cell);
+        var cx = CellOf(x);
+        var cz = CellOf(z);
         if (cx < 0 || cz < 0 || cx >= _cols || cz >= _rows)
         {
             return true;

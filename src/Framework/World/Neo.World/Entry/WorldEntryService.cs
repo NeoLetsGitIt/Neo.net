@@ -80,6 +80,42 @@ public sealed class WorldPlacement(IWorldDirectory directory, IOptions<WorldOpti
         return null;
     }
 
+    /// <summary>
+    /// 정해진 채널 존이 있을 서버 (심리스 대륙의 이웃 — 같은 채널 번호끼리 이어진다). 이미 있으면 그 서버, 없으면(죽었으면)
+    /// <paramref name="preferredServerId"/> 가 그 맵을 띄울 수 있으면 거기에, 아니면 가장 한가한 서버에. 띄울 서버가 없으면 null.
+    /// </summary>
+    public async Task<WorldServerInfo?> PlaceChannelAsync(ZoneId zone, string? preferredServerId = null, CancellationToken cancellationToken = default)
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var servers = await directory.GetServersAsync(cancellationToken).ConfigureAwait(false);
+            var channels = await directory.GetChannelsAsync(zone.MapId, cancellationToken).ConfigureAwait(false);
+            if (channels.TryGetValue(zone.Channel, out var ownerId))
+            {
+                if (servers.FirstOrDefault(s => s.ServerId == ownerId) is { } owner)
+                {
+                    return owner;
+                }
+
+                await directory.ReleaseChannelAsync(zone.MapId, zone.Channel, ownerId, cancellationToken).ConfigureAwait(false);
+            }
+
+            var host = servers.FirstOrDefault(s => s.ServerId == preferredServerId && s.Maps.Contains(zone.MapId)) ?? LeastLoaded(servers, zone.MapId);
+            if (host is null)
+            {
+                return null;
+            }
+
+            if (await directory.TryClaimChannelAsync(zone.MapId, zone.Channel, host.ServerId, cancellationToken).ConfigureAwait(false))
+            {
+                logger.LogInformation("맵 {Map} 채널 {Channel} (대륙의 이웃) → 서버 {Server}", zone.MapId, zone.Channel, host.ServerId);
+                return host;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>인스턴스 존 (파티 · 던전): 새 번호를 받아 가장 한가한 서버에 둔다.</summary>
     public async Task<(ZoneId Zone, WorldServerInfo Server)?> PlaceInstanceAsync(ushort mapId, CancellationToken cancellationToken = default)
     {
