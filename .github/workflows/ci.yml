@@ -257,7 +257,8 @@ jobs:
     # 팩과 Xcode 가 맞으니 버전 검사(ValidateXcodeVersion)도 끄지 않는다.
     runs-on: xcode-27
     needs: build-test
-    # 러너를 못 받으면 GitHub 이 15분에 취소한다 (단계 0개 — 빌드 시간 문제가 아니다). 붙으면 3분 안팎에 끝난다
+    # 러너를 못 받으면 GitHub 이 15분에 취소한다 (단계 0개 — 빌드 시간 문제가 아니다). 붙으면 5분 안팎에 끝난다.
+    # macOS 러너 대기가 길어서 앱마다 작업을 나누지 않고 여기서 차례로 빌드한다
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -277,11 +278,17 @@ jobs:
       # iossimulator-x64: .NET 런타임 팩 Mono.iossimulator-arm64 10.0.16 의 libmono-component-hot_reload.dylib 서명이
       # 잘못돼 있어(타임스탬프 182초 차이) Debug 빌드의 codesign 이 "timestamps differ by 182 seconds" 로 실패한다.
       # x64 팩은 멀쩡하다. https://github.com/dotnet/runtime/issues/139072 가 고쳐지면 -r 을 빼도 된다.
-      - name: Build iOS (simulator)
+      - name: Build Heroes iOS (simulator)
         run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-ios -r iossimulator-x64 -p:TreatWarningsAsErrors=true
 
-      - name: Build Mac Catalyst
+      - name: Build Heroes Mac Catalyst
         run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true
+
+      - name: Build AdventureWorks iOS (simulator)
+        run: dotnet build src/Services/AdventureWorks/Neo.AdventureWorks.Maui -c Debug -f net10.0-ios -r iossimulator-x64 -p:TreatWarningsAsErrors=true
+
+      - name: Build AdventureWorks Mac Catalyst
+        run: dotnet build src/Services/AdventureWorks/Neo.AdventureWorks.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true
 
   # ── 6) 쿠버네티스 매니페스트 검증 (kustomize 빌드 + 스키마 검사) ────────
   k8s-manifests:
