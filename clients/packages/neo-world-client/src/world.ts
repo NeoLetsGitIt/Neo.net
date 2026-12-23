@@ -23,6 +23,7 @@ import {
   decodeBody,
   Enter,
   EnterResult,
+  EntityInfos,
   EntitySnapshot,
   type EntityState,
   Equip,
@@ -992,6 +993,9 @@ export class WorldConnection {
       }
       case AoiUpdate.id:
         this.entities.applyUpdate(message as AoiUpdate);
+        break;
+      case EntityInfos.id:
+        this.entities.applyInfos(message as EntityInfos);
         break;
       case EntitySnapshot.id:
         this.entities.applySnapshot(message as EntitySnapshot);

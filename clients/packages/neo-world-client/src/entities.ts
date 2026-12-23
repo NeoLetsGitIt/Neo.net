@@ -3,6 +3,7 @@
  */
 import {
   type AoiUpdate,
+  type EntityInfos,
   type EntitySnapshot,
   type EntityState,
   q16,
@@ -24,6 +25,15 @@ export class WorldEntity {
   yaw = 0;
   hpPct = 0;
   anim = 0;
+  /** 이름 — 캐릭터 이름 · 몬스터 이름 (서버가 알려 주기 전이면 빈 문자열). */
+  name = "";
+  /** 몬스터 종류 (서버 설정의 몬스터 Id). 몬스터가 아니면 0. */
+  type = 0;
+  /** 플레이어 레벨 (몬스터는 0). */
+  level = 0;
+  /** 낀 무기 · 갑옷 아이템 ID (없으면 0). */
+  weapon = 0;
+  armor = 0;
   /** 마지막으로 바뀐 틱. */
   lastTick = 0;
   private readonly ticks: number[] = [];
@@ -97,6 +107,7 @@ export class WorldEntities {
   private tickOffset = Number.NaN;
   private readonly appeared = new Set<(entity: WorldEntity) => void>();
   private readonly disappeared = new Set<(entity: WorldEntity) => void>();
+  private readonly infoChanged = new Set<(entity: WorldEntity) => void>();
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
@@ -118,6 +129,12 @@ export class WorldEntities {
   onDisappeared(handler: (entity: WorldEntity) => void): () => void {
     this.disappeared.add(handler);
     return () => this.disappeared.delete(handler);
+  }
+
+  /** 겉모습(이름 · 종류 · 레벨 · 장비)을 받았다 · 바뀌었다. onAppeared 바로 뒤에 온다. */
+  onInfoChanged(handler: (entity: WorldEntity) => void): () => void {
+    this.infoChanged.add(handler);
+    return () => this.infoChanged.delete(handler);
   }
 
   decodeX(q: number): number {
@@ -176,6 +193,19 @@ export class WorldEntities {
       if (delta.yaw !== undefined) entity.yaw = delta.yaw;
       if (delta.hpPct !== undefined) entity.hpPct = delta.hpPct;
       if (delta.anim !== undefined) entity.anim = delta.anim;
+    }
+  }
+
+  applyInfos(infos: EntityInfos): void {
+    for (const info of infos.entities) {
+      const entity = this.map.get(info.id);
+      if (!entity) continue;
+      entity.type = info.type;
+      entity.level = info.level;
+      entity.name = info.name;
+      entity.weapon = info.weapon;
+      entity.armor = info.armor;
+      for (const h of this.infoChanged) h(entity);
     }
   }
 

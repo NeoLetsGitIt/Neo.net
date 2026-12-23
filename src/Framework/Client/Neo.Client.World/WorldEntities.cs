@@ -50,6 +50,29 @@ public sealed class WorldEntity
 
     public byte Anim { get; internal set; }
 
+    /// <summary>이름 — 플레이어의 캐릭터 이름 · 몬스터 이름 (서버가 알려 주기 전이면 빈 문자열).</summary>
+    public string Name { get; private set; } = "";
+
+    /// <summary>몬스터 종류 (서버 설정 <c>Neo:World:Combat:Monsters</c> 의 Id). 몬스터가 아니면 0.</summary>
+    public ushort Type { get; private set; }
+
+    /// <summary>플레이어 레벨 (몬스터는 0).</summary>
+    public ushort Level { get; private set; }
+
+    /// <summary>낀 무기 · 갑옷 아이템 ID (없으면 0).</summary>
+    public ushort Weapon { get; private set; }
+
+    public ushort Armor { get; private set; }
+
+    internal void Set(in EntityInfo info)
+    {
+        Type = info.Type;
+        Level = info.Level;
+        Name = info.Name;
+        Weapon = info.Weapon;
+        Armor = info.Armor;
+    }
+
     /// <summary>마지막으로 바뀐 틱.</summary>
     public uint LastTick { get; private set; }
 
@@ -210,6 +233,9 @@ public sealed class WorldEntities
     /// <summary>시야에서 나갔다 · 사라졌다.</summary>
     public event Action<WorldEntity>? Disappeared;
 
+    /// <summary>겉모습(이름 · 종류 · 레벨 · 장비)을 받았다 · 바뀌었다. <see cref="Appeared"/> 바로 뒤에 온다.</summary>
+    public event Action<WorldEntity>? InfoChanged;
+
     public bool TryGet(uint id, out WorldEntity entity) => _entities.TryGetValue(id, out entity!);
 
     /// <summary>q16 → m.</summary>
@@ -283,6 +309,18 @@ public sealed class WorldEntities
             }
 
             entity.Apply(delta, update.Tick, delta.X is { } qx ? DecodeX(qx) : (float?)null, delta.Z is { } qz ? DecodeZ(qz) : (float?)null);
+        }
+    }
+
+    public void Apply(EntityInfos infos)
+    {
+        foreach (var info in infos.Entities)
+        {
+            if (_entities.TryGetValue(info.Id, out var entity))
+            {
+                entity.Set(info);
+                InfoChanged?.Invoke(entity);
+            }
         }
     }
 

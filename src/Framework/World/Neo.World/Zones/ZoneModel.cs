@@ -300,7 +300,13 @@ public sealed class PartyLink(long key)
 }
 
 /// <summary>Stats 덧붙임: 레벨 · 장비를 더한 능력치.</summary>
-public sealed record ZonePlayerStats(int MaxHp, int Attack, int Defense);
+/// <param name="Appearance">다른 플레이어에게 보이는 이름 · 레벨 · 장비 (null 이면 그대로 둔다).</param>
+public sealed record ZonePlayerStats(int MaxHp, int Attack, int Defense, ZonePlayerAppearance? Appearance = null);
+
+/// <summary>다른 플레이어에게 보이는 겉모습 (<c>EntityInfos</c>).</summary>
+/// <param name="Weapon">낀 무기 아이템 ID (없으면 0).</param>
+/// <param name="Armor">낀 갑옷 아이템 ID (없으면 0).</param>
+public sealed record ZonePlayerAppearance(string Name, ushort Level, ushort Weapon = 0, ushort Armor = 0);
 
 /// <summary>Chat 덧붙임.</summary>
 internal sealed record ZoneChat(byte Channel, string Speaker, string Text);

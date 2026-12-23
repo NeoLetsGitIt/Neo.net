@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0x574FA7E5;
+export const SCHEMA_HASH = 0xF830A883;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -30,6 +30,7 @@ export const MessageIds = {
   MoveAck: 0x0102,
   EntitySnapshot: 0x0201,
   AoiUpdate: 0x0202,
+  EntityInfos: 0x0203,
   ChatSend: 0x0301,
   ChatMessage: 0x0302,
   ChatResult: 0x0303,
@@ -206,6 +207,46 @@ export const EntityDelta: WorldStructCodec<EntityDelta> = {
     if (mask & 0x10) m.anim = r.readU8();
     return m;
   },
+};
+
+/** 엔터티의 겉모습 (EntityInfos) — 이름표 · 모델 · 장비를 그릴 때 */
+export interface EntityInfo {
+  id: number;
+  /** 몬스터 종류 (Neo:World:Combat:Monsters 의 Id). 플레이어는 0 */
+  type: number;
+  /** 플레이어 레벨. 몬스터는 0 */
+  level: number;
+  /** 캐릭터 이름 · 몬스터 이름 */
+  name: string;
+  /** 낀 무기 아이템 ID (없으면 0) */
+  weapon: number;
+  /** 낀 갑옷 아이템 ID (없으면 0) */
+  armor: number;
+}
+
+export const EntityInfo: WorldStructCodec<EntityInfo> = {
+  size: (m) => {
+    let size = 8;
+    size += varUIntSize(m.id);
+    size += stringSize(m.name);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.id);
+    w.writeU16(m.type);
+    w.writeU16(m.level);
+    w.writeString(m.name);
+    w.writeU16(m.weapon);
+    w.writeU16(m.armor);
+  },
+  read: (r) => ({
+    id: r.readVarUInt(),
+    type: r.readU16(),
+    level: r.readU16(),
+    name: r.readString(),
+    weapon: r.readU16(),
+    armor: r.readU16(),
+  }),
 };
 
 /** 아이템 종류 하나와 개수 */
@@ -1048,6 +1089,29 @@ export const AoiUpdate: WorldMessageCodec<AoiUpdate> = {
     appear: r.readList(() => EntityState.read(r)),
     disappear: r.readList(() => r.readVarUInt()),
     updates: r.readList(() => EntityDelta.read(r)),
+  }),
+};
+
+/** 플레이어 · 몬스터의 겉모습 — 시야에 들어온 틱의 AoiUpdate 바로 뒤, 그리고 바뀔 때 (레벨 · 장비). 골드 · 배회 NPC 는 보내지 않는다 (0x0203 · s2c) */
+export interface EntityInfos {
+  entities: EntityInfo[];
+}
+
+export const EntityInfos: WorldMessageCodec<EntityInfos> = {
+  id: 0x0203,
+  name: "EntityInfos",
+  size: (m) => {
+    let size = 0;
+    size += varUIntSize(m.entities.length);
+    for (const item of m.entities) size += EntityInfo.size(item);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeVarUInt(m.entities.length);
+    for (const item of m.entities) EntityInfo.write(w, item);
+  },
+  read: (r) => ({
+    entities: r.readList(() => EntityInfo.read(r)),
   }),
 };
 
@@ -3353,6 +3417,7 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0102, MoveAck as WorldMessageCodec<unknown>],
   [0x0201, EntitySnapshot as WorldMessageCodec<unknown>],
   [0x0202, AoiUpdate as WorldMessageCodec<unknown>],
+  [0x0203, EntityInfos as WorldMessageCodec<unknown>],
   [0x0301, ChatSend as WorldMessageCodec<unknown>],
   [0x0302, ChatMessage as WorldMessageCodec<unknown>],
   [0x0303, ChatResult as WorldMessageCodec<unknown>],

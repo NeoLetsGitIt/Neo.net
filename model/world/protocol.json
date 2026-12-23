@@ -31,6 +31,17 @@
         "anim": { "type": "u8", "optional": true }
       }
     },
+    "EntityInfo": {
+      "doc": "엔터티의 겉모습 (EntityInfos) — 이름표 · 모델 · 장비를 그릴 때",
+      "fields": {
+        "id": "varint",
+        "type": { "type": "u16", "doc": "몬스터 종류 (Neo:World:Combat:Monsters 의 Id). 플레이어는 0" },
+        "level": { "type": "u16", "doc": "플레이어 레벨. 몬스터는 0" },
+        "name": { "type": "string", "doc": "캐릭터 이름 · 몬스터 이름" },
+        "weapon": { "type": "u16", "doc": "낀 무기 아이템 ID (없으면 0)" },
+        "armor": { "type": "u16", "doc": "낀 갑옷 아이템 ID (없으면 0)" }
+      }
+    },
     "ItemStack": {
       "doc": "아이템 종류 하나와 개수",
       "fields": {
@@ -293,6 +304,12 @@
         "disappear": "list<varint>",
         "updates": "list<EntityDelta>"
       }
+    },
+    "EntityInfos": {
+      "id": "0x0203",
+      "dir": "s2c",
+      "doc": "플레이어 · 몬스터의 겉모습 — 시야에 들어온 틱의 AoiUpdate 바로 뒤, 그리고 바뀔 때 (레벨 · 장비). 골드 · 배회 NPC 는 보내지 않는다",
+      "fields": { "entities": "list<EntityInfo>" }
     },
     "ChatSend": {
       "id": "0x0301",

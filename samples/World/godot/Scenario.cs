@@ -89,7 +89,7 @@ public sealed class Scenario
         cb.ChatReceived += chatB.Add;
         ca.ChatReceived += chatA.Add;
         ca.Say("안녕 바보야");
-        Check("주변 채팅이 B 에게 (필터가 가림)", await WaitAsync(() => chatB.Any(m => m.Text == "안녕 **야" && m.From == "Ash" + run), 5), string.Join(" | ", chatB.Select(Main.ChatLine)));
+        Check("주변 채팅이 B 에게 (필터가 가림)", await WaitAsync(() => chatB.Any(m => m.Text == "안녕 **야" && m.From == "Ash" + run), 5), string.Join(" | ", chatB.Select(WanderText.ChatLine)));
         Check("NPC 가 보인다", await WaitAsync(() => ca.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Npc), 5));
         // 골드는 맵에 흩어져 있다 — 시야에 없으면 맵 가운데 쪽 여기저기로 걸어 본다
         bool GoldInView() => ca.Entities.All.Values.Any(e => e.Kind == WorldEntityKinds.Gold);

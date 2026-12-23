@@ -270,23 +270,6 @@ public partial class Main : Control
         if (party.Invites.Count > 0) _inviteText.Text = $"{party.Invites[^1].FromName} 의 파티 초대";
     }
 
-    internal static string PartyReason(byte code) => code switch
-    {
-        WorldPartyResultCodes.NotFound => "그 이름은 접속해 있지 않음",
-        WorldPartyResultCodes.AlreadyInParty => "이미 다른 파티",
-        WorldPartyResultCodes.Full => "파티가 가득 참",
-        WorldPartyResultCodes.NotLeader => "파티장만 할 수 있음",
-        WorldPartyResultCodes.NoInvite => "초대가 끝남",
-        WorldPartyResultCodes.NotInParty => "파티에 없음",
-        WorldPartyResultCodes.Declined => "초대를 거절함",
-        WorldPartyResultCodes.Self => "자기 자신",
-        WorldPartyResultCodes.LeaderFirst => "파티장이 먼저 들어가야 함",
-        WorldPartyResultCodes.NeedParty => "파티가 있어야 함",
-        WorldPartyResultCodes.LevelTooLow => "레벨이 모자람",
-        WorldPartyResultCodes.NoServer => "던전을 열 서버가 없음",
-        _ => $"코드 {code}",
-    };
-
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         var c = _session?.Connection;
@@ -406,8 +389,8 @@ public partial class Main : Control
         _map.Connection = c;
         _status.Text = $"{character.Name} — 방향키 · WASD 로 걷기, 노란 점이 골드";
         c.GoldPicked += g => _picked += g.Amount;
-        c.ChatReceived += m => _chatLog.AddText(ChatLine(m) + "\n");
-        c.ChatRejected += r => _chatLog.AddText($"(보내지 못함: {RejectReason(r.Code)})\n");
+        c.ChatReceived += m => _chatLog.AddText(WanderText.ChatLine(m) + "\n");
+        c.ChatRejected += r => _chatLog.AddText($"(보내지 못함: {WanderText.RejectReason(r.Code)})\n");
         c.ZoneChanged += z => _status.Text = $"맵 {z.MapId} 로 왔습니다";
         c.Reconnecting += () => _status.Text = "연결이 끊겨 다시 들어가는 중…";
         c.Kicked += reason => _status.Text = $"다른 곳에서 접속해 끊겼습니다 ({reason})";
@@ -424,9 +407,9 @@ public partial class Main : Control
         {
             if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Invite) _chatLog.AddText($"({r.Name} 에게 초대를 보냈습니다)\n");
             else if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Kick) _chatLog.AddText("(파티에서 내보내졌습니다)\n");
-            else if (r.Code != WorldPartyResultCodes.Ok) _chatLog.AddText($"(파티: {(r.Name.Length > 0 ? r.Name + " — " : "")}{PartyReason(r.Code)})\n");
+            else if (r.Code != WorldPartyResultCodes.Ok) _chatLog.AddText($"(파티: {(r.Name.Length > 0 ? r.Name + " — " : "")}{WanderText.PartyReason(r.Code)})\n");
         };
-        c.Combat.SkillResult += r => { if (r.Code is not (WorldSkillResultCodes.Ok or WorldSkillResultCodes.GlobalCooldown or WorldSkillResultCodes.Cooldown)) _status.Text = $"스킬 실패: {SkillReason(r.Code)}"; };
+        c.Combat.SkillResult += r => { if (r.Code is not (WorldSkillResultCodes.Ok or WorldSkillResultCodes.GlobalCooldown or WorldSkillResultCodes.Cooldown)) _status.Text = $"스킬 실패: {WanderText.SkillReason(r.Code)}"; };
         _tradeQuest.Attach(c, () => _bag.GetSelectedItems() is { Length: > 0 } picked ? _bag.GetItemMetadata(picked[0]).AsInt32() : null, line => _chatLog.AddText(line + "\n"));
         _guildStorage.Attach(c, () => _bag.GetSelectedItems() is { Length: > 0 } picked ? _bag.GetItemMetadata(picked[0]).AsInt32() : null, line => _chatLog.AddText(line + "\n"));
         _market.Attach(c, () => _bag.GetSelectedItems() is { Length: > 0 } picked ? _bag.GetItemMetadata(picked[0]).AsInt32() : null, line => _chatLog.AddText(line + "\n"));
@@ -438,60 +421,8 @@ public partial class Main : Control
         _chatInput.Clear();
         _chatInput.ReleaseFocus();
         var c = _session?.Connection;
-        line = line.Trim();
-        if (c is null || line.Length == 0) return;
-        if (line.StartsWith("/z ", StringComparison.Ordinal))
-        {
-            c.SayToZone(line[3..]);
-        }
-        else if (line.StartsWith("/w ", StringComparison.Ordinal) && line[3..].Split(' ', 2) is [var name, var text])
-        {
-            c.Whisper(name, text);
-        }
-        else if (line.StartsWith("/p ", StringComparison.Ordinal))
-        {
-            c.SayToParty(line[3..]);
-        }
-        else if (line.StartsWith("/g ", StringComparison.Ordinal))
-        {
-            c.SayToGuild(line[3..]);
-        }
-        else
-        {
-            c.Say(line);
-        }
+        if (c is not null) WanderText.SendChat(c, line);
     }
-
-    internal static string ChatLine(ChatMessage m) => m.Channel switch
-    {
-        WorldChatChannels.Zone => $"[존] {m.From}: {m.Text}",
-        WorldChatChannels.Whisper => $"[귓] {m.From} → {m.To}: {m.Text}",
-        WorldChatChannels.Party => $"[파티] {m.From}: {m.Text}",
-        WorldChatChannels.Guild => $"[길드] {m.From}: {m.Text}",
-        _ => $"{m.From}: {m.Text}",
-    };
-
-    private static string RejectReason(byte code) => code switch
-    {
-        WorldChatResultCodes.TooLong => "너무 김",
-        WorldChatResultCodes.RateLimited => "너무 자주",
-        WorldChatResultCodes.Blocked => "쓸 수 없는 말",
-        WorldChatResultCodes.TargetNotFound => "그 이름은 접속해 있지 않음",
-        WorldChatResultCodes.NoParty => "파티가 없음",
-        WorldChatResultCodes.NoGuild => "길드가 없음",
-        _ => $"코드 {code}",
-    };
-
-    private static string SkillReason(byte code) => code switch
-    {
-        WorldSkillResultCodes.NoTarget => "타깃 없음",
-        WorldSkillResultCodes.TargetDead => "이미 쓰러짐",
-        WorldSkillResultCodes.OutOfRange => "너무 멂",
-        WorldSkillResultCodes.NotVisible => "보이지 않음",
-        WorldSkillResultCodes.InvalidTarget => "칠 수 없는 대상",
-        WorldSkillResultCodes.Dead => "쓰러져 있음",
-        _ => $"코드 {code}",
-    };
 
     private async void RefreshWallet()
     {

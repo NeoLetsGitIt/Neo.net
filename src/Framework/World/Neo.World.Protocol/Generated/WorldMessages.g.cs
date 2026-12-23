@@ -11,7 +11,7 @@ namespace Neo.World.Protocol;
 public static partial class WorldProtocolInfo
 {
     /// <summary>스키마 해시 — 입장(Enter) 때 서버와 클라이언트가 같은 스키마를 쓰는지 확인한다.</summary>
-    public const uint SchemaHash = 0x574FA7E5;
+    public const uint SchemaHash = 0xF830A883;
 }
 
 /// <summary>메시지 ID.</summary>
@@ -30,6 +30,7 @@ public static partial class WorldMessageIds
     public const ushort MoveAck = 0x0102;
     public const ushort EntitySnapshot = 0x0201;
     public const ushort AoiUpdate = 0x0202;
+    public const ushort EntityInfos = 0x0203;
     public const ushort ChatSend = 0x0301;
     public const ushort ChatMessage = 0x0302;
     public const ushort ChatResult = 0x0303;
@@ -255,6 +256,61 @@ public partial struct EntityDelta : IWorldMessage
         Yaw = (mask & 0x04) != 0 ? reader.ReadU8() : (byte?)null;
         HpPct = (mask & 0x08) != 0 ? reader.ReadU8() : (byte?)null;
         Anim = (mask & 0x10) != 0 ? reader.ReadU8() : (byte?)null;
+    }
+}
+
+/// <summary>엔터티의 겉모습 (EntityInfos) — 이름표 · 모델 · 장비를 그릴 때</summary>
+public partial struct EntityInfo : IWorldMessage
+{
+    /// <summary>구조체는 메시지 ID 가 없다.</summary>
+    public readonly ushort MessageId => 0;
+
+    public uint Id { get; set; }
+
+    /// <summary>몬스터 종류 (Neo:World:Combat:Monsters 의 Id). 플레이어는 0</summary>
+    public ushort Type { get; set; }
+
+    /// <summary>플레이어 레벨. 몬스터는 0</summary>
+    public ushort Level { get; set; }
+
+    /// <summary>캐릭터 이름 · 몬스터 이름</summary>
+    public string Name { get; set; }
+
+    /// <summary>낀 무기 아이템 ID (없으면 0)</summary>
+    public ushort Weapon { get; set; }
+
+    /// <summary>낀 갑옷 아이템 ID (없으면 0)</summary>
+    public ushort Armor { get; set; }
+
+    /// <inheritdoc />
+    public readonly int GetSize()
+    {
+        var size = 8;
+        size += WorldEncoding.VarUIntSize(Id);
+        size += WorldEncoding.StringSize(Name);
+        return size;
+    }
+
+    /// <inheritdoc />
+    public readonly void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt(Id);
+        writer.WriteU16(Type);
+        writer.WriteU16(Level);
+        writer.WriteString(Name);
+        writer.WriteU16(Weapon);
+        writer.WriteU16(Armor);
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Id = reader.ReadVarUInt();
+        Type = reader.ReadU16();
+        Level = reader.ReadU16();
+        Name = reader.ReadString();
+        Weapon = reader.ReadU16();
+        Armor = reader.ReadU16();
     }
 }
 
@@ -1558,6 +1614,53 @@ public sealed partial class AoiUpdate : IWorldMessage
             var item = default(EntityDelta);
             item.Read(ref reader);
             Updates.Add(item);
+        }
+    }
+}
+
+/// <summary>플레이어 · 몬스터의 겉모습 — 시야에 들어온 틱의 AoiUpdate 바로 뒤, 그리고 바뀔 때 (레벨 · 장비). 골드 · 배회 NPC 는 보내지 않는다 (0x0203 · s2c)</summary>
+public sealed partial class EntityInfos : IWorldMessage
+{
+    public const ushort TypeId = 0x0203;
+
+    /// <inheritdoc />
+    public ushort MessageId => TypeId;
+
+    public List<EntityInfo> Entities { get; } = new List<EntityInfo>();
+
+    /// <inheritdoc />
+    public int GetSize()
+    {
+        var size = 0;
+        size += WorldEncoding.VarUIntSize((uint)Entities.Count);
+        for (var i = 0; i < Entities.Count; i++)
+        {
+            size += Entities[i].GetSize();
+        }
+        return size;
+    }
+
+    /// <inheritdoc />
+    public void Write(ref WorldWriter writer)
+    {
+        writer.WriteVarUInt((uint)Entities.Count);
+        for (var i = 0; i < Entities.Count; i++)
+        {
+            Entities[i].Write(ref writer);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Read(ref WorldReader reader)
+    {
+        Entities.Clear();
+        var entitiesCount = reader.ReadCount();
+        if (Entities.Capacity < entitiesCount) Entities.Capacity = entitiesCount;
+        for (var i = 0; i < entitiesCount; i++)
+        {
+            var item = default(EntityInfo);
+            item.Read(ref reader);
+            Entities.Add(item);
         }
     }
 }

@@ -1,0 +1,31 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <!--
+    Neo Wander 3D 샘플 클라이언트 (Godot 4 .NET, 쿼터뷰). 게임에서는 NuGet Neo.Client · Neo.Client.World 를 받지만,
+    샘플은 저장소의 프레임워크 소스를 바로 참조한다 (패키지를 만들지 않고 실행). net8.0 → SDK 의 netstandard2.1 판.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>NeoWander</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.World\Neo.Client.World.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 토큰 · 기기 자격 저장소는 clients/godot 애드온을 그대로 쓴다 -->
+    <Compile Include="..\..\..\clients\godot\addons\neo_client\FileTokenStore.cs" Link="neo_client\FileTokenStore.cs" />
+    <Compile Include="..\..\..\clients\godot\addons\neo_client\NeoGodot.cs" Link="neo_client\NeoGodot.cs" />
+    <Compile Include="..\..\..\clients\godot\addons\neo_client\FileDeviceCredentialStore.cs" Link="neo_client\FileDeviceCredentialStore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 2D 클라이언트와 함께 쓰는 것: SDK 를 감싼 게임 동작 · 문구 · 퀘스트/거래 · 길드/창고 · 우편/경매 패널 -->
+    <Compile Include="..\godot\WanderSession.cs" Link="shared\WanderSession.cs" />
+    <Compile Include="..\godot\WanderText.cs" Link="shared\WanderText.cs" />
+    <Compile Include="..\godot\TradeQuestPanel.cs" Link="shared\TradeQuestPanel.cs" />
+    <Compile Include="..\godot\GuildStoragePanel.cs" Link="shared\GuildStoragePanel.cs" />
+    <Compile Include="..\godot\MarketPanel.cs" Link="shared\MarketPanel.cs" />
+  </ItemGroup>
+</Project>

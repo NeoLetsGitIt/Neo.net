@@ -51,6 +51,32 @@ public sealed class WorldCombatTests
     private static int Monster(Zone zone, int index = 0)
         => Enumerable.Range(0, zone.Store.High).Where(s => zone.Store.Alive[s] && zone.Store.Kind[s] == EntityKind.Monster).ElementAt(index);
 
+    /// <summary>몬스터 종류 · 이름은 나타날 때, 플레이어 이름 · 레벨 · 장비는 나타날 때와 바뀔 때만 한 번 알린다.</summary>
+    [Fact]
+    public void Appearance_is_sent_when_an_entity_appears_and_when_it_changes()
+    {
+        var zone = NewZone(30, 30, type: Like(Wolf, aggro: 0));
+        var a = Join(zone, 25, 25);
+        var b = new FakeSession();
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Join, Session = b });
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Stats, Session = b, Payload = new ZonePlayerStats(100, 10, 0, new ZonePlayerAppearance("비", 3, 1001)) });
+        zone.RunTick();
+
+        var monster = Assert.Single(b.Of<EntityInfos>().SelectMany(i => i.Entities), i => i.Type == Wolf.Id);
+        Assert.Equal((zone.Store.Ids[Monster(zone)], "늑대"), (monster.Id, monster.Name));
+        var seen = Assert.Single(a.Of<EntityInfos>().SelectMany(i => i.Entities));
+        Assert.Equal((zone.Store.Ids[Player(zone, b)], "비", (ushort)3, (ushort)1001, (ushort)0), (seen.Id, seen.Name, seen.Level, seen.Weapon, seen.Armor));
+
+        // 같은 값이면 다시 보내지 않고, 장비가 바뀌면 보낸다
+        a.Clear();
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Stats, Session = b, Payload = new ZonePlayerStats(120, 10, 0, new ZonePlayerAppearance("비", 3, 1001)) });
+        zone.RunTick();
+        Assert.Empty(a.Of<EntityInfos>());
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Stats, Session = b, Payload = new ZonePlayerStats(130, 10, 3, new ZonePlayerAppearance("비", 3, 1001, 1002)) });
+        zone.RunTick();
+        Assert.Equal((ushort)1002, Assert.Single(a.Of<EntityInfos>().SelectMany(i => i.Entities)).Armor);
+    }
+
     private static int Player(Zone zone, FakeSession s)
     {
         Assert.True(zone.TryGetPlayer(s.Id, out var slot));

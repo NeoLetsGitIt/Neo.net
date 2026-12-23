@@ -270,6 +270,11 @@ public sealed partial class Zone
         _store.MaxHp[slot] = Math.Max(1, stats.MaxHp);
         _store.Attack[slot] = stats.Attack;
         _store.Defense[slot] = stats.Defense;
+        if (stats.Appearance is { } look)
+        {
+            _store.SetInfo(slot, 0, look.Level, look.Name, look.Weapon, look.Armor);
+        }
+
         if (_store.DeadUntil[slot] == 0)
         {
             _store.Hp[slot] = Math.Clamp(_store.Hp[slot] + grow, 1, _store.MaxHp[slot]);
