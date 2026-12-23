@@ -109,7 +109,8 @@ public sealed class RedisRealtimeTests : IAsyncDisposable
         var b = await StartAsync(DuplicateConnectionPolicy.Allow);
 
         var watcher = await ConnectAsync(a, "dave");
-        var changes = Listen<PresenceChangedMessage>(watcher, NeoRealtimeMethods.PresenceChanged);
+        // dave 자신의 접속 알림은 Redis 를 돌아 ConnectAsync 가 끝난 뒤에 올 수도 있다 — erin 의 것만 모은다
+        var changes = Listen<PresenceChangedMessage>(watcher, NeoRealtimeMethods.PresenceChanged, c => c.UserId == "erin");
 
         // 사람 단위: 첫 연결에 online, 두 번째 연결(다른 서버)은 알리지 않고, 마지막 연결이 끊기면 offline
         var erin1 = await ConnectAsync(b, "erin");
@@ -173,10 +174,13 @@ public sealed class RedisRealtimeTests : IAsyncDisposable
         return connection;
     }
 
-    private static ConcurrentQueue<T> Listen<T>(HubConnection connection, string method)
+    private static ConcurrentQueue<T> Listen<T>(HubConnection connection, string method, Func<T, bool>? where = null)
     {
         var queue = new ConcurrentQueue<T>();
-        connection.On<T>(method, queue.Enqueue);
+        connection.On<T>(method, message =>
+        {
+            if (where is null || where(message)) queue.Enqueue(message);
+        });
         return queue;
     }
 
