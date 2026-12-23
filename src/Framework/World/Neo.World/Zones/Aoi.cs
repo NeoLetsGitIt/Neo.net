@@ -163,6 +163,9 @@ internal struct KnownEntity
     /// <summary>UDP 로 보냈지만 아직 확인되지 않은 필드와, 그것을 마지막으로 실은 순번.</summary>
     public DeltaFields Unacked;
     public uint SentSequence;
+
+    /// <summary>보낸 겉모습의 판 (<see cref="EntityStore.InfoVersion"/>).</summary>
+    public ushort InfoVersion;
 }
 
 /// <summary>예산 안에 넣을 후보 (가까운 · 파티 순).</summary>
@@ -183,6 +186,7 @@ internal sealed class AoiSystem
 {
     private readonly AoiUpdate _update = new();
     private readonly AoiUpdate _udpUpdate = new();
+    private readonly EntityInfos _infos = new();
     private readonly MoveAck _ack = new();
     private readonly WorldAoiOptions _options;
     private readonly float _near2;
@@ -290,6 +294,7 @@ internal sealed class AoiSystem
         _update.Appear.Clear();
         _update.Disappear.Clear();
         _update.Updates.Clear();
+        _infos.Entities.Clear();
         _udpUpdate.Tick = tick;
         _udpUpdate.Updates.Clear();
         var budget = _options.TickBudgetBytes - WorldFrame.HeaderSize - 4 - 3; // 헤더 + tick + 목록 개수 3개
@@ -358,7 +363,8 @@ internal sealed class AoiSystem
                     Id = store.Ids[slot], X = QX(store.X[slot]), Z = QZ(store.Z[slot]), Yaw = store.Yaw[slot], HpPct = store.HpPct(slot), Anim = store.Anim[slot],
                     Kind = (byte)store.Kind[slot],
                 };
-                var size = state.GetSize();
+                var infoVersion = store.InfoVersion[slot];
+                var size = state.GetSize() + (infoVersion != 0 ? store.Info[slot].GetSize() : 0);
                 if (size > budget)
                 {
                     observer.Pending = true;
@@ -367,9 +373,15 @@ internal sealed class AoiSystem
 
                 budget -= size;
                 _update.Appear.Add(state);
+                if (infoVersion != 0)
+                {
+                    _infos.Entities.Add(store.Info[slot]);
+                }
+
                 observer.Known[state.Id] = new KnownEntity
                 {
                     Slot = slot, SeenGeneration = generation, LastSentTick = tick, AppearTick = tick, X = state.X, Z = state.Z, Yaw = state.Yaw, HpPct = state.HpPct, Anim = state.Anim,
+                    InfoVersion = infoVersion,
                 };
             }
         }
@@ -383,6 +395,13 @@ internal sealed class AoiSystem
             }
 
             var slot = known.Slot;
+            if (known.InfoVersion != store.InfoVersion[slot] && store.Info[slot].GetSize() is var infoSize && infoSize <= budget)
+            {
+                budget -= infoSize;
+                _infos.Entities.Add(store.Info[slot]);
+                CollectionsMarshal.GetValueRefOrNullRef(observer.Known, id).InfoVersion = store.InfoVersion[slot];
+            }
+
             var unacked = known.Unacked;
             if (unacked != DeltaFields.None && acks.Acked.Contains(known.SentSequence))
             {
@@ -471,6 +490,12 @@ internal sealed class AoiSystem
         {
             session.Send(_update);
             sent += WorldFrame.HeaderSize + _update.GetSize();
+        }
+
+        if (_infos.Entities.Count > 0)
+        {
+            session.Send(_infos); // 나타남 바로 뒤 — 클라이언트는 이미 그 엔터티를 안다
+            sent += WorldFrame.HeaderSize + _infos.GetSize();
         }
 
         if (udp is not null && udp.Remote is not null

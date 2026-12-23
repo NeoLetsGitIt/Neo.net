@@ -194,6 +194,7 @@ public sealed class WorldConnection : IAsyncDisposable
         Register<MoveAck>();
         Register<EntitySnapshot>();
         Register<AoiUpdate>();
+        Register<EntityInfos>();
         Register<ChatMessage>();
         Register<ChatResult>();
         Register<GoldPickup>();
@@ -1091,6 +1092,9 @@ public sealed class WorldConnection : IAsyncDisposable
                 break;
             case AoiUpdate update:
                 Entities.Apply(update);
+                break;
+            case EntityInfos infos:
+                Entities.Apply(infos);
                 break;
             case EntitySnapshot snapshot:
                 Entities.Apply(snapshot);

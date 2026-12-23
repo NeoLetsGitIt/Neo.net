@@ -44,6 +44,8 @@ internal sealed class EntityStore
         CombatTick = new uint[Capacity];
         Monster = new int[Capacity];
         Party = new PartyLink?[Capacity];
+        Info = new Neo.World.Protocol.EntityInfo[Capacity];
+        InfoVersion = new ushort[Capacity];
     }
 
     public int Capacity { get; private set; }
@@ -100,6 +102,10 @@ internal sealed class EntityStore
     /// <summary>플레이어: 파티 연결 (없으면 null) — 같은 <see cref="PartyLink.Key"/> 끼리 파티원 (AOI 우선순위 · 경험치 나누기).</summary>
     public PartyLink?[] Party;
 
+    /// <summary>겉모습 (이름 · 몬스터 종류 · 레벨 · 장비)과 그 판 번호 — 0 이면 알릴 것이 없다. 관찰자마다 보낸 판과 다르면 다시 보낸다.</summary>
+    public Neo.World.Protocol.EntityInfo[] Info;
+    public ushort[] InfoVersion;
+
     // AOI · 세션
     public int[] Cell;
     public IWorldSession?[] Session;
@@ -155,6 +161,8 @@ internal sealed class EntityStore
         CombatTick[slot] = 0;
         Monster[slot] = -1;
         Party[slot] = null;
+        Info[slot] = default;
+        InfoVersion[slot] = 0;
         _slotById[id] = slot;
         Count++;
         return slot;
@@ -175,6 +183,20 @@ internal sealed class EntityStore
         Party[slot] = null;
         _free[_freeCount++] = slot;
         Count--;
+    }
+
+    /// <summary>겉모습을 바꾼다 (같으면 그대로 — 관찰자에게 다시 보내지 않는다).</summary>
+    public void SetInfo(int slot, ushort type, ushort level, string name, ushort weapon, ushort armor)
+    {
+        ref var info = ref Info[slot];
+        if (InfoVersion[slot] != 0 && info.Type == type && info.Level == level && info.Name == name && info.Weapon == weapon && info.Armor == armor)
+        {
+            return;
+        }
+
+        info = new Neo.World.Protocol.EntityInfo { Id = Ids[slot], Type = type, Level = level, Name = name, Weapon = weapon, Armor = armor };
+        var next = unchecked((ushort)(InfoVersion[slot] + 1));
+        InfoVersion[slot] = next == 0 ? (ushort)1 : next;
     }
 
     /// <summary>HP 백분율 (프로토콜 hpPct).</summary>
@@ -212,6 +234,8 @@ internal sealed class EntityStore
         Array.Resize(ref CombatTick, size);
         Array.Resize(ref Monster, size);
         Array.Resize(ref Party, size);
+        Array.Resize(ref Info, size);
+        Array.Resize(ref InfoVersion, size);
         Capacity = size;
     }
 }

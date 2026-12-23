@@ -551,6 +551,7 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
                 {
                     MoveAck.TypeId => new MoveAck(),
                     AoiUpdate.TypeId => new AoiUpdate(),
+                    EntityInfos.TypeId => new EntityInfos(),
                     EnterResult.TypeId => new EnterResult(),
                     ZoneInfo.TypeId => new ZoneInfo(),
                     ChatMessage.TypeId => new ChatMessage(),

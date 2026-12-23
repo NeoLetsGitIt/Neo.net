@@ -82,6 +82,7 @@ public sealed partial class Zone
         _store.MaxHp[slot] = _store.Hp[slot] = m.Definition.MaxHp;
         _store.Defense[slot] = m.Definition.Defense;
         _store.Monster[slot] = index;
+        _store.SetInfo(slot, (ushort)m.Definition.Id, 0, m.Definition.Name, 0, 0);
         _store.Yaw[slot] = (byte)_random.Next(256);
         m.Slot = slot;
         m.Id = _store.Ids[slot];

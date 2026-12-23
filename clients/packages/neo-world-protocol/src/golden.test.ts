@@ -20,6 +20,7 @@ import {
   decodeBody,
   Enter,
   EnterResult,
+  EntityInfos,
   EntitySnapshot,
   type EntityState,
   Equip,
@@ -192,6 +193,16 @@ const samples: [string, WorldMessageCodec<any>, unknown][] = [
       disappear: [7, 300],
       // 선택 필드: 하나만 · 여럿 · 하나도 없음
       updates: [{ id: 5, x: 1234 }, { id: 600, yaw: 9, hpPct: 0, anim: 3 }, { id: 1 }],
+    },
+  ],
+  [
+    "EntityInfos",
+    EntityInfos,
+    {
+      entities: [
+        { id: 5, type: 0, level: 12, name: "하나", weapon: 1001, armor: 1002 },
+        { id: 300, type: 2, level: 0, name: "늑대", weapon: 0, armor: 0 },
+      ],
     },
   ],
   ["Kicked", Kicked, { reason: "duplicate" }],

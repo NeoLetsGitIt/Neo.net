@@ -324,6 +324,7 @@ public sealed class WorldProtocolTests
             yield return ("ZoneInfo", new ZoneInfo { MapId = 7, Channel = 3, Instance = 70000, Width = 512, Height = 256, ViewRadius = 32, TickRate = 20, MaxSpeed = 700 }, () => new ZoneInfo());
             yield return ("MoveAck", new MoveAck { Seq = 513, X = 40000, Z = 7, Corrected = true }, () => new MoveAck());
             yield return ("AoiUpdate", AoiUpdate(), () => new AoiUpdate());
+            yield return ("EntityInfos", EntityInfos(), () => new EntityInfos());
             yield return ("Kicked", new Kicked { Reason = "duplicate" }, () => new Kicked());
             yield return ("Transfer", new Transfer { Host = "zone-2.example.com", Port = 7777, WsUrl = "wss://zone-2.example.com/world", Ticket = "AbC-_123", MapId = 2, Channel = 3, Instance = 0, Tls = true }, () => new Transfer());
             yield return ("GoldPickup", new GoldPickup { EntityId = 4097, Amount = 25 }, () => new GoldPickup());
@@ -481,6 +482,14 @@ public sealed class WorldProtocolTests
             inventory.Items.Add(new ItemStack { ItemId = 1001, Count = 2 });
             inventory.Equipped.Add(new EquippedItem { Slot = 1, ItemId = 1001 });
             return inventory;
+        }
+
+        public static EntityInfos EntityInfos()
+        {
+            var infos = new EntityInfos();
+            infos.Entities.Add(new EntityInfo { Id = 5, Level = 12, Name = "하나", Weapon = 1001, Armor = 1002 });
+            infos.Entities.Add(new EntityInfo { Id = 300, Type = 2, Name = "늑대" });
+            return infos;
         }
 
         /// <summary>선택 필드: 하나만 · 여럿 · 하나도 없음.</summary>

@@ -239,6 +239,7 @@ public sealed partial class WorldEntryHost
             Combat.PlayerMaxHp + Combat.HpPerLevel * (level - 1),
             Combat.PlayerAttack + Combat.AttackPerLevel * (level - 1),
             Combat.PlayerDefense + Combat.DefensePerLevel * (level - 1));
+        ushort weapon = 0, armor = 0;
         lock (player)
         {
             foreach (var code in equipped)
@@ -246,11 +247,13 @@ public sealed partial class WorldEntryHost
                 if (Combat.FindItem(code) is { } item && (player.Items is null || player.Items.GetValueOrDefault(code) > 0))
                 {
                     (hp, attack, defense) = (hp + item.MaxHp, attack + item.Attack, defense + item.Defense);
+                    weapon = item.Slot == EquipSlots.Weapon ? (ushort)item.Id : weapon;
+                    armor = item.Slot == EquipSlots.Armor ? (ushort)item.Id : armor;
                 }
             }
         }
 
-        var stats = new ZonePlayerStats(hp, attack, defense);
+        var stats = new ZonePlayerStats(hp, attack, defense, new ZonePlayerAppearance(player.ChatName, (ushort)Math.Min(level, ushort.MaxValue), weapon, armor));
         _zones.SetStats(player.Session.Id, stats);
         _zones.Deliver(player.Session.Id, new Stats { MaxHp = (uint)hp, Attack = (ushort)Math.Clamp(attack, 0, ushort.MaxValue), Defense = (ushort)Math.Clamp(defense, 0, ushort.MaxValue) });
     }
