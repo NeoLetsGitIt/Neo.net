@@ -290,6 +290,12 @@ jobs:
       - name: Build AdventureWorks Mac Catalyst
         run: dotnet build src/Services/AdventureWorks/Neo.AdventureWorks.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true
 
+      - name: Build WideWorldImporters iOS (simulator)
+        run: dotnet build src/Services/WideWorldImporters/Neo.WideWorldImporters.Maui -c Debug -f net10.0-ios -r iossimulator-x64 -p:TreatWarningsAsErrors=true
+
+      - name: Build WideWorldImporters Mac Catalyst
+        run: dotnet build src/Services/WideWorldImporters/Neo.WideWorldImporters.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true
+
   # ── 6) 쿠버네티스 매니페스트 검증 (kustomize 빌드 + 스키마 검사) ────────
   k8s-manifests:
     name: Kubernetes manifests
