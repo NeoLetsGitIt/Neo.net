@@ -1501,9 +1501,9 @@ Godot 4.7.2 .NET 헤드리스 시나리오(30항목)와 봇 1,000 부하 측정(
 
 **배포 파이프라인 (실행해 보지 않음)**: `release.yml`/`deploy.yml`/`deploy-k8s.yml`/`mobile-release.yml` 은 GitHub 저장소 설정(Environments, secrets/vars)과 대상 서버·클러스터·스토어 계정이 있어야 동작합니다. 처음에는 `workflow_dispatch` 로 staging(앱은 internal 트랙)에 수동 실행해 확인하세요. 쿠버네티스 매니페스트는 이 PC 에 kubectl 이 없어 CI 의 `Kubernetes manifests` 작업에서 처음 검증됩니다.
 
-**iOS/macOS**: CI 의 `MAUI app (Apple)` 작업이 iOS 시뮬레이터 · Mac Catalyst 앱 번들을 서명 없이 빌드한다 (§9.2 의 우회 포함). 시뮬레이터 · 기기 실행과 스토어 서명 빌드(`mobile-release.yml`)는 아직 확인하지 않았습니다.
+**iOS/macOS**: CI 의 `MAUI app (Apple)` 작업이 iOS 시뮬레이터 · Mac Catalyst 앱 번들을 서명 없이 빌드한다 (§9.2 의 우회 포함). 시뮬레이터 실행은 2026-12-23 에 한 번 확인했다: `xcode-27` 러너의 iOS 27.2 시뮬레이터에서 Heroes · AdventureWorks 앱이 로그인 화면까지 뜨고, 다른 앱으로 갔다 돌아와도 유지된다 (`scripts/ios-sim-run.sh`, Mac 전용). iOS 27 시뮬레이터는 arm64 전용이라 실행하려면 `-r iossimulator-arm64` 로 빌드해야 한다 (x64 는 설치 거부). 서버에 붙는 로그인, Mac Catalyst 실행, 실제 기기 실행과 스토어 서명 빌드(`mobile-release.yml`)는 아직 확인하지 않았습니다.
 
-**확인하지 않은 것**: 실제 Google/카카오/네이버 왕복 로그인(개발자 콘솔의 ClientId 필요 — 테스트는 Google 리디렉션 URL 생성과 콜백 이후 로직만 검증), MAUI 앱의 기기·에뮬레이터 실행(Android `neoheroes://` 콜백 포함).
+**확인하지 않은 것**: 실제 Google/카카오/네이버 왕복 로그인(개발자 콘솔의 ClientId 필요 — 테스트는 Google 리디렉션 URL 생성과 콜백 이후 로직만 검증), MAUI 앱의 기기 실행과 Android 에뮬레이터 실행(Android `neoheroes://` 콜백 포함).
 
 **아직 포함하지 않은 것**
 - 게임 클라이언트: 모바일(Android · iOS) 엔진 빌드 검증, Unity 패키지를 UPM 피드로 배포 (지금은 저장소에서 직접)
