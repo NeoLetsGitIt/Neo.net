@@ -13,10 +13,10 @@ namespace Neo.World.Entry;
 /// <item><c>channels:{맵}</c> 해시 채널 → 서버 ID, <c>instance</c> 인스턴스 번호 INCR</item>
 /// <item><c>ticket:{토큰}</c> 티켓 JSON (EX 수명, 소비는 GETDEL)</item>
 /// <item><c>session:{userId}</c> 해시 server · session · json (PX 임대, 바꾸기 · 풀기는 Lua 로 쥔 쪽 확인)</item>
-/// <item>pub/sub <c>bus:{서버 ID}</c> · <c>bus:all</c></item>
+/// <item>pub/sub <c>bus:{서버 ID}</c> · <c>bus:all</c> · <c>border:{서버 ID}</c> (심리스 경계 묶음, 이진)</item>
 /// </list>
 /// </summary>
-public sealed partial class RedisWorldBackplane : IWorldDirectory, IWorldTicketStore, IWorldSessionStore, IWorldBus, Neo.World.Party.IWorldPartyStore
+public sealed partial class RedisWorldBackplane : IWorldDirectory, IWorldTicketStore, IWorldSessionStore, IWorldBus, IWorldBorderBus, Neo.World.Party.IWorldPartyStore
 {
     private const string AcquireScript = """
         if redis.call('EXISTS', KEYS[1]) == 1 then return redis.call('HGET', KEYS[1], 'json') end
@@ -216,6 +216,26 @@ public sealed partial class RedisWorldBackplane : IWorldDirectory, IWorldTicketS
         await subscriber.SubscribeAsync(own, OnMessage).ConfigureAwait(false);
         await subscriber.SubscribeAsync(all, OnMessage).ConfigureAwait(false);
         return new Unsubscriber(subscriber, own, all, OnMessage);
+    }
+
+    // ── 경계 묶음 ──
+
+    private RedisChannel BorderChannel(string serverId) => RedisChannel.Literal(_prefix + "border:" + serverId);
+
+    public Task PublishBorderAsync(string serverId, ReadOnlyMemory<byte> packet, CancellationToken cancellationToken = default)
+        => _redis.GetSubscriber().PublishAsync(BorderChannel(serverId), packet);
+
+    public async Task<IAsyncDisposable> SubscribeBorderAsync(string serverId, Action<ReadOnlyMemory<byte>> handler, CancellationToken cancellationToken = default)
+    {
+        // 큐로 받으면 보낸 차례가 지켜진다 (콜백 구독은 차례를 보장하지 않는다)
+        var queue = await _redis.GetSubscriber().SubscribeAsync(BorderChannel(serverId)).ConfigureAwait(false);
+        queue.OnMessage(message => handler((ReadOnlyMemory<byte>)message.Message));
+        return new QueueUnsubscriber(queue);
+    }
+
+    private sealed class QueueUnsubscriber(ChannelMessageQueue queue) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await queue.UnsubscribeAsync().ConfigureAwait(false);
     }
 
     private sealed class Unsubscriber(ISubscriber subscriber, RedisChannel own, RedisChannel all, Action<RedisChannel, RedisValue> handler) : IAsyncDisposable

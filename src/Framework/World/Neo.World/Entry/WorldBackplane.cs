@@ -68,10 +68,22 @@ public interface IWorldBus
 }
 
 /// <summary>
+/// 심리스 대륙의 경계 묶음 (§13): 이웃 존이 다른 서버에 있을 때 틱마다 보내는 이진 데이터. <see cref="IWorldBus"/> 와 달리 <b>보낸 차례대로</b> 받는다.
+/// </summary>
+public interface IWorldBorderBus
+{
+    /// <summary>한 서버에 보낸다. 끝나면 <paramref name="packet"/> 의 버퍼를 다시 쓴다 — 붙잡아 두지 않는다.</summary>
+    Task PublishBorderAsync(string serverId, ReadOnlyMemory<byte> packet, CancellationToken cancellationToken = default);
+
+    /// <summary>이 서버 앞 묶음을 받는다 (한 번에 하나씩, 차례대로). 처리기는 기다리지 않아야 한다.</summary>
+    Task<IAsyncDisposable> SubscribeBorderAsync(string serverId, Action<ReadOnlyMemory<byte>> handler, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// 디렉터리 · 티켓 · 세션 잠금 · 메시지를 프로세스 메모리에 (서버 1대 · 개발 · 테스트).
 /// 같은 인스턴스를 여러 호스트에 넣으면 한 프로세스 안의 여러 "서버"가 공유한다 (테스트).
 /// </summary>
-public sealed partial class InMemoryWorldBackplane(TimeProvider? time = null) : IWorldDirectory, IWorldTicketStore, IWorldSessionStore, IWorldBus, Neo.World.Party.IWorldPartyStore
+public sealed partial class InMemoryWorldBackplane(TimeProvider? time = null) : IWorldDirectory, IWorldTicketStore, IWorldSessionStore, IWorldBus, IWorldBorderBus, Neo.World.Party.IWorldPartyStore
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly object _gate = new();
@@ -297,6 +309,38 @@ public sealed partial class InMemoryWorldBackplane(TimeProvider? time = null) : 
         var subscription = new Subscription(handler, this);
         _subscribers[subscription] = serverId;
         return Task.FromResult<IAsyncDisposable>(subscription);
+    }
+
+    // ── 경계 묶음 ──
+
+    private readonly ConcurrentDictionary<string, (Action<ReadOnlyMemory<byte>> Handler, object Gate)> _borders = new();
+
+    public Task PublishBorderAsync(string serverId, ReadOnlyMemory<byte> packet, CancellationToken cancellationToken = default)
+    {
+        if (_borders.TryGetValue(serverId, out var target))
+        {
+            lock (target.Gate)
+            {
+                target.Handler(packet);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<IAsyncDisposable> SubscribeBorderAsync(string serverId, Action<ReadOnlyMemory<byte>> handler, CancellationToken cancellationToken = default)
+    {
+        _borders[serverId] = (handler, new object());
+        return Task.FromResult<IAsyncDisposable>(new BorderSubscription(() => _borders.TryRemove(serverId, out _)));
+    }
+
+    private sealed class BorderSubscription(Action dispose) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class Subscription(Func<WorldBusMessage, Task> handler, InMemoryWorldBackplane owner) : IAsyncDisposable

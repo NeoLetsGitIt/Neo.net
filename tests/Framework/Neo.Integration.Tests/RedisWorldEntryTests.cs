@@ -52,6 +52,15 @@ public sealed class RedisWorldEntryTests : WorldEntryScenarios
     public Task Reconnect_grace() => Reconnect_within_grace_reattaches_and_after_grace_the_character_leaves();
 
     [IntegrationFact("NEO_IT_REDIS")]
+    public Task Border_across_servers() => Border_between_servers_is_visible_and_crossed_on_a_standby_connection();
+
+    [IntegrationFact("NEO_IT_REDIS")]
+    public Task Border_fallback() => Border_without_a_standby_falls_back_to_transfer_at_the_same_place();
+
+    [IntegrationFact("NEO_IT_REDIS")]
+    public Task Border_cancel_and_dead_neighbor() => Walking_away_cancels_the_standby_and_a_dead_neighbor_becomes_a_wall_until_replaced();
+
+    [IntegrationFact("NEO_IT_REDIS")]
     public Task Party_across_servers() => Party_forms_across_servers_and_routes_chat_vitals_and_leader_changes();
 
     [IntegrationFact("NEO_IT_REDIS")]

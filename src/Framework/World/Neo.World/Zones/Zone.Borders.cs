@@ -33,6 +33,21 @@ public sealed partial class Zone
     /// <summary>세션의 존이 바뀌었다 (이 존 틱 스레드): 세션 ID, 옛 존, 새 존.</summary>
     internal Action<long, Zone, Zone>? SessionCrossed { get; set; }
 
+    // 다른 서버의 이웃에 다가간 플레이어: 준비 중인 경계 · 미리 붙었는지
+    private readonly Dictionary<long, (int Mark, bool Ready)> _crossing = [];
+
+    /// <summary>다른 서버의 이웃 존에 다가갔다 — 미리 붙게 한다 (존 틱 스레드): 존, 세션 ID, 이웃 맵. false 면 다음 틱에 다시 (막 들어와 아직 등록 전).</summary>
+    internal Func<Zone, long, ushort, bool>? BorderApproached { get; set; }
+
+    /// <summary>다가갔다가 멀어졌다: 존, 세션 ID, 이웃 맵.</summary>
+    internal Action<Zone, long, ushort>? BorderLeft { get; set; }
+
+    /// <summary>다른 서버의 이웃 존으로 넘어갔다 — 이 존은 이미 놓았다: 존, 세션 ID, 이웃 맵, 상태.</summary>
+    internal Action<Zone, long, ushort, PlayerHandoff>? BorderCrossed { get; set; }
+
+    /// <summary>미리 붙지 못한 채 넘어갔다 — 기존 존 이동(Transfer)으로: 존, 세션 ID, 이웃 맵, 대륙 좌표.</summary>
+    internal Action<Zone, long, ushort, float, float>? BorderTransfer { get; set; }
+
     /// <summary>이웃 맵과의 경계 (이웃이 아니면 null).</summary>
     internal ZoneBorder? BorderOf(ushort mapId) => Array.Find(_borders, b => b.Neighbor.MapId == mapId);
 
@@ -225,7 +240,7 @@ public sealed partial class Zone
         }
     }
 
-    private void PublishBorders()
+    private void PublishBorders(uint tick)
     {
         var depth2 = _place!.Depth * _place.Depth;
         foreach (var border in _borders)
@@ -266,7 +281,7 @@ public sealed partial class Zone
                 e.SessionId = _store.Session[slot]?.Id ?? 0;
             }
 
-            peer.EndFrame();
+            peer.EndFrame(tick);
         }
     }
 
@@ -306,7 +321,15 @@ public sealed partial class Zone
         {
             var slot = _players[i];
             var (x, z) = (_store.X[slot] + _originX, _store.Z[slot] + _originZ);
-            if (_place!.Distance2(x, z) < ContinentPlace.CrossDistance * ContinentPlace.CrossDistance || _leaving.Contains(_store.Session[slot]!.Id))
+            var session = _store.Session[slot]!;
+            if (_leaving.Contains(session.Id))
+            {
+                continue;
+            }
+
+            PrepareCrossing(session, x, z);
+            var depth2 = _place!.Distance2(x, z);
+            if (depth2 < ContinentPlace.CrossDistance * ContinentPlace.CrossDistance)
             {
                 continue;
             }
@@ -319,11 +342,69 @@ public sealed partial class Zone
                     {
                         HandOff(slot, border, peer, target, tick);
                     }
+                    else if (border.Live && border.Peer is RemoteBorderPeer)
+                    {
+                        if (_crossing.TryGetValue(session.Id, out var crossing) && crossing.Mark == border.Mark && crossing.Ready)
+                        {
+                            HandOffRemote(slot, border, tick);
+                        }
+                        else if (depth2 >= _place.Overlap * _place.Overlap / 4)
+                        {
+                            // 미리 붙지 못했다 (느린 망 · 옛 클라이언트) — 기존 존 이동으로
+                            _leaving.Add(session.Id);
+                            BorderTransfer?.Invoke(this, session.Id, border.Neighbor.MapId, x, z);
+                        }
+                    }
 
                     break;
                 }
             }
         }
+    }
+
+    /// <summary>다른 서버의 이웃에 시야 반경 안으로 다가가면 미리 붙게 하고, 멀어지면 그만둔다. 한 번에 가장 가까운 이웃 하나.</summary>
+    private void PrepareCrossing(IWorldSession session, float x, float z)
+    {
+        ZoneBorder? nearest = null;
+        var best = Definition.ViewRadius * Definition.ViewRadius;
+        foreach (var border in _borders)
+        {
+            if (border.Live && border.Peer is RemoteBorderPeer && border.Neighbor.Distance2(x, z) is var d && d < best)
+            {
+                (nearest, best) = (border, d);
+            }
+        }
+
+        if (_crossing.TryGetValue(session.Id, out var current))
+        {
+            var chosen = _borders[current.Mark - 1];
+            var keep = _place!.Depth;
+            if (chosen.Live && chosen.Neighbor.Distance2(x, z) is var kept && kept <= keep * keep && (nearest is null || nearest == chosen || kept <= best + 16))
+            {
+                return;
+            }
+
+            _crossing.Remove(session.Id);
+            BorderLeft?.Invoke(this, session.Id, chosen.Neighbor.MapId);
+        }
+
+        if (nearest is not null && session.IsConnected && BorderApproached is { } approached && approached(this, session.Id, nearest.Neighbor.MapId))
+        {
+            _crossing[session.Id] = (nearest.Mark, false);
+        }
+    }
+
+    /// <summary>다른 서버로: 여기서는 바로 놓고(더 움직이지 않는다) 상태를 넘긴다. 슬롯은 새 주인의 프레임이 올 때까지 유령.</summary>
+    private void HandOffRemote(int slot, ZoneBorder border, uint tick)
+    {
+        var session = _store.Session[slot]!;
+        var player = Capture(slot, tick);
+        _crossing.Remove(session.Id);
+        _slotBySession.Remove(session.Id);
+        RemovePlayer(slot);
+        Demote(slot, border.Mark, 0, tick);
+        _store.GhostUntil[slot] = tick + 3 * (uint)Definition.TickRate; // 저장 · 잠금 넘기기를 기다린다
+        BorderCrossed?.Invoke(this, session.Id, border.Neighbor.MapId, player);
     }
 
     /// <summary>같은 서버의 이웃 존으로 넘긴다. 이 존의 슬롯은 유령이 된다 (같은 ID — 보던 사람에게는 아무 일도 없다).</summary>
@@ -334,6 +415,11 @@ public sealed partial class Zone
 
         // 순서: 넘긴 뒤에 세션의 존을 바꾼다 — 새 존은 이 세션의 명령을 받기 전에 반드시 넘겨받은 것을 볼 수 있다
         SessionCrossed?.Invoke(session.Id, this, target);
+        if (_crossing.Remove(session.Id, out var preparing))
+        {
+            BorderLeft?.Invoke(this, session.Id, _borders[preparing.Mark - 1].Neighbor.MapId);
+        }
+
         _slotBySession.Remove(session.Id);
         _forward[session.Id] = (target, tick + ForwardSeconds * (uint)Definition.TickRate);
         RemovePlayer(slot);
@@ -395,6 +481,10 @@ public sealed partial class Zone
         {
             slot = _store.Spawn(EntityKind.Player, 0, 0, player.Id);
         }
+        else if (_store.Ghost[slot] == 0)
+        {
+            slot = _store.Spawn(EntityKind.Player, 0, 0); // 다시 뜬 서버: 그 번호를 이미 다른 엔터티가 쓴다 — 새 번호로 (입장 응답에 실린다)
+        }
 
         _store.Ghost[slot] = 0;
         _store.GhostSession[slot] = 0;
@@ -421,6 +511,17 @@ public sealed partial class Zone
         _store.InfoVersion[slot] = player.InfoVersion;
         _store.Session[slot] = player.Session;
         _store.Observer[slot] = player.Observer;
+        if (player.FromMap != 0)
+        {
+            // 다른 서버에서: 새 연결이라 모두 새로 보낸다. 클라이언트의 틱은 이어지게 — 넘어오는 동안 지난 틱은 이웃 프레임의 틱으로 안다
+            var elapsed = BorderOf(player.FromMap) is { } from ? (int)(Volatile.Read(ref from.RemoteTick) - player.Tick) : 0;
+            player.Observer.TickOffset = unchecked(player.ClientTick + (uint)Math.Clamp(elapsed, 0, 200) + 1 - tick);
+            _slotBySession[player.Session.Id] = slot;
+            AddPlayer(slot);
+            SendWelcome(player.Session, slot, tick);
+            return;
+        }
+
         player.Observer.Rebase(tick - 1 - player.Tick); // 이번 틱이 클라이언트에는 바로 다음 틱으로 보인다
         foreach (var id in player.Observer.Known.Keys)
         {

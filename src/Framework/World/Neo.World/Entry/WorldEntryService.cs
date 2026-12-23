@@ -186,7 +186,7 @@ public sealed class WorldEntryService(
     }
 
     /// <summary>정해진 서버 · 존으로 가는 티켓을 만든다.</summary>
-    public async Task<WorldEntryGrant> IssueAsync(string userId, string characterId, ZoneId zone, WorldServerInfo server, float? x, float? z, CancellationToken cancellationToken = default, string? characterName = null, string? instanceOwner = null)
+    public async Task<WorldEntryGrant> IssueAsync(string userId, string characterId, ZoneId zone, WorldServerInfo server, float? x, float? z, CancellationToken cancellationToken = default, string? characterName = null, string? instanceOwner = null, string? crossingId = null, string? crossingFrom = null)
     {
         var token = NewToken();
         var ticket = new WorldTicket
@@ -202,6 +202,8 @@ public sealed class WorldEntryService(
             IssuedAt = time.GetUtcNow(),
             CharacterName = characterName,
             InstanceOwner = instanceOwner,
+            CrossingId = crossingId,
+            CrossingFrom = crossingFrom,
         };
         await tickets.StoreAsync(token, ticket, _options.TicketLifetime, cancellationToken).ConfigureAwait(false);
         return new WorldEntryGrant(server.Host, server.TcpPort, server.WebSocketUrl, token, zone.MapId, zone.Channel, zone.Instance, (int)_options.TicketLifetime.TotalSeconds, server.TcpTls);

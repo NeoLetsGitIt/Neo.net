@@ -40,7 +40,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _whispers = new();
     private readonly SemaphoreSlim[] _gates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
     private readonly SemaphoreSlim _nudge = new(0, 1);
-    private readonly Channel<(long SessionId, ZoneExit Exit)> _transfers = Channel.CreateUnbounded<(long, ZoneExit)>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Channel<(long SessionId, ZoneExit Exit, ushort Channel)> _transfers = Channel.CreateUnbounded<(long, ZoneExit, ushort)>(new UnboundedChannelOptions { SingleReader = true });
     private readonly CancellationTokenSource _stopping = new();
     private IAsyncDisposable? _subscription;
     private Task? _housekeeping;
@@ -64,8 +64,10 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         Neo.World.Guild.IWorldGuildStore? guilds = null,
         Neo.World.Mail.IWorldMailService? mail = null,
         Neo.World.Auction.IWorldAuctionService? auctions = null,
-        Neo.World.Chat.IChatFilter? chatFilter = null)
+        Neo.World.Chat.IChatFilter? chatFilter = null,
+        IWorldBorderBus? borders = null)
     {
+        _borderBus = borders;
         _mail = mail;
         _auctions = auctions;
         _chatFilter = chatFilter;
@@ -91,7 +93,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _time = time;
         _logger = logger;
         ServerId = string.IsNullOrWhiteSpace(_options.ServerId) ? $"{Environment.MachineName}-{Environment.ProcessId}" : _options.ServerId;
-        _zones.ExitReached += (_, sessionId, exit) => _transfers.Writer.TryWrite((sessionId, exit));
+        _zones.ExitReached += (_, sessionId, exit) => _transfers.Writer.TryWrite((sessionId, exit, 0));
         _zones.GoldPicked += OnGoldPicked;
         _zones.MonsterKilled += OnMonsterKilled;
         InitializeBorders();
@@ -159,12 +161,14 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _stopping.Cancel();
         _transfers.Writer.TryComplete();
         _ = _subscription?.DisposeAsync().AsTask();
+        _ = StopBordersAsync();
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         _persistence?.Start(ServerId);
         _subscription = await _bus.SubscribeAsync(ServerId, OnBusMessageAsync, cancellationToken).ConfigureAwait(false);
+        await SubscribeBordersAsync(cancellationToken).ConfigureAwait(false);
         await RegisterAsync(cancellationToken).ConfigureAwait(false);
         _housekeeping = Task.Run(() => HousekeepingAsync(_stopping.Token), CancellationToken.None);
         _transferLoop = Task.Run(() => TransferLoopAsync(_stopping.Token), CancellationToken.None);
@@ -210,6 +214,8 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         {
             await _subscription.DisposeAsync().ConfigureAwait(false);
         }
+
+        await StopBordersAsync().ConfigureAwait(false);
 
         // 정상 종료: 모두 저장하고 골드를 반영한 뒤 잠금을 푼다
         if (_persistence is not null)
@@ -292,6 +298,12 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             {
                 _logger.LogWarning("다른 서버({Expected})의 티켓으로 {Server} 에 입장 시도: {UserId}", ticket.ServerId, ServerId, ticket.UserId);
                 Reject(session, EnterResultCodes.WrongServer);
+                return;
+            }
+
+            if (ticket.CrossingId is not null)
+            {
+                await ParkAsync(session, ticket).ConfigureAwait(false); // 심리스 경계 — 넘어올 때까지 기다린다
                 return;
             }
 
@@ -424,15 +436,21 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             return EnterResultCodes.UnknownZone;
         }
 
+        Welcome(player);
+        _logger.LogInformation("입장: {UserId} 캐릭터 {Character} 존 {Zone} (서버 {Server})", player.UserId, player.CharacterId, player.Zone, ServerId);
+        return EnterResultCodes.Ok;
+    }
+
+    /// <summary>존에 넣은 플레이어를 등록하고 나머지(능력치 · 가방 · 파티 · 길드)를 읽는다.</summary>
+    private void Welcome(WorldPlayer player)
+    {
         _players[player.UserId] = player;
-        _bySession[session.Id] = player;
+        _bySession[player.Session.Id] = player;
         ApplyStats(player);              // 레벨 · 낀 장비 (가방을 읽으면 갖고 있는 것만으로 다시)
         _ = LoadBagAsync(player);
         _ = LoadPartyAsync(player);
         _ = LoadGuildAsync(player, announce: true);
         Nudge();
-        _logger.LogInformation("입장: {UserId} 캐릭터 {Character} 존 {Zone} (서버 {Server})", player.UserId, player.CharacterId, player.Zone, ServerId);
-        return EnterResultCodes.Ok;
     }
 
     private static void Reject(IWorldSession session, byte code)
@@ -446,6 +464,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     /// <summary>연결이 끊겼다 (I/O 스레드). 이 서버가 맡은 세션이면 true — 캐릭터는 유예 동안 남긴다.</summary>
     public bool OnDisconnected(IWorldSession session)
     {
+        if (ForgetParked(session))
+        {
+            return true;
+        }
+
         if (!_bySession.TryGetValue(session.Id, out var player) || player.Session != session)
         {
             return false;
@@ -466,6 +489,13 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             {
                 return; // 이미 kick · 이동 · 재접속으로 바뀌었다
             }
+
+            if (player.HandingOver)
+            {
+                return; // 다른 서버로 넘어가는 중 — 넘기기가 마무리한다
+            }
+
+            CancelCrossing(player, tellClient: false);
 
             if (_options.ReconnectGrace <= TimeSpan.Zero)
             {
@@ -504,6 +534,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     private async Task RemoveAsync(WorldPlayer player, bool logout = false)
     {
         LeaveTrade(player);
+        CancelCrossing(player, tellClient: false);
         _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
         _bySession.TryRemove(player.Session.Id, out _);
         var at = await _zones.LeaveAsync(player.Session.Id).ConfigureAwait(false);
@@ -673,6 +704,10 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                     await OnGuildBusMessageAsync(message).ConfigureAwait(false);
                     break;
 
+                case >= WorldBusMessageKind.BorderOpen and <= WorldBusMessageKind.BorderHandOffAck:
+                    await OnBorderBusMessageAsync(message).ConfigureAwait(false);
+                    break;
+
                 case WorldBusMessageKind.MailArrived:
                     await OnMailArrivedAsync(message).ConfigureAwait(false);
                     break;
@@ -717,11 +752,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     {
         try
         {
-            await foreach (var (sessionId, exit) in _transfers.Reader.ReadAllAsync(stopping).ConfigureAwait(false))
+            await foreach (var (sessionId, exit, channel) in _transfers.Reader.ReadAllAsync(stopping).ConfigureAwait(false))
             {
                 try
                 {
-                    await TransferAsync(sessionId, exit).ConfigureAwait(false);
+                    await TransferAsync(sessionId, exit, channel).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -738,7 +773,10 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     /// 출구에 들어간 플레이어를 옮긴다: 대상 맵을 배치해 같은 서버면 메모리 이동(존 퇴장 → 입장),
     /// 다른 서버면 티켓을 발급하고 세션 잠금을 그 서버로 넘긴 뒤 <c>Transfer</c> 를 보내고 끊는다 (클라이언트가 다시 붙는다).
     /// </summary>
-    private async Task TransferAsync(long sessionId, ZoneExit exit)
+    /// <param name="sessionId">세션.</param>
+    /// <param name="exit">출구 (대상 맵 · 도착 위치).</param>
+    /// <param name="channel">0 이 아니면 그 채널로 (심리스 경계의 이웃). 못 가면 제자리(맵 끝)로 되돌린다.</param>
+    private async Task TransferAsync(long sessionId, ZoneExit exit, ushort channel = 0)
     {
         if (!_bySession.TryGetValue(sessionId, out var player))
         {
@@ -750,11 +788,12 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         try
         {
             var session = player.Session;
-            if (session.Id != sessionId || !_players.TryGetValue(player.UserId, out var current) || current != player)
+            if (session.Id != sessionId || player.HandingOver || !_players.TryGetValue(player.UserId, out var current) || current != player)
             {
                 return;
             }
 
+            CancelCrossing(player, tellClient: true);
             LeaveTrade(player); // 출구에 들어가면 (같은 서버 · 다른 서버 · 되돌려져도) 거래는 닫는다
 
             (ZoneId Zone, WorldServerInfo Server)? placed;
@@ -778,6 +817,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 placed = (chosen.Zone, chosen.Server);
                 owner = chosen.Owner;
             }
+            else if (channel != 0)
+            {
+                var neighbor = new ZoneId(exit.TargetMapId, channel);
+                placed = await _placement.PlaceChannelAsync(neighbor, ServerId).ConfigureAwait(false) is { } host ? (neighbor, host) : null;
+            }
             else
             {
                 placed = await _placement.PlaceAsync(exit.TargetMapId).ConfigureAwait(false);
@@ -787,8 +831,8 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             {
                 // 갈 곳이 없다 — 지금 존의 입장 위치로 되돌린다
                 _logger.LogWarning("존 이동: 맵 {Map} 을 띄울 서버가 없다 — {UserId} 를 제자리로", exit.TargetMapId, player.UserId);
-                await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
-                _zones.TryJoin(session, player.Zone);
+                var stay = await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
+                _zones.TryJoin(session, player.Zone, channel != 0 ? stay?.X : null, channel != 0 ? stay?.Z : null);
                 ApplyStats(player);
                 ApplyParty(player);
                 return;
@@ -1121,6 +1165,16 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         public TradeSession? Trade { get => _trade; set => _trade = value; }
 
         private volatile TradeSession? _trade;
+
+        private volatile Crossing? _crossing;
+
+        /// <summary>심리스 경계: 다른 서버의 이웃 존에 미리 붙는 중이면 (§13).</summary>
+        public Crossing? Crossing { get => _crossing; set => _crossing = value; }
+
+        private volatile bool _handingOver;
+
+        /// <summary>이 서버의 존은 이미 놓았고 다른 서버에 넘기는 중.</summary>
+        public bool HandingOver { get => _handingOver; set => _handingOver = value; }
 
         /// <summary>존과의 파티 연결 (파티가 있을 때).</summary>
         public Neo.World.Zones.PartyLink? Link { get => _link; set => _link = value; }

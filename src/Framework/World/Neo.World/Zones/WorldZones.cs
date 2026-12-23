@@ -206,6 +206,15 @@ public sealed class WorldZones : IHostedService, IDisposable
     /// </summary>
     internal Action<Zone, IReadOnlyList<ZoneId>>? NeighborsNeeded { get; set; }
 
+    /// <summary>다른 서버의 이웃에 다가갔다 · 멀어졌다 · 넘어갔다 (존 틱 스레드 — 넘기기만 한다). <see cref="Zone.BorderApproached"/> 등.</summary>
+    internal Func<Zone, long, ushort, bool>? BorderApproached { get; set; }
+
+    internal Action<Zone, long, ushort>? BorderLeft { get; set; }
+
+    internal Action<Zone, long, ushort, PlayerHandoff>? BorderCrossed { get; set; }
+
+    internal Action<Zone, long, ushort, float, float>? BorderTransfer { get; set; }
+
     /// <summary>걸어서 이웃 존으로 넘어갔다 (옛 존 틱 스레드 — 넘기기만 한다): 세션 ID, 새 존.</summary>
     internal event Action<long, Zone>? SessionCrossed;
 
@@ -282,6 +291,14 @@ public sealed class WorldZones : IHostedService, IDisposable
                 GoldPicked = (z, session, amount) => GoldPicked?.Invoke(z, session, amount),
                 MonsterKilled = (z, session, monster, entity, shares) => MonsterKilled?.Invoke(z, session, monster, entity, shares),
                 SessionCrossed = OnSessionCrossed,
+                BorderApproached = BorderApproached,
+                BorderLeft = BorderLeft,
+                BorderTransfer = BorderTransfer,
+                BorderCrossed = (z, session, map, player) =>
+                {
+                    _sessionZone.TryRemove(new KeyValuePair<long, Zone>(session, z));
+                    BorderCrossed?.Invoke(z, session, map, player);
+                },
             };
             _zones[id] = zone;
             foreach (var neighbor in zone.Place?.Neighbors ?? [])
@@ -372,6 +389,28 @@ public sealed class WorldZones : IHostedService, IDisposable
         }
 
         return true;
+    }
+
+    /// <summary>다른 서버의 이웃 존에서 걸어온 플레이어를 새 세션으로 맡는다. 결과는 EnterResult · ZoneInfo 로 간다.</summary>
+    internal bool TryAdopt(IWorldSession session, ZoneId id, PlayerHandoff player)
+    {
+        var zone = GetOrCreate(id);
+        if (zone is null || !_sessionZone.TryAdd(session.Id, zone))
+        {
+            return false;
+        }
+
+        Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Adopt, Session = session, Payload = player });
+        return true;
+    }
+
+    /// <summary>세션이 다른 서버의 이웃 존(<paramref name="mapId"/>)에 미리 붙었다.</summary>
+    internal void BorderReady(long sessionId, ushort mapId)
+    {
+        if (ZoneOf(sessionId) is { } zone)
+        {
+            Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.BorderReady, Session = new SessionRef(sessionId), Target = mapId });
+        }
     }
 
     /// <summary>

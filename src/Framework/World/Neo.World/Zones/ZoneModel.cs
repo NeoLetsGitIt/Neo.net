@@ -261,6 +261,12 @@ internal enum ZoneCommandKind : byte
 
     /// <summary>파티 연결을 바꾼다. 덧붙임: <see cref="PartyLink"/> (null = 파티 없음).</summary>
     Party,
+
+    /// <summary>다른 서버의 이웃 존에서 걸어온 플레이어를 맡는다. 덧붙임: <see cref="PlayerHandoff"/>.</summary>
+    Adopt,
+
+    /// <summary>다른 서버의 이웃 존(<see cref="ZoneCommand.Target"/> = 맵)에 미리 붙었다 — 이제 걸어서 넘어갈 수 있다.</summary>
+    BorderReady,
 }
 
 /// <summary>

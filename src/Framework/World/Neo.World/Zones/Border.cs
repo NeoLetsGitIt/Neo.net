@@ -34,6 +34,12 @@ internal enum BorderEntityFlags : byte
 
     /// <summary>자리로 돌아가는 몬스터 — 때릴 수 없다.</summary>
     Invulnerable = 2,
+
+    /// <summary>(다른 서버) 겉모습을 싣지 않았다 — 앞에 보낸 것과 같다.</summary>
+    NoInfo = 4,
+
+    /// <summary>(다른 서버) 파티 번호가 있다.</summary>
+    HasParty = 8,
 }
 
 /// <summary>한 틱의 경계 엔터티 목록 (버퍼를 다시 쓴다).</summary>
@@ -144,7 +150,7 @@ internal interface IBorderPeer
     BorderFrame BeginFrame();
 
     /// <summary>이번 틱의 프레임을 내보낸다 (그 앞에 보낸 일도 함께).</summary>
-    void EndFrame();
+    void EndFrame(uint tick);
 
     void Send(in BorderMessage message);
 }
@@ -156,7 +162,7 @@ internal sealed class LocalBorderPeer(Zone target, BorderInbox inbox) : IBorderP
 
     public BorderFrame BeginFrame() => inbox.BeginWrite();
 
-    public void EndFrame() => inbox.EndWrite();
+    public void EndFrame(uint tick) => inbox.EndWrite();
 
     public void Send(in BorderMessage message) => inbox.Messages.Enqueue(message);
 }
@@ -180,6 +186,15 @@ internal sealed class ZoneBorder(ContinentPlace neighbor, int index)
     public bool Live;
 
     public uint LastFrameTick;
+
+    // ── 다른 서버의 이웃 (받기 스레드만 쓴다) ──
+
+    /// <summary>이웃 존이 마지막으로 보낸 틱 번호 (존 틱이 읽는다).</summary>
+    public uint RemoteTick;
+
+    public Dictionary<uint, (ushort Version, EntityInfo Info)> Infos { get; } = [];
+
+    public Dictionary<long, PartyLink> Parties { get; } = [];
 }
 
 /// <summary>경계를 넘는 플레이어의 상태. 틱으로 재는 것은 남은 · 지난 틱 수로 옮긴다 (존마다 틱 번호가 다르다).</summary>
@@ -231,4 +246,76 @@ internal sealed class PlayerHandoff
 
     /// <summary>넘긴 존의 틱 — 관찰자의 틱 차이를 맞춘다.</summary>
     public uint Tick { get; init; }
+
+    /// <summary>다른 서버에서 왔으면 떠나온 맵 (같은 서버면 0) — 새 연결이라 입장 응답부터 모두 새로 보낸다.</summary>
+    public ushort FromMap { get; init; }
+
+    /// <summary>클라이언트가 마지막으로 본 틱 (다른 서버에서 왔을 때).</summary>
+    public uint ClientTick { get; init; }
+}
+
+/// <summary>다른 서버로 넘기는 플레이어 상태 (서버 간 메시지의 본문). <see cref="PlayerHandoff"/> 에서 세션 · 관찰자를 뺀 것.</summary>
+internal sealed record PlayerHandoffState
+{
+    public uint Id { get; init; }
+
+    public float X { get; init; }
+
+    public float Z { get; init; }
+
+    public byte Yaw { get; init; }
+
+    public byte Anim { get; init; }
+
+    public int Hp { get; init; }
+
+    public int MaxHp { get; init; }
+
+    public int Attack { get; init; }
+
+    public int Defense { get; init; }
+
+    public float MoveBudget { get; init; }
+
+    public ushort LastSeq { get; init; }
+
+    public uint TargetId { get; init; }
+
+    public uint GlobalCooldown { get; init; }
+
+    public uint[] Cooldowns { get; init; } = [];
+
+    public uint SinceCombat { get; init; }
+
+    public ushort InfoVersion { get; init; }
+
+    public ushort Level { get; init; }
+
+    public string Name { get; init; } = "";
+
+    public ushort Weapon { get; init; }
+
+    public ushort Armor { get; init; }
+
+    public uint Tick { get; init; }
+
+    public uint ClientTick { get; init; }
+
+    public ushort FromMap { get; init; }
+
+    public static PlayerHandoffState From(PlayerHandoff p, ushort fromMap) => new()
+    {
+        Id = p.Id, X = p.X, Z = p.Z, Yaw = p.Yaw, Anim = p.Anim, Hp = p.Hp, MaxHp = p.MaxHp, Attack = p.Attack, Defense = p.Defense, MoveBudget = p.MoveBudget, LastSeq = p.LastSeq,
+        TargetId = p.TargetId, GlobalCooldown = p.GlobalCooldown, Cooldowns = p.Cooldowns, SinceCombat = p.SinceCombat, InfoVersion = p.InfoVersion,
+        Level = p.Info.Level, Name = p.Info.Name ?? "", Weapon = p.Info.Weapon, Armor = p.Info.Armor,
+        Tick = p.Tick, ClientTick = unchecked(p.Tick + p.Observer.TickOffset), FromMap = fromMap,
+    };
+
+    public PlayerHandoff With(IWorldSession session) => new()
+    {
+        Id = Id, Session = session, X = X, Z = Z, Yaw = Yaw, Anim = Anim, Hp = Hp, MaxHp = MaxHp, SentHp = -1, Attack = Attack, Defense = Defense, MoveBudget = MoveBudget, LastSeq = LastSeq,
+        TargetId = TargetId, GlobalCooldown = GlobalCooldown, Cooldowns = Cooldowns, SinceCombat = SinceCombat, InfoVersion = InfoVersion,
+        Info = new EntityInfo { Id = Id, Level = Level, Name = Name, Weapon = Weapon, Armor = Armor },
+        Observer = new AoiObserver(), Tick = Tick, ClientTick = ClientTick, FromMap = FromMap,
+    };
 }

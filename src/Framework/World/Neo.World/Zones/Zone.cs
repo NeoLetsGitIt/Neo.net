@@ -227,6 +227,16 @@ public sealed partial class Zone
                     }
 
                     break;
+                case ZoneCommandKind.Adopt:
+                    Adopt((PlayerHandoff)command.Payload!, tick);
+                    break;
+                case ZoneCommandKind.BorderReady:
+                    if (_crossing.TryGetValue(command.Session.Id, out var crossing) && _borders[crossing.Mark - 1].Neighbor.MapId == command.Target)
+                    {
+                        _crossing[command.Session.Id] = (crossing.Mark, true);
+                    }
+
+                    break;
                 case ZoneCommandKind.Deliver:
                     if (_slotBySession.TryGetValue(command.Session.Id, out var to))
                     {
@@ -292,7 +302,7 @@ public sealed partial class Zone
         if (_borders.Length > 0)
         {
             CrossBorders(tick);
-            PublishBorders();
+            PublishBorders(tick);
         }
 
         LastTickBytes = bytes;
@@ -360,6 +370,7 @@ public sealed partial class Zone
         }
 
         _leaving.Remove(oldSessionId);
+        _crossing.Remove(oldSessionId); // 새 세션이 경계 가까이 있으면 다시 준비한다
         _slotBySession[session.Id] = slot;
         _store.Session[slot] = session;
         _store.Observer[slot] = new AoiObserver();
@@ -379,7 +390,7 @@ public sealed partial class Zone
         _enterResult.EntityId = _store.Ids[slot];
         _enterResult.Zone = Id.MapId;
         _enterResult.Channel = Id.Channel;
-        _enterResult.Tick = tick;
+        _enterResult.Tick = unchecked(tick + _store.Observer[slot]!.TickOffset);
         _enterResult.Spawn = new EntityState { Id = _store.Ids[slot], X = _aoi.QX(sx), Z = _aoi.QZ(sz), HpPct = _store.HpPct(slot), Anim = _store.Anim[slot], Kind = (byte)EntityKind.Player };
         session.Send(_enterResult);
 
@@ -419,6 +430,7 @@ public sealed partial class Zone
     private void Leave(long sessionId, uint tick)
     {
         _leaving.Remove(sessionId);
+        _crossing.Remove(sessionId);
         if (!_slotBySession.Remove(sessionId, out var slot))
         {
             return;
