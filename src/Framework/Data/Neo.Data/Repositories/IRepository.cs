@@ -36,6 +36,19 @@ public interface IRepository<TEntity, in TKey> : IReadRepository<TEntity, TKey>
     Task UpdateAsync(TEntity entity, CancellationToken cancellationToken = default);
 
     Task RemoveAsync(TEntity entity, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 수정할 엔터티를 조회한다. 돌려준 객체를 바꿔도 <see cref="UpdateAsync"/> 를 부르기 전에는 저장된 값이 바뀌지 않아야 한다
+    /// (메모리·파일 저장소는 복사본을 준다). 수정을 그만두면 <see cref="DiscardChangesAsync"/> 를 부른다.
+    /// 기본 구현은 <see cref="IReadRepository{TEntity, TKey}.GetByIdAsync"/> 와 같다.
+    /// </summary>
+    Task<TEntity?> GetForUpdateAsync(TKey id, CancellationToken cancellationToken = default) => GetByIdAsync(id, cancellationToken);
+
+    /// <summary>
+    /// 엔터티(와 거기 딸린 항목)의 저장하지 않은 변경을 버린다 — 같은 스코프에서 다음 저장이 일어나도 반영되지 않는다.
+    /// 부른 뒤에는 그 객체를 더 쓰지 않는다. 변경을 추적하는 저장소만 구현하면 된다.
+    /// </summary>
+    Task DiscardChangesAsync(TEntity entity, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
 /// <summary>트랜잭션 경계. 한 요청(스코프) 안의 변경을 한 번에 저장한다.</summary>

@@ -49,6 +49,7 @@ public abstract class CrudServiceBase<TEntity, TKey, TDto, TCreate, TUpdate>
     protected virtual Task<Result> BeforeCreateAsync(TEntity entity, TCreate input, CancellationToken cancellationToken)
         => Task.FromResult(Result.Success());
 
+    /// <summary>수정 저장 직전 훅. entity 에는 이미 입력이 반영되어 있고, 실패를 돌려주면 그 변경은 버려진다.</summary>
     protected virtual Task<Result> BeforeUpdateAsync(TEntity entity, TUpdate input, CancellationToken cancellationToken)
         => Task.FromResult(Result.Success());
 
@@ -104,15 +105,26 @@ public abstract class CrudServiceBase<TEntity, TKey, TDto, TCreate, TUpdate>
             var validation = Validate(input);
             if (validation.IsFailure) return Result.Failure<TDto>(validation.Error);
 
-            var entity = await Repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+            var entity = await Repository.GetForUpdateAsync(id, cancellationToken).ConfigureAwait(false);
             if (entity is null) return Result.Failure<TDto>(NotFound<TEntity>(id));
 
-            UpdateEntity(entity, input);
-            var before = await BeforeUpdateAsync(entity, input, cancellationToken).ConfigureAwait(false);
-            if (before.IsFailure) return Result.Failure<TDto>(before.Error);
+            // 거절되거나 예외가 나면 바꾼 값을 버린다 — 같은 스코프의 다음 저장에 섞여 들어가지 않게
+            var saved = false;
+            try
+            {
+                UpdateEntity(entity, input);
+                var before = await BeforeUpdateAsync(entity, input, cancellationToken).ConfigureAwait(false);
+                if (before.IsFailure) return Result.Failure<TDto>(before.Error);
 
-            await Repository.UpdateAsync(entity, cancellationToken).ConfigureAwait(false);
-            await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                await Repository.UpdateAsync(entity, cancellationToken).ConfigureAwait(false);
+                await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                saved = true;
+            }
+            finally
+            {
+                if (!saved) await Repository.DiscardChangesAsync(entity, CancellationToken.None).ConfigureAwait(false);
+            }
+
             await BeforeMapAsync(new[] { entity }, cancellationToken).ConfigureAwait(false);
             return Result.Success(ToDto(entity));
         });
