@@ -14,7 +14,8 @@ namespace Neo.World.Entry;
 /// </summary>
 public sealed partial class WorldEntryHost
 {
-    private const int DropAttempts = 5;
+    /// <summary>드롭은 다시 받을 길이 없어 다른 기능보다 오래 다시 보낸다 (모두 약 2초).</summary>
+    private const int DropAttempts = 7;
     private readonly string _run = Convert.ToHexString(Guid.NewGuid().ToByteArray(), 0, 4).ToLowerInvariant();
     private long _dropSequence;
 
@@ -152,41 +153,36 @@ public sealed partial class WorldEntryHost
     private async Task GrantDropAsync(WorldPlayer player, string characterId, string reference, uint entityId, int gold, List<(ItemDefinition Item, int Count)> items)
     {
         var changes = items.GroupBy(i => i.Item.ResolvedCode).Select(g => AssetChange.Item(g.Key, g.Sum(i => i.Count))).ToList();
-        for (var attempt = 1; attempt <= DropAttempts; attempt++)
+        try
         {
-            try
+            var outcome = await WorldLedger.ApplyAsync(
+                () => _persistence!.Economy.ChangeAsync(characterId, WorldLedgerReasons.Loot, reference, changes), WorldLedgerReasons.Loot, reference, DropAttempts, _logger).ConfigureAwait(false);
+            if (outcome is not (WorldLedgerOutcome.Applied or WorldLedgerOutcome.Replayed))
             {
-                var result = await _persistence!.Economy.ChangeAsync(characterId, WorldLedgerReasons.Loot, reference, changes).ConfigureAwait(false);
-                if (result.IsSuccess)
-                {
-                    lock (player)
-                    {
-                        if (player.Items is { } bag)
-                        {
-                            foreach (var (item, count) in items)
-                            {
-                                bag[item.ResolvedCode] = bag.GetValueOrDefault(item.ResolvedCode) + count;
-                            }
-                        }
-                    }
-
-                    SendLoot(player, entityId, gold, items);
-                    SendInventory(player);
-                    RefreshCollectQuests(player);
-                    return;
-                }
-
-                _logger.LogWarning("드롭 반영 실패 ({Attempt}/{Max}): {Character} {Reference} — {Error}", attempt, DropAttempts, characterId, reference, result.Error?.Code);
+                _logger.LogError("드롭을 반영하지 못했다 — 버린다: {Character} {Reference} ({Outcome})", characterId, reference, outcome);
+                return;
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "드롭 반영 오류 ({Attempt}/{Max}): {Character} {Reference}", attempt, DropAttempts, characterId, reference);
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(200 * attempt)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "드롭을 반영하지 못했다 — 버린다: {Character} {Reference}", characterId, reference);
+            return;
         }
 
-        _logger.LogError("드롭을 반영하지 못했다 — 버린다: {Character} {Reference}", characterId, reference);
+        lock (player)
+        {
+            if (player.Items is { } bag)
+            {
+                foreach (var (item, count) in items)
+                {
+                    bag[item.ResolvedCode] = bag.GetValueOrDefault(item.ResolvedCode) + count;
+                }
+            }
+        }
+
+        SendLoot(player, entityId, gold, items);
+        SendInventory(player);
+        RefreshCollectQuests(player);
     }
 
     /// <summary>입장 뒤: 원장을 읽어 가방을 채우고 능력치 · 가방 · 레벨을 보낸다.</summary>

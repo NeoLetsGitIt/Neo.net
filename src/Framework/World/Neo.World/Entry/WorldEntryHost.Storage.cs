@@ -220,36 +220,12 @@ public sealed partial class WorldEntryHost
             return StorageResultCodes.Busy;
         }
 
-        for (var attempt = 1; attempt <= StorageOptions.LedgerAttempts; attempt++)
+        return await WorldLedger.ApplyAsync(operation, WorldLedgerReasons.Storage, referenceId, StorageOptions.LedgerAttempts, _logger).ConfigureAwait(false) switch
         {
-            try
-            {
-                var result = await operation().ConfigureAwait(false);
-                if (result.IsSuccess)
-                {
-                    return StorageResultCodes.Ok;
-                }
-
-                if (result.Error.Code == EconomyErrorCodes.InsufficientBalance)
-                {
-                    return StorageResultCodes.NotOwned;
-                }
-
-                if (result.Error.Code != EconomyErrorCodes.Busy)
-                {
-                    _logger.LogWarning("창고 원장 작업 거절: {Reference} {Code}", referenceId, result.Error.Code);
-                    return StorageResultCodes.Busy;
-                }
-            }
-            catch (Exception ex) when (attempt < StorageOptions.LedgerAttempts)
-            {
-                _logger.LogWarning(ex, "창고 원장 작업 오류 ({Attempt}/{Max}): {Reference} — 같은 참조 ID 로 다시", attempt, StorageOptions.LedgerAttempts, referenceId);
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt)).ConfigureAwait(false);
-        }
-
-        return StorageResultCodes.Busy;
+            WorldLedgerOutcome.Applied or WorldLedgerOutcome.Replayed => StorageResultCodes.Ok,
+            WorldLedgerOutcome.Insufficient => StorageResultCodes.NotOwned,
+            _ => StorageResultCodes.Busy,
+        };
     }
 
     /// <summary>창고 내용 (원장에서 읽는다).</summary>

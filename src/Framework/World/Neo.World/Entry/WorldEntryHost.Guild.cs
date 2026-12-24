@@ -196,37 +196,12 @@ public sealed partial class WorldEntryHost
             return GuildResultCodes.Busy;
         }
 
-        for (var attempt = 1; attempt <= GuildOptions.LedgerAttempts; attempt++)
+        return await WorldLedger.ApplyAsync(operation, WorldLedgerReasons.Guild, referenceId, GuildOptions.LedgerAttempts, _logger).ConfigureAwait(false) switch
         {
-            try
-            {
-                var result = await operation().ConfigureAwait(false);
-                if (result.IsSuccess)
-                {
-                    return GuildResultCodes.Ok;
-                }
-
-                if (result.Error.Code == EconomyErrorCodes.InsufficientBalance)
-                {
-                    return GuildResultCodes.NotEnoughGold;
-                }
-
-                if (result.Error.Code != EconomyErrorCodes.Busy)
-                {
-                    _logger.LogWarning("길드 원장 작업 거절: {Reference} {Code}", referenceId, result.Error.Code);
-                    return GuildResultCodes.Busy;
-                }
-            }
-            catch (Exception ex) when (attempt < GuildOptions.LedgerAttempts)
-            {
-                // 응답을 못 받았다 (반영됐을 수도) — 같은 참조 ID 로 다시 보내면 원장이 한 번만 반영한다
-                _logger.LogWarning(ex, "길드 원장 작업 오류 ({Attempt}/{Max}): {Reference} — 같은 참조 ID 로 다시", attempt, GuildOptions.LedgerAttempts, referenceId);
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt)).ConfigureAwait(false);
-        }
-
-        return GuildResultCodes.Busy;
+            WorldLedgerOutcome.Applied or WorldLedgerOutcome.Replayed => GuildResultCodes.Ok,
+            WorldLedgerOutcome.Insufficient => GuildResultCodes.NotEnoughGold,
+            _ => GuildResultCodes.Busy,
+        };
     }
 
     // ── 초대 ──────────────────────────────────────────────────

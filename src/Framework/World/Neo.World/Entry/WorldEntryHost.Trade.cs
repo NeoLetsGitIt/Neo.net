@@ -442,38 +442,12 @@ public sealed partial class WorldEntryHost
         }
 
         var request = new WorldTrade(trade.Id, OfferOf(trade, 0), OfferOf(trade, 1));
-        for (var attempt = 1; attempt <= TradeOptions.SettleAttempts; attempt++)
+        return await WorldLedger.ApplyAsync(() => economy.TradeAsync(request), WorldLedgerReasons.Trade, trade.Id, TradeOptions.SettleAttempts, _logger).ConfigureAwait(false) switch
         {
-            try
-            {
-                var result = await economy.TradeAsync(request).ConfigureAwait(false);
-                if (result.IsSuccess)
-                {
-                    return (TradeCloseReasons.Completed, null);
-                }
-
-                if (result.Error.Code == EconomyErrorCodes.InsufficientBalance)
-                {
-                    _logger.LogInformation("거래 잔액 부족: {Trade} — {Message}", trade.Id, result.Error.Message);
-                    return (TradeCloseReasons.NotOwned, null);
-                }
-
-                if (result.Error.Code != EconomyErrorCodes.Busy)
-                {
-                    _logger.LogWarning("거래 반영 거절: {Trade} {Code}", trade.Id, result.Error.Code);
-                    return (TradeCloseReasons.Failed, null);
-                }
-            }
-            catch (Exception ex) when (attempt < TradeOptions.SettleAttempts)
-            {
-                // 응답을 못 받았다 (반영됐을 수도) — 같은 거래 ID 로 다시 보내면 원장이 한 번만 반영한다
-                _logger.LogWarning(ex, "거래 반영 오류 ({Attempt}/{Max}): {Trade} — 같은 거래 ID 로 다시", attempt, TradeOptions.SettleAttempts, trade.Id);
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt)).ConfigureAwait(false);
-        }
-
-        return (TradeCloseReasons.Failed, null);
+            WorldLedgerOutcome.Applied or WorldLedgerOutcome.Replayed => (TradeCloseReasons.Completed, null),
+            WorldLedgerOutcome.Insufficient => (TradeCloseReasons.NotOwned, null),
+            _ => (TradeCloseReasons.Failed, null),
+        };
     }
 
     private static WorldTradeOffer OfferOf(TradeSession trade, int side)

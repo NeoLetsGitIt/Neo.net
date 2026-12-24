@@ -421,38 +421,13 @@ public sealed partial class WorldEntryHost
 
     /// <summary>반납 원장 작업 — 응답을 못 받으면 같은 참조 ID 로 다시 (한 번만 반영).</summary>
     private async Task<byte> ApplyQuestLedgerAsync(string characterId, string reference, List<AssetChange> changes)
-    {
-        for (var attempt = 1; attempt <= TurnInAttempts; attempt++)
+        => await WorldLedger.ApplyAsync(
+            () => _persistence!.Economy.ChangeAsync(characterId, WorldLedgerReasons.Quest, reference, changes), WorldLedgerReasons.Quest, reference, TurnInAttempts, _logger).ConfigureAwait(false) switch
         {
-            try
-            {
-                var result = await _persistence!.Economy.ChangeAsync(characterId, WorldLedgerReasons.Quest, reference, changes).ConfigureAwait(false);
-                if (result.IsSuccess)
-                {
-                    return QuestResultCodes.Ok;
-                }
-
-                if (result.Error.Code == EconomyErrorCodes.InsufficientBalance)
-                {
-                    return QuestResultCodes.NotOwned;
-                }
-
-                if (result.Error.Code != EconomyErrorCodes.Busy)
-                {
-                    _logger.LogWarning("퀘스트 보상 반영 거절: {Character} {Reference} {Code}", characterId, reference, result.Error.Code);
-                    return QuestResultCodes.Failed;
-                }
-            }
-            catch (Exception ex) when (attempt < TurnInAttempts)
-            {
-                _logger.LogWarning(ex, "퀘스트 보상 반영 오류 ({Attempt}/{Max}): {Reference} — 같은 참조 ID 로 다시", attempt, TurnInAttempts, reference);
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt)).ConfigureAwait(false);
-        }
-
-        return QuestResultCodes.Failed;
-    }
+            WorldLedgerOutcome.Applied or WorldLedgerOutcome.Replayed => QuestResultCodes.Ok,
+            WorldLedgerOutcome.Insufficient => QuestResultCodes.NotOwned,
+            _ => QuestResultCodes.Failed,
+        };
 
     // ── 보내기 · 도우미 ────────────────────────────────────────
 
