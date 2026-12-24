@@ -625,11 +625,28 @@ internal sealed class WorldTestHost : IAsyncDisposable
         }
     }
 
+    private static int _lastPort = Random.Shared.Next(20_000, 30_000);
+
+    /// <summary>
+    /// 빈 포트. OS 가 고르게 하면(포트 0) 서버가 열기 전에 다른 테스트의 나가는 연결이 그 번호를 가져갈 수 있어,
+    /// 나가는 연결이 쓰지 않는 범위(Linux 32768 · Windows 49152 아래)에서 차례로 고른다.
+    /// </summary>
     private static int FreePort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        while (true)
+        {
+            var port = Interlocked.Increment(ref _lastPort);
+            try
+            {
+                using var listener = new TcpListener(IPAddress.Loopback, port);
+                listener.Start();
+                return port;
+            }
+            catch (SocketException) when (port < 32_000)
+            {
+                // 쓰는 중 — 다음 번호로
+            }
+        }
     }
 
     public async ValueTask DisposeAsync()
