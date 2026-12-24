@@ -11,6 +11,7 @@ using Neo.Data.MySql;
 using Neo.Data.PostgreSql;
 using Neo.Data.Repositories;
 using Neo.Data.SqlServer;
+using Neo.Data.Outbox;
 using Neo.Economy;
 using Neo.Heroes.Domain;
 using Neo.Heroes.Infrastructure.Persistence;

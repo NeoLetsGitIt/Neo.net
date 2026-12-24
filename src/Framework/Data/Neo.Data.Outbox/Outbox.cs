@@ -7,7 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Neo.Infrastructure.Messaging;
 
-namespace Neo.Economy.Outbox;
+namespace Neo.Data.Outbox;
 
 /// <summary>
 /// 트랜잭션 아웃박스의 한 줄 — 업무 데이터와 <b>같은 SaveChanges</b> 로 저장한 통합 이벤트.

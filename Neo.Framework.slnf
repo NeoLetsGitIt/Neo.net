@@ -18,6 +18,7 @@
             "src\\Framework\\Data\\Neo.Data.Files.S3\\Neo.Data.Files.S3.csproj",
             "src\\Framework\\Data\\Neo.Data.Files\\Neo.Data.Files.csproj",
             "src\\Framework\\Data\\Neo.Data.InMemory\\Neo.Data.InMemory.csproj",
+            "src\\Framework\\Data\\Neo.Data.Outbox\\Neo.Data.Outbox.csproj",
             "src\\Framework\\Data\\Neo.Data.MariaDB\\Neo.Data.MariaDB.csproj",
             "src\\Framework\\Data\\Neo.Data.MySql\\Neo.Data.MySql.csproj",
             "src\\Framework\\Data\\Neo.Data.PostgreSql\\Neo.Data.PostgreSql.csproj",

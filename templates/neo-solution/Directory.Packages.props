@@ -33,6 +33,7 @@
     <PackageVersion Include="Neo.Data.Files.Azure" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Data.Files.S3" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Data.InMemory" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Data.Outbox" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Data.MariaDB" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Data.MySql" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Data.PostgreSql" Version="$(NeoVersion)" />

@@ -763,7 +763,7 @@ cd clients; npm run generate -w @neo/config-api                                 
 - **DbContext 등록은 필요 없다**: `NeoDbContext` / `NeoIdentityDbContext` 가 자기 어셈블리의 `IEntityTypeConfiguration` 을 모두 적용하므로 서비스 DbContext(같은 Infrastructure 어셈블리)가 생성 구성을 그대로 찾는다
 - **동작 규칙** (SP 저장소와 같게):
   - `rowversion` → 모든 엔진에서 `BIGINT` 동시성 토큰. 저장소가 추가 때 1, 수정 때 +1 로 올리고 `If-Match` 값과 다르면 `VersionMismatch` (412). 저장 중 동시성 예외도 412
-  - 유니크 위반 → `Conflict("duplicate")` (409) — `EfStore.IsDuplicateKey` 가 엔진별 오류 (SQL Server 2601/2627, SQLSTATE 23505, MySQL/MariaDB 1062, SQLite 2067/1555) 를 알아본다
+  - 유니크 위반 → `Conflict("duplicate")` (409) — `EfStore.IsDuplicateKey` (분류표는 저장 프로시저와 함께 쓰는 `Neo.Data.Sql.DbErrors`) 가 엔진별 오류 (SQL Server 2601/2627, SQLSTATE 23505, MySQL/MariaDB 1062, SQLite 2067/1555) 를 알아본다
   - 외래 키 (`<Reference>`, §3.3) → `HasOne<대상>().WithMany()` (탐색 속성 없음), 위반은 `Conflict("reference")` (409, `EfStore.IsReferenceViolation`)
   - 소유자 필드 (`owner="true"`, §3.4) → 저장소가 `IOwnerScope` 를 받아 추가 때 채우고 모든 조회를 거른다 (`All()` 범위면 거르지 않음). 남의 부모를 가리키는 외래 키는 409
   - 기본값 `now` / `newid` 는 저장소가 채운다 (UTC). 읽을 때 시각은 `DateTimeKind.Utc`

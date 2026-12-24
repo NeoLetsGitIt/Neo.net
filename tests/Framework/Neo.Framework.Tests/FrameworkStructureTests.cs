@@ -29,6 +29,11 @@ public sealed partial class FrameworkStructureTests
         ["Client"] = ["Client"],
     };
 
+    /// <summary>
+    /// 그룹 규칙의 예외 — 이 프로젝트 하나만 더 참조할 수 있다. 아웃박스는 DB 와 이벤트 버스를 잇는 것이 일이다 (Integration 은 Data 를 모르므로 순환은 없다).
+    /// </summary>
+    private static readonly HashSet<(string Project, string Reference)> AllowedProjects = [("Neo.Data.Outbox", "Neo.Infrastructure")];
+
     private static readonly string Root = FindRoot();
     private static readonly string FrameworkDir = Path.Combine(Root, "src", "Framework");
 
@@ -66,7 +71,7 @@ public sealed partial class FrameworkStructureTests
 
                 // *.Contracts · *.Protocol 은 의존성이 없는 공유 묶음이라 어느 그룹에서든 참조할 수 있다
                 // (예: Neo.App → Neo.Identity.Contracts, 앞으로 Neo.Client.World → Neo.World.Protocol)
-                if (target.IsShared || AllowedGroups[p.Group].Contains(target.Group))
+                if (target.IsShared || AllowedGroups[p.Group].Contains(target.Group) || AllowedProjects.Contains((p.Name, target.Name)))
                 {
                     continue;
                 }

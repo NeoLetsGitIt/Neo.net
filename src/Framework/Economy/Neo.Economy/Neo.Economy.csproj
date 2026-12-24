@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Neo.net 재화 · 아이템 원장 (음수 잔액 없음 · 동시성 토큰 · 사유/참조 ID 로 한 번만 반영)과 트랜잭션 아웃박스 (같은 저장에 이벤트를 넣고 IEventBus 로 발행 · 재시도), 원장 API</Description>
+    <Description>Neo.net 재화 · 아이템 원장 (음수 잔액 없음 · 동시성 토큰 · 사유/참조 ID 로 한 번만 반영)과 원장 API. 작업마다 아웃박스(Neo.Data.Outbox)에 이벤트를 넣을 수 있다</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -11,7 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Neo.Economy.Contracts\Neo.Economy.Contracts.csproj" />
     <ProjectReference Include="..\..\Data\Neo.Data.EntityFramework\Neo.Data.EntityFramework.csproj" />
-    <ProjectReference Include="..\..\Integration\Neo.Infrastructure\Neo.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Data\Neo.Data.Outbox\Neo.Data.Outbox.csproj" />
     <ProjectReference Include="..\..\Presentation\Neo.Web\Neo.Web.csproj" />
   </ItemGroup>
 

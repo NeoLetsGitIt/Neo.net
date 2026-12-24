@@ -11,7 +11,7 @@ using Neo.Core.Results;
 using Neo.Data.EntityFramework;
 using Neo.Economy;
 using Neo.Economy.Contracts;
-using Neo.Economy.Outbox;
+using Neo.Data.Outbox;
 using Neo.Infrastructure.Messaging;
 
 namespace Neo.Framework.Tests;
