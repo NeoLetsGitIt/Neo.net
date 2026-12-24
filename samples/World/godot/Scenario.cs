@@ -274,13 +274,17 @@ public sealed class Scenario
         if (!string.IsNullOrEmpty(sold.Id)) ca.ClaimMail(sold.Id);
         Check("A 가 대금을 받음", await WaitAsync(() => ca.Combat.Gold == goldA + 2, 5), $"{goldA} → {ca.Combat.Gold}");
 
-        // 6) 출구 → 맵 2 (숲)
+        // 6) 동쪽으로 걸어 맵 2 (숲) — 심리스 경계: 로딩도, 번호 바뀜도 없다
         var zoneChanged = false;
-        var meadowId = ca.EntityId; // 존이 바뀌면 엔터티 번호도 바뀐다 — B 가 보던 번호
+        var meadowId = ca.EntityId;
+        var corrections = ca.Movement.Corrections;
         ca.ZoneChanged += _ => zoneChanged = true;
-        await WaitAsync(() => a.StepToward(190.5f, Math.Clamp(ca.Movement.Z, 88, 104), 0.05) || zoneChanged, 60, stepping: true);
-        Check("동쪽 출구로 가면 숲(맵 2)으로", await WaitAsync(() => ca.Zone?.MapId == 2, 5), $"맵 {ca.Zone?.MapId}");
-        Check("숲에서 출구 쪽 (서쪽) 에 선다", ca.Movement.X < 16, $"x {ca.Movement.X:0.0}");
+        await WaitAsync(() => a.StepToward(187, 96, 0.05), 60, stepping: true);
+        Check("경계 앞에서 숲의 것이 보인다", await WaitAsync(() => ca.Entities.All.Values.Any(e => e.X > 192.5f), 5));
+        await WaitAsync(() => a.StepToward(206, 96, 0.05), 20, stepping: true);
+        Check("동쪽으로 걸으면 숲(맵 2)으로", await WaitAsync(() => ca.Zone?.MapId == 2, 5), $"맵 {ca.Zone?.MapId}");
+        Check("걸어서 넘었다 (존 이동 · 다시 채우기 없음)", ca.Crossings == 1 && ca.Transfers == 0 && !zoneChanged, $"넘기 {ca.Crossings} · 이동 {ca.Transfers} · 바뀜 {zoneChanged}");
+        Check("위치 · 엔터티 번호가 그대로 이어진다", ca.EntityId == meadowId && MathF.Abs(ca.Movement.X - 206) < 0.2f && ca.Movement.Corrections == corrections, $"x {ca.Movement.X:0.0} · 보정 {ca.Movement.Corrections - corrections}");
         Check("A 가 떠나자 B 화면에서 사라짐", await WaitAsync(() => !cb.Entities.TryGet(meadowId, out _), 5));
         cb.Whisper("ash" + run, "숲은 어때?");
         Check("숲의 A 에게 귓속말 (서버를 나눴으면 다른 존 서버)", await WaitAsync(() => chatA.Any(m => m.Channel == WorldChatChannels.Whisper && m.Text == "숲은 어때?" && m.From == "Birch" + run), 5));
@@ -302,7 +306,7 @@ public sealed class Scenario
         cb.SayToParty("파티 좋아");
         Check("파티 채팅이 숲의 A 에게", await WaitAsync(() => chatA.Any(m => m.Channel == WorldChatChannels.Party && m.Text == "파티 좋아" && m.From == "Birch" + run), 5));
         Check("A 가 초원의 B 위치 · HP 를 안다 (PartyVitals)", await WaitAsync(() => ca.Party.TryGetVitals(cb.CharacterId, out var v) && v.MapId == 1 && v.HpPct > 0, 5));
-        await WaitAsync(() => a.StepToward(11, 60, 0.05) || ca.Zone?.MapId == 3, 20, stepping: true);
+        await WaitAsync(() => a.StepToward(203, 60, 0.05) || ca.Zone?.MapId == 3, 20, stepping: true);
         Check("파티장이 동굴 입구로 가면 던전(맵 3 인스턴스)", await WaitAsync(() => ca.Zone?.MapId == 3 && ca.Zone.Instance != 0, 5), $"맵 {ca.Zone?.MapId} #{ca.Zone?.Instance}");
         Check("B 는 A 가 던전에 있는 것을 안다", await WaitAsync(() => cb.Party.TryGetVitals(ca.CharacterId, out var v) && v.MapId == 3 && v.Instance == ca.Zone?.Instance, 5));
         cb.LeaveParty();

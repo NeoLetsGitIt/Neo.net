@@ -120,11 +120,11 @@ public sealed class BotOptions
 /// </summary>
 public sealed class Bot
 {
-    // 샘플 Neo Wander 의 출구 (appsettings.json) — 다른 서버면 출구로 가는 대신 돌아다니기만 한다
-    private static readonly Dictionary<int, (float X, float Z)> Exits = new() { [1] = (190.5f, 96), [2] = (1.5f, 96), [3] = (48, 94.5f) };
+    // 샘플 Neo Wander 의 출구 (appsettings.json) — 초원 · 숲은 이어진 대륙이라 경계 너머의 자리 (대륙 좌표)
+    private static readonly Dictionary<int, (float X, float Z)> Exits = new() { [1] = (204, 96), [2] = (180, 96), [3] = (48, 94.5f) };
 
     // 숲(맵 2)의 동굴 입구 — 파티 던전 (인스턴스)
-    private static readonly (float X, float Z) Cave = (11, 60);
+    private static readonly (float X, float Z) Cave = (203, 60);
 
     private readonly int _index;
     private readonly string _run;
@@ -140,6 +140,8 @@ public sealed class Bot
     private int _corrections;
     private readonly (ushort Seq, long At)[] _movedAt = new (ushort, long)[64];
     private DroppableTransport? _transport;
+    private long _lastAck;          // 마지막 이동 확인 (Stopwatch 틱)
+    private long _crossedFrom;      // 심리스 경계를 넘었다: 그 앞의 마지막 이동 확인 (0 = 아님)
     private long _transferStarted;  // Stopwatch 틱 (0 = 존 이동 중 아님)
     private long _dropped;          // 끊은 시각 (0 = 끊지 않았거나 이미 돌아왔다)
     private bool _hunter;
@@ -322,6 +324,7 @@ public sealed class Bot
                 _heading = false;
             };
             connection.ZoneChanged += _ => _heading = false;
+            connection.ZoneCrossed += _ => Interlocked.CompareExchange(ref _crossedFrom, Interlocked.Read(ref _lastAck), 0);
             connection.On<Neo.World.Protocol.MoveAck>(OnMoveAck);
             connection.Transferring += _ => Interlocked.Exchange(ref _transferStarted, System.Diagnostics.Stopwatch.GetTimestamp());
             connection.Entered += _ =>
@@ -870,6 +873,11 @@ public sealed class Bot
 
     private void OnMoveAck(Neo.World.Protocol.MoveAck ack)
     {
+        // 경계를 넘은 뒤 첫 확인 — 넘기 전 마지막 확인과의 간격
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (Interlocked.Exchange(ref _crossedFrom, 0) is var from and > 0) _stats.Crossed(System.Diagnostics.Stopwatch.GetElapsedTime(from, now));
+        Interlocked.Exchange(ref _lastAck, now);
+
         ref var moved = ref _movedAt[ack.Seq % _movedAt.Length];
         if (moved.At != 0 && moved.Seq == ack.Seq)
         {

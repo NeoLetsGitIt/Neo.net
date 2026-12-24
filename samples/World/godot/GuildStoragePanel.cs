@@ -151,7 +151,7 @@ public partial class GuildStoragePanel : VBoxContainer
     {
         var c = _c;
         if (c?.Zone is null) return;
-        var npc = c.Storage.Npcs.Where(n => n.MapId == c.Zone.MapId)
+        var npc = c.Storage.Npcs.Where(n => WanderSession.IsHere(c, n.MapId))
             .OrderBy(n => (n.X - c.Movement.X) * (n.X - c.Movement.X) + (n.Z - c.Movement.Z) * (n.Z - c.Movement.Z))
             .Select(n => (QuestNpcInfo?)n).FirstOrDefault();
         if (npc is { } near) c.OpenStorage(near.Id);

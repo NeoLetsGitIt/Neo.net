@@ -5,8 +5,67 @@ using Godot;
 
 namespace NeoWander;
 
+/// <summary>화면에 띄운 땅: 걸어서 이어진 맵의 풍경 전부와, 내가 있는 맵의 빛 · 안개.</summary>
+public partial class Landscape : Node3D
+{
+    private readonly DirectionalLight3D _sun = new()
+    {
+        RotationDegrees = new Vector3(-52, 62, 0), ShadowEnabled = true,
+        DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits, DirectionalShadowMaxDistance = 75, ShadowBlur = 1.2f,
+    };
+
+    private readonly Godot.Environment _air = new()
+    {
+        BackgroundMode = Godot.Environment.BGMode.Color,
+        AmbientLightSource = Godot.Environment.AmbientSource.Color,
+        TonemapMode = Godot.Environment.ToneMapper.Aces, TonemapExposure = 1.05f,
+        FogEnabled = true, FogSkyAffect = 0,
+        GlowEnabled = true, GlowIntensity = 0.5f, GlowBloom = 0.04f, GlowHdrThreshold = 1f,
+        SsaoEnabled = true, SsaoRadius = 1.2f, SsaoIntensity = 1.6f,
+        AdjustmentEnabled = true, AdjustmentContrast = 1.06f, AdjustmentSaturation = 0.95f,
+    };
+
+    private Tween? _tween;
+
+    public Landscape(WanderMap map)
+    {
+        Name = "Landscape";
+        AddChild(_sun);
+        AddChild(new WorldEnvironment { Environment = _air });
+        foreach (var part in WanderMaps.PartsOf(map)) AddChild(new WorldScene(part));
+        SetMood(map.Theme, instant: true);
+    }
+
+    /// <summary>맵의 빛 · 안개로 (걸어서 넘어가면 3초에 걸쳐 천천히).</summary>
+    public void SetMood(MapTheme theme, bool instant)
+    {
+        var (sun, sunEnergy, ambient, ambientEnergy, fog, fogDensity) = theme switch
+        {
+            MapTheme.Cave => (new Color(0.55f, 0.62f, 0.85f), 0.35f, new Color(0.42f, 0.44f, 0.56f), 0.75f, new Color(0.012f, 0.012f, 0.02f), 0.006f),
+            MapTheme.Grove => (new Color(0.78f, 0.86f, 1f), 1.15f, new Color(0.5f, 0.6f, 0.7f), 0.95f, new Color(0.05f, 0.08f, 0.09f), 0.012f),
+            _ => (new Color(1f, 0.92f, 0.78f), 1.05f, new Color(0.55f, 0.6f, 0.68f), 0.65f, new Color(0.3f, 0.37f, 0.33f), 0.004f),
+        };
+        _tween?.Kill();
+        _tween = null;
+        if (!instant) (_tween = CreateTween()).SetParallel();
+        Set(_sun, "light_color", sun);
+        Set(_sun, "light_energy", sunEnergy);
+        Set(_air, "background_color", fog);
+        Set(_air, "ambient_light_color", ambient);
+        Set(_air, "ambient_light_energy", ambientEnergy);
+        Set(_air, "fog_light_color", fog);
+        Set(_air, "fog_density", fogDensity);
+
+        void Set(GodotObject target, string property, Variant value)
+        {
+            if (_tween is null) target.Set(property, value);
+            else _tween.TweenProperty(target, property, value, 3);
+        }
+    }
+}
+
 /// <summary>
-/// 맵 하나의 풍경: 바닥 · 길 · 장애물 · 장식 · 빛. 게임 데이터(<see cref="WanderMap"/>)로 코드에서 만든다 — 서버 좌표 (x, z) 가 그대로 Godot 의 (x, 0, z).
+/// 맵 하나의 풍경 (자기 자리는 대륙 안의 위치 — 안쪽은 모두 맵 좌표): 바닥 · 길 · 장애물 · 장식. 게임 데이터(<see cref="WanderMap"/>)로 코드에서 만든다 — 서버 좌표 (x, z) 가 그대로 Godot 의 (x, 0, z).
 /// 장식 위치는 맵 번호로 정한 난수라 언제나 같다. 같은 모델은 <c>MultiMesh</c> 로 묶어 그린다.
 /// 걸을 수 있는 곳에는 막혀 보이는 것(큰 나무 · 바위)을 두지 않는다 — 서버의 막힌 칸은 <see cref="WanderMap.Obstacles"/> 뿐이다.
 /// </summary>
@@ -19,11 +78,24 @@ public partial class WorldScene : Node3D
     private readonly WanderMap _map;
     private readonly Random _random;
 
+    // 걸어서 이어진 이웃 (이 샘플의 대륙은 동서로만 잇는다)
+    private readonly bool _east;
+    private readonly bool _west;
+    private readonly MapTheme _neighbor;
+
     public WorldScene(WanderMap map)
     {
         _map = map;
         _random = new Random(map.Id * 7919);
         Name = "World" + map.Id;
+        Position = new Vector3(map.OriginX, 0, map.OriginZ);
+        foreach (var other in WanderMaps.PartsOf(map))
+        {
+            if (other == map) continue;
+            if (other.OriginX == map.OriginX + map.Width) (_east, _neighbor) = (true, other.Theme);
+            else if (other.OriginX + other.Width == map.OriginX) (_west, _neighbor) = (true, other.Theme);
+        }
+
         switch (map.Theme)
         {
             case MapTheme.Cave:
@@ -42,9 +114,6 @@ public partial class WorldScene : Node3D
 
     private void BuildOutdoor(bool grove)
     {
-        AddLight(grove ? new Color(0.78f, 0.86f, 1f) : new Color(1f, 0.92f, 0.78f), grove ? 1.15f : 1.05f,
-            grove ? new Color(0.5f, 0.6f, 0.7f) : new Color(0.55f, 0.6f, 0.68f), grove ? 0.95f : 0.65f,
-            grove ? new Color(0.05f, 0.08f, 0.09f) : new Color(0.3f, 0.37f, 0.33f), grove ? 0.012f : 0.004f);
         Vector4[] roads = grove
             ? [new(0, 96, 40, 97), new(40, 97, 96, 96), new(14, 94, 13, 78), new(13, 78, 11, 62), new(96, 96, 140, 92)]
             : [new(96, 96, 140, 94), new(140, 94, 192, 96), new(96, 96, 96, 101), new(92, 91, 96, 96), new(96, 96, 102, 96)];
@@ -101,12 +170,13 @@ public partial class WorldScene : Node3D
             AddCampfire(new Vector3(98.5f, 0, 91));
         }
 
-        foreach (var exit in _map.Exits.Where(e => e.TargetMapId != 3))
+        // 이웃으로 이어지는 길목: 양쪽에 이정표와 횃불
+        if (_east || _west)
         {
-            var x = exit.Area.X <= 0 ? 7f : exit.Area.X - 3;
-            Place("nature/sign", x, exit.Area.Z - 1.5f, 5f, shadow: true, angle: Mathf.Pi / 4);
-            AddTorch(new Vector3(exit.Area.CenterX, 0, exit.Area.Z - 0.8f), 9);
-            AddTorch(new Vector3(exit.Area.CenterX, 0, exit.Area.Z + exit.Area.Height + 0.8f), 9);
+            var x = _east ? _map.Width - 6 : 6;
+            Place("nature/sign", x, 92.5f, 5f, shadow: true, angle: Mathf.Pi / 4);
+            AddTorch(new Vector3(x, 0, 91.5f), 9);
+            AddTorch(new Vector3(x, 0, 100.5f), 9);
         }
     }
 
@@ -120,7 +190,7 @@ public partial class WorldScene : Node3D
             {
                 var (px, pz) = (x + Range(-1.1f, 1.1f), z + Range(-1.1f, 1.1f));
                 if (px > -1.2f && pz > -1.2f && px < w + 1.2f && pz < h + 1.2f) continue;
-                if (_map.Exits.Any(e => px > e.Area.X - 9 && px < e.Area.X + e.Area.Width + 9 && pz > e.Area.Z && pz < e.Area.Z + e.Area.Height && (px < 0 || px > w))) continue;
+                if ((_east && px > w) || (_west && px < 0)) continue; // 이웃 맵의 땅
                 var near = Mathf.Max(px - w, pz - h); // 카메라 쪽으로 나간 거리
                 if (near > 0 && near < 6)
                 {
@@ -162,12 +232,20 @@ public partial class WorldScene : Node3D
                 uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
                 uniform vec4 roads[8];
                 uniform int road_count = 0;
+                uniform vec3 next_low : source_color;
+                uniform vec3 next_high : source_color;
+                uniform vec3 next_dirt : source_color;
+                uniform vec2 shared_x = vec2(-1e6, 1e6); // 이웃과 맞닿은 서 · 동쪽 변
                 varying vec2 world;
                 void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
                 void fragment() {
                     float broad = texture(noise, world / 70.0).r;
                     float fine = texture(noise, world / 9.0).r;
-                    vec3 c = mix(low, high, smoothstep(0.3, 0.7, broad * 0.65 + fine * 0.35));
+                    // 맞닿은 변에서는 두 맵의 색이 반반 — 양쪽에서 같은 색으로 만난다
+                    float side = min(world.x - shared_x.x, shared_x.y - world.x);
+                    float blend = 0.5 * (1.0 - smoothstep(0.0, 14.0, side));
+                    vec3 c = mix(mix(low, next_low, blend), mix(high, next_high, blend), smoothstep(0.3, 0.7, broad * 0.65 + fine * 0.35));
+                    vec3 soil = mix(dirt, next_dirt, blend);
                     float d = 1e6;
                     for (int i = 0; i < road_count; i++) {
                         vec2 a = roads[i].xy; vec2 b = roads[i].zw; vec2 ab = b - a;
@@ -176,29 +254,37 @@ public partial class WorldScene : Node3D
                     }
                     float road = 1.0 - smoothstep(1.1, 2.6, d + (fine - 0.5) * 2.2);
                     float patch_ = smoothstep(0.66, 0.74, broad * 0.8 + fine * 0.2) * 0.45;
-                    c = mix(c, dirt * (0.8 + fine * 0.4), max(road, patch_));
+                    c = mix(c, soil * (0.8 + fine * 0.4), max(road, patch_));
                     ALBEDO = c;
                     ROUGHNESS = 1.0;
                 }
                 """,
         };
         var material = new ShaderMaterial { Shader = shader };
-        material.SetShaderParameter("low", grove ? new Color("33482f") : new Color("4b5c36"));
-        material.SetShaderParameter("high", grove ? new Color("4c6038") : new Color("6e7d4a"));
-        material.SetShaderParameter("dirt", grove ? new Color("5c4c3a") : new Color("7f6a50"));
+        void Palette(string prefix, bool dark)
+        {
+            material.SetShaderParameter(prefix + "low", dark ? new Color("33482f") : new Color("4b5c36"));
+            material.SetShaderParameter(prefix + "high", dark ? new Color("4c6038") : new Color("6e7d4a"));
+            material.SetShaderParameter(prefix + "dirt", dark ? new Color("5c4c3a") : new Color("7f6a50"));
+        }
+
+        Palette("", grove);
+        Palette("next_", _neighbor == MapTheme.Grove);
+        material.SetShaderParameter("shared_x", new Vector2(_west ? _map.OriginX : -1e6f, _east ? _map.OriginX + _map.Width : 1e6f));
         material.SetShaderParameter("noise", new NoiseTexture2D
         {
             Width = 256, Height = 256, Seamless = true, GenerateMipmaps = true,
-            Noise = new FastNoiseLite { Seed = _map.Id, Frequency = 0.02f, FractalOctaves = 4 },
+            Noise = new FastNoiseLite { Seed = 1, Frequency = 0.02f, FractalOctaves = 4 },
         });
-        var padded = roads.Concat(Enumerable.Repeat(Vector4.Zero, 8)).Take(8).ToArray();
+        var padded = roads.Select(r => r + new Vector4(_map.OriginX, _map.OriginZ, _map.OriginX, _map.OriginZ)).Concat(Enumerable.Repeat(Vector4.Zero, 8)).Take(8).ToArray();
         material.SetShaderParameter("roads", padded);
         material.SetShaderParameter("road_count", roads.Length);
+        var (left, right) = (_west ? 0 : -extra, _map.Width + (_east ? 0 : extra)); // 이웃과 맞닿은 변에서 끊는다
         AddChild(new MeshInstance3D
         {
-            Mesh = new PlaneMesh { Size = new Vector2(_map.Width + extra * 2, _map.Height + extra * 2) },
+            Mesh = new PlaneMesh { Size = new Vector2(right - left, _map.Height + extra * 2) },
             MaterialOverride = material,
-            Position = new Vector3(_map.Width / 2, 0, _map.Height / 2),
+            Position = new Vector3((left + right) / 2, 0, _map.Height / 2),
         });
     }
 
@@ -206,7 +292,6 @@ public partial class WorldScene : Node3D
 
     private void BuildCave()
     {
-        AddLight(new Color(0.55f, 0.62f, 0.85f), 0.35f, new Color(0.42f, 0.44f, 0.56f), 0.75f, new Color(0.012f, 0.012f, 0.02f), 0.006f);
         for (var x = 2f; x < _map.Width; x += 4)
         {
             for (var z = 2f; z < _map.Height; z += 4)
@@ -261,28 +346,6 @@ public partial class WorldScene : Node3D
     }
 
     // ── 빛 ──────────────────────────────────────────────────────────
-
-    private void AddLight(Color sun, float sunEnergy, Color ambient, float ambientEnergy, Color fog, float fogDensity)
-    {
-        AddChild(new DirectionalLight3D
-        {
-            RotationDegrees = new Vector3(-52, 62, 0), LightColor = sun, LightEnergy = sunEnergy, ShadowEnabled = true,
-            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits, DirectionalShadowMaxDistance = 75, ShadowBlur = 1.2f,
-        });
-        AddChild(new WorldEnvironment
-        {
-            Environment = new Godot.Environment
-            {
-                BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = fog,
-                AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = ambient, AmbientLightEnergy = ambientEnergy,
-                TonemapMode = Godot.Environment.ToneMapper.Aces, TonemapExposure = 1.05f,
-                FogEnabled = true, FogLightColor = fog, FogDensity = fogDensity, FogSkyAffect = 0,
-                GlowEnabled = true, GlowIntensity = 0.5f, GlowBloom = 0.04f, GlowHdrThreshold = 1f,
-                SsaoEnabled = true, SsaoRadius = 1.2f, SsaoIntensity = 1.6f,
-                AdjustmentEnabled = true, AdjustmentContrast = 1.06f, AdjustmentSaturation = 0.95f,
-            },
-        });
-    }
 
     private void AddTorch(Vector3 at, float range, bool mounted = false, float angle = 0)
     {

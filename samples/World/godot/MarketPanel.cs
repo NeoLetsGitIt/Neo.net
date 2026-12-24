@@ -236,7 +236,7 @@ public partial class MarketPanel : VBoxContainer
     }
 
     private static string Near(WorldConnection c, IReadOnlyList<QuestNpcInfo> npcs)
-        => npcs.Count > 0 && npcs.Where(n => n.MapId == c.Zone?.MapId).Select(n => n.Name).FirstOrDefault() is { } name ? $" · {name} 옆에서" : "";
+        => npcs.Count > 0 && npcs.Where(n => WanderSession.IsHere(c, n.MapId)).OrderBy(n => Math.Abs(n.X - c.Movement.X)).Select(n => n.Name).FirstOrDefault() is { } name ? $" · {name} 옆에서" : "";
 
     private static string Title(MailInfo m)
     {

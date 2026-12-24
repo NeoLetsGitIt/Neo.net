@@ -222,9 +222,19 @@ public partial class MiniMap : Control
         }
 
         Vector2[] Quad(MapRect r) => [At(r.X, r.Z), At(r.X + r.Width, r.Z), At(r.X + r.Width, r.Z + r.Height), At(r.X, r.Z + r.Height)];
-        DrawColoredPolygon(Quad(new MapRect(0, 0, Map.Width, Map.Height)), Map.Theme == MapTheme.Cave ? new Color(0.2f, 0.2f, 0.27f, 0.85f) : new Color(0.17f, 0.25f, 0.15f, 0.85f));
-        foreach (var o in Map.Obstacles) DrawColoredPolygon(Quad(o), new Color(0.07f, 0.09f, 0.07f));
-        foreach (var e in Map.Exits) DrawColoredPolygon(Quad(e.Area), e.TargetMapId == 3 ? new Color(0.7f, 0.35f, 1f, 0.8f) : new Color(0.3f, 0.7f, 1f, 0.8f));
+        foreach (var part in WanderMaps.PartsOf(Map))
+        {
+            DrawColoredPolygon(Quad(new MapRect(part.OriginX, part.OriginZ, part.Width, part.Height)), part.Theme switch
+            {
+                MapTheme.Cave => new Color(0.2f, 0.2f, 0.27f, 0.85f),
+                MapTheme.Grove => new Color(0.12f, 0.2f, 0.14f, 0.85f),
+                _ => new Color(0.17f, 0.25f, 0.15f, 0.85f),
+            });
+        }
+
+        var land = WanderMaps.LandOf(Map);
+        foreach (var o in land.Obstacles) DrawColoredPolygon(Quad(o), new Color(0.07f, 0.09f, 0.07f));
+        foreach (var e in land.Exits) DrawColoredPolygon(Quad(e.Area), e.TargetMapId == 3 ? new Color(0.7f, 0.35f, 1f, 0.8f) : new Color(0.3f, 0.7f, 1f, 0.8f));
         foreach (var npc in Npcs.On(c)) DrawRect(new Rect2(At(npc.X, npc.Z) - Vector2.One * 3, Vector2.One * 6), Npcs.ColorOf(npc.Role));
         foreach (var e in c.Entities.All.Values)
         {
@@ -249,15 +259,14 @@ public readonly record struct NpcSpot(NpcRole Role, ushort Id, string Name, floa
 
 public static class Npcs
 {
-    /// <summary>지금 맵의 퀘스트 · 창고 · 우편 · 경매 NPC.</summary>
+    /// <summary>지금 땅(맵 또는 걸어서 이어진 대륙)의 퀘스트 · 창고 · 우편 · 경매 NPC.</summary>
     public static IEnumerable<NpcSpot> On(WorldConnection c)
     {
-        var map = c.Zone?.MapId ?? 0;
         return c.Quests.Npcs.Select(n => (NpcRole.Quest, n))
             .Concat(c.Storage.Npcs.Select(n => (NpcRole.Storage, n)))
             .Concat(c.Mail.Npcs.Select(n => (NpcRole.Mail, n)))
             .Concat(c.Auction.Npcs.Select(n => (NpcRole.Auction, n)))
-            .Where(p => p.n.MapId == map)
+            .Where(p => WanderSession.IsHere(c, p.n.MapId))
             .Select(p => new NpcSpot(p.Item1, p.n.Id, p.n.Name, p.n.X, p.n.Z));
     }
 
@@ -269,10 +278,10 @@ public static class Npcs
         _ => new Color("ffdc82"),
     };
 
-    /// <summary>같은 존에 있는 파티원인가.</summary>
+    /// <summary>화면에 보이는 파티원인가.</summary>
     public static bool IsPartyMember(WorldConnection c, WorldEntity e)
         => c.Zone is { } zone && c.Party.Members.Any(m => c.Party.TryGetVitals(m.Id, out var v)
-            && v.EntityId == e.Id && v.MapId == zone.MapId && v.Instance == zone.Instance && v.Channel == zone.Channel);
+            && v.EntityId == e.Id && WanderSession.IsHere(c, v.MapId) && v.Instance == zone.Instance && v.Channel == zone.Channel);
 
     /// <summary>퀘스트 NPC 머리 위 표시: "?" 반납할 것 · "!" 받을 것 · 없으면 빈 글.</summary>
     public static string QuestMark(WorldConnection c, ushort npcId)
