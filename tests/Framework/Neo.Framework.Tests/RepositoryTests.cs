@@ -76,6 +76,45 @@ public class RepositoryTests
             }
         }, clock);
 
+    private sealed class ByCreated : Specification<Item>
+    {
+        public ByCreated(bool thenByName)
+        {
+            ApplyOrderBy(x => x.CreatedAtUtc);
+            if (thenByName) ApplyThenByDescending(x => x.Name);
+        }
+    }
+
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("memory")]
+    [InlineData("json")]
+    public async Task Pages_neither_repeat_nor_skip_rows_with_equal_sort_values(string provider)
+    {
+        await using var sp = Build(provider, new FakeClock());   // 시각이 모두 같다
+        if (provider == "sqlite") await sp.InitializeNeoDatabaseAsync<TestDbContext>(Neo.Data.DatabaseInitializeMode.EnsureCreated);
+        await using var scope = sp.CreateAsyncScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IRepository<Item, Guid>>();
+        for (var i = 0; i < 9; i++) await repo.AddAsync(Item.Create("N" + i, 1));
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+
+        async Task<List<Item>> AllAsync(ISpecification<Item>? spec)
+        {
+            var all = new List<Item>();
+            for (var page = 1; page <= 5; page++) all.AddRange((await repo.PageAsync(new PageRequest(page, 2), spec)).Items);
+            return all;
+        }
+
+        foreach (var spec in new ISpecification<Item>?[] { null, new ByCreated(thenByName: false) })
+        {
+            var items = await AllAsync(spec);
+            Assert.Equal(9, items.Select(x => x.Id).Distinct().Count());
+            if (provider != "sqlite") Assert.Equal(items.OrderBy(x => x.Id).Select(x => x.Id), items.Select(x => x.Id));   // 마지막 기준은 키 (SQLite 는 GUID 를 글자로 견준다)
+        }
+
+        Assert.Equal(Enumerable.Range(0, 9).Reverse().Select(i => "N" + i), (await AllAsync(new ByCreated(thenByName: true))).Select(x => x.Name));
+    }
+
     [Theory]
     [InlineData("sqlite")]
     [InlineData("memory")]

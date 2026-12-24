@@ -27,14 +27,6 @@ public interface IDialogService
     Task ToastAsync(string message);
 }
 
-/// <summary>네트워크 연결 상태 추상화.</summary>
-public interface IConnectivityService
-{
-    bool IsConnected { get; }
-
-    event EventHandler<bool>? ConnectivityChanged;
-}
-
 /// <summary>UI 스레드 실행 추상화.</summary>
 public interface IMainThreadDispatcher
 {
