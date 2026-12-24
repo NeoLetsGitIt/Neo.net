@@ -248,55 +248,9 @@ jobs:
       - name: Build Android
         run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Release -f net10.0-android -p:TreatWarningsAsErrors=true
 
-  # ── 5) MAUI 앱 빌드 (iOS 시뮬레이터 / Mac Catalyst, 서명 없음) ─────────
-  #    서명·스토어 업로드는 mobile-release.yml
-  maui-apple:
-    name: MAUI app (Apple)
-    # 최신 워크로드 세트(11.0.101.2 — iOS 팩 27.3)는 Xcode 27.3 SDK 를 요구한다 (없으면 링커 MT0180).
-    # macos-latest(macos-26) 의 최신 안정 Xcode 는 26.6 이고, Xcode 27 은 따로 된 xcode-27 이미지에만 있다 (runner-images#15397).
-    # 팩과 Xcode 가 맞으니 버전 검사(ValidateXcodeVersion)도 끄지 않는다.
-    runs-on: xcode-27
-    needs: build-test
-    # 러너를 못 받으면 GitHub 이 15분에 취소한다 (단계 0개 — 빌드 시간 문제가 아니다). 붙으면 5분 안팎에 끝난다.
-    # macOS 러너 대기가 길어서 앱마다 작업을 나누지 않고 여기서 차례로 빌드한다
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
+  # MAUI 앱의 Apple 빌드(iOS · Mac Catalyst)는 maui-apple.yml — macOS 러너 대기가 길어 PR 을 막지 않고 master 병합 뒤에 돈다.
 
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "27.3"
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Install MAUI workload
-        # 프로젝트의 TargetFrameworks 에 net10.0-android 가 있어 restore 가 android 워크로드도 요구한다 (NETSDK1147)
-        run: dotnet workload install maui
-
-      # iossimulator-x64: .NET 런타임 팩 Mono.iossimulator-arm64 10.0.16 의 libmono-component-hot_reload.dylib 서명이
-      # 잘못돼 있어(타임스탬프 182초 차이) Debug 빌드의 codesign 이 "timestamps differ by 182 seconds" 로 실패한다.
-      # x64 팩은 멀쩡하다. https://github.com/dotnet/runtime/issues/139072 가 고쳐지면 -r 을 빼도 된다.
-      - name: Build Heroes iOS (simulator)
-        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-ios -r iossimulator-x64 -p:TreatWarningsAsErrors=true
-
-      - name: Build Heroes Mac Catalyst
-        run: dotnet build src/Services/Heroes/Neo.Heroes.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true
-
-      - name: Build AdventureWorks iOS (simulator)
-        run: dotnet build src/Services/AdventureWorks/Neo.AdventureWorks.Maui -c Debug -f net10.0-ios -r iossimulator-x64 -p:TreatWarningsAsErrors=true
-
-      - name: Build AdventureWorks Mac Catalyst
-        run: dotnet build src/Services/AdventureWorks/Neo.AdventureWorks.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true
-
-      - name: Build WideWorldImporters iOS (simulator)
-        run: dotnet build src/Services/WideWorldImporters/Neo.WideWorldImporters.Maui -c Debug -f net10.0-ios -r iossimulator-x64 -p:TreatWarningsAsErrors=true
-
-      - name: Build WideWorldImporters Mac Catalyst
-        run: dotnet build src/Services/WideWorldImporters/Neo.WideWorldImporters.Maui -c Debug -f net10.0-maccatalyst -p:TreatWarningsAsErrors=true
-
-  # ── 6) 쿠버네티스 매니페스트 검증 (kustomize 빌드 + 스키마 검사) ────────
+  # ── 5) 쿠버네티스 매니페스트 검증 (kustomize 빌드 + 스키마 검사) ────────
   k8s-manifests:
     name: Kubernetes manifests
     runs-on: ubuntu-latest

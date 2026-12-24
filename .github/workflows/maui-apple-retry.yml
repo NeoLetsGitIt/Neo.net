@@ -1,0 +1,30 @@
+# "MAUI Apple" 이 러너를 배정받지 못해 취소됐을 때만 자동으로 다시 돌린다.
+#   빌드 실패 · 사람이 취소한 실행 · 새 푸시에 밀린 실행은 건드리지 않고, 처음 실행까지 최대 5번에서 멈춘다.
+#   판정 규칙은 scripts/rerun-unassigned-runner.sh. workflow_run 이라 기본 브랜치에 있는 내용으로 실행된다.
+name: MAUI Apple retry
+
+on:
+  workflow_run:
+    workflows: [MAUI Apple]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write # 다시 돌리기
+  checks: read # 취소 이유(주석) 읽기
+
+jobs:
+  retry:
+    name: Rerun if no runner was assigned
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rerun
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MAX_ATTEMPTS: 5
+        run: bash scripts/rerun-unassigned-runner.sh ${{ github.event.workflow_run.id }} ${{ github.event.workflow_run.run_attempt }}
