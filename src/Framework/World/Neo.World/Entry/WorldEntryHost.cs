@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Neo.World.Characters;
+using Neo.World.Party;
 using Neo.World.Protocol;
 using Neo.World.Zones;
 
@@ -30,22 +31,25 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<WorldEntryHost> _logger;
     private readonly WorldPersistence? _persistence;
-    private readonly Neo.World.Party.IWorldPartyStore? _partyStore;
-    private readonly Neo.World.Guild.IWorldGuildStore? _guildStore;
-    private readonly ConcurrentDictionary<string, WorldPlayer> _players = new();
+    private readonly WorldPlayers _registry;
+    private readonly WorldFeature[] _features;
+    private readonly WorldFeatureRegistry _handlers;
+    private readonly WorldInventory _inventory;
+    private readonly WorldPartyFeature _party;
+    private readonly ConcurrentDictionary<string, WorldPlayer> _players;
+    private readonly ConcurrentDictionary<long, WorldPlayer> _bySession;
     private readonly ConcurrentDictionary<WorldPlayer, byte> _expiring = new();
-    private readonly ConcurrentDictionary<long, WorldPlayer> _bySession = new();
     private readonly ConcurrentDictionary<long, byte> _entering = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _acks = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _whispers = new();
     private readonly SemaphoreSlim[] _gates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
-    private readonly WorldUserRouter _router;
     private readonly SemaphoreSlim _nudge = new(0, 1);
     private readonly Channel<(long SessionId, ZoneExit Exit, ushort Channel)> _transfers = Channel.CreateUnbounded<(long, ZoneExit, ushort)>(new UnboundedChannelOptions { SingleReader = true });
     private readonly CancellationTokenSource _stopping = new();
     private IAsyncDisposable? _subscription;
     private Task? _housekeeping;
     private Task? _transferLoop;
+    private Task[] _featureLoops = [];
     private volatile bool _crashed;
 
     public WorldEntryHost(
@@ -57,25 +61,20 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         IWorldBus bus,
         WorldPlacement placement,
         WorldEntryService entry,
+        WorldPlayers players,
+        IEnumerable<WorldFeature> features,
         TimeProvider time,
         ILogger<WorldEntryHost> logger,
         WorldPersistence? persistence = null,
-        Neo.World.Party.IWorldPartyStore? parties = null,
         IWorldInstanceStore? instances = null,
-        Neo.World.Guild.IWorldGuildStore? guilds = null,
-        Neo.World.Mail.IWorldMailService? mail = null,
-        Neo.World.Auction.IWorldAuctionService? auctions = null,
-        Neo.World.Chat.IChatFilter? chatFilter = null,
         IWorldBorderBus? borders = null)
     {
         _borderBus = borders;
-        _mail = mail;
-        _auctions = auctions;
-        _chatFilter = chatFilter;
         _persistence = persistence;
-        _guildStore = guilds;
-        _partyStore = parties;
         _instanceStore = instances;
+        _registry = players;
+        _players = players.ByUser;
+        _bySession = players.BySession;
         _world = options.Value;
         _options = _world.Entry;
         _options.Validate();
@@ -93,18 +92,21 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _entry = entry;
         _time = time;
         _logger = logger;
-        ServerId = string.IsNullOrWhiteSpace(_options.ServerId) ? $"{Environment.MachineName}-{Environment.ProcessId}" : _options.ServerId;
         _zones.ExitReached += (_, sessionId, exit) => _transfers.Writer.TryWrite((sessionId, exit, 0));
-        _zones.GoldPicked += OnGoldPicked;
-        _zones.MonsterKilled += OnMonsterKilled;
-        _router = new WorldUserRouter(bus, sessions, ServerId, logger);
-        _partyVersions = new WorldVersionMap(time);
-        _guildVersions = new WorldVersionMap(time);
+        _features = [.. features];
+        _inventory = Feature<WorldInventory>();
+        _party = Feature<WorldPartyFeature>();
+        _handlers = new WorldFeatureRegistry(players);
+        foreach (var feature in _features)
+        {
+            feature.Register(_handlers);
+        }
+
         InitializeBorders();
     }
 
     /// <summary>디렉터리 · 티켓 · 세션 잠금에서 이 서버를 가리키는 ID.</summary>
-    public string ServerId { get; }
+    public string ServerId => _registry.ServerId;
 
     /// <summary>이 서버에 있는 월드 세션 수 (끊긴 채 유예 중 포함).</summary>
     public int PlayerCount => _players.Count;
@@ -128,28 +130,6 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// 플레이어가 골드를 주웠다 (<see cref="Zones.ZoneDefinition.GoldPickups"/>): 사용자 ID, 양. <b>존 틱 스레드에서</b> 불린다 — 오래 걸리는 일은 하지 않는다.
-    /// 저장을 켰으면(<c>AddPersistence</c>) 이 이벤트 전에 캐릭터의 골드로 모아 둔다 (<see cref="IWorldEconomy.AddGold"/> — 원장 반영은 묶어서).
-    /// </summary>
-    public event Action<string, int>? GoldPicked;
-
-    private void OnGoldPicked(Zone zone, long sessionId, int amount)
-    {
-        if (!_bySession.TryGetValue(sessionId, out var player))
-        {
-            return;
-        }
-
-        if (_persistence is not null && player.Character is { } character)
-        {
-            _persistence.Economy.AddGold(character.CharacterId, amount);
-            Interlocked.Add(ref player.GoldEarned, amount);
-        }
-
-        GoldPicked?.Invoke(player.UserId, amount);
     }
 
     /// <summary>저장 · 원장 (<c>AddPersistence</c> 를 안 했으면 null).</summary>
@@ -181,25 +161,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             _borderLoop = Task.Run(() => BorderLoopAsync(_stopping.Token), CancellationToken.None);
         }
 
-        if (_partyStore is not null)
-        {
-            _vitalsLoop = Task.Run(() => PartyVitalsLoopAsync(_stopping.Token), CancellationToken.None);
-        }
-
-        if (TradeEnabled)
-        {
-            _tradeLoop = Task.Run(() => TradeLoopAsync(_stopping.Token), CancellationToken.None);
-        }
-
-        if (MailEnabled)
-        {
-            _mailLoop = Task.Run(() => MailLoopAsync(_stopping.Token), CancellationToken.None);
-        }
-
-        if (AuctionEnabled)
-        {
-            _auctionLoop = Task.Run(() => AuctionLoopAsync(_stopping.Token), CancellationToken.None);
-        }
+        _featureLoops = [.. _features.Select(f => Task.Run(() => GuardAsync(f, () => f.RunAsync(_stopping.Token)), CancellationToken.None))];
 
         _logger.LogInformation("존 서버 {Server} 디렉터리 등록 ({Host}:{Port}{Tls}, 맵 {Maps})", ServerId, Info().Host, Info().TcpPort, _world.TcpUsesTls ? " TLS" : "", string.Join(",", _zones.Maps));
     }
@@ -208,7 +170,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     {
         await _stopping.CancelAsync().ConfigureAwait(false);
         _transfers.Writer.TryComplete();
-        await Task.WhenAll(new[] { _housekeeping, _transferLoop, _vitalsLoop, _tradeLoop, _mailLoop, _auctionLoop, _borderLoop }.Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
+        await Task.WhenAll(_featureLoops.Concat([_housekeeping, _transferLoop, _borderLoop]).Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
         if (_crashed)
         {
             return;
@@ -358,18 +320,11 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                     _bySession[session.Id] = existing;
                     await _sessions.ReplaceAsync(existing.Lease(ServerId), ServerId, existing.SessionToken, _options.SessionLease).ConfigureAwait(false);
                     _logger.LogInformation("재접속: {UserId} 존 {Zone} (서버 {Server})", existing.UserId, existing.Zone, ServerId);
-                    if (existing.Character is { } character)
+                    Each(f => f.OnReattached(existing));
+                    if (existing.Character is not null || _persistence is null)
                     {
-                        SendProgress(existing, character, 0); // 새 세션에 레벨 · 능력치 · 가방을 다시
-                        ApplyStats(existing);
-                        SendInventory(existing);
-                        SendQuests(existing);
-                        SendStorageCatalog(existing);
-                        await SendMarketCatalogsAsync(existing).ConfigureAwait(false);
+                        await ReadyAsync(existing).ConfigureAwait(false);
                     }
-
-                    _ = LoadPartyAsync(existing); // 새 세션에 파티를 다시
-                    _ = LoadGuildAsync(existing, announce: false);
 
                     return EnterResultCodes.Ok;
                 }
@@ -445,17 +400,74 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         return EnterResultCodes.Ok;
     }
 
-    /// <summary>존에 넣은 플레이어를 등록하고 나머지(능력치 · 가방 · 파티 · 길드)를 읽는다.</summary>
+    /// <summary>존에 넣은 플레이어를 등록하고 나머지(가방 · 기능마다의 상태)를 읽는다.</summary>
     private void Welcome(WorldPlayer player)
     {
         _players[player.UserId] = player;
         _bySession[player.Session.Id] = player;
-        ApplyStats(player);              // 레벨 · 낀 장비 (가방을 읽으면 갖고 있는 것만으로 다시)
-        _ = LoadBagAsync(player);
-        _ = LoadPartyAsync(player);
-        _ = LoadGuildAsync(player, announce: true);
+        Each(f => f.OnEntered(player));
+        _ = LoadAndReadyAsync();
         Nudge();
+
+        async Task LoadAndReadyAsync()
+        {
+            if (await _inventory.LoadAsync(player).ConfigureAwait(false) || _persistence is null)
+            {
+                await ReadyAsync(player).ConfigureAwait(false);
+            }
+        }
     }
+
+    // ── 기능 부르기 (한 기능의 예외가 다른 기능 · 입장을 막지 않는다) ──
+
+    private T Feature<T>() where T : WorldFeature
+        => _features.OfType<T>().FirstOrDefault() ?? throw new InvalidOperationException($"{typeof(T).Name} 가 등록되지 않았습니다 — AddEntry() 로 등록하세요.");
+
+    private void Each(Action<WorldFeature> call)
+    {
+        foreach (var feature in _features)
+        {
+            try
+            {
+                call(feature);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "기능 {Feature} 처리 중 예외", feature.GetType().Name);
+            }
+        }
+    }
+
+    private async Task GuardAsync(WorldFeature feature, Func<Task> call)
+    {
+        try
+        {
+            await call().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "기능 {Feature} 처리 중 예외", feature.GetType().Name);
+        }
+    }
+
+    private async Task ReadyAsync(WorldPlayer player)
+    {
+        foreach (var feature in _features)
+        {
+            await GuardAsync(feature, () => feature.OnReadyAsync(player)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>존에 다시 들어갔다 (같은 서버 존 이동 · 제자리) — 존에 건 것을 다시 건다.</summary>
+    private void ZoneChanged(WorldPlayer player) => Each(f => f.OnZoneChanged(player));
+
+    private void Leaving(WorldPlayer player) => Each(f => f.OnLeaving(player));
+
+    /// <summary>입장한 세션의 기능 패킷 (I/O 스레드). 받는 기능이 없으면 버린다.</summary>
+    internal void Dispatch(IWorldSession session, ushort messageId, ref WorldReader body) => _handlers.TryDispatch(session, messageId, ref body);
 
     private static void Reject(IWorldSession session, byte code)
     {
@@ -478,7 +490,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             return false;
         }
 
-        LeaveTrade(player); // 끊기면 거래는 닫는다 (재접속 유예와 상관없이)
+        Leaving(player); // 끊기면 거래 등은 닫는다 (재접속 유예와 상관없이)
         _ = DetachAsync(player, session);
         return true;
     }
@@ -537,7 +549,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     /// </summary>
     private async Task RemoveAsync(WorldPlayer player, bool logout = false)
     {
-        LeaveTrade(player);
+        Leaving(player);
         CancelCrossing(player, tellClient: false);
         _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
         _bySession.TryRemove(player.Session.Id, out _);
@@ -547,8 +559,10 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         Nudge();
         if (logout)
         {
-            _ = LeavePartyOnLogoutAsync(player);
-            _ = GuildLogoutAsync(player);
+            foreach (var feature in _features)
+            {
+                _ = GuardAsync(feature, () => feature.OnLogoutAsync(player));
+            }
         }
     }
 
@@ -661,7 +675,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         {
             if (player.DetachedUntil is null && string.Equals(player.ChatName, to, StringComparison.OrdinalIgnoreCase))
             {
-                Neo.World.Chat.WorldChat.Deliver(player.Session, Neo.World.Chat.ChatChannels.Whisper, 0, from, player.ChatName, text);
+                Neo.World.Chat.WorldChat.Deliver(player.Session, ChatChannels.Whisper, 0, from, player.ChatName, text);
                 return player.ChatName;
             }
         }
@@ -675,94 +689,94 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     /// </summary>
     private Task OnBusMessageAsync(WorldBusMessage message)
     {
-        if (message.Kind is WorldBusMessageKind.Kick or WorldBusMessageKind.PartyInvite or WorldBusMessageKind.GuildInvite or WorldBusMessageKind.MailArrived
-            or WorldBusMessageKind.BorderOpen or WorldBusMessageKind.BorderHandOff)
+        var found = _handlers.TryGetBus(message, out var handler, out var background);
+        if (!found)
         {
-            _ = Task.Run(() => HandleBusMessageAsync(message));
+            handler = HandleOwnMessageAsync;
+            background = message.Kind is WorldBusMessageKind.Kick or WorldBusMessageKind.BorderOpen or WorldBusMessageKind.BorderHandOff;
+        }
+
+        if (background)
+        {
+            _ = Task.Run(() => HandleBusMessageAsync(message, handler!));
             return Task.CompletedTask;
         }
 
-        return HandleBusMessageAsync(message);
+        return HandleBusMessageAsync(message, handler!);
     }
 
-    private async Task HandleBusMessageAsync(WorldBusMessage message)
+    private async Task HandleBusMessageAsync(WorldBusMessage message, Func<WorldBusMessage, Task> handler)
     {
         try
         {
-            switch (message.Kind)
-            {
-                case WorldBusMessageKind.Whisper:
-                    // 보낸 서버는 이미 자기 목록을 봤다
-                    if (message.ReplyTo != ServerId && DeliverWhisper(message.From, message.To, message.Text) is { } to && !string.IsNullOrEmpty(message.ReplyTo))
-                    {
-                        await _bus.PublishAsync(message.ReplyTo, new WorldBusMessage { Kind = WorldBusMessageKind.WhisperAck, RequestId = message.RequestId, To = to }).ConfigureAwait(false);
-                    }
-
-                    break;
-
-                case WorldBusMessageKind.WhisperAck:
-                    if (_whispers.TryGetValue(message.RequestId, out var whisper))
-                    {
-                        whisper.TrySetResult(message.To);
-                    }
-
-                    break;
-
-                case WorldBusMessageKind.KickAck:
-                    if (_acks.TryGetValue(message.RequestId, out var ack))
-                    {
-                        ack.TrySetResult(true);
-                    }
-
-                    break;
-
-                case >= WorldBusMessageKind.PartyInvite and <= WorldBusMessageKind.PartyNotice:
-                    await OnPartyBusMessageAsync(message).ConfigureAwait(false);
-                    break;
-
-                case >= WorldBusMessageKind.GuildInvite and <= WorldBusMessageKind.GuildNotice:
-                    await OnGuildBusMessageAsync(message).ConfigureAwait(false);
-                    break;
-
-                case >= WorldBusMessageKind.BorderOpen and <= WorldBusMessageKind.BorderHandOffAck:
-                    await OnBorderBusMessageAsync(message).ConfigureAwait(false);
-                    break;
-
-                case WorldBusMessageKind.MailArrived:
-                    await OnMailArrivedAsync(message).ConfigureAwait(false);
-                    break;
-
-                case WorldBusMessageKind.Kick:
-                    var gate = Gate(message.UserId);
-                    await gate.WaitAsync().ConfigureAwait(false);
-                    try
-                    {
-                        if (_players.TryGetValue(message.UserId, out var player))
-                        {
-                            await KickLocalAsync(player, message.Reason).ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            // 이 서버로 옮겨 오던 잠금(아직 아무도 안 들어옴)이면 푼다
-                            await _sessions.ReleaseAsync(message.UserId, ServerId, null).ConfigureAwait(false);
-                        }
-                    }
-                    finally
-                    {
-                        gate.Release();
-                    }
-
-                    if (!string.IsNullOrEmpty(message.ReplyTo))
-                    {
-                        await _bus.PublishAsync(message.ReplyTo, new WorldBusMessage { Kind = WorldBusMessageKind.KickAck, UserId = message.UserId, RequestId = message.RequestId }).ConfigureAwait(false);
-                    }
-
-                    break;
-            }
+            await handler(message).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "서버 간 메시지 처리 실패: {Kind} {UserId}", message.Kind, message.UserId);
+        }
+    }
+
+    /// <summary>입장 · 귓속말 · 심리스 경계의 메시지 (나머지는 기능이 받는다).</summary>
+    private async Task HandleOwnMessageAsync(WorldBusMessage message)
+    {
+        switch (message.Kind)
+        {
+            case WorldBusMessageKind.Whisper:
+                // 보낸 서버는 이미 자기 목록을 봤다
+                if (message.ReplyTo != ServerId && DeliverWhisper(message.From, message.To, message.Text) is { } to && !string.IsNullOrEmpty(message.ReplyTo))
+                {
+                    await _bus.PublishAsync(message.ReplyTo, new WorldBusMessage { Kind = WorldBusMessageKind.WhisperAck, RequestId = message.RequestId, To = to }).ConfigureAwait(false);
+                }
+
+                break;
+
+            case WorldBusMessageKind.WhisperAck:
+                if (_whispers.TryGetValue(message.RequestId, out var whisper))
+                {
+                    whisper.TrySetResult(message.To);
+                }
+
+                break;
+
+            case WorldBusMessageKind.KickAck:
+                if (_acks.TryGetValue(message.RequestId, out var ack))
+                {
+                    ack.TrySetResult(true);
+                }
+
+                break;
+
+            case >= WorldBusMessageKind.BorderOpen and <= WorldBusMessageKind.BorderHandOffAck:
+                await OnBorderBusMessageAsync(message).ConfigureAwait(false);
+                break;
+
+            case WorldBusMessageKind.Kick:
+                var gate = Gate(message.UserId);
+                await gate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    if (_players.TryGetValue(message.UserId, out var player))
+                    {
+                        await KickLocalAsync(player, message.Reason).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // 이 서버로 옮겨 오던 잠금(아직 아무도 안 들어옴)이면 푼다
+                        await _sessions.ReleaseAsync(message.UserId, ServerId, null).ConfigureAwait(false);
+                    }
+                }
+                finally
+                {
+                    gate.Release();
+                }
+
+                if (!string.IsNullOrEmpty(message.ReplyTo))
+                {
+                    await _bus.PublishAsync(message.ReplyTo, new WorldBusMessage { Kind = WorldBusMessageKind.KickAck, UserId = message.UserId, RequestId = message.RequestId }).ConfigureAwait(false);
+                }
+
+                break;
         }
     }
 
@@ -814,7 +828,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             }
 
             CancelCrossing(player, tellClient: true);
-            LeaveTrade(player); // 출구에 들어가면 (같은 서버 · 다른 서버 · 되돌려져도) 거래는 닫는다
+            Leaving(player); // 출구에 들어가면 (같은 서버 · 다른 서버 · 되돌려져도) 거래는 닫는다
 
             (ZoneId Zone, WorldServerInfo Server)? placed;
             string? owner = null;
@@ -828,9 +842,8 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                     var here = await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
                     var (backX, backZ) = here is { } h ? Outside(exit, h.X, h.Z) : (-1f, -1f);
                     _zones.TryJoin(session, player.Zone, here is null ? null : backX, here is null ? null : (float?)backZ);
-                    ApplyStats(player);
-                    ApplyParty(player);
-                    SendPartyResult(player, Neo.World.Party.PartyActions.Instance, rejected, "");
+                    ZoneChanged(player);
+                    _party.SendPartyResult(player, PartyActions.Instance, rejected, "");
                     return;
                 }
 
@@ -853,8 +866,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 _logger.LogWarning("존 이동: 맵 {Map} 을 띄울 서버가 없다 — {UserId} 를 제자리로", exit.TargetMapId, player.UserId);
                 var stay = await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
                 _zones.TryJoin(session, player.Zone, channel != 0 ? stay?.X : null, channel != 0 ? stay?.Z : null);
-                ApplyStats(player);
-                ApplyParty(player);
+                ZoneChanged(player);
                 return;
             }
 
@@ -864,15 +876,13 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 if (!_zones.TryJoin(session, target.Zone, exit.TargetX, exit.TargetZ))
                 {
                     _zones.TryJoin(session, player.Zone);
-                    ApplyStats(player);
-                    ApplyParty(player);
+                    ZoneChanged(player);
                     return;
                 }
 
                 player.Zone = target.Zone;
                 RememberInstance(target.Zone, owner);
-                ApplyStats(player);
-                ApplyParty(player);
+                ZoneChanged(player);
                 var (savedMap, savedX, savedZ) = Persisted(target.Zone.MapId, exit.TargetX ?? -1, exit.TargetZ ?? -1);
                 player.Character?.SetPosition(savedMap, savedX, savedZ);
                 await _sessions.ReplaceAsync(player.Lease(ServerId), ServerId, player.SessionToken, _options.SessionLease).ConfigureAwait(false);
@@ -971,8 +981,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 var now = _time.GetUtcNow();
                 await InstanceHousekeepingAsync(now).ConfigureAwait(false);
                 RetryNeighbors();
-                SweepParties();
-                SweepGuilds();
+                Each(f => f.Housekeep());
                 if (_persistence is not null && now - lastSave >= _persistence.Options.SaveInterval)
                 {
                     lastSave = now;
@@ -1022,7 +1031,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     private async Task SaveDirtyAsync()
     {
         var players = _players.Values.Where(p => p.Character is not null).ToList();
-        var positions = players.Select(p => PositionOrNullAsync(p.Session.Id)).ToList();
+        var positions = players.Select(p => _registry.PositionAsync(p)).ToList();
         var results = await Task.WhenAll(positions).ConfigureAwait(false);
         var skipped = 0;
         for (var i = 0; i < players.Count; i++)
@@ -1047,18 +1056,6 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         if (skipped > 0)
         {
             _persistence!.LogSkipped(skipped, players.Count);
-        }
-    }
-
-    private async Task<ZonePosition?> PositionOrNullAsync(long sessionId)
-    {
-        try
-        {
-            return await _zones.GetPositionAsync(sessionId).WaitAsync(TimeSpan.FromSeconds(2), _time).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            return null;
         }
     }
 
@@ -1122,95 +1119,4 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     }
 
     private SemaphoreSlim Gate(string userId) => _gates[(StringComparer.Ordinal.GetHashCode(userId) & int.MaxValue) % _gates.Length];
-
-    /// <summary>이 서버에 있는 월드 세션 하나.</summary>
-    private sealed class WorldPlayer(string userId, string characterId, string sessionToken, IWorldSession session, ZoneId zone)
-    {
-        public string UserId { get; } = userId;
-
-        public string CharacterId { get; } = characterId;
-
-        /// <summary>세션 잠금의 세션 ID (재접속해도 같다).</summary>
-        public string SessionToken { get; } = sessionToken;
-
-        public IWorldSession Session { get; set; } = session;
-
-        public ZoneId Zone { get; set; } = zone;
-
-        /// <summary>읽어 온 캐릭터 (저장을 켰을 때).</summary>
-        public WorldCharacterState? Character { get; set; }
-
-        /// <summary>티켓에 실려 온 캐릭터 이름.</summary>
-        public string? Name { get; init; }
-
-        /// <summary>채팅에 쓰는 이름 — 읽어 온 캐릭터 · 티켓의 이름, 둘 다 없으면 캐릭터 ID.</summary>
-        public string ChatName => Character?.Name ?? Name ?? CharacterId;
-
-        /// <summary>끊긴 채 유예 중이면 끝나는 시각.</summary>
-        public DateTimeOffset? DetachedUntil { get; set; }
-
-        /// <summary>가방: 원장 아이템 코드 → 개수 (입장 뒤 원장을 읽으면 · 드롭이 반영되면). 읽기 전이면 null. <c>lock (player)</c>.</summary>
-        public Dictionary<string, long>? Items { get; set; }
-
-        /// <summary>입장 때 원장의 골드 · 그 뒤 이 서버에서 얻은 골드 (가방에 보이는 골드 = 둘의 합).</summary>
-        public long WalletGold { get; set; }
-
-        public long GoldEarned;
-
-        private volatile string? _partyId;
-        private volatile Neo.World.Zones.PartyLink? _link;
-
-        /// <summary>파티 ID (없으면 null).</summary>
-        public string? PartyId { get => _partyId; set => _partyId = value; }
-
-        private volatile string? _guildId;
-
-        /// <summary>길드 ID (없거나 아직 모르면 null, M9).</summary>
-        public string? GuildId { get => _guildId; set => _guildId = value; }
-
-        private int _storageNpc;
-
-        /// <summary>열어 둔 계정 창고의 NPC (없으면 null, M9). 재접속 · 입장 때 닫힌다.</summary>
-        public ushort? StorageNpc { get => Volatile.Read(ref _storageNpc) is var n and > 0 ? (ushort)n : null; set => Volatile.Write(ref _storageNpc, value ?? 0); }
-
-        /// <summary>우편 · 경매 요청 줄 (M10): 마지막 요청이 끝나면 다음 것을 한다. <c>lock (MarketGate)</c>.</summary>
-        public Lock MarketGate { get; } = new();
-
-        public Task MarketTail { get; set; } = Task.CompletedTask;
-
-        public int MarketPending;
-
-        /// <summary>최근 1분에 보낸 우편의 시각 (줄 안에서만 쓴다).</summary>
-        public Queue<DateTimeOffset> MailSends { get; } = new();
-
-        /// <summary>열린 거래 (신청 · 창 · 주고받는 중, M8). <c>_tradeGate</c> 안에서 바꾼다.</summary>
-        public TradeSession? Trade { get => _trade; set => _trade = value; }
-
-        private volatile TradeSession? _trade;
-
-        private volatile Crossing? _crossing;
-
-        /// <summary>심리스 경계: 다른 서버의 이웃 존에 미리 붙는 중이면 (§13).</summary>
-        public Crossing? Crossing { get => _crossing; set => _crossing = value; }
-
-        private volatile bool _handingOver;
-
-        /// <summary>이 서버의 존은 이미 놓았고 다른 서버에 넘기는 중.</summary>
-        public bool HandingOver { get => _handingOver; set => _handingOver = value; }
-
-        /// <summary>존과의 파티 연결 (파티가 있을 때).</summary>
-        public Neo.World.Zones.PartyLink? Link { get => _link; set => _link = value; }
-
-        public WorldSessionLease Lease(string serverId) => new()
-        {
-            UserId = UserId,
-            ServerId = serverId,
-            SessionId = SessionToken,
-            CharacterId = CharacterId,
-            MapId = Zone.MapId,
-            Channel = Zone.Channel,
-            Instance = Zone.Instance,
-            Detached = DetachedUntil is not null,
-        };
-    }
 }

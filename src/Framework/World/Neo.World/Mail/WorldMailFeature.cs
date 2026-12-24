@@ -2,47 +2,50 @@ using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Neo.World.Characters;
 using Neo.World.Chat;
-using Neo.World.Mail;
+using Neo.World.Entry;
 using Neo.World.Protocol;
-using Neo.World.Storage;
 using Neo.World.Trade;
 using Neo.World.Zones;
+using static Neo.World.Entry.WorldWire;
 
-namespace Neo.World.Entry;
+namespace Neo.World.Mail;
 
 /// <summary>
 /// 우편 (M10, docs/MMORPG_SERVER_DESIGN.md §10). 우편 행은 DB, 첨부는 원장(소유자 <c>mail:{받는 캐릭터}</c>) — 존 서버는 들고 있지 않는다.
 /// <list type="bullet">
 /// <item>보내기: 이름으로 (접속하지 않은 캐릭터도), 첨부 + 우편값을 원장 작업 하나로 옮긴다</item>
 /// <item>받기: 첨부를 모두 한 번에, 서버 여러 대에서 동시에 해도 한 번만 (우편 행의 버전)</item>
-/// <item>우편 · 경매 요청은 캐릭터마다 온 순서대로 하나씩, <see cref="MaxMarketPending"/> 개까지 기다린다 (넘으면 Busy)</item>
+/// <item>우편 · 경매 요청은 캐릭터마다 온 순서대로 하나씩, <see cref="WorldMarketQueue.MaxPending"/> 개까지 기다린다 (넘으면 Busy)</item>
 /// <item>새 우편은 받는 캐릭터가 어느 존 서버에 있든 <c>MailArrived</c> 로 알린다 — 알림을 놓쳐도 다음 입장의 <c>MailCatalog</c> 에 읽지 않은 수가 있다</item>
 /// </list>
 /// </summary>
-public sealed partial class WorldEntryHost
+public sealed class WorldMailFeature(
+    WorldFeatureContext context, WorldInventory inventory, WorldTradeFeature trade, IWorldBus bus, ILogger<WorldMailFeature> logger, IWorldMailService? mail = null, IChatFilter? chatFilter = null)
+    : WorldFeature(context, logger)
 {
-    private const int MaxMarketPending = 16;
-    private readonly IWorldMailService? _mail;
-    private readonly IChatFilter? _chatFilter;
-    private Task? _mailLoop;
+    private readonly IWorldMailService? _mail = mail;
+    private readonly IChatFilter? _chatFilter = chatFilter;
+    private readonly IWorldBus _bus = bus;
+    private readonly WorldInventory _inventory = inventory;
+    private readonly WorldTradeFeature _trade = trade;
 
-    private WorldMailOptions MailOptions => _world.Mail;
+    private WorldMailOptions MailOptions => Options.Mail;
 
-    private bool MailEnabled => _persistence is not null && _mail is not null && MailOptions.Enabled;
+    internal bool Enabled => Persistence is not null && _mail is not null && MailOptions.Enabled;
 
     /// <summary>우편 요청이 끝났다 (캐릭터, 동작 <see cref="MailActions"/>, 코드 <see cref="MailResultCodes"/>, 걸린 시간 ms). 통계 · 로그용.</summary>
-    public event Action<string, byte, byte, double>? MailHandled;
+    public event Action<string, byte, byte, double>? Handled;
 
-    internal void OnMailList(IWorldSession session) => RunMail(session, MailActions.List, "", player => ListMailAsync(player));
-
-    internal void OnMailOpen(IWorldSession session, string mailId) => RunMail(session, MailActions.Open, mailId, player => OpenMailAsync(player, mailId));
-
-    internal void OnMailSend(IWorldSession session, MailSend send) => RunMail(session, MailActions.Send, "", player => SendMailAsync(player, send));
-
-    internal void OnMailClaim(IWorldSession session, string mailId) => RunMail(session, MailActions.Claim, mailId, player => ClaimMailAsync(player, mailId));
-
-    internal void OnMailDelete(IWorldSession session, string mailId)
-        => RunMail(session, MailActions.Delete, mailId, async player => new MailReply(await _mail!.DeleteAsync(player.CharacterId, mailId).ConfigureAwait(false), mailId));
+    protected internal override void Register(WorldFeatureRegistry registry)
+    {
+        registry.On<MailListRequest>((player, _) => Run(player, MailActions.List, "", ListMailAsync));
+        registry.On<MailOpen>((player, message) => Run(player, MailActions.Open, message.MailId, p => OpenMailAsync(p, message.MailId)));
+        registry.On<MailSend>((player, message) => Run(player, MailActions.Send, "", p => SendMailAsync(p, message)));
+        registry.On<MailClaim>((player, message) => Run(player, MailActions.Claim, message.MailId, p => ClaimMailAsync(p, message.MailId)));
+        registry.On<MailDelete>((player, message) => Run(player, MailActions.Delete, message.MailId,
+            async p => new MailReply(await _mail!.DeleteAsync(p.CharacterId, message.MailId).ConfigureAwait(false), message.MailId)));
+        registry.OnBus(WorldBusMessageKind.MailArrived, OnMailArrivedAsync, background: true);
+    }
 
     /// <summary>
     /// 시스템 우편 (이벤트 보상 · 보전 — 게임 코드가 부른다). 첨부는 새로 만들어 낸다. 같은 <paramref name="mailId"/> 로 다시 불러도 한 통.
@@ -50,7 +53,7 @@ public sealed partial class WorldEntryHost
     /// </summary>
     public async Task<byte> SendSystemMailAsync(string characterId, string characterName, string subject, string body, WorldAssets assets, Guid mailId, CancellationToken cancellationToken = default)
     {
-        if (!MailEnabled)
+        if (!Enabled)
         {
             return MailResultCodes.Unavailable;
         }
@@ -58,7 +61,7 @@ public sealed partial class WorldEntryHost
         var code = await _mail!.SendSystemAsync(characterId, characterName, subject, body, assets, mailId, cancellationToken).ConfigureAwait(false);
         if (code == MailResultCodes.Ok)
         {
-            await NotifyMailAsync([characterId]).ConfigureAwait(false);
+            await NotifyAsync([characterId]).ConfigureAwait(false);
         }
 
         return code;
@@ -66,32 +69,27 @@ public sealed partial class WorldEntryHost
 
     private readonly record struct MailReply(byte Code, string MailId = "", ushort ItemId = 0, bool Silent = false);
 
-    private void RunMail(IWorldSession session, byte action, string mailId, Func<WorldPlayer, Task<MailReply>> work)
+    private void Run(WorldPlayer player, byte action, string mailId, Func<WorldPlayer, Task<MailReply>> work)
     {
-        if (!_bySession.TryGetValue(session.Id, out var player))
-        {
-            return;
-        }
-
-        if (!MailEnabled || player.Character is null)
+        if (!Enabled || player.Character is null)
         {
             Reply(new MailReply(MailResultCodes.Unavailable, mailId));
             return;
         }
 
         var started = Stopwatch.GetTimestamp();
-        var accepted = RunMarket(player, async () =>
+        var accepted = player.State<WorldMarketQueue>().TryRun(async () =>
         {
             var reply = new MailReply(MailResultCodes.Busy, mailId);
             try
             {
-                reply = await NearAsync(player, MailOptions.Npcs, MailOptions.Range).ConfigureAwait(false)
+                reply = await Players.IsNearAnyAsync(player, MailOptions.Npcs, MailOptions.Range).ConfigureAwait(false)
                     ? await work(player).ConfigureAwait(false)
                     : new MailReply(MailResultCodes.TooFar, mailId);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "우편 요청 실패: {Character} 동작 {Action}", player.CharacterId, action);
+                Logger.LogWarning(ex, "우편 요청 실패: {Character} 동작 {Action}", player.CharacterId, action);
             }
 
             if (!reply.Silent)
@@ -99,20 +97,20 @@ public sealed partial class WorldEntryHost
                 Reply(reply);
             }
 
-            MailHandled?.Invoke(player.CharacterId, action, reply.Code, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            Handled?.Invoke(player.CharacterId, action, reply.Code, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         });
         if (!accepted)
         {
             Reply(new MailReply(MailResultCodes.Busy, mailId));
         }
 
-        void Reply(MailReply reply) => SendToPlayer(player, new MailResult { Action = action, Code = reply.Code, MailId = reply.MailId, ItemId = reply.ItemId });
+        void Reply(MailReply reply) => Players.Send(player, new MailResult { Action = action, Code = reply.Code, MailId = reply.MailId, ItemId = reply.ItemId });
     }
 
     private async Task<MailReply> ListMailAsync(WorldPlayer player)
     {
         var box = await _mail!.ListAsync(player.CharacterId, MailOptions.ListSize).ConfigureAwait(false);
-        var now = _time.GetUtcNow().UtcDateTime;
+        var now = Time.GetUtcNow().UtcDateTime;
         var list = new MailList { Total = (ushort)Math.Min(box.Total, ushort.MaxValue), Unread = (ushort)Math.Min(box.Unread, ushort.MaxValue) };
         foreach (var mail in box.Mails)
         {
@@ -140,7 +138,7 @@ public sealed partial class WorldEntryHost
             }
         }
 
-        SendToPlayer(player, list);
+        Players.Send(player, list);
         return new MailReply(MailResultCodes.Ok, Silent: true);
     }
 
@@ -156,7 +154,7 @@ public sealed partial class WorldEntryHost
             await _mail.MarkReadAsync(player.CharacterId, mailId).ConfigureAwait(false);
         }
 
-        SendToPlayer(player, new MailContent { MailId = mailId, Body = mail.Body });
+        Players.Send(player, new MailContent { MailId = mailId, Body = mail.Body });
         return new MailReply(MailResultCodes.Ok, mailId, Silent: true);
     }
 
@@ -169,7 +167,7 @@ public sealed partial class WorldEntryHost
             return new MailReply(MailResultCodes.InvalidText);
         }
 
-        if (player.Trade is not null)
+        if (_trade.IsTrading(player))
         {
             return new MailReply(MailResultCodes.InTrade);
         }
@@ -191,9 +189,9 @@ public sealed partial class WorldEntryHost
         }
 
         // 받는 사람: 이 서버에 있으면 바로, 아니면 캐릭터 저장소에서 (접속하지 않았거나 다른 서버)
-        var (recipientId, recipientUser, recipientName) = FindLocal(name) is { Character: not null } local
+        var (recipientId, recipientUser, recipientName) = Players.FindByName(name) is { Character: not null } local
             ? (local.CharacterId, local.UserId, local.ChatName)
-            : name.Length > 0 && await _persistence!.Store.FindByNameAsync(name).ConfigureAwait(false) is { } record
+            : name.Length > 0 && await Persistence!.Store.FindByNameAsync(name).ConfigureAwait(false) is { } record
                 ? (record.CharacterId, record.UserId, record.Name)
                 : ("", "", "");
         if (recipientId.Length == 0)
@@ -213,7 +211,7 @@ public sealed partial class WorldEntryHost
         }
 
         var spent = (long)send.Gold + MailOptions.Postage;
-        if (Owns(player, spent, items) is var owns && owns != TradeResultCodes.Ok)
+        if (_inventory.Owns(player, spent, items) is var owns && owns != TradeResultCodes.Ok)
         {
             return new MailReply(owns == TradeResultCodes.Loading ? MailResultCodes.Loading : MailResultCodes.NotOwned);
         }
@@ -233,18 +231,19 @@ public sealed partial class WorldEntryHost
         }
 
         // 1분에 몇 통까지 (이 캐릭터의 우편 요청은 하나씩 처리되므로 잠그지 않는다)
-        var now = _time.GetUtcNow();
-        while (player.MailSends.TryPeek(out var first) && now - first >= TimeSpan.FromMinutes(1))
+        var now = Time.GetUtcNow();
+        var sends = player.State<SendTimes>().Recent;
+        while (sends.TryPeek(out var first) && now - first >= TimeSpan.FromMinutes(1))
         {
-            player.MailSends.Dequeue();
+            sends.Dequeue();
         }
 
-        if (player.MailSends.Count >= MailOptions.SendsPerMinute)
+        if (sends.Count >= MailOptions.SendsPerMinute)
         {
             return new MailReply(MailResultCodes.RateLimited);
         }
 
-        if (spent > 0 && !await _persistence!.Economy.FlushGoldAsync(player.CharacterId).ConfigureAwait(false))
+        if (spent > 0 && !await Persistence!.Economy.FlushGoldAsync(player.CharacterId).ConfigureAwait(false))
         {
             return new MailReply(MailResultCodes.Busy);
         }
@@ -257,15 +256,15 @@ public sealed partial class WorldEntryHost
             return new MailReply(code);
         }
 
-        player.MailSends.Enqueue(now);
-        ChangeBag(player, -spent, assets.Items, -1);
-        await NotifyMailAsync([recipientId]).ConfigureAwait(false);
+        sends.Enqueue(now);
+        _inventory.ChangeBag(player, -spent, assets.Items, -1);
+        await NotifyAsync([recipientId]).ConfigureAwait(false);
         return new MailReply(MailResultCodes.Ok, id.ToString("N"));
     }
 
     private async Task<MailReply> ClaimMailAsync(WorldPlayer player, string mailId)
     {
-        if (!BagLoaded(player))
+        if (!_inventory.BagLoaded(player))
         {
             return new MailReply(MailResultCodes.Loading, mailId);
         }
@@ -289,7 +288,7 @@ public sealed partial class WorldEntryHost
             }
         }
 
-        if (!HasRoom(player, incoming, []))
+        if (!_inventory.HasRoom(player, incoming, []))
         {
             return new MailReply(MailResultCodes.BagFull, mailId);
         }
@@ -297,7 +296,7 @@ public sealed partial class WorldEntryHost
         var (result, assets) = await _mail.ClaimAsync(player.CharacterId, mailId).ConfigureAwait(false);
         if (result == MailResultCodes.Ok)
         {
-            ChangeBag(player, assets.Gold, assets.Items, 1);
+            _inventory.ChangeBag(player, assets.Gold, assets.Items, 1);
         }
 
         return new MailReply(result, mailId);
@@ -306,13 +305,13 @@ public sealed partial class WorldEntryHost
     // ── 새 우편 알림 ──────────────────────────────────────────
 
     /// <summary>새 우편을 받은 캐릭터들에게 알린다 — 이 서버에 있으면 바로, 아니면 모든 서버에. 실패해도 우편은 남아 있다.</summary>
-    private async Task NotifyMailAsync(IEnumerable<string> characterIds)
+    internal async Task NotifyAsync(IEnumerable<string> characterIds)
     {
         foreach (var characterId in characterIds)
         {
             try
             {
-                if (LocalCharacter(characterId) is { } player)
+                if (Players.FindByCharacter(characterId) is { } player)
                 {
                     await SendMailArrivedAsync(player).ConfigureAwait(false);
                 }
@@ -323,14 +322,14 @@ public sealed partial class WorldEntryHost
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "새 우편 알림 실패: {Character}", characterId);
+                Logger.LogWarning(ex, "새 우편 알림 실패: {Character}", characterId);
             }
         }
     }
 
     private async Task OnMailArrivedAsync(WorldBusMessage message)
     {
-        if (MailEnabled && message.ReplyTo != ServerId && LocalCharacter(message.Payload) is { } player)
+        if (Enabled && message.ReplyTo != ServerId && Players.FindByCharacter(message.Payload) is { } player)
         {
             await SendMailArrivedAsync(player).ConfigureAwait(false);
         }
@@ -339,18 +338,13 @@ public sealed partial class WorldEntryHost
     private async Task SendMailArrivedAsync(WorldPlayer player)
     {
         var unread = await _mail!.CountUnreadAsync(player.CharacterId).ConfigureAwait(false);
-        SendToPlayer(player, new MailArrived { Unread = (ushort)Math.Min(unread, ushort.MaxValue) });
+        Players.Send(player, new MailArrived { Unread = (ushort)Math.Min(unread, ushort.MaxValue) });
     }
 
-    /// <summary>입장 · 재접속 뒤: 우편함 · 읽지 않은 수, 경매장.</summary>
-    private async Task SendMarketCatalogsAsync(WorldPlayer player)
+    /// <summary>입장 · 재접속 뒤: 우편함 · 읽지 않은 수.</summary>
+    protected internal override async Task OnReadyAsync(WorldPlayer player)
     {
-        if (AuctionEnabled)
-        {
-            SendToPlayer(player, AuctionCatalogMessage());
-        }
-
-        if (!MailEnabled || player.Character is null)
+        if (!Enabled || player.Character is null)
         {
             return;
         }
@@ -362,29 +356,34 @@ public sealed partial class WorldEntryHost
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "읽지 않은 우편 수를 못 읽었다: {Character}", player.CharacterId);
+            Logger.LogWarning(ex, "읽지 않은 우편 수를 못 읽었다: {Character}", player.CharacterId);
         }
 
         var catalog = new MailCatalog { Postage = (uint)MailOptions.Postage, MaxItems = (byte)MailOptions.MaxItems, Unread = (ushort)Math.Min(unread, ushort.MaxValue) };
-        catalog.Npcs.AddRange(MailOptions.Npcs.Select(NpcInfo));
-        SendToPlayer(player, catalog);
+        catalog.Npcs.AddRange(MailOptions.Npcs.Select(Players.NpcInfo));
+        Players.Send(player, catalog);
     }
 
     /// <summary>만료된 우편을 지우거나 돌려보낸다 (서버마다 돌지만 한 통은 한 번만 — 우편 행의 버전).</summary>
-    private async Task MailLoopAsync(CancellationToken stopping)
+    protected internal override async Task RunAsync(CancellationToken stopping)
     {
+        if (!Enabled)
+        {
+            return;
+        }
+
         try
         {
             while (!stopping.IsCancellationRequested)
             {
-                await Task.Delay(MailOptions.SweepInterval, _time, stopping).ConfigureAwait(false);
+                await Task.Delay(MailOptions.SweepInterval, Time, stopping).ConfigureAwait(false);
                 try
                 {
-                    await NotifyMailAsync(await _mail!.SweepAsync(cancellationToken: stopping).ConfigureAwait(false)).ConfigureAwait(false);
+                    await NotifyAsync(await _mail!.SweepAsync(cancellationToken: stopping).ConfigureAwait(false)).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    _logger.LogWarning(ex, "우편 만료 처리 실패 — 다음에 다시");
+                    Logger.LogWarning(ex, "우편 만료 처리 실패 — 다음에 다시");
                 }
             }
         }
@@ -393,99 +392,9 @@ public sealed partial class WorldEntryHost
         }
     }
 
-    // ── 우편 · 경매 공통 ──────────────────────────────────────
-
-    /// <summary>이 캐릭터의 우편 · 경매 요청을 온 순서대로 하나씩 한다. 너무 밀렸으면 false.</summary>
-    private static bool RunMarket(WorldPlayer player, Func<Task> work)
+    /// <summary>최근 1분에 보낸 우편의 시각 (요청 줄 안에서만 쓴다).</summary>
+    private sealed class SendTimes
     {
-        if (Interlocked.Increment(ref player.MarketPending) > MaxMarketPending)
-        {
-            Interlocked.Decrement(ref player.MarketPending);
-            return false;
-        }
-
-        Task previous;
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (player.MarketGate)
-        {
-            (previous, player.MarketTail) = (player.MarketTail, done.Task);
-        }
-
-        _ = Task.Run(async () =>
-        {
-            await previous.ConfigureAwait(false); // 언제나 성공으로 끝난다
-            try
-            {
-                await work().ConfigureAwait(false);
-            }
-            finally
-            {
-                Interlocked.Decrement(ref player.MarketPending);
-                done.SetResult();
-            }
-        });
-        return true;
+        public Queue<DateTimeOffset> Recent { get; } = new();
     }
-
-    /// <summary>이 자리들 가운데 하나의 근처다. 자리가 없으면 어디서나 된다.</summary>
-    private async Task<bool> NearAsync(WorldPlayer player, List<StorageNpcDefinition> npcs, float range)
-    {
-        if (npcs.Count == 0)
-        {
-            return true;
-        }
-
-        return await PositionOrNullAsync(player.Session.Id).ConfigureAwait(false) is { } at
-            && npcs.Exists(n => IsNear(at, n.MapId, n.X, n.Z, range));
-    }
-
-    /// <summary>
-    /// 원장에 반영된 변화를 이 서버의 가방에도: 골드 <paramref name="gold"/>(음수면 나감), 아이템은 <paramref name="sign"/> × 개수.
-    /// 나가서 없어진 장비는 빼고(거래와 같다), 능력치 · 가방 · 모으기 퀘스트를 다시 보낸다.
-    /// </summary>
-    private void ChangeBag(WorldPlayer player, long gold, IReadOnlyDictionary<string, long> items, int sign)
-    {
-        lock (player)
-        {
-            player.WalletGold += gold;
-            if (player.Items is { } bag)
-            {
-                foreach (var (code, count) in items)
-                {
-                    bag[code] = bag.GetValueOrDefault(code) + sign * count;
-                }
-            }
-        }
-
-        if (sign < 0 && items.Count > 0)
-        {
-            player.Character?.Update(c =>
-            {
-                foreach (var (slot, equipped) in c.Progress.Equipped.ToArray())
-                {
-                    if (items.ContainsKey(equipped) && Owned(player, equipped) <= 0)
-                    {
-                        c.Progress.Equipped.Remove(slot);
-                    }
-                }
-            });
-        }
-
-        if (items.Count > 0)
-        {
-            ApplyStats(player);
-        }
-
-        SendInventory(player);
-        if (items.Count > 0)
-        {
-            RefreshCollectQuests(player);
-        }
-    }
-
-    private QuestNpcInfo NpcInfo(StorageNpcDefinition npc) => NpcInfo(npc.Id, npc.Name, npc.MapId, npc.X, npc.Z);
-
-    private static uint ToUInt(long value) => (uint)Math.Clamp(value, 0, uint.MaxValue);
-
-    private static uint ToSeconds(TimeSpan time) => (uint)Math.Clamp(Math.Ceiling(time.TotalSeconds), 0, uint.MaxValue);
 }

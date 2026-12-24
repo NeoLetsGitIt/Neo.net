@@ -6,9 +6,18 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Neo.Infrastructure.Realtime;
 using Neo.World;
+using Neo.World.Auction;
+using Neo.World.Characters;
 using Neo.World.Entry;
+using Neo.World.Guild;
+using Neo.World.Mail;
+using Neo.World.Party;
+using Neo.World.Quest;
+using Neo.World.Storage;
+using Neo.World.Trade;
 
 // 등록 확장은 받는 쪽에서 using 없이 보이도록 Microsoft.Extensions.DependencyInjection 에 둔다 (다른 Neo 모듈과 같음)
 namespace Microsoft.Extensions.DependencyInjection;
@@ -166,8 +175,38 @@ public static class WorldEntryBuilderExtensions
         }
 
         builder.Services.AddNeoWorldEntryCore();
+        builder.Services.TryAddSingleton<WorldPlayers>();
+        builder.Services.TryAddSingleton<WorldFeatureContext>();
+        builder.Services.TryAddSingleton<WorldUserRouter>(sp => new WorldUserRouter(
+            sp.GetRequiredService<IWorldBus>(), sp.GetRequiredService<IWorldSessionStore>(), sp.GetRequiredService<WorldPlayers>(), sp.GetRequiredService<ILogger<WorldUserRouter>>()));
+
+        // 부르는 순서 = 등록한 순서 (능력치 · 가방이 먼저)
+        builder.AddFeature<WorldInventory>()
+            .AddFeature<WorldPartyFeature>()
+            .AddFeature<WorldRewards>()
+            .AddFeature<WorldGuildFeature>()
+            .AddFeature<WorldTradeFeature>()
+            .AddFeature<WorldQuestFeature>()
+            .AddFeature<WorldStorageFeature>()
+            .AddFeature<WorldAuctionFeature>()
+            .AddFeature<WorldMailFeature>();
         builder.Services.TryAddSingleton<WorldEntryHost>();
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, WorldEntryHostRunner>());
+        return builder;
+    }
+
+    /// <summary>
+    /// 콘텐츠 기능을 붙인다 (싱글턴 — <see cref="WorldFeature"/>). 프레임워크의 기능(우편 · 거래 …)과 같은 방법이며, 게임의 기능은 그 뒤에 불린다.
+    /// <see cref="AddEntry"/> 뒤에 부른다. 같은 형식을 두 번 붙여도 하나다.
+    /// </summary>
+    public static WorldBuilder AddFeature<TFeature>(this WorldBuilder builder) where TFeature : WorldFeature
+    {
+        if (!builder.Services.Any(d => d.ServiceType == typeof(TFeature)))
+        {
+            builder.Services.AddSingleton<TFeature>();
+            builder.Services.AddSingleton<WorldFeature>(sp => sp.GetRequiredService<TFeature>());
+        }
+
         return builder;
     }
 }

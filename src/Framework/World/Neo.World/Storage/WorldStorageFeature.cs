@@ -1,14 +1,16 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Neo.Core.Results;
 using Neo.Economy;
 using Neo.Economy.Contracts;
 using Neo.World.Characters;
+using Neo.World.Entry;
 using Neo.World.Protocol;
-using Neo.World.Storage;
+using Neo.World.Trade;
 using Neo.World.Zones;
 
-namespace Neo.World.Entry;
+namespace Neo.World.Storage;
 
 /// <summary>
 /// 계정 창고 (M9, docs/MMORPG_SERVER_DESIGN.md §10). 내용은 원장에만 있다 (소유자 <c>account:{계정}</c> — 서버는 들고 있지 않는다).
@@ -24,38 +26,36 @@ namespace Neo.World.Entry;
 /// <item>거래 창이 열려 있으면 쓰지 않는다 (올린 것이 창고로 사라지지 않게)</item>
 /// </list>
 /// </summary>
-public sealed partial class WorldEntryHost
+public sealed class WorldStorageFeature(WorldFeatureContext context, WorldInventory inventory, WorldTradeFeature trade, ILogger<WorldStorageFeature> logger) : WorldFeature(context, logger)
 {
-    private readonly ConcurrentDictionary<string, byte> _storageBusy = new(StringComparer.Ordinal);
-    private StorageCatalog? _storageCatalog;
+    private readonly ConcurrentDictionary<string, byte> _busy = new(StringComparer.Ordinal);
+    private readonly WorldInventory _inventory = inventory;
+    private readonly WorldTradeFeature _trade = trade;
+    private StorageCatalog? _catalog;
 
-    private WorldStorageOptions StorageOptions => _world.Storage;
+    private WorldStorageOptions StorageOptions => Options.Storage;
 
-    private bool StorageEnabled => _persistence is not null && StorageOptions.Enabled;
+    private bool Enabled => Persistence is not null && StorageOptions.Enabled;
 
     /// <summary>창고 넣기 · 꺼내기가 끝났다 (계정, 동작 <see cref="StorageActions"/>, 걸린 시간 ms). 통계 · 로그용.</summary>
-    public event Action<string, byte, double>? StorageChanged;
+    public event Action<string, byte, double>? Changed;
 
-    internal void OnStorageOpen(IWorldSession session, ushort npcId) => RunStorage(session, StorageActions.Open, player => OpenStorageAsync(player, npcId));
-
-    internal void OnStorageDeposit(IWorldSession session, uint gold, IReadOnlyList<ItemStack> items) => RunStorage(session, StorageActions.Deposit, player => MoveStorageAsync(player, StorageActions.Deposit, gold, items));
-
-    internal void OnStorageWithdraw(IWorldSession session, uint gold, IReadOnlyList<ItemStack> items) => RunStorage(session, StorageActions.Withdraw, player => MoveStorageAsync(player, StorageActions.Withdraw, gold, items));
-
-    private void RunStorage(IWorldSession session, byte action, Func<WorldPlayer, Task> work)
+    protected internal override void Register(WorldFeatureRegistry registry)
     {
-        if (!_bySession.TryGetValue(session.Id, out var player))
-        {
-            return;
-        }
+        registry.On<StorageOpen>((player, message) => Run(player, StorageActions.Open, p => OpenStorageAsync(p, message.NpcId)));
+        registry.On<StorageDeposit>((player, message) => Run(player, StorageActions.Deposit, p => MoveStorageAsync(p, StorageActions.Deposit, message.Gold, message.Items)));
+        registry.On<StorageWithdraw>((player, message) => Run(player, StorageActions.Withdraw, p => MoveStorageAsync(p, StorageActions.Withdraw, message.Gold, message.Items)));
+    }
 
-        if (!StorageEnabled || player.Character is null)
+    private void Run(WorldPlayer player, byte action, Func<WorldPlayer, Task> work)
+    {
+        if (!Enabled || player.Character is null)
         {
             SendStorageResult(player, action, StorageResultCodes.Unavailable);
             return;
         }
 
-        if (!_storageBusy.TryAdd(player.UserId, 0))
+        if (!_busy.TryAdd(player.UserId, 0))
         {
             SendStorageResult(player, action, StorageResultCodes.Busy);
             return;
@@ -69,12 +69,12 @@ public sealed partial class WorldEntryHost
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "창고 요청 실패: {UserId} 동작 {Action}", player.UserId, action);
+                Logger.LogWarning(ex, "창고 요청 실패: {UserId} 동작 {Action}", player.UserId, action);
                 SendStorageResult(player, action, StorageResultCodes.Busy);
             }
             finally
             {
-                _storageBusy.TryRemove(player.UserId, out _);
+                _busy.TryRemove(player.UserId, out _);
             }
         });
     }
@@ -93,7 +93,7 @@ public sealed partial class WorldEntryHost
             return;
         }
 
-        player.StorageNpc = npcId;
+        player.State<OpenStorage>().Npc = npcId;
         await SendStorageAsync(player, npcId).ConfigureAwait(false);
     }
 
@@ -101,13 +101,13 @@ public sealed partial class WorldEntryHost
     {
         var started = Stopwatch.GetTimestamp();
         var deposit = action == StorageActions.Deposit;
-        if (player.StorageNpc is not { } npcId || StorageOptions.FindNpc(npcId) is not { } npc)
+        if (player.State<OpenStorage>().Npc is not { } npcId || StorageOptions.FindNpc(npcId) is not { } npc)
         {
             SendStorageResult(player, action, StorageResultCodes.NotOpen);
             return;
         }
 
-        if (player.Trade is not null)
+        if (_trade.IsTrading(player))
         {
             SendStorageResult(player, action, StorageResultCodes.InTrade);
             return;
@@ -146,24 +146,24 @@ public sealed partial class WorldEntryHost
 
         if (!await NearStorageAsync(player, npc).ConfigureAwait(false))
         {
-            player.StorageNpc = null;
+            player.State<OpenStorage>().Npc = null;
             SendStorageResult(player, action, StorageResultCodes.TooFar);
             return;
         }
 
         var owner = WorldStorageOptions.Owner(player.UserId);
-        var goldCode = _persistence!.Options.GoldCode;
+        var goldCode = Persistence!.Options.GoldCode;
         if (deposit)
         {
-            if (Owns(player, gold, items) is var owns && owns != Trade.TradeResultCodes.Ok)
+            if (_inventory.Owns(player, gold, items) is var owns && owns != TradeResultCodes.Ok)
             {
-                SendStorageResult(player, action, owns == Trade.TradeResultCodes.Loading ? StorageResultCodes.Loading : StorageResultCodes.NotOwned);
+                SendStorageResult(player, action, owns == TradeResultCodes.Loading ? StorageResultCodes.Loading : StorageResultCodes.NotOwned);
                 return;
             }
 
             if (StorageOptions.Slots > 0 && items.Count > 0)
             {
-                var stored = await _persistence.Economy.GetWalletAsync(owner).ConfigureAwait(false);
+                var stored = await Persistence.Economy.GetWalletAsync(owner).ConfigureAwait(false);
                 var kinds = stored.Items.Where(i => i.Amount > 0).Select(i => i.Code).ToHashSet(StringComparer.Ordinal);
                 kinds.UnionWith(items.Select(i => i.Item.ResolvedCode));
                 if (kinds.Count > StorageOptions.Slots)
@@ -175,13 +175,13 @@ public sealed partial class WorldEntryHost
         }
         else
         {
-            if (AvailableGold(player) is null)
+            if (_inventory.AvailableGold(player) is null)
             {
                 SendStorageResult(player, action, StorageResultCodes.Loading);
                 return;
             }
 
-            if (!HasRoom(player, items, []))
+            if (!_inventory.HasRoom(player, items, []))
             {
                 SendStorageResult(player, action, StorageResultCodes.BagFull);
                 return;
@@ -197,8 +197,8 @@ public sealed partial class WorldEntryHost
         assets.AddRange(items.Select(i => AssetChange.Item(i.Item.ResolvedCode, i.Count)));
         var reference = $"{player.CharacterId}:storage-{(deposit ? "deposit" : "withdraw")}:{Guid.NewGuid():N}";
         var code = await ApplyStorageAsync(deposit && gold > 0 ? player : null, reference, () => deposit
-            ? _persistence.Economy.MoveAsync(WorldLedgerReasons.Storage, reference, player.CharacterId, owner, assets)
-            : _persistence.Economy.MoveAsync(WorldLedgerReasons.Storage, reference, owner, player.CharacterId, assets)).ConfigureAwait(false);
+            ? Persistence.Economy.MoveAsync(WorldLedgerReasons.Storage, reference, player.CharacterId, owner, assets)
+            : Persistence.Economy.MoveAsync(WorldLedgerReasons.Storage, reference, owner, player.CharacterId, assets)).ConfigureAwait(false);
         if (code != StorageResultCodes.Ok)
         {
             SendStorageResult(player, action, code);
@@ -206,21 +206,21 @@ public sealed partial class WorldEntryHost
         }
 
         var sign = deposit ? -1 : 1;
-        ChangeBag(player, sign * (long)gold, items.ToDictionary(i => i.Item.ResolvedCode, i => i.Count, StringComparer.Ordinal), sign);
+        _inventory.ChangeBag(player, sign * (long)gold, items.ToDictionary(i => i.Item.ResolvedCode, i => i.Count, StringComparer.Ordinal), sign);
         SendStorageResult(player, action, StorageResultCodes.Ok);
         await SendStorageAsync(player, npcId).ConfigureAwait(false);
-        StorageChanged?.Invoke(player.UserId, action, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        Changed?.Invoke(player.UserId, action, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
     /// <summary>원장 작업 (넣는 골드가 있으면 모아 둔 골드를 먼저 반영) — 응답을 못 받으면 같은 참조 ID 로 <see cref="WorldStorageOptions.LedgerAttempts"/> 번. 잔액 부족은 <see cref="StorageResultCodes.NotOwned"/>.</summary>
-    private async Task<byte> ApplyStorageAsync(WorldPlayer? flush, string referenceId, Func<Task<Neo.Core.Results.Result<LedgerReceiptDto>>> operation)
+    private async Task<byte> ApplyStorageAsync(WorldPlayer? flush, string referenceId, Func<Task<Result<LedgerReceiptDto>>> operation)
     {
-        if (flush is not null && !await _persistence!.Economy.FlushGoldAsync(flush.CharacterId).ConfigureAwait(false))
+        if (flush is not null && !await Persistence!.Economy.FlushGoldAsync(flush.CharacterId).ConfigureAwait(false))
         {
             return StorageResultCodes.Busy;
         }
 
-        return await WorldLedger.ApplyAsync(operation, WorldLedgerReasons.Storage, referenceId, StorageOptions.LedgerAttempts, _logger).ConfigureAwait(false) switch
+        return await WorldLedger.ApplyAsync(operation, WorldLedgerReasons.Storage, referenceId, StorageOptions.LedgerAttempts, Logger).ConfigureAwait(false) switch
         {
             WorldLedgerOutcome.Applied or WorldLedgerOutcome.Replayed => StorageResultCodes.Ok,
             WorldLedgerOutcome.Insufficient => StorageResultCodes.NotOwned,
@@ -231,11 +231,11 @@ public sealed partial class WorldEntryHost
     /// <summary>창고 내용 (원장에서 읽는다).</summary>
     private async Task SendStorageAsync(WorldPlayer player, ushort npcId)
     {
-        var wallet = await _persistence!.Economy.GetWalletAsync(WorldStorageOptions.Owner(player.UserId)).ConfigureAwait(false);
+        var wallet = await Persistence!.Economy.GetWalletAsync(WorldStorageOptions.Owner(player.UserId)).ConfigureAwait(false);
         var contents = new StorageContents
         {
             NpcId = npcId,
-            Gold = (uint)Math.Clamp(wallet.Currencies.FirstOrDefault(c => c.Code == _persistence.Options.GoldCode)?.Amount ?? 0, 0, uint.MaxValue),
+            Gold = (uint)Math.Clamp(wallet.Currencies.FirstOrDefault(c => c.Code == Persistence.Options.GoldCode)?.Amount ?? 0, 0, uint.MaxValue),
             Slots = (ushort)Math.Min(StorageOptions.Slots, ushort.MaxValue),
         };
         foreach (var balance in wallet.Items)
@@ -246,34 +246,43 @@ public sealed partial class WorldEntryHost
             }
         }
 
-        SendToPlayer(player, contents);
+        Players.Send(player, contents);
     }
 
     /// <summary>입장 · 재접속 뒤: 창고 NPC 들. 열어 둔 창고는 닫힌다 (다시 연다).</summary>
-    private void SendStorageCatalog(WorldPlayer player)
+    protected internal override Task OnReadyAsync(WorldPlayer player)
     {
-        player.StorageNpc = null;
-        if (!StorageEnabled)
+        player.State<OpenStorage>().Npc = null;
+        if (!Enabled)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        if (_storageCatalog is null)
+        if (_catalog is null)
         {
             var catalog = new StorageCatalog { Slots = (ushort)Math.Min(StorageOptions.Slots, ushort.MaxValue) };
             foreach (var npc in StorageOptions.Npcs)
             {
-                catalog.Npcs.Add(NpcInfo(npc));
+                catalog.Npcs.Add(Players.NpcInfo(npc));
             }
 
-            _storageCatalog = catalog;
+            _catalog = catalog;
         }
 
-        SendToPlayer(player, _storageCatalog);
+        Players.Send(player, _catalog);
+        return Task.CompletedTask;
     }
 
-    private Task<bool> NearStorageAsync(WorldPlayer player, StorageNpcDefinition npc) => NearAsync(player, [npc], StorageOptions.Range);
+    private Task<bool> NearStorageAsync(WorldPlayer player, StorageNpcDefinition npc) => Players.IsNearAnyAsync(player, [npc], StorageOptions.Range);
 
     private void SendStorageResult(WorldPlayer player, byte action, byte code, ushort itemId = 0)
-        => SendToPlayer(player, new StorageResult { Action = action, Code = code, ItemId = itemId });
+        => Players.Send(player, new StorageResult { Action = action, Code = code, ItemId = itemId });
+
+    /// <summary>열어 둔 계정 창고의 NPC (없으면 null). 재접속 · 입장 때 닫힌다.</summary>
+    private sealed class OpenStorage
+    {
+        private int _npc;
+
+        public ushort? Npc { get => Volatile.Read(ref _npc) is var n and > 0 ? (ushort)n : null; set => Volatile.Write(ref _npc, value ?? 0); }
+    }
 }

@@ -1,11 +1,11 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Neo.World.Party;
+using Neo.World.Entry;
 using Neo.World.Protocol;
 using Neo.World.Zones;
 
-namespace Neo.World.Entry;
+namespace Neo.World.Party;
 
 /// <summary>
 /// 파티 (M7, docs/MMORPG_SERVER_DESIGN.md §10). 원본은 파티 저장소(<see cref="IWorldPartyStore"/>), 서버는 자기 플레이어가 있는 파티만 들고 있다.
@@ -17,40 +17,59 @@ namespace Neo.World.Entry;
 /// <item>재접속 유예 · 존 이동(다른 서버 포함)으로는 파티에서 빠지지 않는다. 유예가 끝나거나(로그아웃) 제재로 나가면 떠난다</item>
 /// </list>
 /// </summary>
-public sealed partial class WorldEntryHost
+public sealed class WorldPartyFeature(WorldFeatureContext context, IWorldBus bus, WorldUserRouter router, ILogger<WorldPartyFeature> logger, IWorldPartyStore? parties = null)
+    : WorldFeature(context, logger)
 {
     private const int PartyAttempts = 5;
     private static readonly JsonSerializerOptions PartyJson = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<string, WorldParty> _parties = new();
-    private readonly WorldVersionMap _partyVersions;
+    private readonly WorldVersionMap _partyVersions = new(context.Time);
     private readonly ConcurrentDictionary<string, uint> _lootTurns = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<(byte Code, string Name)>> _inviteAcks = new();
     private readonly Lock _partyGate = new();
-    private Task? _vitalsLoop;
+    private readonly IWorldPartyStore? _partyStore = parties;
+    private readonly IWorldBus _bus = bus;
+    private readonly WorldUserRouter _router = router;
 
-    private WorldPartyOptions Party => _world.Party;
+    private WorldPartyOptions Party => Options.Party;
 
     /// <summary>이 서버에 있는 사용자의 파티 (모르면 null — 이 서버의 파티원이 없는 파티는 들고 있지 않다).</summary>
     public WorldParty? PartyOf(string userId)
-        => _players.TryGetValue(userId, out var player) && player.PartyId is { } id && _parties.TryGetValue(id, out var party) ? party.Copy() : null;
+        => Players.TryGet(userId, out var player) && player.PartyId is { } id && _parties.TryGetValue(id, out var party) ? party.Copy() : null;
 
     // ── 클라이언트 요청 (I/O 스레드 — 기다리지 않는다) ──────────────
 
-    internal void OnPartyInvite(IWorldSession session, string target) => RunParty(session, PartyActions.Invite, player => InviteAsync(player, target));
-
-    internal void OnPartyRespond(IWorldSession session, string from, bool accept) => RunParty(session, PartyActions.Respond, player => RespondAsync(player, from, accept));
-
-    internal void OnPartyLeave(IWorldSession session) => RunParty(session, PartyActions.Leave, async player => SendPartyResult(player, PartyActions.Leave, await LeavePartyAsync(player.UserId, player.PartyId, PartyActions.Leave).ConfigureAwait(false), ""));
-
-    internal void OnPartyKick(IWorldSession session, string memberId) => RunParty(session, PartyActions.Kick, player => LeaderChangeAsync(player, PartyActions.Kick, memberId, 0));
-
-    internal void OnPartyPromote(IWorldSession session, string memberId) => RunParty(session, PartyActions.Promote, player => LeaderChangeAsync(player, PartyActions.Promote, memberId, 0));
-
-    internal void OnPartySetLoot(IWorldSession session, byte rule) => RunParty(session, PartyActions.LootRule, player => LeaderChangeAsync(player, PartyActions.LootRule, "", rule));
-
-    private void RunParty(IWorldSession session, byte action, Func<WorldPlayer, Task> work)
+    protected internal override void Register(WorldFeatureRegistry registry)
     {
-        if (_partyStore is null || !_bySession.TryGetValue(session.Id, out var player))
+        registry.On<PartyInvite>((player, message) => Run(player, PartyActions.Invite, p => InviteAsync(p, message.Target)));
+        registry.On<PartyRespond>((player, message) => Run(player, PartyActions.Respond, p => RespondAsync(p, message.From, message.Accept)));
+        registry.On<PartyLeave>((player, _) => Run(player, PartyActions.Leave,
+            async p => SendPartyResult(p, PartyActions.Leave, await LeavePartyAsync(p.UserId, p.PartyId, PartyActions.Leave).ConfigureAwait(false), "")));
+        registry.On<PartyKick>((player, message) => Run(player, PartyActions.Kick, p => LeaderChangeAsync(p, PartyActions.Kick, message.MemberId, 0)));
+        registry.On<PartyPromote>((player, message) => Run(player, PartyActions.Promote, p => LeaderChangeAsync(p, PartyActions.Promote, message.MemberId, 0)));
+        registry.On<PartySetLoot>((player, message) => Run(player, PartyActions.LootRule, p => LeaderChangeAsync(p, PartyActions.LootRule, "", message.Rule)));
+        registry.OnBus(WorldBusMessageKind.PartyInvite, OnInviteAskedAsync, background: true);
+        registry.OnBus(WorldBusMessageKind.PartyInviteAck, message =>
+        {
+            if (_inviteAcks.TryGetValue(message.RequestId, out var ack))
+            {
+                ack.TrySetResult((message.Code, message.To));
+            }
+        });
+        foreach (var kind in new[] { WorldBusMessageKind.PartyChanged, WorldBusMessageKind.PartyChat, WorldBusMessageKind.PartyVitals, WorldBusMessageKind.PartyNotice })
+        {
+            registry.OnBus(kind, OnPartyBusMessage);
+        }
+    }
+
+    protected internal override void OnEntered(WorldPlayer player) => _ = LoadPartyAsync(player);
+
+    /// <summary>새 세션에 파티를 다시.</summary>
+    protected internal override void OnReattached(WorldPlayer player) => _ = LoadPartyAsync(player);
+
+    private void Run(WorldPlayer player, byte action, Func<WorldPlayer, Task> work)
+    {
+        if (_partyStore is null)
         {
             return;
         }
@@ -63,7 +82,7 @@ public sealed partial class WorldEntryHost
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "파티 요청 실패: {UserId} 동작 {Action}", player.UserId, action);
+                Logger.LogWarning(ex, "파티 요청 실패: {UserId} 동작 {Action}", player.UserId, action);
                 SendPartyResult(player, action, PartyResultCodes.Busy, "");
             }
         });
@@ -102,7 +121,7 @@ public sealed partial class WorldEntryHost
         }
 
         var invite = new WorldPartyInvite(player.UserId, player.CharacterId, player.ChatName);
-        var (code, name) = FindLocal(target) is { } local
+        var (code, name) = Players.FindByName(target) is { } local
             ? await OfferInviteAsync(local, invite).ConfigureAwait(false)
             : await AskInviteAsync(target, invite).ConfigureAwait(false);
         SendPartyResult(player, PartyActions.Invite, code, name);
@@ -122,7 +141,7 @@ public sealed partial class WorldEntryHost
         }
 
         await _partyStore!.StoreInviteAsync(target.UserId, invite, Party.InviteLifetime).ConfigureAwait(false);
-        SendToPlayer(target, new PartyInvited { FromId = invite.FromCharacterId, FromName = invite.FromName });
+        Players.Send(target, new PartyInvited { FromId = invite.FromCharacterId, FromName = invite.FromName });
         return (PartyResultCodes.Ok, target.ChatName);
     }
 
@@ -139,7 +158,7 @@ public sealed partial class WorldEntryHost
                 Kind = WorldBusMessageKind.PartyInvite, RequestId = requestId, ReplyTo = ServerId,
                 UserId = invite.FromUserId, Payload = invite.FromCharacterId, From = invite.FromName, To = target,
             }).ConfigureAwait(false);
-            return await reply.Task.WaitAsync(Party.RequestTimeout, _time).ConfigureAwait(false);
+            return await reply.Task.WaitAsync(Party.RequestTimeout, Time).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -195,7 +214,7 @@ public sealed partial class WorldEntryHost
                 if (await _partyStore.WritePartyAsync(party, 0, [invite.FromUserId, player.UserId], []).ConfigureAwait(false) == PartyWriteResult.Ok)
                 {
                     await PartyChangedAsync(party.PartyId, party.Version, party, [], PartyActions.Respond).ConfigureAwait(false);
-                    _logger.LogInformation("파티 만듦: {Party} 파티장 {Leader} + {UserId}", party.PartyId, invite.FromUserId, player.UserId);
+                    Logger.LogInformation("파티 만듦: {Party} 파티장 {Leader} + {UserId}", party.PartyId, invite.FromUserId, player.UserId);
                     return PartyResultCodes.Ok;
                 }
 
@@ -347,7 +366,7 @@ public sealed partial class WorldEntryHost
                 if (await _partyStore.DeletePartyAsync(partyId, current.Version, left).ConfigureAwait(false))
                 {
                     await PartyChangedAsync(partyId, current.Version + 1, null, left, action).ConfigureAwait(false);
-                    _logger.LogInformation("파티 해산: {Party}", partyId);
+                    Logger.LogInformation("파티 해산: {Party}", partyId);
                     return PartyResultCodes.Ok;
                 }
 
@@ -366,7 +385,7 @@ public sealed partial class WorldEntryHost
     }
 
     /// <summary>로그아웃 (유예 끝 · 제재): 파티를 떠난다. 실패는 기록만 (파티원이 강퇴할 수 있다).</summary>
-    private async Task LeavePartyOnLogoutAsync(WorldPlayer player)
+    protected internal override async Task OnLogoutAsync(WorldPlayer player)
     {
         if (_partyStore is null)
         {
@@ -379,7 +398,7 @@ public sealed partial class WorldEntryHost
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "로그아웃하며 파티를 떠나지 못했다: {UserId}", player.UserId);
+            Logger.LogWarning(ex, "로그아웃하며 파티를 떠나지 못했다: {UserId}", player.UserId);
         }
     }
 
@@ -389,7 +408,7 @@ public sealed partial class WorldEntryHost
     private async Task PartyChangedAsync(string partyId, long version, WorldParty? party, IReadOnlyList<string> left, byte action)
     {
         ApplyPartyChange(partyId, version, party, left, action);
-        var remote = (party?.Members.Select(m => m.UserId) ?? []).Concat(left).Where(u => !_players.ContainsKey(u)).Distinct().ToList();
+        var remote = (party?.Members.Select(m => m.UserId) ?? []).Concat(left).Where(u => !Players.Contains(u)).Distinct().ToList();
         await _router.SendAsync(partyId, remote, new WorldBusMessage
         {
             Kind = WorldBusMessageKind.PartyChanged, ReplyTo = ServerId, PartyId = partyId, Version = version, Action = action,
@@ -398,11 +417,11 @@ public sealed partial class WorldEntryHost
     }
 
     /// <summary>이 서버에 파티원이 더 없는 파티 기록을 치운다 (버전은 잠시 뒤에 — <see cref="WorldVersionMap"/>).</summary>
-    private void SweepParties()
+    protected internal override void Housekeep()
     {
         lock (_partyGate)
         {
-            var local = _players.Values.Select(p => p.PartyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var local = Players.All.Select(p => p.PartyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
             foreach (var partyId in _partyVersions.Sweep(local.Contains))
             {
                 _parties.TryRemove(partyId, out _);
@@ -431,11 +450,11 @@ public sealed partial class WorldEntryHost
                 var state = StateOf(party);
                 foreach (var member in party.Members)
                 {
-                    if (_players.TryGetValue(member.UserId, out var player))
+                    if (Players.TryGet(member.UserId, out var player))
                     {
                         local = true;
                         AttachParty(player, partyId);
-                        SendToPlayer(player, state);
+                        Players.Send(player, state);
                     }
                 }
             }
@@ -452,10 +471,10 @@ public sealed partial class WorldEntryHost
 
             foreach (var userId in left)
             {
-                if (_players.TryGetValue(userId, out var player) && player.PartyId == partyId)
+                if (Players.TryGet(userId, out var player) && player.PartyId == partyId)
                 {
                     DetachParty(player);
-                    SendToPlayer(player, new PartyState());
+                    Players.Send(player, new PartyState());
                     if (action == PartyActions.Kick && party is not null && party.Member(userId) is null)
                     {
                         SendPartyResult(player, PartyActions.Kick, PartyResultCodes.Ok, "");
@@ -484,7 +503,7 @@ public sealed partial class WorldEntryHost
 
             lock (_partyGate)
             {
-                if (!_players.TryGetValue(player.UserId, out var current) || current != player)
+                if (!Players.TryGet(player.UserId, out var current) || current != player)
                 {
                     return;
                 }
@@ -500,12 +519,12 @@ public sealed partial class WorldEntryHost
                 }
 
                 AttachParty(player, partyId);
-                SendToPlayer(player, StateOf(_parties[partyId]));
+                Players.Send(player, StateOf(_parties[partyId]));
             }
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "파티를 읽지 못했다: {UserId}", player.UserId);
+            Logger.LogWarning(ex, "파티를 읽지 못했다: {UserId}", player.UserId);
         }
     }
 
@@ -518,7 +537,7 @@ public sealed partial class WorldEntryHost
 
         player.PartyId = partyId;
         player.Link = new PartyLink(PartyKey(partyId));
-        _zones.SetParty(player.Session.Id, player.Link);
+        Players.Zones.SetParty(player.Session.Id, player.Link);
     }
 
     /// <summary>파티 ID → 존 안에서 쓰는 번호. 어느 서버에서나 같다 (경계 너머 다른 서버의 파티원도 알아보게).</summary>
@@ -529,15 +548,15 @@ public sealed partial class WorldEntryHost
     {
         player.PartyId = null;
         player.Link = null;
-        _zones.SetParty(player.Session.Id, null);
+        Players.Zones.SetParty(player.Session.Id, null);
     }
 
     /// <summary>존에 다시 들어간 뒤 (같은 서버 존 이동 · 제자리) 파티 연결을 새 존에 다시 건다.</summary>
-    private void ApplyParty(WorldPlayer player)
+    protected internal override void OnZoneChanged(WorldPlayer player)
     {
         if (player.Link is { } link)
         {
-            _zones.SetParty(player.Session.Id, link);
+            Players.Zones.SetParty(player.Session.Id, link);
         }
     }
 
@@ -562,9 +581,14 @@ public sealed partial class WorldEntryHost
 
     private sealed record VitalsEntry(string PartyId, string UserId, string CharacterId, int Level, ushort MapId, ushort Channel, uint Instance, uint EntityId, float X, float Z, byte HpPct, bool Dead);
 
-    private async Task PartyVitalsLoopAsync(CancellationToken stopping)
+    protected internal override async Task RunAsync(CancellationToken stopping)
     {
-        using var timer = new PeriodicTimer(Party.VitalsInterval, _time);
+        if (_partyStore is null)
+        {
+            return;
+        }
+
+        using var timer = new PeriodicTimer(Party.VitalsInterval, Time);
         try
         {
             while (await timer.WaitForNextTickAsync(stopping).ConfigureAwait(false))
@@ -575,7 +599,7 @@ public sealed partial class WorldEntryHost
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "파티원 위치 · HP 를 보내지 못했다");
+                    Logger.LogWarning(ex, "파티원 위치 · HP 를 보내지 못했다");
                 }
             }
         }
@@ -587,7 +611,7 @@ public sealed partial class WorldEntryHost
     private async Task SendVitalsAsync()
     {
         List<VitalsEntry>? entries = null;
-        foreach (var player in _players.Values)
+        foreach (var player in Players.All)
         {
             if (player.PartyId is { } partyId && player.Link is { } link && player.DetachedUntil is null)
             {
@@ -604,7 +628,7 @@ public sealed partial class WorldEntryHost
         DeliverVitals(entries);
 
         // 다른 서버에 있는 파티원에게: 서버마다 한 묶음으로, 그 서버의 사람이 든 파티 것만
-        var now = _time.GetUtcNow();
+        var now = Time.GetUtcNow();
         foreach (var expired in _vitalsRoutes.Where(r => r.Value.Until <= now).Select(r => r.Key).ToList())
         {
             _vitalsRoutes.Remove(expired);
@@ -619,7 +643,7 @@ public sealed partial class WorldEntryHost
             }
 
             var servers = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var member in party.Members.Where(m => !_players.ContainsKey(m.UserId)))
+            foreach (var member in party.Members.Where(m => !Players.Contains(m.UserId)))
             {
                 if (!_vitalsRoutes.TryGetValue(member.UserId, out var route))
                 {
@@ -662,7 +686,7 @@ public sealed partial class WorldEntryHost
 
             foreach (var member in party.Members)
             {
-                if (!_players.TryGetValue(member.UserId, out var recipient) || recipient.DetachedUntil is not null || recipient.PartyId != group.Key)
+                if (!Players.TryGet(member.UserId, out var recipient) || recipient.DetachedUntil is not null || recipient.PartyId != group.Key)
                 {
                     continue;
                 }
@@ -682,7 +706,7 @@ public sealed partial class WorldEntryHost
 
                 if (vitals.Members.Count > 0)
                 {
-                    SendToPlayer(recipient, vitals);
+                    Players.Send(recipient, vitals);
                 }
             }
         }
@@ -693,13 +717,13 @@ public sealed partial class WorldEntryHost
     /// <summary>파티 채팅 (필터를 거친 뒤): 이 서버의 파티원에게 바로, 다른 서버에 파티원이 있으면 백플레인으로. 파티가 없으면 false.</summary>
     public bool SendPartyChat(long sessionId, string speaker, string text)
     {
-        if (!_bySession.TryGetValue(sessionId, out var player) || player.PartyId is not { } partyId || !_parties.TryGetValue(partyId, out var party))
+        if (!Players.TryGetBySession(sessionId, out var player) || player.PartyId is not { } partyId || !_parties.TryGetValue(partyId, out var party))
         {
             return false;
         }
 
         DeliverPartyChat(party, speaker, text);
-        _ = _router.SendAsync(partyId, party.Members.Select(m => m.UserId).Where(u => !_players.ContainsKey(u)).ToList(),
+        _ = _router.SendAsync(partyId, party.Members.Select(m => m.UserId).Where(u => !Players.Contains(u)).ToList(),
             new WorldBusMessage { Kind = WorldBusMessageKind.PartyChat, ReplyTo = ServerId, PartyId = partyId, From = speaker, Text = text });
         return true;
     }
@@ -708,47 +732,40 @@ public sealed partial class WorldEntryHost
     {
         foreach (var member in party.Members)
         {
-            if (_players.TryGetValue(member.UserId, out var player) && player.DetachedUntil is null && player.PartyId == party.PartyId)
+            if (Players.TryGet(member.UserId, out var player) && player.DetachedUntil is null && player.PartyId == party.PartyId)
             {
-                Neo.World.Chat.WorldChat.Deliver(player.Session, Neo.World.Chat.ChatChannels.Party, 0, speaker, "", text);
+                Neo.World.Chat.WorldChat.Deliver(player.Session, ChatChannels.Party, 0, speaker, "", text);
             }
         }
     }
 
     // ── 백플레인 ──────────────────────────────────────────────
 
-    private async Task OnPartyBusMessageAsync(WorldBusMessage message)
+    private async Task OnInviteAskedAsync(WorldBusMessage message)
     {
+        if (_partyStore is not null && message.ReplyTo != ServerId && Players.FindByName(message.To) is { } target && !string.IsNullOrEmpty(message.ReplyTo))
+        {
+            var (code, name) = await OfferInviteAsync(target, new WorldPartyInvite(message.UserId, message.Payload, message.From)).ConfigureAwait(false);
+            await _bus.PublishAsync(message.ReplyTo, new WorldBusMessage { Kind = WorldBusMessageKind.PartyInviteAck, RequestId = message.RequestId, Code = code, To = name }).ConfigureAwait(false);
+        }
+    }
+
+    private void OnPartyBusMessage(WorldBusMessage message)
+    {
+        if (message.ReplyTo == ServerId)
+        {
+            return; // 보낸 서버는 이미 자기 쪽에 반영했다
+        }
+
         switch (message.Kind)
         {
-            case WorldBusMessageKind.PartyInvite:
-                if (_partyStore is not null && message.ReplyTo != ServerId && FindLocal(message.To) is { } target && !string.IsNullOrEmpty(message.ReplyTo))
-                {
-                    var (code, name) = await OfferInviteAsync(target, new WorldPartyInvite(message.UserId, message.Payload, message.From)).ConfigureAwait(false);
-                    await _bus.PublishAsync(message.ReplyTo, new WorldBusMessage { Kind = WorldBusMessageKind.PartyInviteAck, RequestId = message.RequestId, Code = code, To = name }).ConfigureAwait(false);
-                }
-
-                break;
-
-            case WorldBusMessageKind.PartyInviteAck:
-                if (_inviteAcks.TryGetValue(message.RequestId, out var ack))
-                {
-                    ack.TrySetResult((message.Code, message.To));
-                }
-
-                break;
-
             case WorldBusMessageKind.PartyChanged:
-                if (message.ReplyTo != ServerId)
-                {
-                    var party = message.Payload.Length == 0 ? null : JsonSerializer.Deserialize<WorldParty>(message.Payload, PartyJson);
-                    ApplyPartyChange(message.PartyId, message.Version, party, message.Users ?? [], message.Action);
-                }
-
+                var party = message.Payload.Length == 0 ? null : JsonSerializer.Deserialize<WorldParty>(message.Payload, PartyJson);
+                ApplyPartyChange(message.PartyId, message.Version, party, message.Users ?? [], message.Action);
                 break;
 
             case WorldBusMessageKind.PartyChat:
-                if (message.ReplyTo != ServerId && _parties.TryGetValue(message.PartyId, out var chatParty))
+                if (_parties.TryGetValue(message.PartyId, out var chatParty))
                 {
                     DeliverPartyChat(chatParty, message.From, message.Text);
                 }
@@ -756,7 +773,7 @@ public sealed partial class WorldEntryHost
                 break;
 
             case WorldBusMessageKind.PartyVitals:
-                if (message.ReplyTo != ServerId && JsonSerializer.Deserialize<List<VitalsEntry>>(message.Payload, PartyJson) is { Count: > 0 } entries)
+                if (JsonSerializer.Deserialize<List<VitalsEntry>>(message.Payload, PartyJson) is { Count: > 0 } entries)
                 {
                     DeliverVitals(entries);
                 }
@@ -764,7 +781,7 @@ public sealed partial class WorldEntryHost
                 break;
 
             case WorldBusMessageKind.PartyNotice:
-                if (message.ReplyTo != ServerId && _players.TryGetValue(message.UserId, out var noticed))
+                if (Players.TryGet(message.UserId, out var noticed))
                 {
                     SendPartyResult(noticed, message.Action, message.Code, message.From);
                 }
@@ -778,7 +795,7 @@ public sealed partial class WorldEntryHost
     /// <summary>그 사용자에게 <c>PartyResult</c> 알림 (이 서버에 없으면 있는 서버에).</summary>
     private async Task NotifyAsync(string userId, byte action, byte code, string name)
     {
-        if (_players.TryGetValue(userId, out var player))
+        if (Players.TryGet(userId, out var player))
         {
             SendPartyResult(player, action, code, name);
             return;
@@ -787,41 +804,18 @@ public sealed partial class WorldEntryHost
         await _router.SendAsync(userId, [userId], new WorldBusMessage { Kind = WorldBusMessageKind.PartyNotice, ReplyTo = ServerId, UserId = userId, Action = action, Code = code, From = name }).ConfigureAwait(false);
     }
 
-    private void SendPartyResult(WorldPlayer player, byte action, byte code, string name)
-        => SendToPlayer(player, new PartyResult { Action = action, Code = code, Name = name });
+    internal void SendPartyResult(WorldPlayer player, byte action, byte code, string name)
+        => Players.Send(player, new PartyResult { Action = action, Code = code, Name = name });
 
-    /// <summary>존을 거쳐 보낸다 (입장 응답 뒤에 가도록). 존에 없으면(옮기는 중) 바로.</summary>
-    private void SendToPlayer(WorldPlayer player, IWorldMessage message)
-    {
-        var session = player.Session;
-        if (!_zones.Deliver(session.Id, message) && session.IsConnected)
-        {
-            session.Send(message);
-            session.Flush();
-        }
-    }
-
-    /// <summary>이 서버에 접속해 있는(유예 중이 아닌) 그 이름의 캐릭터 (대소문자 무시).</summary>
-    private WorldPlayer? FindLocal(string name)
-    {
-        foreach (var player in _players.Values)
-        {
-            if (player.DetachedUntil is null && string.Equals(player.ChatName, name, StringComparison.OrdinalIgnoreCase))
-            {
-                return player;
-            }
-        }
-
-        return null;
-    }
+    // ── 보상 나누기 ──
 
     /// <summary>경험치 · 분배를 나눌 사람: 잡은 사람 + 존이 고른 근처 파티원 (같은 파티 · 캐릭터를 읽은 사람).</summary>
-    private List<WorldPlayer> SharingGroup(WorldPlayer killer, IReadOnlyList<long> shares)
+    internal List<WorldPlayer> SharingGroup(WorldPlayer killer, IReadOnlyList<long> shares)
     {
         var group = new List<WorldPlayer>(shares.Count) { killer };
         for (var i = 1; i < shares.Count; i++)
         {
-            if (_bySession.TryGetValue(shares[i], out var mate) && mate != killer && mate.Character is not null && mate.PartyId is not null && mate.PartyId == killer.PartyId)
+            if (Players.TryGetBySession(shares[i], out var mate) && mate != killer && mate.Character is not null && mate.PartyId is not null && mate.PartyId == killer.PartyId)
             {
                 group.Add(mate);
             }
@@ -830,5 +824,27 @@ public sealed partial class WorldEntryHost
         return group;
     }
 
-    private uint NextLootTurn(string partyId) => _lootTurns.AddOrUpdate(partyId, 0, static (_, turn) => turn + 1);
+    /// <summary>아이템을 차례로 나누는 파티에 있다.</summary>
+    internal bool IsRoundRobin(WorldPlayer player) => player.PartyId is { } id && _parties.TryGetValue(id, out var party) && party.LootRule == PartyLootRules.RoundRobin;
+
+    /// <summary>그 파티의 다음 차례 (0부터). 차례는 서버마다 센다.</summary>
+    internal uint NextLootTurn(WorldPlayer player) => _lootTurns.AddOrUpdate(player.PartyId ?? "", 0, static (_, turn) => turn + 1);
+}
+
+internal static class WorldPartyPlayerExtensions
+{
+    private sealed class Membership
+    {
+        public volatile string? PartyId;
+        public volatile PartyLink? Link;
+    }
+
+    extension(WorldPlayer player)
+    {
+        /// <summary>파티 ID (없으면 null).</summary>
+        internal string? PartyId { get => player.State<Membership>().PartyId; set => player.State<Membership>().PartyId = value; }
+
+        /// <summary>존과의 파티 연결 (파티가 있을 때).</summary>
+        internal PartyLink? Link { get => player.State<Membership>().Link; set => player.State<Membership>().Link = value; }
+    }
 }

@@ -3,11 +3,12 @@ using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Neo.Economy.Contracts;
 using Neo.World.Characters;
+using Neo.World.Entry;
 using Neo.World.Protocol;
-using Neo.World.Quest;
+using Neo.World.Trade;
 using Neo.World.Zones;
 
-namespace Neo.World.Entry;
+namespace Neo.World.Quest;
 
 /// <summary>
 /// 퀘스트 (M8, docs/MMORPG_SERVER_DESIGN.md §10) — 정의는 데이터(<see cref="WorldQuestOptions"/>), 진행은 캐릭터 진행에 (지연 저장 — 주기 · 퇴장).
@@ -18,41 +19,41 @@ namespace Neo.World.Entry;
 /// </list>
 /// 진행 저장: <see cref="CharacterProgress.ActiveQuests"/>(퀘스트 ID → 목표별 수 — 모으기는 0), 끝낸 횟수는 <see cref="CharacterProgress.Quests"/>.
 /// </summary>
-public sealed partial class WorldEntryHost
+public sealed class WorldQuestFeature(WorldFeatureContext context, WorldInventory inventory, WorldTradeFeature trade, WorldRewards rewards, ILogger<WorldQuestFeature> logger) : WorldFeature(context, logger)
 {
     private const int TurnInAttempts = 3;
     private readonly ConcurrentDictionary<(string UserId, ushort Quest), byte> _turningIn = new();
+    private readonly WorldInventory _inventory = inventory;
+    private readonly WorldTradeFeature _trade = trade;
+    private readonly WorldRewards _rewards = rewards;
     private QuestCatalog? _catalog; // 정의는 바뀌지 않는다 — 처음 보낼 때 한 번 만든다
 
-    private WorldQuestOptions QuestOptions => _world.Quests;
+    private WorldQuestOptions QuestOptions => Options.Quests;
 
-    private bool QuestsEnabled => _persistence is not null && QuestOptions.Quests.Count > 0;
+    private bool Enabled => Persistence is not null && QuestOptions.Quests.Count > 0;
 
     /// <summary>퀘스트를 끝냈다 (반납 · 보상 반영 뒤): 사용자 ID, 퀘스트 ID. 지표 · 테스트용.</summary>
-    public event Action<string, ushort>? QuestCompleted;
+    public event Action<string, ushort>? Completed;
 
     // ── 클라이언트 요청 (I/O 스레드 — 기다리지 않는다) ──────────────
 
-    internal void OnQuestTalk(IWorldSession session, ushort npcId) => RunQuest(session, QuestActions.Talk, 0, player => TalkAsync(player, npcId));
-
-    internal void OnQuestAccept(IWorldSession session, ushort questId) => RunQuest(session, QuestActions.Accept, questId, player => AcceptQuestAsync(player, questId));
-
-    internal void OnQuestAbandon(IWorldSession session, ushort questId) => RunQuest(session, QuestActions.Abandon, questId, player =>
+    protected internal override void Register(WorldFeatureRegistry registry)
     {
-        AbandonQuest(player, questId);
-        return Task.CompletedTask;
-    });
-
-    internal void OnQuestTurnIn(IWorldSession session, ushort questId) => RunQuest(session, QuestActions.TurnIn, questId, player => TurnInAsync(player, questId));
-
-    private void RunQuest(IWorldSession session, byte action, ushort questId, Func<WorldPlayer, Task> work)
-    {
-        if (!_bySession.TryGetValue(session.Id, out var player))
+        registry.On<QuestTalk>((player, message) => Run(player, QuestActions.Talk, 0, p => TalkAsync(p, message.NpcId)));
+        registry.On<QuestAccept>((player, message) => Run(player, QuestActions.Accept, message.QuestId, p => AcceptQuestAsync(p, message.QuestId)));
+        registry.On<QuestAbandon>((player, message) => Run(player, QuestActions.Abandon, message.QuestId, p =>
         {
-            return;
-        }
+            AbandonQuest(p, message.QuestId);
+            return Task.CompletedTask;
+        }));
+        registry.On<QuestTurnIn>((player, message) => Run(player, QuestActions.TurnIn, message.QuestId, p => TurnInAsync(p, message.QuestId)));
+        _rewards.KillShared += CreditKill;
+        _inventory.BagChanged += RefreshCollectQuests;
+    }
 
-        if (!QuestsEnabled)
+    private void Run(WorldPlayer player, byte action, ushort questId, Func<WorldPlayer, Task> work)
+    {
+        if (!Enabled)
         {
             SendQuestResult(player, action, QuestResultCodes.Unavailable, questId);
             return;
@@ -72,7 +73,7 @@ public sealed partial class WorldEntryHost
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "퀘스트 요청 실패: {UserId} 동작 {Action} 퀘스트 {Quest}", player.UserId, action, questId);
+                Logger.LogWarning(ex, "퀘스트 요청 실패: {UserId} 동작 {Action} 퀘스트 {Quest}", player.UserId, action, questId);
                 SendQuestResult(player, action, QuestResultCodes.Failed, questId);
             }
         });
@@ -114,7 +115,7 @@ public sealed partial class WorldEntryHost
             }
         }
 
-        SendToPlayer(player, dialog);
+        Players.Send(player, dialog);
         SendQuestResult(player, QuestActions.Talk, QuestResultCodes.Ok, 0);
     }
 
@@ -145,7 +146,7 @@ public sealed partial class WorldEntryHost
         if (code == QuestResultCodes.Ok)
         {
             SendQuestUpdate(player, character, quest!);
-            _logger.LogDebug("퀘스트 받음: {UserId} {Quest}", player.UserId, questId);
+            Logger.LogDebug("퀘스트 받음: {UserId} {Quest}", player.UserId, questId);
         }
     }
 
@@ -156,7 +157,7 @@ public sealed partial class WorldEntryHost
         SendQuestResult(player, QuestActions.Abandon, removed ? QuestResultCodes.Ok : QuestResultCodes.NotActive, questId);
         if (removed)
         {
-            SendToPlayer(player, new QuestUpdated { Id = questId, State = QuestStates.None });
+            Players.Send(player, new QuestUpdated { Id = questId, State = QuestStates.None });
         }
     }
 
@@ -180,7 +181,7 @@ public sealed partial class WorldEntryHost
     /// <summary>몬스터를 잡았다 (존 틱 스레드): 잡은 사람 · 나눈 파티원의 처치 목표.</summary>
     private void CreditKill(IReadOnlyList<WorldPlayer> group, int monsterType)
     {
-        if (!QuestsEnabled)
+        if (!Enabled)
         {
             return;
         }
@@ -242,7 +243,7 @@ public sealed partial class WorldEntryHost
     /// <summary>가방이 바뀌었다 (드롭 · 거래 · 반납): 모으기 목표가 있는 진행 중 퀘스트를 다시 보낸다.</summary>
     private void RefreshCollectQuests(WorldPlayer player)
     {
-        if (!QuestsEnabled || player.Character is not { } character)
+        if (!Enabled || player.Character is not { } character)
         {
             return;
         }
@@ -291,7 +292,7 @@ public sealed partial class WorldEntryHost
     }
 
     /// <summary>쓸 수 있는 아이템 수 = 가방 − 열린 거래에 올린 것.</summary>
-    private long Available(WorldPlayer player, string code) => Owned(player, code) - OfferedInTrade(player.UserId, code);
+    private long Available(WorldPlayer player, string code) => _inventory.Owned(player, code) - _trade.Offered(player.UserId, code);
 
     // ── 반납 ──────────────────────────────────────────────────
 
@@ -343,7 +344,7 @@ public sealed partial class WorldEntryHost
         var collected = quest.Objectives.Where(o => o.Kind == QuestObjectiveKinds.Collect)
             .Select(o => (Item: Combat.FindItem(o.Target)!, Count: (long)o.Count)).ToList();
         var rewards = quest.Reward.Items.Select(i => (Item: Combat.FindItem(i.Item)!, Count: (long)i.Count)).ToList();
-        if (!HasRoom(player, rewards, collected))
+        if (!_inventory.HasRoom(player, rewards, collected))
         {
             return QuestResultCodes.BagFull;
         }
@@ -362,7 +363,7 @@ public sealed partial class WorldEntryHost
 
         if (quest.Reward.Gold > 0)
         {
-            changes[(AssetKinds.Currency, _persistence!.Options.GoldCode)] = quest.Reward.Gold;
+            changes[(AssetKinds.Currency, Persistence!.Options.GoldCode)] = quest.Reward.Gold;
         }
 
         var nonZero = changes.Where(c => c.Value != 0).Select(c => new AssetChange(c.Key.Kind, c.Key.Code, c.Value)).ToList();
@@ -379,8 +380,8 @@ public sealed partial class WorldEntryHost
         // 원장에 반영됐다 — 메모리 가방 · 진행 · 경험치
         lock (player)
         {
-            player.WalletGold += quest.Reward.Gold;
-            if (player.Items is { } bag)
+            player.Bag.WalletGold += quest.Reward.Gold;
+            if (player.Bag.Items is { } bag)
             {
                 foreach (var change in nonZero.Where(c => c.Kind == AssetKinds.Item))
                 {
@@ -401,19 +402,18 @@ public sealed partial class WorldEntryHost
             completed.Items.Add(new ItemStack { ItemId = item.Id, Count = (uint)count });
         }
 
-        SendToPlayer(player, completed);
-        SendToPlayer(player, new QuestUpdated { Id = quest.Id, State = QuestStates.Completed });
-        GrantExp(player, character, quest.Reward.Exp);
-        SendInventory(player);
-        RefreshCollectQuests(player);
-        _logger.LogInformation("퀘스트 완료: {UserId} {Quest} ({Times}번째)", player.UserId, quest.Id, times + 1);
+        Players.Send(player, completed);
+        Players.Send(player, new QuestUpdated { Id = quest.Id, State = QuestStates.Completed });
+        _inventory.GrantExp(player, quest.Reward.Exp);
+        _inventory.SendChanges(player);
+        Logger.LogInformation("퀘스트 완료: {UserId} {Quest} ({Times}번째)", player.UserId, quest.Id, times + 1);
         try
         {
-            QuestCompleted?.Invoke(player.UserId, quest.Id);
+            Completed?.Invoke(player.UserId, quest.Id);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "QuestCompleted 처리기 오류");
+            Logger.LogWarning(ex, "QuestCompleted 처리기 오류");
         }
 
         return QuestResultCodes.Ok;
@@ -422,7 +422,7 @@ public sealed partial class WorldEntryHost
     /// <summary>반납 원장 작업 — 응답을 못 받으면 같은 참조 ID 로 다시 (한 번만 반영).</summary>
     private async Task<byte> ApplyQuestLedgerAsync(string characterId, string reference, List<AssetChange> changes)
         => await WorldLedger.ApplyAsync(
-            () => _persistence!.Economy.ChangeAsync(characterId, WorldLedgerReasons.Quest, reference, changes), WorldLedgerReasons.Quest, reference, TurnInAttempts, _logger).ConfigureAwait(false) switch
+            () => Persistence!.Economy.ChangeAsync(characterId, WorldLedgerReasons.Quest, reference, changes), WorldLedgerReasons.Quest, reference, TurnInAttempts, Logger).ConfigureAwait(false) switch
         {
             WorldLedgerOutcome.Applied or WorldLedgerOutcome.Replayed => QuestResultCodes.Ok,
             WorldLedgerOutcome.Insufficient => QuestResultCodes.NotOwned,
@@ -432,14 +432,14 @@ public sealed partial class WorldEntryHost
     // ── 보내기 · 도우미 ────────────────────────────────────────
 
     /// <summary>입장 · 재접속 뒤 (가방을 읽은 다음): 정의 전체와 내 퀘스트.</summary>
-    private void SendQuests(WorldPlayer player)
+    protected internal override Task OnReadyAsync(WorldPlayer player)
     {
-        if (!QuestsEnabled || player.Character is not { } character)
+        if (!Enabled || player.Character is not { } character)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        SendToPlayer(player, _catalog ??= BuildCatalog());
+        Players.Send(player, _catalog ??= BuildCatalog());
         var log = new QuestLog();
         var (active, done) = character.Read(c => (c.Progress.ActiveQuests.Keys.ToList(), c.Progress.Quests.ToList()));
         foreach (var key in active)
@@ -458,7 +458,8 @@ public sealed partial class WorldEntryHost
             }
         }
 
-        SendToPlayer(player, log);
+        Players.Send(player, log);
+        return Task.CompletedTask;
     }
 
     private QuestCatalog BuildCatalog()
@@ -491,7 +492,7 @@ public sealed partial class WorldEntryHost
 
         foreach (var npc in QuestOptions.Npcs)
         {
-            catalog.Npcs.Add(NpcInfo(npc.Id, npc.Name, npc.MapId, npc.X, npc.Z));
+            catalog.Npcs.Add(Players.NpcInfo(npc.Id, npc.Name, npc.MapId, npc.X, npc.Z));
         }
 
         return catalog;
@@ -501,18 +502,15 @@ public sealed partial class WorldEntryHost
     {
         if (EntryOf(player, character, quest) is { } entry)
         {
-            SendToPlayer(player, entry);
+            Players.Send(player, entry);
         }
     }
 
     private void SendQuestResult(WorldPlayer player, byte action, byte code, ushort questId)
-        => SendToPlayer(player, new QuestResult { Action = action, Code = code, QuestId = questId });
+        => Players.Send(player, new QuestResult { Action = action, Code = code, QuestId = questId });
 
     /// <summary>NPC 와 같은 맵 · 말할 수 있는 거리 안 (존 틱이 위치를 답한다).</summary>
-    private async Task<bool> NearNpcAsync(WorldPlayer player, QuestNpcDefinition npc)
-    {
-        return await PositionOrNullAsync(player.Session.Id).ConfigureAwait(false) is { } at && IsNear(at, npc.MapId, npc.X, npc.Z, QuestOptions.TalkRange);
-    }
+    private Task<bool> NearNpcAsync(WorldPlayer player, QuestNpcDefinition npc) => Players.IsNearAsync(player, npc.MapId, npc.X, npc.Z, QuestOptions.TalkRange);
 
     private static string Key(ushort questId) => questId.ToString(CultureInfo.InvariantCulture);
 }

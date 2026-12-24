@@ -207,6 +207,10 @@ public sealed record WorldBusMessage
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Users { get; init; }
 
+    /// <summary><see cref="WorldBusMessageKind.Feature"/>: 어느 기능의 무슨 메시지인지.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Topic { get; init; }
+
     /// <summary>길드 메시지: 길드 ID.</summary>
     public string GuildId { get; init; } = "";
 
@@ -284,6 +288,9 @@ public enum WorldBusMessageKind
 
     /// <summary>맡았다 (<see cref="WorldBusMessage.Code"/> 0) · 못 맡았다.</summary>
     BorderHandOffAck = 23,
+
+    /// <summary>게임의 기능이 주고받는 메시지 — 무엇인지는 <see cref="WorldBusMessage.Topic"/> (<see cref="WorldFeatureRegistry.OnBus(string, Func{WorldBusMessage, Task}, bool)"/>).</summary>
+    Feature = 100,
 }
 
 /// <summary>kick 사유 문자열.</summary>

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Neo.World.Party;
+using Neo.World.Protocol;
 using Neo.World.Zones;
 
 namespace Neo.World.Entry;
@@ -38,7 +39,7 @@ public sealed partial class WorldEntryHost
             return null;
         }
 
-        var party = exit.Instance == ZoneInstanceMode.Party ? PartyOf(player.UserId) : null;
+        var party = exit.Instance == ZoneInstanceMode.Party ? _party.PartyOf(player.UserId) : null;
         if (exit.RequireParty && party is null)
         {
             reject(PartyResultCodes.NeedParty);
