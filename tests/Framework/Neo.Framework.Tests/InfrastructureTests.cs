@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
 using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -42,6 +43,69 @@ public sealed class OrderPlacedRecorder : IIntegrationEventHandler<OrderPlaced>
 public sealed class OrderPlacedFailingHandler : IIntegrationEventHandler<OrderPlaced>
 {
     public Task HandleAsync(OrderPlaced e, CancellationToken cancellationToken) => throw new InvalidOperationException("boom");
+}
+
+public class CacheServiceTests
+{
+    private static ICacheService Create(string kind, IServiceProvider services)
+        => kind == "memory"
+            ? new MemoryCacheService(services.GetRequiredService<IMemoryCache>(), new CacheOptions())
+            : new DistributedCacheService(services.GetRequiredService<IDistributedCache>(), new CacheOptions());
+
+    private static ServiceProvider Services() => new ServiceCollection().AddMemoryCache().AddDistributedMemoryCache().BuildServiceProvider();
+
+    [Theory]
+    [InlineData("memory")]
+    [InlineData("distributed")]
+    public async Task Concurrent_get_or_create_runs_the_factory_once_per_key(string kind)
+    {
+        await using var services = Services();
+        var cache = Create(kind, services);
+        var calls = 0;
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => cache.GetOrCreateAsync("hot", async ct =>
+        {
+            await Task.Delay(50, ct);
+            return Interlocked.Increment(ref calls);
+        })));
+
+        Assert.Equal(1, calls);
+        Assert.All(results, r => Assert.Equal(1, r));
+    }
+
+    [Theory]
+    [InlineData("memory")]
+    [InlineData("distributed")]
+    public async Task Failed_factory_releases_the_key_and_factories_can_use_other_keys(string kind)
+    {
+        await using var services = Services();
+        var cache = Create(kind, services);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cache.GetOrCreateAsync<int>("k", _ => throw new InvalidOperationException()));
+        var value = await cache.GetOrCreateAsync("k", ct => cache.GetOrCreateAsync("inner", _ => Task.FromResult(7), cancellationToken: ct))
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(7, value);
+    }
+
+    [Fact]
+    public async Task Keyed_lock_keeps_no_entry_after_use_or_cancellation()
+    {
+        var locks = new KeyedLock();
+        for (var i = 0; i < 100; i++) (await locks.AcquireAsync("k" + i, CancellationToken.None)).Dispose();
+        Assert.Equal(0, locks.Count);
+
+        var held = await locks.AcquireAsync("a", CancellationToken.None);
+        using var cancel = new CancellationTokenSource();
+        var waiting = locks.AcquireAsync("a", cancel.Token).AsTask();
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        Assert.Equal(1, locks.Count);
+
+        held.Dispose();
+        held.Dispose(); // 두 번 풀어도 한 번만
+        Assert.Equal(0, locks.Count);
+    }
 }
 
 public class MessagingAndLockTests

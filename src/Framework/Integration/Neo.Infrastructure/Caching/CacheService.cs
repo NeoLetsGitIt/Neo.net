@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
@@ -15,7 +14,10 @@ public interface ICacheService
 
     Task SetAsync<T>(string key, T value, TimeSpan? ttl = null, CancellationToken cancellationToken = default);
 
-    /// <summary>캐시에 없으면 factory 로 만들고 저장한다. 같은 키의 동시 생성은 한 번만 실행된다.</summary>
+    /// <summary>
+    /// 캐시에 없으면 factory 로 만들고 저장한다. 같은 키의 동시 생성은 이 서버(프로세스)에서 한 번만 실행된다
+    /// (분산 캐시를 여러 서버가 함께 쓰면 서버마다 한 번씩 실행될 수 있다 — 꼭 한 번이어야 하면 IDistributedLock).
+    /// </summary>
     Task<T> GetOrCreateAsync<T>(string key, Func<CancellationToken, Task<T>> factory, TimeSpan? ttl = null, CancellationToken cancellationToken = default);
 
     Task RemoveAsync(string key, CancellationToken cancellationToken = default);
@@ -33,7 +35,7 @@ public sealed class MemoryCacheService : ICacheService
 {
     private readonly IMemoryCache _cache;
     private readonly CacheOptions _options;
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new();
+    private readonly KeyedLock _locks = new();
 
     public MemoryCacheService(IMemoryCache cache, CacheOptions options)
     {
@@ -55,19 +57,11 @@ public sealed class MemoryCacheService : ICacheService
         var fullKey = Key(key);
         if (_cache.TryGetValue(fullKey, out T? cached)) return cached!;
 
-        var gate = _locks.GetOrAdd(fullKey, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (_cache.TryGetValue(fullKey, out cached)) return cached!;
-            var value = await factory(cancellationToken).ConfigureAwait(false);
-            _cache.Set(fullKey, value, ttl ?? _options.DefaultTtl);
-            return value;
-        }
-        finally
-        {
-            gate.Release();
-        }
+        using var gate = await _locks.AcquireAsync(fullKey, cancellationToken).ConfigureAwait(false);
+        if (_cache.TryGetValue(fullKey, out cached)) return cached!;
+        var value = await factory(cancellationToken).ConfigureAwait(false);
+        _cache.Set(fullKey, value, ttl ?? _options.DefaultTtl);
+        return value;
     }
 
     public Task RemoveAsync(string key, CancellationToken cancellationToken = default)
@@ -85,6 +79,7 @@ public sealed class DistributedCacheService : ICacheService
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly IDistributedCache _cache;
     private readonly CacheOptions _options;
+    private readonly KeyedLock _locks = new();
 
     public DistributedCacheService(IDistributedCache cache, CacheOptions options)
     {
@@ -105,6 +100,10 @@ public sealed class DistributedCacheService : ICacheService
     public async Task<T> GetOrCreateAsync<T>(string key, Func<CancellationToken, Task<T>> factory, TimeSpan? ttl = null, CancellationToken cancellationToken = default)
     {
         var bytes = await _cache.GetAsync(Key(key), cancellationToken).ConfigureAwait(false);
+        if (bytes is not null) return JsonSerializer.Deserialize<T>(bytes, Json)!;
+
+        using var gate = await _locks.AcquireAsync(Key(key), cancellationToken).ConfigureAwait(false);
+        bytes = await _cache.GetAsync(Key(key), cancellationToken).ConfigureAwait(false);
         if (bytes is not null) return JsonSerializer.Deserialize<T>(bytes, Json)!;
 
         var value = await factory(cancellationToken).ConfigureAwait(false);
