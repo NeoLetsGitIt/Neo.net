@@ -13,6 +13,8 @@ import {
   AuctionPage,
   AuctionResult,
   AuctionSearch,
+  BorderCancel,
+  BorderPrepare,
   ChatMessage,
   ChatResult,
   ChatSend,
@@ -109,13 +111,11 @@ import {
   TradeResult,
   TradeState,
   Transfer,
-  BorderCancel,
-  BorderPrepare,
-  ZoneCrossed,
   Unequip,
   UseSkill,
   Vitals,
   type WorldMessageCodec,
+  ZoneCrossed,
   ZoneInfo,
 } from "@neo/world-protocol";
 import { WorldAuction, WorldAuctionScopes, WorldAuctionSorts } from "./auction";
@@ -389,7 +389,12 @@ export class WorldConnection {
   private decoder = new FrameDecoder();
   private pendingTransfer?: Transfer;
   /** 다른 서버의 이웃 존에 미리 붙은 연결 (심리스 경계). done: true = 본 연결이 되었다, false = 닫혔다. */
-  private standby?: { socket: WorldSocket; mapId: number; done: (promoted: boolean) => void; promoted: Promise<boolean> };
+  private standby?: {
+    socket: WorldSocket;
+    mapId: number;
+    done: (promoted: boolean) => void;
+    promoted: Promise<boolean>;
+  };
   /** 넘어온 연결의 EnterResult 를 받았다 — 바로 뒤의 ZoneInfo 도 이어서 적용한다. */
   private crossing = false;
   private lastDisconnect?: number;

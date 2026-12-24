@@ -11,6 +11,7 @@ using Neo.World.Zones;
 namespace Neo.Framework.Tests;
 
 /// <summary>심리스 대륙 (§13.5) — 거래 · NPC 의 거리는 대륙 좌표로 잰다. 거래는 같은 서버에서만: 다른 서버로 넘어가면 닫힌다.</summary>
+#pragma warning disable xUnit1000 // Neo.Integration.Tests 에서는 일부러 internal (WorldPersistenceTests.cs)
 partial class WorldPersistenceTests
 {
     /// <summary>맵 1 · 2 가 x = 128 에서 맞닿고, 맵 1 의 x = 125 에서 시작한다. 맵 2 의 (2, 64) 에 장로.</summary>
