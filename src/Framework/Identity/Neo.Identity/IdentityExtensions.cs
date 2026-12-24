@@ -169,9 +169,13 @@ public static class IdentityExtensions
         services.TryAddSingleton<IAccountEmailTemplates, DefaultAccountEmailTemplates>();
         services.TryAddSingleton<LoggingNotificationSender>();
         services.TryAddSingleton<IEmailSender>(sp => sp.GetRequiredService<LoggingNotificationSender>());
+        services.TryAddScoped<AccountMembers<TUser>>();
+        services.TryAddScoped<AccountMailer<TUser>>();
+        services.TryAddScoped<UserCreatedNotifier>();
+        services.TryAddScoped<AccountTokenService<TUser>>();
         services.TryAddScoped<AccountService<TUser>>();
         services.TryAddScoped<IAccountService>(sp => sp.GetRequiredService<AccountService<TUser>>());
-        services.TryAddScoped<IAccountTokenService>(sp => sp.GetRequiredService<AccountService<TUser>>());
+        services.TryAddScoped<IAccountTokenService>(sp => sp.GetRequiredService<AccountTokenService<TUser>>());
         services.TryAddScoped<IAccountAppLoginService>(sp => sp.GetRequiredService<AccountService<TUser>>());
 
         // 게스트(이메일 없는 계정)를 저장할 수 있게 기본 사용자 검증을 바꾼다 — 그 밖의 규칙은 같다
