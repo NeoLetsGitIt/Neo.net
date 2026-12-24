@@ -5,15 +5,6 @@ using Neo.World.Protocol;
 
 namespace Neo.Client.World;
 
-/// <summary>엔터티 종류 (<c>EntityState.Kind</c>).</summary>
-public static class WorldEntityKinds
-{
-    public const byte Player = 1;
-    public const byte Npc = 2;
-    public const byte Gold = 3;
-    public const byte Monster = 4;
-}
-
 /// <summary>보이는 엔터티 하나: 마지막으로 받은 값과 보간용 위치 기록.</summary>
 public sealed class WorldEntity
 {

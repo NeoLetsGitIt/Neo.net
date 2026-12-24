@@ -9,6 +9,7 @@ using Neo.World.Characters;
 using Neo.World.Guild;
 using Neo.World.Auction;
 using Neo.World.Mail;
+using Neo.World.Protocol;
 using Microsoft.Extensions.Options;
 
 namespace Neo.World.Tests;

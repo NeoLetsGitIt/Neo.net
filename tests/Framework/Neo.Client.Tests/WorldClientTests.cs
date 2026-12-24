@@ -334,7 +334,7 @@ public sealed class WorldClientTests : IAsyncDisposable
 
         // 클라이언트 상수는 서버와 같은 값
         Assert.Equal(
-            [Neo.World.Party.PartyActions.Instance, Neo.World.Party.PartyResultCodes.LeaderFirst, Neo.World.Party.PartyResultCodes.NoServer, Neo.World.Party.PartyLootRules.RoundRobin],
+            [PartyActions.Instance, PartyResultCodes.LeaderFirst, PartyResultCodes.NoServer, PartyLootRules.RoundRobin],
             new[] { WorldPartyActions.Instance, WorldPartyResultCodes.LeaderFirst, WorldPartyResultCodes.NoServer, WorldPartyLootRules.RoundRobin });
     }
 
@@ -371,7 +371,7 @@ public sealed class WorldClientTests : IAsyncDisposable
 
         // 클라이언트 상수는 서버와 같은 값
         Assert.Equal(
-            [Neo.World.Chat.ChatChannels.Say, Neo.World.Chat.ChatChannels.Zone, Neo.World.Chat.ChatChannels.Whisper, Neo.World.Chat.ChatChannels.Party, Neo.World.Chat.ChatResultCodes.NotInZone, Neo.World.Chat.ChatResultCodes.NoParty],
+            [ChatChannels.Say, ChatChannels.Zone, ChatChannels.Whisper, ChatChannels.Party, ChatResultCodes.NotInZone, ChatResultCodes.NoParty],
             new[] { WorldChatChannels.Say, WorldChatChannels.Zone, WorldChatChannels.Whisper, WorldChatChannels.Party, WorldChatResultCodes.NotInZone, WorldChatResultCodes.NoParty });
     }
 

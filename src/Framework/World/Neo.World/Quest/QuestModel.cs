@@ -1,3 +1,5 @@
+using Neo.World.Protocol;
+
 namespace Neo.World.Quest;
 
 /// <summary>
@@ -156,89 +158,4 @@ public sealed class QuestRewardItem
     public ushort Item { get; set; }
 
     public int Count { get; set; } = 1;
-}
-
-/// <summary><c>QuestObjectiveInfo.kind</c>.</summary>
-public static class QuestObjectiveKinds
-{
-    /// <summary>몬스터 처치 — 잡은 사람 · 경험치를 나눈 근처 파티원.</summary>
-    public const byte Kill = 1;
-
-    /// <summary>아이템 모으기 — 가방(원장)에 있는 수, 반납할 때 낸다.</summary>
-    public const byte Collect = 2;
-
-    /// <summary>NPC 와 대화 (<c>QuestTalk</c>).</summary>
-    public const byte Talk = 3;
-}
-
-/// <summary><c>QuestEntry.state</c> · <c>QuestUpdated.state</c>.</summary>
-public static class QuestStates
-{
-    /// <summary>진행 중이 아니다 (버렸다).</summary>
-    public const byte None = 0;
-
-    public const byte Active = 1;
-
-    /// <summary>목표를 다 채웠다 — 반납할 수 있다.</summary>
-    public const byte Ready = 2;
-
-    public const byte Completed = 3;
-}
-
-/// <summary><c>QuestResult.action</c>.</summary>
-public static class QuestActions
-{
-    public const byte Accept = 1;
-    public const byte Abandon = 2;
-    public const byte TurnIn = 3;
-    public const byte Talk = 4;
-}
-
-/// <summary><c>QuestResult.code</c>.</summary>
-public static class QuestResultCodes
-{
-    public const byte Ok = 0;
-
-    public const byte UnknownQuest = 1;
-
-    public const byte UnknownNpc = 2;
-
-    /// <summary>NPC 와 같은 맵 · <see cref="WorldQuestOptions.TalkRange"/> 안이 아니다.</summary>
-    public const byte TooFar = 3;
-
-    public const byte LevelTooLow = 4;
-
-    /// <summary>선행 퀘스트를 끝내지 않았다.</summary>
-    public const byte Prerequisite = 5;
-
-    public const byte AlreadyActive = 6;
-
-    /// <summary>이미 끝냈다 (반복할 수 없는 퀘스트).</summary>
-    public const byte AlreadyCompleted = 7;
-
-    public const byte NotActive = 8;
-
-    /// <summary>목표를 다 채우지 않았다.</summary>
-    public const byte NotReady = 9;
-
-    /// <summary>진행 중인 퀘스트가 <see cref="WorldQuestOptions.MaxActive"/> 개다.</summary>
-    public const byte LogFull = 10;
-
-    /// <summary>보상 아이템을 받을 가방 칸이 없다.</summary>
-    public const byte BagFull = 11;
-
-    /// <summary>캐릭터 · 가방을 아직 읽는 중.</summary>
-    public const byte Loading = 12;
-
-    /// <summary>원장이 받지 않았다 — 다시.</summary>
-    public const byte Failed = 13;
-
-    /// <summary>이 존 서버는 퀘스트를 하지 않는다 (저장 · 원장을 끔).</summary>
-    public const byte Unavailable = 14;
-
-    /// <summary>낼 아이템이 모자란다 (거래 창에 올린 것은 빼고 센다).</summary>
-    public const byte NotOwned = 15;
-
-    /// <summary>이 퀘스트를 반납하는 중이다.</summary>
-    public const byte Busy = 16;
 }

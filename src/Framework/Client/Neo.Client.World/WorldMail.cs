@@ -5,101 +5,6 @@ using Neo.World.Protocol;
 
 namespace Neo.Client.World;
 
-/// <summary>우편 종류 (MailInfo.kind) — 서버 Neo.World.Mail.MailKinds 와 같다.</summary>
-public static class WorldMailKinds
-{
-    public const byte Player = 1;
-    public const byte System = 2;
-
-    /// <summary>경매: 낙찰 · 즉시 구매한 물건.</summary>
-    public const byte AuctionWon = 3;
-
-    /// <summary>경매: 판매 대금 (수수료를 뺀).</summary>
-    public const byte AuctionSold = 4;
-
-    /// <summary>경매: 더 높은 입찰에 밀려 돌아온 골드.</summary>
-    public const byte AuctionOutbid = 5;
-
-    /// <summary>경매: 입찰 없이 끝나 돌아온 물건.</summary>
-    public const byte AuctionExpired = 6;
-
-    /// <summary>경매: 거둬들인 물건.</summary>
-    public const byte AuctionCancelled = 7;
-
-    /// <summary>받지 않아 보낸 사람에게 돌아온 우편.</summary>
-    public const byte Returned = 8;
-}
-
-/// <summary>MailResult.action — 서버 Neo.World.Mail.MailActions 와 같다.</summary>
-public static class WorldMailActions
-{
-    public const byte Send = 1;
-    public const byte List = 2;
-    public const byte Open = 3;
-    public const byte Claim = 4;
-    public const byte Delete = 5;
-}
-
-/// <summary>MailResult.code — 서버 Neo.World.Mail.MailResultCodes 와 같다.</summary>
-public static class WorldMailResultCodes
-{
-    public const byte Ok = 0;
-
-    /// <summary>이 서버는 우편을 쓰지 않는다 (저장 · 원장 · 우편 저장소 없음).</summary>
-    public const byte Unavailable = 1;
-
-    /// <summary>모르는 우편 · 모르는 아이템.</summary>
-    public const byte NotFound = 2;
-
-    /// <summary>우편함과 멀다.</summary>
-    public const byte TooFar = 3;
-
-    /// <summary>제목이 비었거나 제목 · 본문이 너무 길다.</summary>
-    public const byte InvalidText = 4;
-
-    /// <summary>0개 · 같은 아이템 두 번 · 너무 많은 종류.</summary>
-    public const byte InvalidAmount = 5;
-
-    /// <summary>골드(우편값 포함) · 아이템이 모자란다.</summary>
-    public const byte NotOwned = 6;
-
-    /// <summary>우편으로 보낼 수 없는 아이템 (거래 불가 · 귀속 — 계정 귀속은 같은 계정의 캐릭터에게만).</summary>
-    public const byte NotSendable = 7;
-
-    /// <summary>받는 사람의 우편함이 가득 찼다.</summary>
-    public const byte MailboxFull = 8;
-
-    /// <summary>가방 칸이 모자란다.</summary>
-    public const byte BagFull = 9;
-
-    /// <summary>앞 요청이 많이 밀렸다 · 원장이 바쁘다 — 다시.</summary>
-    public const byte Busy = 10;
-
-    /// <summary>가방(원장)을 아직 읽는 중.</summary>
-    public const byte Loading = 11;
-
-    /// <summary>거래 중에는 첨부를 보낼 수 없다.</summary>
-    public const byte InTrade = 12;
-
-    /// <summary>자기에게는 보낼 수 없다.</summary>
-    public const byte Self = 13;
-
-    /// <summary>받을 첨부가 없다 (이미 받았다).</summary>
-    public const byte NothingToClaim = 14;
-
-    /// <summary>받지 않은 첨부가 있어 지울 수 없다.</summary>
-    public const byte HasAttachments = 15;
-
-    /// <summary>채팅 필터가 막았다.</summary>
-    public const byte Blocked = 16;
-
-    /// <summary>1분에 보낼 수 있는 수를 넘었다.</summary>
-    public const byte RateLimited = 17;
-
-    /// <summary>그 이름의 캐릭터가 없다.</summary>
-    public const byte RecipientNotFound = 18;
-}
-
 /// <summary>
 /// 내 우편 (<see cref="WorldConnection.Mail"/>, 메인 스레드에서 채운다): 우편함 자리 · 우편값, 읽지 않은 수, 받아 온 목록.
 /// 목록은 <see cref="WorldConnection.RequestMail"/> 로 받는다 — 새 우편이 오면 <see cref="Arrived"/> 만 온다 (다시 받을지는 화면이 정한다).
@@ -159,6 +64,16 @@ public sealed class WorldMailbox
 
     /// <summary>요청 결과 (<see cref="WorldMailActions"/> · <see cref="WorldMailResultCodes"/>).</summary>
     public event Action<MailResult>? Result;
+
+    /// <summary>받을 메시지를 연결한다 (<see cref="WorldConnection"/> 이 만들 때).</summary>
+    internal void Attach(WorldConnection connection)
+    {
+        connection.Route<MailCatalog>(Handle);
+        connection.Route<MailList>(Handle);
+        connection.Route<MailContent>(Handle);
+        connection.Route<MailArrived>(Handle);
+        connection.Route<MailResult>(Handle);
+    }
 
     internal void Handle(IWorldMessage message)
     {
@@ -256,4 +171,31 @@ public sealed class WorldMailbox
         Total = Math.Max(0, Total - 1);
         Changed?.Invoke();
     }
+}
+
+/// <summary>우편 요청 — <c>connection.OpenMail(...)</c> 처럼 부른다. 답은 <see cref="WorldConnection.Mail"/> 의 이벤트로 온다.</summary>
+public static class WorldMailboxRequests
+{
+    /// <summary>받은 우편 목록을 달라 → <see cref="WorldMailbox.Changed"/>.</summary>
+    public static bool RequestMail(this WorldConnection connection) => connection.Send(new MailListRequest());
+
+    /// <summary>우편을 읽는다 (읽음 표시) → <see cref="WorldMailbox.Opened"/>.</summary>
+    public static bool OpenMail(this WorldConnection connection, string mailId) => connection.Send(new MailOpen { MailId = mailId });
+
+    /// <summary>
+    /// 캐릭터 이름으로 우편을 보낸다 (접속하지 않은 캐릭터도). 첨부 · 우편값은 바로 빠진다 — 모두 되거나 하나도 안 된다.
+    /// 거래할 수 없는 아이템은 안 되고, 계정 귀속은 같은 계정의 캐릭터에게만. 결과는 <see cref="WorldMailbox.Result"/> (Send).
+    /// </summary>
+    public static bool SendMail(this WorldConnection connection, string characterName, string subject, string body = "", uint gold = 0, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
+    {
+        var send = new MailSend { To = characterName, Subject = subject, Body = body, Gold = gold };
+        WorldStacks.Add(send.Items, items);
+        return connection.Send(send);
+    }
+
+    /// <summary>첨부를 모두 받는다 (가방 칸이 있어야). 결과는 <see cref="WorldMailbox.Result"/> (Claim).</summary>
+    public static bool ClaimMail(this WorldConnection connection, string mailId) => connection.Send(new MailClaim { MailId = mailId });
+
+    /// <summary>우편을 지운다 (받지 않은 첨부가 있으면 거절된다).</summary>
+    public static bool DeleteMail(this WorldConnection connection, string mailId) => connection.Send(new MailDelete { MailId = mailId });
 }

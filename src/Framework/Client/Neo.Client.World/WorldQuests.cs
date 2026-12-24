@@ -4,67 +4,6 @@ using Neo.World.Protocol;
 
 namespace Neo.Client.World;
 
-/// <summary><c>QuestObjectiveInfo.kind</c> — 서버 Neo.World.Quest.QuestObjectiveKinds 와 같다.</summary>
-public static class WorldQuestObjectiveKinds
-{
-    /// <summary>몬스터 처치 (<c>target</c> = 몬스터 종류).</summary>
-    public const byte Kill = 1;
-
-    /// <summary>아이템 모으기 (<c>target</c> = 아이템 ID, 반납할 때 낸다).</summary>
-    public const byte Collect = 2;
-
-    /// <summary>NPC 와 대화 (<c>target</c> = NPC ID).</summary>
-    public const byte Talk = 3;
-}
-
-/// <summary><c>QuestEntry.state</c> · <c>QuestUpdated.state</c> — 서버 Neo.World.Quest.QuestStates 와 같다.</summary>
-public static class WorldQuestStates
-{
-    public const byte None = 0;
-    public const byte Active = 1;
-
-    /// <summary>목표를 다 채웠다 — 반납 NPC 에게.</summary>
-    public const byte Ready = 2;
-
-    public const byte Completed = 3;
-}
-
-/// <summary><c>QuestResult.action</c> — 서버 Neo.World.Quest.QuestActions 와 같다.</summary>
-public static class WorldQuestActions
-{
-    public const byte Accept = 1;
-    public const byte Abandon = 2;
-    public const byte TurnIn = 3;
-    public const byte Talk = 4;
-}
-
-/// <summary><c>QuestResult.code</c> — 서버 Neo.World.Quest.QuestResultCodes 와 같다.</summary>
-public static class WorldQuestResultCodes
-{
-    public const byte Ok = 0;
-    public const byte UnknownQuest = 1;
-    public const byte UnknownNpc = 2;
-    public const byte TooFar = 3;
-    public const byte LevelTooLow = 4;
-    public const byte Prerequisite = 5;
-    public const byte AlreadyActive = 6;
-    public const byte AlreadyCompleted = 7;
-    public const byte NotActive = 8;
-    public const byte NotReady = 9;
-    public const byte LogFull = 10;
-    public const byte BagFull = 11;
-    public const byte Loading = 12;
-    public const byte Failed = 13;
-
-    /// <summary>이 서버는 퀘스트를 하지 않는다.</summary>
-    public const byte Unavailable = 14;
-
-    public const byte NotOwned = 15;
-
-    /// <summary>같은 퀘스트를 반납하는 중이다.</summary>
-    public const byte Busy = 16;
-}
-
 /// <summary>퀘스트 정의 하나 (<c>QuestCatalog</c> 를 퀘스트별로 묶은 것).</summary>
 public sealed class WorldQuestDefinition
 {
@@ -193,6 +132,17 @@ public sealed class WorldQuests
 
     public int TimesCompleted(ushort questId) => _completed.TryGetValue(questId, out var times) ? times : 0;
 
+    /// <summary>받을 메시지를 연결한다 (<see cref="WorldConnection"/> 이 만들 때).</summary>
+    internal void Attach(WorldConnection connection)
+    {
+        connection.Route<QuestCatalog>(Handle);
+        connection.Route<QuestLog>(Handle);
+        connection.Route<QuestDialog>(Handle);
+        connection.Route<QuestUpdated>(Handle);
+        connection.Route<QuestResult>(Handle);
+        connection.Route<QuestCompleted>(Handle);
+    }
+
     internal void Handle(IWorldMessage message)
     {
         switch (message)
@@ -271,4 +221,20 @@ public sealed class WorldQuests
 
     /// <summary>대화 창을 닫는다 (클라이언트 쪽 상태만).</summary>
     public void CloseDialog() => Dialog = null;
+}
+
+/// <summary>퀘스트 요청 — <c>connection.AcceptQuest(...)</c> 처럼 부른다. 답은 <see cref="WorldConnection.Quests"/> 의 이벤트로 온다.</summary>
+public static class WorldQuestsRequests
+{
+    /// <summary>퀘스트 NPC 에게 말한다 (같은 맵 · 가까이): 대화 목표가 오르고 <see cref="WorldQuests.DialogOpened"/>(받을 수 있는 것 · 반납할 수 있는 것).</summary>
+    public static bool TalkToNpc(this WorldConnection connection, ushort npcId) => connection.Send(new QuestTalk { NpcId = npcId });
+
+    /// <summary>퀘스트를 받는다 (주는 NPC 근처). 결과는 <see cref="WorldQuests.Result"/> (Accept).</summary>
+    public static bool AcceptQuest(this WorldConnection connection, ushort questId) => connection.Send(new QuestAccept { QuestId = questId });
+
+    /// <summary>진행 중인 퀘스트를 버린다 (진행이 사라진다).</summary>
+    public static bool AbandonQuest(this WorldConnection connection, ushort questId) => connection.Send(new QuestAbandon { QuestId = questId });
+
+    /// <summary>반납한다 (반납 NPC 근처, 목표를 다 채웠을 때) — 모은 아이템을 내고 보상을 받는다 (<see cref="WorldQuests.QuestCompleted"/>).</summary>
+    public static bool TurnInQuest(this WorldConnection connection, ushort questId) => connection.Send(new QuestTurnIn { QuestId = questId });
 }

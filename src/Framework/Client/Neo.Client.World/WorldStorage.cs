@@ -4,35 +4,6 @@ using Neo.World.Protocol;
 
 namespace Neo.Client.World;
 
-/// <summary><c>StorageResult.action</c> — 서버 Neo.World.Storage.StorageActions 와 같다.</summary>
-public static class WorldStorageActions
-{
-    public const byte Open = 1;
-    public const byte Deposit = 2;
-    public const byte Withdraw = 3;
-}
-
-/// <summary><c>StorageResult.code</c> — 서버 Neo.World.Storage.StorageResultCodes 와 같다.</summary>
-public static class WorldStorageResultCodes
-{
-    public const byte Ok = 0;
-    public const byte Unavailable = 1;
-    public const byte NotFound = 2;
-    public const byte TooFar = 3;
-    public const byte NotOpen = 4;
-    public const byte InvalidAmount = 5;
-    public const byte NotOwned = 6;
-
-    /// <summary>캐릭터 귀속 아이템은 창고에 넣을 수 없다 (<c>itemId</c> 가 그 아이템).</summary>
-    public const byte CharacterBound = 7;
-
-    public const byte StorageFull = 8;
-    public const byte BagFull = 9;
-    public const byte Busy = 10;
-    public const byte Loading = 11;
-    public const byte InTrade = 12;
-}
-
 /// <summary>
 /// 계정 창고 (<see cref="WorldConnection.Storage"/>, 메인 스레드에서 채운다): 창고 NPC · 칸, 열어 둔 창고의 내용 (같은 계정의 캐릭터 모두가 함께 쓴다).
 /// 입장 · 재접속 · 존 이동 뒤에는 닫힌다 (서버도 닫는다 — 다시 연다).
@@ -69,6 +40,14 @@ public sealed class WorldStorage
 
     /// <summary>요청 결과 (<see cref="WorldStorageActions"/> · <see cref="WorldStorageResultCodes"/>).</summary>
     public event Action<StorageResult>? Result;
+
+    /// <summary>받을 메시지를 연결한다 (<see cref="WorldConnection"/> 이 만들 때).</summary>
+    internal void Attach(WorldConnection connection)
+    {
+        connection.Route<StorageCatalog>(Handle);
+        connection.Route<StorageContents>(Handle);
+        connection.Route<StorageResult>(Handle);
+    }
 
     internal void Handle(IWorldMessage message)
     {
@@ -111,5 +90,28 @@ public sealed class WorldStorage
         OpenNpcId = 0;
         Gold = 0;
         _items.Clear();
+    }
+}
+
+/// <summary>계정 창고 요청 — <c>connection.DepositToStorage(...)</c> 처럼 부른다. 답은 <see cref="WorldConnection.Storage"/> 의 이벤트로 온다.</summary>
+public static class WorldStorageRequests
+{
+    /// <summary>창고 NPC 근처에서 계정 창고를 연다 → <see cref="WorldStorage.Changed"/>.</summary>
+    public static bool OpenStorage(this WorldConnection connection, ushort npcId) => connection.Send(new StorageOpen { NpcId = npcId });
+
+    /// <summary>가방에서 계정 창고로 넣는다 (골드 · 아이템 여럿을 한 번에 — 모두 되거나 하나도 안 된다). 캐릭터 귀속 아이템은 안 된다.</summary>
+    public static bool DepositToStorage(this WorldConnection connection, uint gold, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
+    {
+        var deposit = new StorageDeposit { Gold = gold };
+        WorldStacks.Add(deposit.Items, items);
+        return connection.Send(deposit);
+    }
+
+    /// <summary>계정 창고에서 가방으로 꺼낸다.</summary>
+    public static bool WithdrawFromStorage(this WorldConnection connection, uint gold, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
+    {
+        var withdraw = new StorageWithdraw { Gold = gold };
+        WorldStacks.Add(withdraw.Items, items);
+        return connection.Send(withdraw);
     }
 }

@@ -2,19 +2,32 @@
  * 내 캐릭터의 전투 · 성장 · 가방 상태 (C# Neo.Client.World WorldCombat 과 같다):
  * HP · 타깃 · 쿨다운(서버가 SkillResult 로 알려 준 남은 시간) · 레벨 · 능력치 · 가방 · 장비. 판정은 모두 서버가 한다.
  */
-import type {
+import {
   CombatEvent,
   Died,
+  Equip,
   EquipResult,
   Inventory,
   LootReceived,
   Progress,
+  Respawn,
   Respawned,
   SkillResult,
   Stats,
   TargetInfo,
+  TargetSelect,
+  Unequip,
+  UseSkill,
   Vitals,
 } from "@neo/world-protocol";
+import type { WorldRoute, WorldSender } from "./sender";
+
+export {
+  WorldCombatFlags,
+  WorldEquipResultCodes,
+  WorldEquipSlots,
+  WorldSkillResultCodes,
+} from "./generated/constants.g";
 
 /** 이벤트 하나 — on(처리기) 은 떼는 함수를 돌려준다. */
 export class Signal<T> {
@@ -28,38 +41,8 @@ export class Signal<T> {
   }
 }
 
-/** SkillResult.code — 서버 SkillResultCodes 와 같다. */
-export const WorldSkillResultCodes = {
-  ok: 0,
-  unknownSkill: 1,
-  noTarget: 2,
-  targetDead: 3,
-  outOfRange: 4,
-  cooldown: 5,
-  globalCooldown: 6,
-  dead: 7,
-  notVisible: 8,
-  invalidTarget: 9,
-} as const;
-
-/** CombatEvent.flags 비트. */
-export const WorldCombatFlags = { critical: 1, killed: 2 } as const;
-
-/** 장비 칸 (EquippedItem.slot). */
-export const WorldEquipSlots = { weapon: 1, armor: 2, accessory: 3 } as const;
-
-/** EquipResult.code. */
-export const WorldEquipResultCodes = {
-  ok: 0,
-  unknownItem: 1,
-  notEquippable: 2,
-  notOwned: 3,
-  loading: 4,
-  emptySlot: 5,
-  unknownSlot: 6,
-} as const;
-
 export class WorldCombat {
+  private skillSeq = 0;
   hp = 0;
   maxHp = 0;
   /** 죽어 있다 (died 뒤, respawned 전). */
@@ -209,4 +192,56 @@ export class WorldCombat {
   private remaining(at: number): number {
     return Math.max(0, at - this.now());
   }
+
+  /** 받을 메시지를 연결한다 (WorldConnection 이 만들 때). */
+  attach(route: WorldRoute): void {
+    route(Vitals, (m) => this.vitals(m));
+    route(TargetInfo, (m) => this.target(m));
+    route(SkillResult, (m) => this.result(m));
+    route(CombatEvent, (m) => this.hit(m));
+    route(Died, (m) => this.death(m));
+    route(Respawned, (m) => this.revive(m));
+    route(Progress, (m) => this.progress(m));
+    route(Stats, (m) => this.stats(m));
+    route(LootReceived, (m) => this.loot(m));
+    route(Inventory, (m) => this.inventory(m));
+    route(EquipResult, (m) => this.equip(m));
+  }
+
+  /** 스킬 순번 (1부터, 0 은 건너뛴다). */
+  nextSkillSeq(): number {
+    this.skillSeq = (this.skillSeq % 0xffff) + 1;
+    return this.skillSeq;
+  }
 }
+
+type Self = WorldSender & { readonly combat: WorldCombat };
+
+/** 타깃 · 스킬 · 부활 · 장비 요청 — WorldConnection 의 메서드가 된다 (connection.useSkill(…)). 답은 combat 의 신호로 온다. */
+export const combatRequests = {
+  /** 타깃을 고른다 (0 = 풀기). 서버가 확인하면 combat.targetChanged. */
+  selectTarget(this: Self, entityId: number): boolean {
+    return this.send(TargetSelect, { targetId: entityId });
+  },
+
+  /** 스킬을 쓴다 (targetId 0 = 지금 타깃). 결과는 combat.skillResult (같은 순번). 순번을 돌려준다 — 연결이 없으면 0. */
+  useSkill(this: Self, skillId: number, targetId = 0): number {
+    const seq = this.combat.nextSkillSeq();
+    return this.send(UseSkill, { seq, skillId, targetId }) ? seq : 0;
+  },
+
+  /** 죽은 뒤 부활한다 (combat.respawnIn 이 0 이 된 뒤). */
+  respawn(this: Self): boolean {
+    return this.send(Respawn, { point: 0 });
+  },
+
+  /** 가방의 아이템을 낀다. 결과는 combat.equipResult. */
+  equip(this: Self, itemId: number): boolean {
+    return this.send(Equip, { itemId });
+  },
+
+  /** 장비 칸(WorldEquipSlots)을 비운다. */
+  unequip(this: Self, slot: number): boolean {
+    return this.send(Unequip, { slot });
+  },
+};

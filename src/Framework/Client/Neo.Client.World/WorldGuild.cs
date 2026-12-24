@@ -4,61 +4,6 @@ using Neo.World.Protocol;
 
 namespace Neo.Client.World;
 
-/// <summary>길드 등급 (<c>GuildMemberInfo.rank</c>) — 서버 Neo.World.Guild.GuildRanks 와 같다. 숫자가 작을수록 높다.</summary>
-public static class WorldGuildRanks
-{
-    public const byte Master = 1;
-    public const byte Officer = 2;
-    public const byte Member = 3;
-}
-
-/// <summary><c>GuildResult.action</c> — 서버 Neo.World.Guild.GuildActions 와 같다.</summary>
-public static class WorldGuildActions
-{
-    public const byte Create = 1;
-    public const byte Invite = 2;
-    public const byte Respond = 3;
-    public const byte Leave = 4;
-    public const byte Kick = 5;
-    public const byte SetRank = 6;
-    public const byte Transfer = 7;
-    public const byte Disband = 8;
-    public const byte Deposit = 9;
-    public const byte Withdraw = 10;
-}
-
-/// <summary><c>GuildResult.code</c> — 서버 Neo.World.Guild.GuildResultCodes 와 같다.</summary>
-public static class WorldGuildResultCodes
-{
-    public const byte Ok = 0;
-    public const byte NotFound = 1;
-    public const byte AlreadyInGuild = 2;
-    public const byte NotInGuild = 3;
-    public const byte NoPermission = 4;
-    public const byte Full = 5;
-    public const byte NoInvite = 6;
-
-    /// <summary>상대가 초대를 거절했다 (초대한 사람에게 오는 알림 — <c>name</c> 이 상대).</summary>
-    public const byte Declined = 7;
-
-    public const byte Self = 8;
-    public const byte Busy = 9;
-    public const byte NameTaken = 10;
-    public const byte InvalidName = 11;
-    public const byte NotEnoughGold = 12;
-    public const byte InvalidRank = 13;
-
-    /// <summary>길드장은 다른 길드원이 있으면 떠날 수 없다 — 먼저 넘긴다.</summary>
-    public const byte MasterMustTransfer = 14;
-
-    /// <summary>해산하려면 금고가 비어 있어야 한다.</summary>
-    public const byte BankNotEmpty = 15;
-
-    public const byte Unavailable = 16;
-    public const byte Loading = 17;
-    public const byte InvalidAmount = 18;
-}
-
 /// <summary>
 /// 내 길드 (<see cref="WorldConnection.Guild"/>, 메인 스레드에서 채운다): 길드원 · 등급 · 접속 상태 · 금고 · 받은 초대.
 /// 길드는 DB 에 남으므로 존 이동 · 재접속 · 다시 입장해도 서버가 GuildState 를 다시 보낸다.
@@ -109,6 +54,16 @@ public sealed class WorldGuild
     /// <summary>요청 결과 · 알림 (<see cref="WorldGuildActions"/> · <see cref="WorldGuildResultCodes"/> — 거절 · 강퇴 알림도).</summary>
     public event Action<GuildResult>? Result;
 
+    /// <summary>받을 메시지를 연결한다 (<see cref="WorldConnection"/> 이 만들 때).</summary>
+    internal void Attach(WorldConnection connection)
+    {
+        connection.Route<GuildState>(Handle);
+        connection.Route<GuildPresence>(Handle);
+        connection.Route<GuildBank>(Handle);
+        connection.Route<GuildInvited>(Handle);
+        connection.Route<GuildResult>(Handle);
+    }
+
     internal void Handle(IWorldMessage message)
     {
         switch (message)
@@ -153,4 +108,45 @@ public sealed class WorldGuild
     }
 
     internal void Forget(string guildId) => _invites.RemoveAll(i => i.GuildId == guildId);
+}
+
+/// <summary>길드 요청 — <c>connection.CreateGuild(...)</c> 처럼 부른다. 답은 <see cref="WorldConnection.Guild"/> 의 이벤트로 온다.</summary>
+public static class WorldGuildRequests
+{
+    /// <summary>길드원 모두에게 말한다 (다른 서버의 길드원도). 길드가 없으면 <see cref="WorldConnection.ChatRejected"/> 로 NoGuild.</summary>
+    public static bool SayToGuild(this WorldConnection connection, string text) => connection.Chat(WorldChatChannels.Guild, text);
+
+    /// <summary>길드를 만든다 (이름은 월드에서 고유, 서버 설정의 비용을 원장에서 낸다). 결과는 <see cref="WorldGuild.Result"/> (Create), 성공하면 <see cref="WorldGuild.Changed"/>.</summary>
+    public static bool CreateGuild(this WorldConnection connection, string name) => connection.Send(new GuildCreate { Name = name });
+
+    /// <summary>캐릭터 이름으로 길드에 초대한다 (간부 이상, 다른 서버의 캐릭터도). 결과는 <see cref="WorldGuild.Result"/> (Invite).</summary>
+    public static bool InviteToGuild(this WorldConnection connection, string characterName) => connection.Send(new GuildInvite { Target = characterName });
+
+    /// <summary>받은 초대(<see cref="WorldGuild.Invites"/> 의 <c>GuildId</c>)에 답한다.</summary>
+    public static bool RespondGuildInvite(this WorldConnection connection, string guildId, bool accept)
+    {
+        connection.Guild.Forget(guildId);
+        return connection.Send(new GuildRespond { GuildId = guildId, Accept = accept });
+    }
+
+    /// <summary>길드를 떠난다 (길드장은 다른 길드원이 있으면 먼저 넘긴다).</summary>
+    public static bool LeaveGuild(this WorldConnection connection) => connection.Send(new GuildLeave());
+
+    /// <summary>길드원을 내보낸다 (자기보다 낮은 등급만).</summary>
+    public static bool KickFromGuild(this WorldConnection connection, string characterId) => connection.Send(new GuildKick { MemberId = characterId });
+
+    /// <summary>등급을 바꾼다 (길드장만 — <see cref="WorldGuildRanks.Officer"/> · <see cref="WorldGuildRanks.Member"/>).</summary>
+    public static bool SetGuildRank(this WorldConnection connection, string characterId, byte rank) => connection.Send(new GuildSetRank { MemberId = characterId, Rank = rank });
+
+    /// <summary>길드장을 넘긴다 (길드장만 — 나는 간부가 된다).</summary>
+    public static bool TransferGuild(this WorldConnection connection, string characterId) => connection.Send(new GuildTransfer { MemberId = characterId });
+
+    /// <summary>길드를 해산한다 (길드장만, 금고가 비어 있어야 한다).</summary>
+    public static bool DisbandGuild(this WorldConnection connection) => connection.Send(new GuildDisband());
+
+    /// <summary>길드 금고에 골드를 넣는다 (길드원 누구나). 모든 길드원에게 <see cref="WorldGuild.BankChanged"/>.</summary>
+    public static bool DepositToGuild(this WorldConnection connection, uint gold) => connection.Send(new GuildDeposit { Gold = gold });
+
+    /// <summary>길드 금고에서 골드를 꺼낸다 (간부 이상).</summary>
+    public static bool WithdrawFromGuild(this WorldConnection connection, uint gold) => connection.Send(new GuildWithdraw { Gold = gold });
 }

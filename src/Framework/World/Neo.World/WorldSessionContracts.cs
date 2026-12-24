@@ -47,37 +47,37 @@ public interface IWorldSession
 public enum WorldDisconnectReason : byte
 {
     /// <summary>클라이언트가 닫았다 · 네트워크가 끊겼다.</summary>
-    ClientClosed = 0,
+    ClientClosed = DisconnectReasons.ClientClosed,
 
     /// <summary>잘못된 프레임 · 본문.</summary>
-    ProtocolError = 1,
+    ProtocolError = DisconnectReasons.ProtocolError,
 
     /// <summary>프레임이 <see cref="WorldOptions.MaxInboundFrameLength"/> 를 넘었다.</summary>
-    FrameTooLarge = 2,
+    FrameTooLarge = DisconnectReasons.FrameTooLarge,
 
     /// <summary>패킷 속도 제한을 계속 넘었다.</summary>
-    RateLimited = 3,
+    RateLimited = DisconnectReasons.RateLimited,
 
     /// <summary>송신 대기가 <see cref="WorldOptions.MaxPendingOutboundBytes"/> 를 넘었다 (느린 클라이언트).</summary>
-    SlowConsumer = 4,
+    SlowConsumer = DisconnectReasons.SlowConsumer,
 
     /// <summary>서버 종료.</summary>
-    ServerShutdown = 5,
+    ServerShutdown = DisconnectReasons.ServerShutdown,
 
     /// <summary>게임 코드가 끊었다.</summary>
-    Kicked = 6,
+    Kicked = DisconnectReasons.Kicked,
 
     /// <summary>같은 계정이 다른 곳에서 들어왔다 (§6, M3).</summary>
-    Duplicate = 7,
+    Duplicate = DisconnectReasons.Duplicate,
 
     /// <summary>제재 (§6, M3).</summary>
-    Sanctioned = 8,
+    Sanctioned = DisconnectReasons.Sanctioned,
 
     /// <summary>서버 내부 오류 (메시지 처리기 예외).</summary>
-    ServerError = 9,
+    ServerError = DisconnectReasons.ServerError,
 
     /// <summary>다른 존 서버로 옮긴다 — 바로 앞의 <c>Transfer</c> 로 다시 붙는다 (§8.4, M3).</summary>
-    Transferred = 10,
+    Transferred = DisconnectReasons.Transferred,
 }
 
 /// <summary>

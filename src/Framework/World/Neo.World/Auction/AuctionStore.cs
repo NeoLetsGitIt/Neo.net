@@ -2,10 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Neo.Economy;
 using Neo.Economy.Contracts;
+using Neo.Economy;
 using Neo.World.Characters;
 using Neo.World.Mail;
+using Neo.World.Protocol;
 
 namespace Neo.World.Auction;
 

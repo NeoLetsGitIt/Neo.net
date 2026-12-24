@@ -7,46 +7,6 @@ using Neo.World.Zones;
 
 namespace Neo.World.Chat;
 
-/// <summary>채팅 채널 (<c>ChatSend.channel</c> · <c>ChatMessage.channel</c>).</summary>
-public static class ChatChannels
-{
-    /// <summary>주변 — 말한 사람의 시야 반경 안 (AOI 격자로 찾는다).</summary>
-    public const byte Say = 1;
-
-    /// <summary>존(맵 · 채널 · 인스턴스) 전체.</summary>
-    public const byte Zone = 2;
-
-    /// <summary>귓속말 — 캐릭터 이름으로, 다른 존 서버에 있어도 (백플레인 메시지).</summary>
-    public const byte Whisper = 3;
-
-    /// <summary>파티 — 자리만 잡아 두었다 (파티 기능이 생기면). 지금은 <see cref="ChatResultCodes.Unsupported"/>.</summary>
-    public const byte Party = 4;
-
-    /// <summary>길드 — 서버 여러 대에 걸친 길드원 모두 (M9).</summary>
-    public const byte Guild = 5;
-
-    /// <summary>우편 — 채팅으로는 쓸 수 없다. 우편 제목 · 본문을 <see cref="IChatFilter"/> 에 넘길 때의 채널 (M10).</summary>
-    public const byte Mail = 6;
-}
-
-/// <summary>채팅 거절 사유 (<c>ChatResult.code</c>).</summary>
-public static class ChatResultCodes
-{
-    public const byte Empty = 1;
-    public const byte TooLong = 2;
-    public const byte RateLimited = 3;
-    public const byte Blocked = 4;
-    public const byte TargetNotFound = 5;
-    public const byte Unsupported = 6;
-    public const byte NotInZone = 7;
-
-    /// <summary>파티 채팅인데 파티가 없다.</summary>
-    public const byte NoParty = 8;
-
-    /// <summary>길드 채팅인데 길드가 없다.</summary>
-    public const byte NoGuild = 9;
-}
-
 /// <summary>채팅 설정 (<c>Neo:World:Chat</c>).</summary>
 public sealed class WorldChatOptions
 {

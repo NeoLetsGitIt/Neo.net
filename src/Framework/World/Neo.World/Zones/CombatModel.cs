@@ -1,3 +1,5 @@
+using Neo.World.Protocol;
+
 namespace Neo.World.Zones;
 
 /// <summary>
@@ -253,43 +255,6 @@ public static class ItemBinds
     public const byte Character = 2;
 }
 
-/// <summary>장비 칸 (<c>EquippedItem.slot</c>) — 캐릭터 진행 <c>Equipped</c> 의 키는 <see cref="Name"/>.</summary>
-public static class EquipSlots
-{
-    public const byte None = 0;
-    public const byte Weapon = 1;
-    public const byte Armor = 2;
-    public const byte Accessory = 3;
-
-    public static string? Name(byte slot) => slot switch
-    {
-        Weapon => "weapon",
-        Armor => "armor",
-        Accessory => "accessory",
-        _ => null,
-    };
-
-    public static byte Of(string name) => name switch
-    {
-        "weapon" => Weapon,
-        "armor" => Armor,
-        "accessory" => Accessory,
-        _ => None,
-    };
-}
-
-/// <summary><c>EquipResult.code</c>.</summary>
-public static class EquipResultCodes
-{
-    public const byte Ok = 0;
-    public const byte UnknownItem = 1;
-    public const byte NotEquippable = 2;
-    public const byte NotOwned = 3;
-    public const byte Loading = 4;
-    public const byte EmptySlot = 5;
-    public const byte UnknownSlot = 6;
-}
-
 /// <summary>존에 몬스터를 놓는 자리: 종류 · 수 · 중심 · 반경 (반경 안의 막히지 않은 곳에 흩어 놓는다).</summary>
 public sealed class ZoneMonsterSpawn
 {
@@ -302,28 +267,6 @@ public sealed class ZoneMonsterSpawn
     public float Z { get; set; }
 
     public float Radius { get; set; } = 10;
-}
-
-/// <summary><c>SkillResult.code</c>.</summary>
-public static class SkillResultCodes
-{
-    public const byte Ok = 0;
-    public const byte UnknownSkill = 1;
-    public const byte NoTarget = 2;
-    public const byte TargetDead = 3;
-    public const byte OutOfRange = 4;
-    public const byte Cooldown = 5;
-    public const byte GlobalCooldown = 6;
-    public const byte Dead = 7;
-    public const byte NotVisible = 8;
-    public const byte InvalidTarget = 9;
-}
-
-/// <summary><c>CombatEvent.flags</c>.</summary>
-public static class CombatFlags
-{
-    public const byte Critical = 1;
-    public const byte Killed = 2;
 }
 
 /// <summary><c>EntityState.anim</c>.</summary>

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Neo.World.Protocol;
 
 namespace Neo.World.Characters;
 
@@ -149,25 +150,25 @@ public sealed record CreateCharacterRequest(string Name);
 public static class WorldCharacterErrors
 {
     /// <summary>409 — 이미 있는 이름.</summary>
-    public const string NameTaken = "world.name_taken";
+    public const string NameTaken = EntryErrorCodes.NameTaken;
 
     /// <summary>409 — 계정당 캐릭터 수 상한.</summary>
-    public const string Limit = "world.character_limit";
+    public const string Limit = EntryErrorCodes.CharacterLimit;
 
     /// <summary>409 — 월드에 접속해 있는 캐릭터는 지울 수 없다.</summary>
-    public const string Online = "world.character_online";
+    public const string Online = EntryErrorCodes.CharacterOnline;
 
     /// <summary>409 — 길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다 — 길드장은 넘기거나 해산, M9).</summary>
-    public const string InGuild = "world.character_in_guild";
+    public const string InGuild = EntryErrorCodes.CharacterInGuild;
 
     /// <summary>409 — 받지 않은 우편 첨부가 있는 캐릭터는 지울 수 없다 (M10).</summary>
-    public const string HasMail = "world.character_has_mail";
+    public const string HasMail = EntryErrorCodes.CharacterHasMail;
 
     /// <summary>409 — 열린 경매에 올렸거나 최고 입찰자인 캐릭터는 지울 수 없다 (M10).</summary>
-    public const string InAuction = "world.character_in_auction";
+    public const string InAuction = EntryErrorCodes.CharacterInAuction;
 
     /// <summary>404 — 없거나 이 계정의 캐릭터가 아니다.</summary>
-    public const string NotFound = "world.character_not_found";
+    public const string NotFound = EntryErrorCodes.CharacterNotFound;
 }
 
 /// <summary>캐릭터 · 저장 설정 (<c>Neo:World:Persistence</c>).</summary>

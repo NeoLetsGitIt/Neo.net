@@ -1,9 +1,7 @@
 using System.Reflection;
 using Neo.Client.World;
 using Neo.World.Protocol;
-using ServerAuction = Neo.World.Auction;
 using ServerCharacters = Neo.World.Characters;
-using ServerMail = Neo.World.Mail;
 
 namespace Neo.Client.Tests;
 
@@ -78,14 +76,14 @@ public sealed class WorldMarketClientTests
     [Fact]
     public void Codes_match_the_server()
     {
-        AssertSameConstants(typeof(ServerMail.MailKinds), typeof(WorldMailKinds));
-        AssertSameConstants(typeof(ServerMail.MailActions), typeof(WorldMailActions));
-        AssertSameConstants(typeof(ServerMail.MailResultCodes), typeof(WorldMailResultCodes));
-        AssertSameConstants(typeof(ServerAuction.AuctionScopes), typeof(WorldAuctionScopes));
-        AssertSameConstants(typeof(ServerAuction.AuctionSorts), typeof(WorldAuctionSorts));
-        AssertSameConstants(typeof(ServerAuction.AuctionFlags), typeof(WorldAuctionFlags));
-        AssertSameConstants(typeof(ServerAuction.AuctionActions), typeof(WorldAuctionActions));
-        AssertSameConstants(typeof(ServerAuction.AuctionResultCodes), typeof(WorldAuctionResultCodes));
+        AssertSameConstants(typeof(Neo.World.Protocol.MailKinds), typeof(WorldMailKinds));
+        AssertSameConstants(typeof(Neo.World.Protocol.MailActions), typeof(WorldMailActions));
+        AssertSameConstants(typeof(Neo.World.Protocol.MailResultCodes), typeof(WorldMailResultCodes));
+        AssertSameConstants(typeof(Neo.World.Protocol.AuctionScopes), typeof(WorldAuctionScopes));
+        AssertSameConstants(typeof(Neo.World.Protocol.AuctionSorts), typeof(WorldAuctionSorts));
+        AssertSameConstants(typeof(Neo.World.Protocol.AuctionFlags), typeof(WorldAuctionFlags));
+        AssertSameConstants(typeof(Neo.World.Protocol.AuctionActions), typeof(WorldAuctionActions));
+        AssertSameConstants(typeof(Neo.World.Protocol.AuctionResultCodes), typeof(WorldAuctionResultCodes));
         Assert.Equal(ServerCharacters.WorldCharacterErrors.HasMail, WorldErrorCodes.CharacterHasMail);
         Assert.Equal(ServerCharacters.WorldCharacterErrors.InAuction, WorldErrorCodes.CharacterInAuction);
     }

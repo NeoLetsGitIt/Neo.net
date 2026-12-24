@@ -7,42 +7,6 @@ using Neo.Economy.Contracts;
 namespace Neo.Client.World;
 
 /// <summary>게이트웨이 월드 API 경로 (서버 Neo.World 의 MapNeoWorldCharacterEndpoints · MapNeoWorldEndpoints).</summary>
-/// <summary>채팅 채널 (서버 Neo.World.Chat.ChatChannels 와 같은 값).</summary>
-public static class WorldChatChannels
-{
-    /// <summary>주변 — 말한 사람의 시야 반경 안.</summary>
-    public const byte Say = 1;
-
-    /// <summary>존 전체.</summary>
-    public const byte Zone = 2;
-
-    /// <summary>귓속말 (캐릭터 이름, 다른 존 서버도).</summary>
-    public const byte Whisper = 3;
-
-    /// <summary>파티 — 다른 서버의 파티원에게도 간다. 파티가 없으면 <see cref="WorldChatResultCodes.NoParty"/> 로 거절된다.</summary>
-    public const byte Party = 4;
-
-    /// <summary>길드 — 다른 서버의 길드원에게도 간다. 길드가 없으면 <see cref="WorldChatResultCodes.NoGuild"/> 로 거절된다.</summary>
-    public const byte Guild = 5;
-}
-
-/// <summary>채팅 거절 사유 (<c>ChatResult.Code</c>, 서버 Neo.World.Chat.ChatResultCodes 와 같은 값).</summary>
-public static class WorldChatResultCodes
-{
-    public const byte Empty = 1;
-    public const byte TooLong = 2;
-    public const byte RateLimited = 3;
-    public const byte Blocked = 4;
-    public const byte TargetNotFound = 5;
-    public const byte Unsupported = 6;
-    public const byte NotInZone = 7;
-
-    /// <summary>파티 채널인데 파티가 없다.</summary>
-    public const byte NoParty = 8;
-
-    /// <summary>길드 채널인데 길드가 없다.</summary>
-    public const byte NoGuild = 9;
-}
 
 public static class WorldRoutes
 {
@@ -52,34 +16,6 @@ public static class WorldRoutes
     public static string Character(string characterId) => Characters + "/" + Uri.EscapeDataString(characterId);
 
     public static string Wallet(string characterId) => Character(characterId) + "/wallet";
-}
-
-/// <summary>캐릭터 API 오류 코드 (<see cref="ApiError.Code"/>).</summary>
-public static class WorldErrorCodes
-{
-    public const string NameTaken = "world.name_taken";
-    public const string CharacterLimit = "world.character_limit";
-    public const string CharacterOnline = "world.character_online";
-
-    /// <summary>길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다).</summary>
-    public const string CharacterInGuild = "world.character_in_guild";
-
-    /// <summary>받지 않은 우편 첨부가 있는 캐릭터는 지울 수 없다 (먼저 받는다).</summary>
-    public const string CharacterHasMail = "world.character_has_mail";
-
-    /// <summary>열린 경매에 올렸거나 최고 입찰자인 캐릭터는 지울 수 없다 (끝난 뒤에).</summary>
-    public const string CharacterInAuction = "world.character_in_auction";
-    public const string CharacterNotFound = "world.character_not_found";
-    public const string NoServer = "world.no_server";
-
-    /// <summary>존 서버가 입장을 거절했다 — <see cref="ApiError.Message"/> 에 EnterResult 코드.</summary>
-    public const string EnterRejected = "world.enter_rejected";
-
-    /// <summary>존 서버에 붙지 못했다 (연결 · 시간 초과).</summary>
-    public const string ConnectFailed = "world.connect_failed";
-
-    /// <summary>존 서버와 안전하게 연결하지 못했다: 인증서를 믿을 수 없거나(이름 · 만료 · 발급자 · 지문), <see cref="WorldConnectionOptions.RequireTls"/> 인데 서버가 평문이다.</summary>
-    public const string TlsFailed = "world.tls_failed";
 }
 
 /// <summary>내 캐릭터 하나.</summary>

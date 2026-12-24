@@ -5,6 +5,7 @@ using Neo.World;
 using Neo.World.Auction;
 using Neo.World.Entry;
 using Neo.World.Mail;
+using Neo.World.Protocol;
 using Neo.World.Trade;
 
 namespace Neo.Wander.Server;

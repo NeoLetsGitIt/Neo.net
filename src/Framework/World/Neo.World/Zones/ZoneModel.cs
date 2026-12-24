@@ -187,14 +187,14 @@ public sealed class WorldAoiOptions
 /// <summary>엔터티 종류.</summary>
 public enum EntityKind : byte
 {
-    Player = 1,
-    Npc = 2,
+    Player = EntityKinds.Player,
+    Npc = EntityKinds.Npc,
 
     /// <summary>바닥의 골드 (<see cref="ZoneDefinition.GoldPickups"/>).</summary>
-    Gold = 3,
+    Gold = EntityKinds.Gold,
 
     /// <summary>몬스터 (<see cref="ZoneDefinition.Monsters"/>) — 공격할 수 있다.</summary>
-    Monster = 4,
+    Monster = EntityKinds.Monster,
 }
 
 /// <summary>존 입력 큐 항목 (I/O 스레드 → 존 스레드). 값 타입 — 큐에 넣을 때 할당이 없다.</summary>
@@ -322,26 +322,6 @@ internal sealed record ZoneJoinRequest(float? X, float? Z);
 
 /// <summary>Reattach 덧붙임.</summary>
 internal sealed record ZoneReattachRequest(long OldSessionId, TaskCompletionSource<bool> Done);
-
-/// <summary>입장 결과 코드 (<c>EnterResult.code</c>).</summary>
-public static class EnterResultCodes
-{
-    public const byte Ok = 0;
-    public const byte InvalidTicket = 1;
-    public const byte SchemaMismatch = 2;
-    public const byte ZoneFull = 3;
-    public const byte UnknownZone = 4;
-    public const byte AlreadyInZone = 5;
-
-    /// <summary>티켓이 다른 존 서버용이다.</summary>
-    public const byte WrongServer = 6;
-
-    /// <summary>같은 계정의 이전 접속을 정리하는 중 (이전 서버가 응답하지 않음) — 잠시 뒤 게이트웨이에서 다시.</summary>
-    public const byte Busy = 7;
-
-    /// <summary>캐릭터를 읽지 못했다 (없거나 이 계정의 것이 아니다, 또는 DB 장애).</summary>
-    public const byte CharacterUnavailable = 8;
-}
 
 /// <summary>존 안의 위치 (저장용 — 존 틱이 읽어 준다).</summary>
 public readonly record struct ZonePosition(ZoneId Zone, float X, float Z)

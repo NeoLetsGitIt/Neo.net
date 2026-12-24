@@ -1,3 +1,5 @@
+using Neo.World.Protocol;
+
 namespace Neo.World.Party;
 
 /// <summary>
@@ -52,76 +54,6 @@ public enum PartyWriteResult
 
     /// <summary>들어올 사람이 이미 다른 파티에 있다.</summary>
     Taken = -1,
-}
-
-/// <summary>분배 규칙 (<c>PartyState.lootRule</c>).</summary>
-public static class PartyLootRules
-{
-    /// <summary>자유: 잡은 사람이 골드 · 아이템을 모두 갖는다.</summary>
-    public const byte FreeForAll = 1;
-
-    /// <summary>순서대로: 골드는 나누고, 아이템은 근처 파티원에게 차례로.</summary>
-    public const byte RoundRobin = 2;
-
-    public static bool IsValid(byte rule) => rule is FreeForAll or RoundRobin;
-}
-
-/// <summary><c>PartyResult.action</c>.</summary>
-public static class PartyActions
-{
-    public const byte Invite = 1;
-    public const byte Respond = 2;
-    public const byte Leave = 3;
-    public const byte Kick = 4;
-    public const byte Promote = 5;
-    public const byte LootRule = 6;
-
-    /// <summary>파티 인스턴스 입장 (출구).</summary>
-    public const byte Instance = 7;
-}
-
-/// <summary><c>PartyResult.code</c>.</summary>
-public static class PartyResultCodes
-{
-    public const byte Ok = 0;
-
-    /// <summary>그 이름 · ID 의 캐릭터가 없다 (접속 안 함 · 파티에 없음).</summary>
-    public const byte NotFound = 1;
-
-    /// <summary>상대가 이미 파티에 있다.</summary>
-    public const byte AlreadyInParty = 2;
-
-    public const byte Full = 3;
-
-    public const byte NotLeader = 4;
-
-    /// <summary>초대가 없거나 끝났다.</summary>
-    public const byte NoInvite = 5;
-
-    public const byte NotInParty = 6;
-
-    /// <summary>상대가 초대를 거절했다 (초대한 사람에게 가는 알림).</summary>
-    public const byte Declined = 7;
-
-    /// <summary>자기 자신.</summary>
-    public const byte Self = 8;
-
-    /// <summary>저장소가 바쁘다 · 응답이 없다 — 다시.</summary>
-    public const byte Busy = 9;
-
-    public const byte InvalidRule = 10;
-
-    /// <summary>인스턴스: 파티가 있어야 들어간다.</summary>
-    public const byte NeedParty = 11;
-
-    /// <summary>인스턴스: 파티장이 먼저 들어가야 한다.</summary>
-    public const byte LeaderFirst = 12;
-
-    /// <summary>인스턴스: 레벨이 모자란다.</summary>
-    public const byte LevelTooLow = 13;
-
-    /// <summary>인스턴스를 띄울 서버가 없다.</summary>
-    public const byte NoServer = 14;
 }
 
 /// <summary>파티 설정 (<c>Neo:World:Party</c>).</summary>

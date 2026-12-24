@@ -101,39 +101,6 @@ public sealed class WorldDisconnectInfo
     public override string ToString() => $"reason {Reason}{(KickReason is null ? "" : " kicked " + KickReason)}{(Error is null ? "" : " " + Error)}";
 }
 
-/// <summary>서버의 Disconnect 사유 (서버 WorldDisconnectReason 과 같은 값).</summary>
-public static class WorldDisconnectReasons
-{
-    public const byte ClientClosed = 0;
-    public const byte ProtocolError = 1;
-    public const byte FrameTooLarge = 2;
-    public const byte RateLimited = 3;
-    public const byte SlowConsumer = 4;
-    public const byte ServerShutdown = 5;
-    public const byte Kicked = 6;
-    public const byte Duplicate = 7;
-    public const byte Sanctioned = 8;
-    public const byte ServerError = 9;
-    public const byte Transferred = 10;
-
-    /// <summary>다시 들어가도 소용없는 사유 (다른 곳에서 들어옴 · 제재 · 게임이 내보냄 · 프로토콜).</summary>
-    public static bool IsFinal(byte reason) => reason is Duplicate or Sanctioned or Kicked or ProtocolError or FrameTooLarge;
-}
-
-/// <summary>EnterResult 코드 (서버 EnterResultCodes 와 같은 값).</summary>
-public static class WorldEnterCodes
-{
-    public const byte Ok = 0;
-    public const byte InvalidTicket = 1;
-    public const byte SchemaMismatch = 2;
-    public const byte ZoneFull = 3;
-    public const byte UnknownZone = 4;
-    public const byte AlreadyInZone = 5;
-    public const byte WrongServer = 6;
-    public const byte Busy = 7;
-    public const byte CharacterUnavailable = 8;
-}
-
 /// <summary>
 /// 존 서버 연결 하나 (캐릭터 하나): 받은 메시지를 메인 스레드(<see cref="NeoClient.Dispatcher"/>)로 넘겨 <see cref="Entities"/> · <see cref="Movement"/> 를 채우고
 /// <see cref="On{T}"/> 처리기를 부른다. 존 이동(Transfer)은 새 서버로 다시 붙고, 갑자기 끊기면 게이트웨이에서 새 티켓을 받아 다시 들어간다(재접속 유예).
@@ -148,6 +115,7 @@ public sealed class WorldConnection : IAsyncDisposable
     private readonly IMainThreadDispatcher _dispatcher;
     private readonly Dictionary<ushort, Func<IWorldMessage>> _factories = new();
     private readonly Dictionary<ushort, List<Action<IWorldMessage>>> _handlers = new();
+    private readonly Dictionary<ushort, Action<IWorldMessage>> _routes = new();
     private readonly object _handlerGate = new();
     private readonly ConcurrentQueue<byte[]> _sendQueue = new();
     private readonly CancellationTokenSource _closing = new();
@@ -179,7 +147,6 @@ public sealed class WorldConnection : IAsyncDisposable
     private long _bytesSent;
     private long _bytesReceived;
     private long _messagesReceived;
-    private ushort _skillSeq;
     private volatile WorldConnectionState _state = WorldConnectionState.Connecting;
 
     internal WorldConnection(NeoWorld world, string characterId)
@@ -206,47 +173,14 @@ public sealed class WorldConnection : IAsyncDisposable
         Register<ChatMessage>();
         Register<ChatResult>();
         Register<GoldPickup>();
-        Register<TargetInfo>();
-        Register<SkillResult>();
-        Register<CombatEvent>();
-        Register<Vitals>();
-        Register<Died>();
-        Register<Respawned>();
-        Register<Progress>();
-        Register<LootReceived>();
-        Register<Inventory>();
-        Register<EquipResult>();
-        Register<Stats>();
-        Register<PartyInvited>();
-        Register<PartyResult>();
-        Register<PartyState>();
-        Register<PartyVitals>();
-        Register<TradeRequested>();
-        Register<TradeState>();
-        Register<TradeResult>();
-        Register<TradeClosed>();
-        Register<QuestCatalog>();
-        Register<QuestLog>();
-        Register<QuestDialog>();
-        Register<QuestUpdated>();
-        Register<QuestResult>();
-        Register<QuestCompleted>();
-        Register<GuildInvited>();
-        Register<GuildState>();
-        Register<GuildPresence>();
-        Register<GuildBank>();
-        Register<GuildResult>();
-        Register<StorageCatalog>();
-        Register<StorageContents>();
-        Register<StorageResult>();
-        Register<MailCatalog>();
-        Register<MailList>();
-        Register<MailContent>();
-        Register<MailArrived>();
-        Register<MailResult>();
-        Register<AuctionCatalog>();
-        Register<AuctionPage>();
-        Register<AuctionResult>();
+        Combat.Attach(this);
+        Party.Attach(this);
+        Trade.Attach(this);
+        Quests.Attach(this);
+        Guild.Attach(this);
+        Storage.Attach(this);
+        Mail.Attach(this);
+        Auction.Attach(this);
     }
 
     public string CharacterId { get; }
@@ -381,6 +315,9 @@ public sealed class WorldConnection : IAsyncDisposable
         });
     }
 
+    /// <summary>기능의 상태(<see cref="Party"/> · <see cref="Trade"/> …)가 자기 메시지를 받는다 — <see cref="On{T}"/> 처리기보다 먼저 (만들 때만 부른다).</summary>
+    internal void Route<T>(Action<IWorldMessage> handle) where T : class, IWorldMessage, new() => _routes.Add(Register<T>(), handle);
+
     private ushort Register<T>() where T : class, IWorldMessage, new()
     {
         var id = new T().MessageId;
@@ -429,33 +366,6 @@ public sealed class WorldConnection : IAsyncDisposable
     /// <summary>채팅을 보낸다. 서버가 받아들이면 <see cref="ChatReceived"/> 로, 거절하면 <see cref="ChatRejected"/> 로 돌아온다.</summary>
     public bool Chat(byte channel, string text, string target = "") => Send(new ChatSend { Channel = channel, Target = target, Text = text });
 
-    /// <summary>타깃을 고른다 (0 = 풀기). 서버가 확인하면 <see cref="WorldCombat.TargetChanged"/>.</summary>
-    public bool SelectTarget(uint entityId) => Send(new TargetSelect { TargetId = entityId });
-
-    /// <summary>
-    /// 스킬을 쓴다 (targetId 0 = 지금 타깃). 결과는 <see cref="WorldCombat.SkillResult"/> (같은 순번), 피해는 <see cref="WorldCombat.CombatEvent"/>.
-    /// 돌려주는 값은 순번 — 연결이 없으면 0.
-    /// </summary>
-    public ushort UseSkill(ushort skillId, uint targetId = 0)
-    {
-        var seq = unchecked(++_skillSeq);
-        if (seq == 0)
-        {
-            seq = ++_skillSeq;
-        }
-
-        return Send(new UseSkill { Seq = seq, SkillId = skillId, TargetId = targetId }) ? seq : (ushort)0;
-    }
-
-    /// <summary>죽은 뒤 부활한다 (<see cref="WorldCombat.RespawnIn"/> 이 0 이 된 뒤).</summary>
-    public bool Respawn() => Send(new Respawn { Point = 0 });
-
-    /// <summary>가방의 아이템을 낀다. 결과는 <see cref="WorldCombat.EquipResult"/>.</summary>
-    public bool Equip(ushort itemId) => Send(new Equip { ItemId = itemId });
-
-    /// <summary>장비 칸(<see cref="WorldEquipSlots"/>)을 비운다.</summary>
-    public bool Unequip(byte slot) => Send(new Unequip { Slot = slot });
-
     /// <summary>주변(시야 반경 안)에 말한다.</summary>
     public bool Say(string text) => Chat(WorldChatChannels.Say, text);
 
@@ -464,189 +374,6 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>캐릭터 이름으로 귓속말 (다른 존 서버에 있어도).</summary>
     public bool Whisper(string characterName, string text) => Chat(WorldChatChannels.Whisper, text, characterName);
-
-    /// <summary>파티원 모두에게 말한다 (다른 서버의 파티원도). 파티가 없으면 <see cref="ChatRejected"/> 로 NoParty.</summary>
-    public bool SayToParty(string text) => Chat(WorldChatChannels.Party, text);
-
-    /// <summary>캐릭터 이름으로 파티에 초대한다 (파티가 있으면 파티장만). 결과는 <see cref="WorldParty.Result"/> (Invite).</summary>
-    public bool InviteToParty(string characterName) => Send(new PartyInvite { Target = characterName });
-
-    /// <summary>받은 초대(<see cref="WorldParty.Invites"/> 의 <c>FromId</c>)에 답한다. 수락하면 <see cref="WorldParty.Changed"/>.</summary>
-    public bool RespondPartyInvite(string fromId, bool accept)
-    {
-        Party.Forget(fromId);
-        return Send(new PartyRespond { From = fromId, Accept = accept });
-    }
-
-    /// <summary>파티를 떠난다 (파티장이면 다음 사람이 파티장, 둘만 남았으면 해산).</summary>
-    public bool LeaveParty() => Send(new PartyLeave());
-
-    /// <summary>파티원을 내보낸다 (파티장만).</summary>
-    public bool KickFromParty(string characterId) => Send(new PartyKick { MemberId = characterId });
-
-    /// <summary>파티장을 넘긴다 (파티장만).</summary>
-    public bool PromoteToLeader(string characterId) => Send(new PartyPromote { MemberId = characterId });
-
-    /// <summary>분배 규칙(<see cref="WorldPartyLootRules"/>)을 바꾼다 (파티장만).</summary>
-    public bool SetPartyLootRule(byte rule) => Send(new PartySetLoot { Rule = rule });
-
-    /// <summary>캐릭터 이름으로 거래를 신청한다 (같은 존 · 가까이). 결과는 <see cref="WorldTrade.Result"/> (Request), 상대가 받으면 <see cref="WorldTrade.Changed"/>.</summary>
-    public bool RequestTrade(string characterName) => Send(new TradeRequest { Target = characterName });
-
-    /// <summary>받은 신청(<see cref="WorldTrade.Requests"/> 의 <c>TradeId</c>)에 답한다. 수락하면 창이 열린다.</summary>
-    public bool RespondTrade(string tradeId, bool accept)
-    {
-        Trade.Forget(tradeId);
-        return Send(new TradeRespond { TradeId = tradeId, Accept = accept });
-    }
-
-    /// <summary>내 제안 전체를 바꾼다 (골드 · 아이템 ID → 수). 상대의 잠금 · 양쪽 확정이 풀린다. 잠근 뒤에는 Locked.</summary>
-    public bool OfferTrade(uint gold, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
-    {
-        var offer = new TradeOffer { Gold = gold };
-        if (items is not null)
-        {
-            foreach (var item in items)
-            {
-                offer.Items.Add(new ItemStack { ItemId = item.Key, Count = item.Value });
-            }
-        }
-
-        return Send(offer);
-    }
-
-    /// <summary>내 제안을 잠근다 — 둘 다 잠그면 확정할 수 있다.</summary>
-    public bool LockTrade() => Send(new TradeLock());
-
-    /// <summary>확정한다 — 둘 다 확정하면 서버가 원장 작업 하나로 주고받는다 (<see cref="WorldTrade.Closed"/> Completed).</summary>
-    public bool ConfirmTrade() => Send(new TradeConfirm());
-
-    /// <summary>신청 · 창을 닫는다 (주고받는 중이면 Settling).</summary>
-    public bool CancelTrade() => Send(new TradeCancel());
-
-    /// <summary>퀘스트 NPC 에게 말한다 (같은 맵 · 가까이): 대화 목표가 오르고 <see cref="WorldQuests.DialogOpened"/>(받을 수 있는 것 · 반납할 수 있는 것).</summary>
-    public bool TalkToNpc(ushort npcId) => Send(new QuestTalk { NpcId = npcId });
-
-    /// <summary>퀘스트를 받는다 (주는 NPC 근처). 결과는 <see cref="WorldQuests.Result"/> (Accept).</summary>
-    public bool AcceptQuest(ushort questId) => Send(new QuestAccept { QuestId = questId });
-
-    /// <summary>진행 중인 퀘스트를 버린다 (진행이 사라진다).</summary>
-    public bool AbandonQuest(ushort questId) => Send(new QuestAbandon { QuestId = questId });
-
-    /// <summary>반납한다 (반납 NPC 근처, 목표를 다 채웠을 때) — 모은 아이템을 내고 보상을 받는다 (<see cref="WorldQuests.QuestCompleted"/>).</summary>
-    public bool TurnInQuest(ushort questId) => Send(new QuestTurnIn { QuestId = questId });
-
-    /// <summary>길드원 모두에게 말한다 (다른 서버의 길드원도). 길드가 없으면 <see cref="ChatRejected"/> 로 NoGuild.</summary>
-    public bool SayToGuild(string text) => Chat(WorldChatChannels.Guild, text);
-
-    /// <summary>길드를 만든다 (이름은 월드에서 고유, 서버 설정의 비용을 원장에서 낸다). 결과는 <see cref="WorldGuild.Result"/> (Create), 성공하면 <see cref="WorldGuild.Changed"/>.</summary>
-    public bool CreateGuild(string name) => Send(new GuildCreate { Name = name });
-
-    /// <summary>캐릭터 이름으로 길드에 초대한다 (간부 이상, 다른 서버의 캐릭터도). 결과는 <see cref="WorldGuild.Result"/> (Invite).</summary>
-    public bool InviteToGuild(string characterName) => Send(new GuildInvite { Target = characterName });
-
-    /// <summary>받은 초대(<see cref="WorldGuild.Invites"/> 의 <c>GuildId</c>)에 답한다.</summary>
-    public bool RespondGuildInvite(string guildId, bool accept)
-    {
-        Guild.Forget(guildId);
-        return Send(new GuildRespond { GuildId = guildId, Accept = accept });
-    }
-
-    /// <summary>길드를 떠난다 (길드장은 다른 길드원이 있으면 먼저 넘긴다).</summary>
-    public bool LeaveGuild() => Send(new GuildLeave());
-
-    /// <summary>길드원을 내보낸다 (자기보다 낮은 등급만).</summary>
-    public bool KickFromGuild(string characterId) => Send(new GuildKick { MemberId = characterId });
-
-    /// <summary>등급을 바꾼다 (길드장만 — <see cref="WorldGuildRanks.Officer"/> · <see cref="WorldGuildRanks.Member"/>).</summary>
-    public bool SetGuildRank(string characterId, byte rank) => Send(new GuildSetRank { MemberId = characterId, Rank = rank });
-
-    /// <summary>길드장을 넘긴다 (길드장만 — 나는 간부가 된다).</summary>
-    public bool TransferGuild(string characterId) => Send(new GuildTransfer { MemberId = characterId });
-
-    /// <summary>길드를 해산한다 (길드장만, 금고가 비어 있어야 한다).</summary>
-    public bool DisbandGuild() => Send(new GuildDisband());
-
-    /// <summary>길드 금고에 골드를 넣는다 (길드원 누구나). 모든 길드원에게 <see cref="WorldGuild.BankChanged"/>.</summary>
-    public bool DepositToGuild(uint gold) => Send(new GuildDeposit { Gold = gold });
-
-    /// <summary>길드 금고에서 골드를 꺼낸다 (간부 이상).</summary>
-    public bool WithdrawFromGuild(uint gold) => Send(new GuildWithdraw { Gold = gold });
-
-    /// <summary>창고 NPC 근처에서 계정 창고를 연다 → <see cref="WorldStorage.Changed"/>.</summary>
-    public bool OpenStorage(ushort npcId) => Send(new StorageOpen { NpcId = npcId });
-
-    /// <summary>가방에서 계정 창고로 넣는다 (골드 · 아이템 여럿을 한 번에 — 모두 되거나 하나도 안 된다). 캐릭터 귀속 아이템은 안 된다.</summary>
-    public bool DepositToStorage(uint gold, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
-    {
-        var deposit = new StorageDeposit { Gold = gold };
-        AddStacks(deposit.Items, items);
-        return Send(deposit);
-    }
-
-    /// <summary>계정 창고에서 가방으로 꺼낸다.</summary>
-    public bool WithdrawFromStorage(uint gold, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
-    {
-        var withdraw = new StorageWithdraw { Gold = gold };
-        AddStacks(withdraw.Items, items);
-        return Send(withdraw);
-    }
-
-    /// <summary>받은 우편 목록을 달라 → <see cref="WorldMailbox.Changed"/>.</summary>
-    public bool RequestMail() => Send(new MailListRequest());
-
-    /// <summary>우편을 읽는다 (읽음 표시) → <see cref="WorldMailbox.Opened"/>.</summary>
-    public bool OpenMail(string mailId) => Send(new MailOpen { MailId = mailId });
-
-    /// <summary>
-    /// 캐릭터 이름으로 우편을 보낸다 (접속하지 않은 캐릭터도). 첨부 · 우편값은 바로 빠진다 — 모두 되거나 하나도 안 된다.
-    /// 거래할 수 없는 아이템은 안 되고, 계정 귀속은 같은 계정의 캐릭터에게만. 결과는 <see cref="WorldMailbox.Result"/> (Send).
-    /// </summary>
-    public bool SendMail(string characterName, string subject, string body = "", uint gold = 0, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
-    {
-        var send = new MailSend { To = characterName, Subject = subject, Body = body, Gold = gold };
-        AddStacks(send.Items, items);
-        return Send(send);
-    }
-
-    /// <summary>첨부를 모두 받는다 (가방 칸이 있어야). 결과는 <see cref="WorldMailbox.Result"/> (Claim).</summary>
-    public bool ClaimMail(string mailId) => Send(new MailClaim { MailId = mailId });
-
-    /// <summary>우편을 지운다 (받지 않은 첨부가 있으면 거절된다).</summary>
-    public bool DeleteMail(string mailId) => Send(new MailDelete { MailId = mailId });
-
-    /// <summary>경매를 찾는다 (아이템 하나 또는 이름의 일부, 비우면 모두) → <see cref="WorldAuction.Changed"/>.</summary>
-    public bool SearchAuctions(byte scope = WorldAuctionScopes.All, string text = "", ushort itemId = 0, byte sort = WorldAuctionSorts.EndingSoon, ushort page = 0)
-        => Send(new AuctionSearch { Scope = scope, Text = text, ItemId = itemId, Sort = sort, Page = page });
-
-    /// <summary>
-    /// 가방의 아이템을 경매에 올린다 (<paramref name="buyout"/> 0 = 즉시 구매 없음, <paramref name="duration"/> 은 <see cref="WorldAuction.Durations"/> 의 순번).
-    /// 결과는 <see cref="WorldAuction.Result"/> (Create). 팔리면 대금이, 안 팔리면 물건이 우편으로 온다.
-    /// </summary>
-    public bool CreateAuction(ushort itemId, uint count, uint startPrice, uint buyout = 0, byte duration = 0)
-        => Send(new AuctionCreate { ItemId = itemId, Count = count, StartPrice = startPrice, Buyout = buyout, Duration = duration });
-
-    /// <summary>입찰한다 — 골드가 바로 맡겨지고, 밀려나면 우편으로 돌아온다. 낮으면 BidTooLow 와 최소 금액이 온다.</summary>
-    public bool BidAuction(string auctionId, uint amount) => Send(new AuctionBid { AuctionId = auctionId, Amount = amount });
-
-    /// <summary>즉시 구매한다 — 물건은 우편으로 온다.</summary>
-    public bool BuyoutAuction(string auctionId) => Send(new AuctionBuyout { AuctionId = auctionId });
-
-    /// <summary>내가 올린 경매를 거둔다 (입찰이 없을 때만) — 물건은 우편으로 온다.</summary>
-    public bool CancelAuction(string auctionId) => Send(new AuctionCancel { AuctionId = auctionId });
-
-    private static void AddStacks(List<ItemStack> stacks, IEnumerable<KeyValuePair<ushort, uint>>? items)
-    {
-        if (items is null)
-        {
-            return;
-        }
-
-        foreach (var item in items)
-        {
-            stacks.Add(new ItemStack { ItemId = item.Key, Count = item.Value });
-        }
-    }
 
     private void Enqueue(byte[] frame)
     {
@@ -1371,29 +1098,12 @@ public sealed class WorldConnection : IAsyncDisposable
             case ChatResult rejected:
                 ChatRejected?.Invoke(rejected);
                 break;
-            case TargetInfo or SkillResult or CombatEvent or Vitals or Died or Respawned or Progress or Stats or LootReceived or Inventory or EquipResult:
-                Combat.Handle(message);
-                break;
-            case PartyState or PartyVitals or PartyInvited or PartyResult:
-                Party.Handle(message);
-                break;
-            case TradeRequested or TradeState or TradeResult or TradeClosed:
-                Trade.Handle(message);
-                break;
-            case QuestCatalog or QuestLog or QuestDialog or QuestUpdated or QuestResult or QuestCompleted:
-                Quests.Handle(message);
-                break;
-            case GuildState or GuildPresence or GuildBank or GuildInvited or GuildResult:
-                Guild.Handle(message);
-                break;
-            case StorageCatalog or StorageContents or StorageResult:
-                Storage.Handle(message);
-                break;
-            case MailCatalog or MailList or MailContent or MailArrived or MailResult:
-                Mail.Handle(message);
-                break;
-            case AuctionCatalog or AuctionPage or AuctionResult:
-                Auction.Handle(message);
+            default:
+                if (_routes.TryGetValue(message.MessageId, out var route))
+                {
+                    route(message);
+                }
+
                 break;
         }
 

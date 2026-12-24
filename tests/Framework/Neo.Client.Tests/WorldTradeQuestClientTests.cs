@@ -1,7 +1,5 @@
 using Neo.Client.World;
 using Neo.World.Protocol;
-using ServerQuest = Neo.World.Quest;
-using ServerTrade = Neo.World.Trade;
 
 namespace Neo.Client.Tests;
 
@@ -112,10 +110,10 @@ public sealed class WorldTradeQuestClientTests
     public void Codes_match_the_server()
     {
         Assert.Equal(
-            [ServerTrade.TradeActions.Cancel, ServerTrade.TradeResultCodes.PartnerBusy, ServerTrade.TradeResultCodes.Settling, ServerTrade.TradeResultCodes.BagFull, ServerTrade.TradeCloseReasons.Completed, ServerTrade.TradeCloseReasons.Left, ServerTrade.TradeCloseReasons.NotOwned],
+            [Neo.World.Protocol.TradeActions.Cancel, Neo.World.Protocol.TradeResultCodes.PartnerBusy, Neo.World.Protocol.TradeResultCodes.Settling, Neo.World.Protocol.TradeResultCodes.BagFull, Neo.World.Protocol.TradeCloseReasons.Completed, Neo.World.Protocol.TradeCloseReasons.Left, Neo.World.Protocol.TradeCloseReasons.NotOwned],
             new[] { WorldTradeActions.Cancel, WorldTradeResultCodes.PartnerBusy, WorldTradeResultCodes.Settling, WorldTradeResultCodes.BagFull, WorldTradeCloseReasons.Completed, WorldTradeCloseReasons.Left, WorldTradeCloseReasons.NotOwned });
         Assert.Equal(
-            [ServerQuest.QuestObjectiveKinds.Talk, ServerQuest.QuestStates.Ready, ServerQuest.QuestActions.Talk, ServerQuest.QuestResultCodes.Prerequisite, ServerQuest.QuestResultCodes.NotReady, ServerQuest.QuestResultCodes.Busy],
+            [Neo.World.Protocol.QuestObjectiveKinds.Talk, Neo.World.Protocol.QuestStates.Ready, Neo.World.Protocol.QuestActions.Talk, Neo.World.Protocol.QuestResultCodes.Prerequisite, Neo.World.Protocol.QuestResultCodes.NotReady, Neo.World.Protocol.QuestResultCodes.Busy],
             new[] { WorldQuestObjectiveKinds.Talk, WorldQuestStates.Ready, WorldQuestActions.Talk, WorldQuestResultCodes.Prerequisite, WorldQuestResultCodes.NotReady, WorldQuestResultCodes.Busy });
     }
 
