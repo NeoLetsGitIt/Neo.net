@@ -54,7 +54,7 @@ public partial class Overlay : Control
         var c = _main.Connection;
         if (c?.Zone is null || _main.Map is null) return;
 
-        foreach (var exit in _main.Map.Exits) Text(new Vector3(exit.Area.CenterX, 2.6f, exit.Area.CenterZ), $"▶ {exit.Label}", exit.TargetMapId == 3 ? new Color("dcaaff") : new Color("a8dcff"), 17);
+        foreach (var exit in WanderMaps.LandOf(_main.Map).Exits) Text(new Vector3(exit.Area.CenterX, 2.6f, exit.Area.CenterZ), $"▶ {exit.Label}", exit.TargetMapId == 3 ? new Color("dcaaff") : new Color("a8dcff"), 17);
 
         foreach (var (npc, actor) in _main.NpcActors)
         {

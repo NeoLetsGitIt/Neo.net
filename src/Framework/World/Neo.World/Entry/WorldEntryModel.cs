@@ -126,6 +126,12 @@ public sealed record WorldTicket
     /// <summary>인스턴스 주인 (<see cref="IWorldInstanceStore"/>: <c>party:…</c> · <c>user:…</c>) — 띄운 서버가 기록의 임대를 늘리고 닫을 때 지운다.</summary>
     public string? InstanceOwner { get; init; }
 
+    /// <summary>심리스 경계: 걸어서 넘어갈 준비로 미리 붙는 티켓이면 넘어가기 번호 — 들이지 않고 기다리게 한다 (§13).</summary>
+    public string? CrossingId { get; init; }
+
+    /// <summary>심리스 경계: 지금 플레이어가 있는 서버 (붙었다고 알려 줄 곳).</summary>
+    public string? CrossingFrom { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public ZoneId Zone => new(MapId, Channel, Instance);
 }
@@ -263,6 +269,21 @@ public enum WorldBusMessageKind
 
     /// <summary>이 캐릭터(<see cref="WorldBusMessage.Payload"/>)에게 새 우편이 왔다 (모든 서버에, M10).</summary>
     MailArrived = 18,
+
+    /// <summary>심리스 경계 (§13): 이웃 존(<see cref="WorldBusMessage.Payload"/>)을 띄우고 이쪽과 이어라.</summary>
+    BorderOpen = 19,
+
+    /// <summary>이 사용자가 미리 붙었다 (<see cref="WorldBusMessage.RequestId"/> = 넘어가기 번호).</summary>
+    BorderReady = 20,
+
+    /// <summary>멀어졌다 — 미리 붙은 연결을 닫아라.</summary>
+    BorderCancel = 21,
+
+    /// <summary>넘어갔다 — 저장 · 잠금 넘기기를 마쳤으니 미리 붙은 연결로 맡아라 (<see cref="WorldBusMessage.Payload"/> = 상태).</summary>
+    BorderHandOff = 22,
+
+    /// <summary>맡았다 (<see cref="WorldBusMessage.Code"/> 0) · 못 맡았다.</summary>
+    BorderHandOffAck = 23,
 }
 
 /// <summary>kick 사유 문자열.</summary>

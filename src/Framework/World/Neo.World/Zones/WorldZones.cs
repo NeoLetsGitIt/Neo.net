@@ -188,6 +188,8 @@ public sealed class WorldZones : IHostedService, IDisposable
             d.Validate();
         }
 
+        ContinentPlace.Build(_options);
+
         metrics.ObserveZones(this);
     }
 
@@ -195,8 +197,26 @@ public sealed class WorldZones : IHostedService, IDisposable
 
     public int WorkerCount => _workers.Length;
 
-    /// <summary>이 서버가 띄울 수 있는 맵 (<c>Neo:World:Zones</c>).</summary>
-    public IReadOnlyList<ushort> Maps => _options.Zones.Select(z => z.MapId).Distinct().ToList();
+    /// <summary>이 서버가 띄울 수 있는 맵 (<c>Neo:World:Maps</c>, 비우면 <c>Neo:World:Zones</c> 전부).</summary>
+    public IReadOnlyList<ushort> Maps => _options.Zones.Select(z => z.MapId).Distinct().Where(_options.Hosts).ToList();
+
+    /// <summary>
+    /// 대륙의 존이 떴다: 존, 아직 이어지지 않은 이웃 존들. 정하면(입장 호스트 — 디렉터리에서 이웃 채널이 어느 서버의 것인지 정한다) 그쪽이 이웃을 띄우거나 잇고,
+    /// 비우면 이 서버의 이웃을 바로 띄운다 (개발용 티켓 · 한 대).
+    /// </summary>
+    internal Action<Zone, IReadOnlyList<ZoneId>>? NeighborsNeeded { get; set; }
+
+    /// <summary>다른 서버의 이웃에 다가갔다 · 멀어졌다 · 넘어갔다 (존 틱 스레드 — 넘기기만 한다). <see cref="Zone.BorderApproached"/> 등.</summary>
+    internal Func<Zone, long, ushort, bool>? BorderApproached { get; set; }
+
+    internal Action<Zone, long, ushort>? BorderLeft { get; set; }
+
+    internal Action<Zone, long, ushort, PlayerHandoff>? BorderCrossed { get; set; }
+
+    internal Action<Zone, long, ushort, float, float>? BorderTransfer { get; set; }
+
+    /// <summary>걸어서 이웃 존으로 넘어갔다 (옛 존 틱 스레드 — 넘기기만 한다): 세션 ID, 새 존.</summary>
+    internal event Action<long, Zone>? SessionCrossed;
 
     /// <summary>
     /// 틱 여유 (0~1): 1 - 가장 바쁜 존의 (마지막 틱 시간 / 틱 간격). 디렉터리가 새 채널 · 인스턴스를 놓을 서버를 고를 때 쓴다.
@@ -249,12 +269,13 @@ public sealed class WorldZones : IHostedService, IDisposable
             return existing;
         }
 
-        var definition = _options.Zones.FirstOrDefault(z => z.MapId == id.MapId);
+        var definition = _options.Hosts(id.MapId) ? _options.Zones.Find(z => z.MapId == id.MapId) : null;
         if (definition is null)
         {
             return null;
         }
 
+        Zone zone;
         lock (_create)
         {
             if (_zones.TryGetValue(id, out existing))
@@ -262,15 +283,32 @@ public sealed class WorldZones : IHostedService, IDisposable
                 return existing;
             }
 
-            var zone = new Zone(id, definition, _options, seed: HashCode.Combine(id.MapId, id.Channel, id.Instance))
+            zone = new Zone(id, definition, _options, seed: HashCode.Combine(id.MapId, id.Channel, id.Instance))
             {
                 Metrics = _metrics,
                 OpenUdp = session => OpenUdp?.Invoke(session),
                 ExitReached = (z, session, exit) => ExitReached?.Invoke(z, session, exit),
                 GoldPicked = (z, session, amount) => GoldPicked?.Invoke(z, session, amount),
                 MonsterKilled = (z, session, monster, entity, shares) => MonsterKilled?.Invoke(z, session, monster, entity, shares),
+                SessionCrossed = OnSessionCrossed,
+                BorderApproached = BorderApproached,
+                BorderLeft = BorderLeft,
+                BorderTransfer = BorderTransfer,
+                BorderCrossed = (z, session, map, player) =>
+                {
+                    _sessionZone.TryRemove(new KeyValuePair<long, Zone>(session, z));
+                    BorderCrossed?.Invoke(z, session, map, player);
+                },
             };
             _zones[id] = zone;
+            foreach (var neighbor in zone.Place?.Neighbors ?? [])
+            {
+                if (_zones.TryGetValue(id with { MapId = neighbor.MapId }, out var linked))
+                {
+                    Zone.Link(zone, linked);
+                }
+            }
+
             if (_workers.Length > 0)
             {
                 var worker = _workers.MinBy(w => w.Load)!;
@@ -279,7 +317,44 @@ public sealed class WorldZones : IHostedService, IDisposable
             }
 
             _logger.LogInformation("존 {Zone} 시작 ({Rate}Hz, {Width}×{Height}m, NPC {Npcs}, 골드 {Gold})", id, definition.TickRate, definition.Width, definition.Height, definition.Npcs, definition.GoldPickups);
-            return zone;
+        }
+
+        BringUpNeighbors(zone);
+        return zone;
+    }
+
+    /// <summary>대륙의 이웃 존을 같은 채널 번호로 띄운다 — 경계 너머가 비어 보이지 않게.</summary>
+    private void BringUpNeighbors(Zone zone)
+    {
+        if (zone.Place is not { Neighbors.Length: > 0 } place)
+        {
+            return;
+        }
+
+        var missing = place.Neighbors.Where(n => zone.BorderOf(n.MapId)!.Peer is null).Select(n => zone.Id with { MapId = n.MapId }).ToList();
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        if (NeighborsNeeded is { } needed)
+        {
+            needed(zone, missing);
+            return;
+        }
+
+        foreach (var id in missing)
+        {
+            GetOrCreate(id);
+        }
+    }
+
+    private void OnSessionCrossed(long sessionId, Zone from, Zone to)
+    {
+        // 그 사이 나갔거나(LeaveAsync) 세션이 바뀌었으면 그대로 둔다 — 그 명령이 옛 존에 오면 새 존으로 보내 준다
+        if (_sessionZone.TryUpdate(sessionId, to, from))
+        {
+            SessionCrossed?.Invoke(sessionId, to);
         }
     }
 
@@ -314,6 +389,28 @@ public sealed class WorldZones : IHostedService, IDisposable
         }
 
         return true;
+    }
+
+    /// <summary>다른 서버의 이웃 존에서 걸어온 플레이어를 새 세션으로 맡는다. 결과는 EnterResult · ZoneInfo 로 간다.</summary>
+    internal bool TryAdopt(IWorldSession session, ZoneId id, PlayerHandoff player)
+    {
+        var zone = GetOrCreate(id);
+        if (zone is null || !_sessionZone.TryAdd(session.Id, zone))
+        {
+            return false;
+        }
+
+        Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.Adopt, Session = session, Payload = player });
+        return true;
+    }
+
+    /// <summary>세션이 다른 서버의 이웃 존(<paramref name="mapId"/>)에 미리 붙었다.</summary>
+    internal void BorderReady(long sessionId, ushort mapId)
+    {
+        if (ZoneOf(sessionId) is { } zone)
+        {
+            Enqueue(zone, new ZoneCommand { Kind = ZoneCommandKind.BorderReady, Session = new SessionRef(sessionId), Target = mapId });
+        }
     }
 
     /// <summary>
@@ -411,7 +508,7 @@ public sealed class WorldZones : IHostedService, IDisposable
     }
 
     /// <summary>나가기 · 바꾸기는 빠뜨리면 안 된다 — 큐가 가득 차면 잠깐 기다려 넣는다.</summary>
-    private static void Enqueue(Zone zone, ZoneCommand command)
+    internal static void Enqueue(Zone zone, ZoneCommand command)
     {
         var spinner = new SpinWait();
         while (!zone.TryEnqueue(command) && spinner.Count < 1000)

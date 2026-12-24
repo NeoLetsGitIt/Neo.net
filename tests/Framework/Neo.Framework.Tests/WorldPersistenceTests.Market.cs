@@ -191,7 +191,7 @@ partial class WorldPersistenceTests
     [Fact]
     public async Task Auction_house_is_shared_by_two_servers_and_pays_everyone_by_mail()
     {
-        MarketWorld(o => o.Auction.Durations = [TimeSpan.FromHours(1), TimeSpan.FromSeconds(4)]);
+        MarketWorld(o => o.Auction.Durations = [TimeSpan.FromHours(1), TimeSpan.FromSeconds(10)]);
         await StartServerAsync("zone-a", [1]);
         await StartServerAsync("zone-b", [2]);
         var gateway = Gateway();
@@ -206,7 +206,7 @@ partial class WorldPersistenceTests
         var c = await TraderAsync(gateway, "cy", cy);
         var catalog = await a.WaitForAsync<AuctionCatalog>();
         Assert.Equal((2u, 10, 10), (catalog.ListingFee, catalog.SaleFeePercent, catalog.MaxListings));
-        Assert.Equal([3600u, 4u], catalog.Durations);
+        Assert.Equal([3600u, 10u], catalog.Durations);
 
         // 올리기 거절
         async Task<byte> CreateCodeAsync(ushort item, uint count, uint start, uint buyout, byte duration)
@@ -218,7 +218,7 @@ partial class WorldPersistenceTests
         Assert.Equal(AuctionResultCodes.NotTradable, await CreateCodeAsync(Token, 1, 10, 0, 0));
         Assert.Equal(AuctionResultCodes.NotOwned, await CreateCodeAsync(Stone, 6, 10, 0, 0));
 
-        // 돌(1시간 · 즉시 구매 40), 검(4초)
+        // 돌(1시간 · 즉시 구매 40), 검(10초 — 느린 기계에서도 아래 입찰이 끝나기 전에 마감되지 않게)
         var stone = await AuctionAsync(a, new AuctionCreate { ItemId = Stone, Count = 5, StartPrice = 20, Buyout = 40 }, AuctionActions.Create);
         Assert.Equal((AuctionResultCodes.Ok, 20u), (stone.Code, stone.Price));
         var sword = await AuctionAsync(a, new AuctionCreate { ItemId = Sword, Count = 1, StartPrice = 100, Duration = 1 }, AuctionActions.Create);
@@ -228,7 +228,7 @@ partial class WorldPersistenceTests
         // 다른 서버에서 찾는다: 이름 · 아이템 · 내 것 · 모르는 조건
         var found = Assert.Single((await SearchAsync(b, new AuctionSearch { Text = "검" })).Auctions);
         Assert.Equal((sword.AuctionId, "Pia", Sword, 1u, 100u, 100u, 0u, 0, 0), (found.Id, found.SellerName, found.ItemId, found.Count, found.Price, found.MinBid, found.Buyout, (int)found.Bids, (int)found.Flags));
-        Assert.InRange(found.EndsInSeconds, 1u, 4u);
+        Assert.InRange(found.EndsInSeconds, 1u, 10u);
         Assert.Equal(2, (await SearchAsync(b)).Auctions.Count);
         Assert.Empty((await SearchAsync(b, new AuctionSearch { Text = "없는 이름" })).Auctions);
         Assert.All((await SearchAsync(a, new AuctionSearch { Scope = AuctionScopes.Mine })).Auctions, i => Assert.Equal(AuctionFlags.Mine, i.Flags));
@@ -255,7 +255,7 @@ partial class WorldPersistenceTests
         Assert.Equal(36u, Assert.Single((await MailboxAsync(a)).Mails, m => m.Kind == MailKinds.AuctionSold).Gold);
 
         // 검은 시간이 지나 Cy 에게 — 서버 두 대가 함께 정산해도 한 번
-        await c.WaitForAsync<MailArrived>();
+        await c.WaitForAsync<MailArrived>(within: TimeSpan.FromSeconds(20));
         var won = await MailboxAsync(c);
         Assert.Equal(MailKinds.AuctionWon, Assert.Single(won.Mails).Kind);
         Assert.Equal((Sword, 1u), won.Items.Single().Let(i => (i.ItemId, i.Count)));

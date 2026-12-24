@@ -632,16 +632,16 @@ public sealed partial class WorldEntryHost
 
     // ── 확인 도우미 ────────────────────────────────────────────
 
-    /// <summary>둘이 같은 존 · 그 거리 안에 있다 (존 틱이 위치를 답한다). 한쪽이라도 존에 없으면 false.</summary>
+    /// <summary>둘이 같은 존(또는 이어진 이웃 존) · 그 거리 안에 있다 (존 틱이 위치를 답한다). 한쪽이라도 존에 없으면 false.</summary>
     private async Task<bool> WithinAsync(WorldPlayer a, WorldPlayer b, float range)
     {
         var positions = await Task.WhenAll(PositionOrNullAsync(a.Session.Id), PositionOrNullAsync(b.Session.Id)).ConfigureAwait(false);
-        if (positions[0] is not { } pa || positions[1] is not { } pb || pa.Zone != pb.Zone)
+        if (positions[0] is not { } pa || positions[1] is not { } pb || !Connected(pa, pb))
         {
             return false;
         }
 
-        var (dx, dz) = (pa.X - pb.X, pa.Z - pb.Z);
+        var (dx, dz) = (pa.WorldX - pb.WorldX, pa.WorldZ - pb.WorldZ);
         return dx * dx + dz * dz <= range * range;
     }
 

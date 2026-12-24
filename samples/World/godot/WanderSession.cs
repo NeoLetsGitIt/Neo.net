@@ -168,6 +168,13 @@ public sealed class WanderSession : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// 이 맵의 것을 지금 화면에 그려도 되는가 — 지금 맵이거나, 걸어서 이어진 대륙(초원 · 숲)의 다른 맵. 위치는 모두 대륙 좌표로 온다.
+    /// 대륙에 어느 맵이 있는지는 서버가 보내지 않아 함께 갖는다 (서버 <c>Neo:World:Continents</c>).
+    /// </summary>
+    public static bool IsHere(WorldConnection c, int mapId)
+        => c.Zone is { } zone && (zone.MapId == mapId || (zone.Continent != 0 && mapId is 1 or 2));
+
     /// <summary>이만큼 움직인다 (m).</summary>
     public void Step(float dx, float dz)
     {

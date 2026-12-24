@@ -124,6 +124,75 @@ public sealed class WorldUdpClientTests(ITestOutputHelper output) : IAsyncDispos
         Assert.Equal((0, 0), (a.Reconnects, b.Reconnects));
     }
 
+    /// <summary>심리스 대륙 (§13): 맵 1 · 2 가 x = 128 에서 맞닿고 서로 다른 존 서버에 있다. 걸어서 오가는 동안 화면이 끊기지 않는다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Walking_between_servers_keeps_the_screen(bool udp)
+    {
+        async Task StartAsync(string id, ushort map)
+        {
+            var port = FreeUdpPort();
+            await _host.StartZoneAsync(id, [1, 2], world: o =>
+            {
+                (o.Udp.Port, o.Udp.PublicPort) = (port, port);
+                o.Maps = [map];
+                o.Continents = [new WorldContinentDefinition { Id = 1, Zones = [new ContinentZone { MapId = 1 }, new ContinentZone { MapId = 2, X = 128 }] }];
+                o.Zones[0].SpawnX = 112;
+                o.Zones[1].Npcs = 20;
+            });
+        }
+
+        await StartAsync("zone-a", 1);
+        await StartAsync("zone-b", 2);
+        await _host.StartGatewayAsync();
+        await using var a = await EnterAsync("alice", o => o.EnableUdp = udp);
+        await using var b = await EnterAsync("bobby", o => o.EnableUdp = udp);
+        var id = a.EntityId;
+        var log = new List<string>();
+        var gone = 0;
+        _host.Read(() =>
+        {
+            a.Entered += _ => log.Add("entered");
+            a.ZoneChanged += _ => log.Add("zone");
+            a.ZoneCrossed += z => log.Add($"crossed {z.MapId}");
+            a.Transferring += _ => log.Add("transfer");
+            a.Reconnecting += () => log.Add("reconnecting");
+            a.Entities.Disappeared += e => gone += e.Id == b.EntityId || e.Id == a.EntityId ? 1 : 0;
+            b.Entities.Disappeared += e => gone += e.Id == id ? 1 : 0;
+            return 0;
+        });
+
+        var x = 112f;
+        async Task WalkToAsync(float to)
+        {
+            while (Math.Abs(to - x) > 0.01f)
+            {
+                x += Math.Clamp(to - x, -0.3f, 0.3f);
+                _host.Read(() => a.Move(x, 64));
+                await Task.Delay(50);
+            }
+        }
+
+        await WalkToAsync(136);
+        await _host.WaitUntilAsync(() => _host.Read(() => a.Movement.Pending == 0));
+        Assert.Equal(["crossed 2"], _host.Read(() => log.ToList()));
+        Assert.True(_host.Host("zone-b").TryGetPlayer("alice", out _));
+        if (udp)
+        {
+            await _host.WaitUntilAsync(() => a.IsUdpActive); // 새 서버의 UDP 채널
+        }
+
+        await _host.WaitUntilAsync(() => _host.Read(() => b.Entities.TryGet(id, out var e) && Math.Abs(e.X - 136) < 0.05));
+        await WalkToAsync(120);
+        await _host.WaitUntilAsync(() => _host.Read(() => a.Movement.Pending == 0));
+        Assert.Equal(["crossed 2", "crossed 1"], _host.Read(() => log.ToList()));
+        Assert.Equal((id, 0, 0, 0), (a.EntityId, a.Transfers, a.Reconnects, _host.Read(() => a.Movement.Corrections)));
+        Assert.Equal(0, gone);
+        Assert.Equal(120, _host.Read(() => a.Movement.ConfirmedX), 0.05);
+        output.WriteLine($"엔터티 {a.Entities.Count}, 넘은 횟수 {a.Crossings}");
+    }
+
     [Fact]
     public async Task Changing_servers_opens_a_new_channel()
     {

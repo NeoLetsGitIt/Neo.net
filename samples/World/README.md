@@ -1,6 +1,6 @@
 # Neo Wander — MMORPG 존 서버 샘플
 
-작은 두 맵(초원 · 숲)과 파티 던전(동굴)을 돌아다니며 바닥의 골드를 줍고 몬스터를 사냥하는 온라인 월드. 다른 플레이어와 NPC 가 움직이는 것을 보고, 맵 끝의 출구로 다른 맵(서버를 나누면 다른 존 서버)으로 옮긴다.
+이어진 두 맵(초원 · 숲)과 파티 던전(동굴)을 돌아다니며 바닥의 골드를 줍고 몬스터를 사냥하는 온라인 월드. 다른 플레이어와 NPC 가 움직이는 것을 보고, 초원의 동쪽으로 계속 걸으면 로딩 없이 숲(서버를 나누면 다른 존 서버)이다.
 Neo.net 의 월드 기능(docs/MMORPG_SERVER_DESIGN.md · ARCHITECTURE §5.7)을 한 번에 써 본다:
 
 | 기능 | 프레임워크 | 샘플에서 |
@@ -12,7 +12,8 @@ Neo.net 의 월드 기능(docs/MMORPG_SERVER_DESIGN.md · ARCHITECTURE §5.7)을
 | 이동 | 클라이언트 예측 + 서버 검증 (`MoveInput` · `MoveAck`) · SDK `MovementPredictor` | 장애물(나무)에 막히면 서버 위치로 되돌림 |
 | 보간 | SDK `WorldEntities.TryGetRenderPosition` (2틱 뒤를 그린다) | 다른 플레이어 · NPC 가 부드럽게 |
 | 골드 줍기 | 존 `GoldPickups` → `GoldPickup` 메시지 → `IWorldEconomy.AddGold` → 원장(Neo.Economy) 10초 묶음 | 지갑 = 원장 잔액 |
-| 존 이동 | 출구 → 같은 서버면 맵만, 다른 서버면 `Transfer` → SDK 가 알아서 다시 연결 | `Wander:SplitMaps = true` 로 두 서버 |
+| 심리스 경계 | `Neo:World:Continents` — 경계 너머가 보이고(전투 · 주변 채팅 · 거래도), 걸어서 넘는다. 다른 서버면 SDK 가 미리 두 번째 연결을 붙여 두었다가 바꾼다 · SDK `ZoneCrossed` · `Crossings` | 초원 ↔ 숲 (x = 192). `Wander:SplitMaps = true` 면 서버 사이의 경계 |
+| 존 이동 | 출구(`Exits`) → 같은 서버면 맵만, 다른 서버면 `Transfer` → SDK 가 알아서 다시 연결 | 숲 ↔ 동굴 |
 | 재접속 · kick | 재접속 유예 20초 · 같은 계정의 다른 접속은 앞 연결 kick | SDK `Reconnecting` · `Kicked` 이벤트 |
 | 저장 | 캐릭터 지연 저장(30초) · 퇴장 때 저장 | 다시 들어오면 나간 자리에서 |
 | 사냥 (M6) | 탭 타깃 전투 `Neo:World:Combat` — 타깃 · 스킬 · 쿨다운 · 몬스터 AI · 경험치 · 드롭(원장) · 장비 · SDK `Combat` · `SelectTarget` · `UseSkill` · `Equip` | 초원 슬라임(먼저 덤비지 않음) · 숲 늑대(가까이 가면 덤빔), 나무 검 · 가죽 갑옷 · 슬라임 젤리 |
@@ -41,7 +42,7 @@ tools/Neo.World.Bots             # 봇 · 부하 도구
 # 1) 서버 — HTTP http://localhost:5090 (Swagger /swagger), 존 TCP 7777, WebSocket ws://localhost:5090/world
 dotnet run --project samples/World/Neo.Wander.Server --urls http://localhost:5090
 
-# 맵 2(숲)를 두 번째 존 서버로 (같은 프로세스, TCP 7778 · http://localhost:5091) — 출구가 서버 간 존 이동이 된다
+# 맵 2(숲) · 3(동굴)을 두 번째 존 서버로 (같은 프로세스, TCP 7778 · http://localhost:5091) — 초원과 숲의 경계가 서버 사이의 경계가 된다
 $env:Wander__SplitMaps="true"; dotnet run --project samples/World/Neo.Wander.Server --urls http://localhost:5090
 
 # 이동을 UDP 로 (선택, UDP 7777. 맵을 나누면 두 번째 서버는 7778) — 막힌 망에서는 저절로 TCP
@@ -91,13 +92,14 @@ godot --path samples/World/godot3d -- --server=http://localhost:5090 --profile=p
 | Enter · Esc | 채팅 · 창 닫기(없으면 타깃 풀기) |
 
 - 겉모습은 `EntityInfos` (이름 · 몬스터 종류 · 레벨 · 무기 · 갑옷) 로 고른다 — 가죽 갑옷을 입으면 기사, 무기를 끼면 손에 든다. 다른 플레이어에게도 보인다.
-- 장애물 · 출구의 자리는 서버가 보내지 않아 `WanderMaps.cs` 에 함께 갖는다. 서버 `appsettings.json` 의 `Zones` 를 바꾸면 같이 바꾼다 (`Neo.Wander.Tests` 의 `WanderMapTests` 가 다르면 실패한다). 판정은 언제나 서버가 한다.
+- 초원과 숲은 한 풍경으로 그린다 (`WanderMaps.LandOf`) — 넘어가도 모습 · 카메라 · 가던 길은 그대로고 빛과 안개만 3초에 걸쳐 바뀐다.
+- 장애물 · 출구 · 대륙의 자리는 서버가 보내지 않아 `WanderMaps.cs` 에 함께 갖는다. 서버 `appsettings.json` 의 `Zones` · `Continents` 를 바꾸면 같이 바꾼다 (`Neo.Wander.Tests` 의 `WanderMapTests` 가 다르면 실패한다). 판정은 언제나 서버가 한다.
 - 길찾기(`WanderPath`)는 서버와 같은 1m 격자의 A*. WASD 로는 벽에 부딪혀 되돌려질 수 있다. 숲의 동굴 입구 바위는 장식이라 서버에서는 막혀 있지 않다.
 - 땅은 평평하고(서버 위치가 x · z 뿐) 전투는 타깃 방식이다 — 바닥을 겨누는 스킬 · 구르기는 없다.
 - 퀘스트/거래 · 길드/창고 · 우편/경매 창의 내용은 2D 클라이언트의 패널을 그대로 쓴다 (`NeoWander3D.csproj` 의 링크).
 - 모델은 모두 CC0 — [godot3d/assets/README.md](godot3d/assets/README.md).
 
-검증: `godot --headless --path samples/World/godot3d -- --scenario --server=http://localhost:5090` (`--websocket`). 로비 → 입장 → 클릭 이동 · 장애물 돌아가기 · NPC 창 · 클릭 사냥 · 퀘스트 반납 · 장비 겉모습 · 맵 바뀜 · 파티 던전, 29항목 (장비가 떨어지지 않으면 27). 헤드리스가 아니면 `--shots=폴더` 로 화면을 저장한다.
+검증: `godot --headless --path samples/World/godot3d -- --scenario --server=http://localhost:5090` (`--websocket`). 로비 → 입장 → 클릭 이동 · 장애물 돌아가기 · NPC 창 · 클릭 사냥 · 퀘스트 반납 · 장비 겉모습 · 숲으로 걸어 넘기(화면이 이어짐) · 파티 던전, 31항목 (장비가 떨어지지 않으면 29). 헤드리스가 아니면 `--shots=폴더` 로 화면을 저장한다.
 확인한 환경: Godot 4.7.2 .NET (Linux, 헤드리스 · 소프트웨어 Vulkan 화면). 실제 GPU 의 프레임 수는 재지 않았다.
 
 ### 헤드리스 검증 시나리오 (2D 클라이언트)
@@ -107,9 +109,9 @@ godot --headless --path samples/World/godot -- --scenario --server=http://localh
 godot --headless --path samples/World/godot -- --scenario --websocket --server=http://localhost:5090 # WebSocket
 ```
 
-새 게스트 둘로 아래 항목(92개 — 나무 검이 떨어지지 않으면 91개)을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
+새 게스트 둘로 아래 항목(94개 — 나무 검이 떨어지지 않으면 93개)을 확인하고 `[PASS]`/`[FAIL]` 을 찍은 뒤 종료 코드(0 = 모두 통과)로 끝난다:
 게스트 로그인 · 캐릭터 만들기 · 이름 중복 · 짧은 이름 거절 · 목록 · 입장(티켓 → 존 서버) · 맵 · 엔터티 번호 · 서로 보기 · NPC · 골드 ·
-걷기(예측 · 확인) · 다른 플레이어의 이동 수신 · 보간 위치 · 보정 없음 · 왕복 시간 · 골드 줍기 · 원장 반영 · 출구 → 숲 · 도착 위치 ·
+걷기(예측 · 확인) · 다른 플레이어의 이동 수신 · 보간 위치 · 보정 없음 · 왕복 시간 · 골드 줍기 · 원장 반영 · 경계 너머의 숲이 보임 · 걸어서 숲으로(존 이동 없이) · 위치와 엔터티 번호가 이어짐 ·
 떠난 플레이어가 사라짐 · 주변 채팅(필터가 가림) · 숲의 플레이어에게 귓속말 ·
 사냥(내 HP · 레벨 · 몬스터 보임 · 타깃 HP · 다가가 스킬로 처치 · 경험치 · 골드와 젤리 보상 · 가방에 젤리 · 젤리는 낄 수 없음 · 나무 검을 끼면 공격력 +15) ·
 퀘스트(정의 · NPC 받음 · 장로 대화에 받을 수 있는 퀘스트 · 슬라임 퇴치 · 젤리 모으기 받기 · 모으기 = 가방의 젤리 · 처치하면 진행 · 버리기) ·
@@ -124,6 +126,7 @@ godot --headless --path samples/World/godot -- --scenario --websocket --server=h
 거래 · 퀘스트를 더한 뒤 (M8): 서버 두 대(`SplitMaps`)에서 TCP 63/63 · WebSocket 63/63.
 길드 · 계정 창고를 더한 뒤 (M9): 서버 두 대(`SplitMaps`)에서 TCP 80/80 · WebSocket 79/79 (79개는 나무 검이 떨어지지 않은 경우).
 우편 · 경매장을 더한 뒤 (M10): 서버 두 대(`SplitMaps`)에서 TCP 91/91 · WebSocket 91/91 (91개는 나무 검이 떨어지지 않은 경우). 두 클라이언트 시나리오를 같은 서버에서 동시에 돌리면 서로의 슬라임을 잡아 처치 단계가 실패할 수 있다 — 하나씩 돌린다.
+심리스 경계를 더한 뒤: 서버 두 대에서 TCP 93/93, 서버 한 대에서 WebSocket 93/93 (나무 검은 떨어지지 않았다). 3D 는 서버 두 대에서 31/31.
 채팅을 더한 뒤 (32항목): 서버 두 대에서 TCP 4번 · WebSocket 12번 돌렸다. 9번은 32/32 였고, 7번은 실패했다.
 - 실패 내역: WebSocket 존 이동 5번, 다른 기기 재입장 1번, 떠난 플레이어가 사라짐 1번.
 - 존 이동 실패는 서버 로그로 보면, 클라이언트가 두 번째 서버에 붙은 뒤 입장 응답 없이 끊고 게이트웨이로 다시 들어오려다 실패한 경우다.

@@ -166,6 +166,11 @@ public sealed class WorldConnection : IAsyncDisposable
     private Task? _reader;
     private Task? _runner;
     private Transfer? _pendingTransfer;
+    private readonly object _standbyGate = new();
+    private volatile Standby? _standby;   // 다른 서버의 이웃 존에 미리 붙은 연결 (심리스 경계)
+    private Standby? _promoted;           // 본 연결이 된 것 — RunAsync 가 받기 작업을 이어받는다
+    private bool _crossing;               // 넘어온 연결의 EnterResult 를 받았다 — 바로 뒤의 ZoneInfo 도 이어서 적용한다 (받기 스레드)
+    private IWorldTransport? _retired;    // 넘어가기 전의 연결 — 늦게 처리되는 메시지를 버린다 (메인 스레드)
     private Disconnect? _lastDisconnect;
     private string? _lastKick;
     private int _sending;
@@ -191,6 +196,9 @@ public sealed class WorldConnection : IAsyncDisposable
         Register<ZoneInfo>();
         Register<UdpOffer>();
         Register<Transfer>();
+        Register<ZoneCrossed>();
+        Register<BorderPrepare>();
+        Register<BorderCancel>();
         Register<MoveAck>();
         Register<EntitySnapshot>();
         Register<AoiUpdate>();
@@ -305,6 +313,9 @@ public sealed class WorldConnection : IAsyncDisposable
     /// <summary>존 서버를 옮긴 횟수 (Transfer).</summary>
     public int Transfers { get; private set; }
 
+    /// <summary>걸어서 이웃 존으로 넘어간 횟수 (심리스 대륙 — 같은 서버 · 다른 서버).</summary>
+    public int Crossings { get; private set; }
+
     /// <summary>끊긴 뒤 다시 들어간 횟수.</summary>
     public int Reconnects { get; private set; }
 
@@ -313,6 +324,12 @@ public sealed class WorldConnection : IAsyncDisposable
 
     /// <summary>존 정보 (입장 · 존 이동 — 메인 스레드). <see cref="Entities"/> 는 이미 비웠다.</summary>
     public event Action<ZoneInfo>? ZoneChanged;
+
+    /// <summary>
+    /// 걸어서 이웃 존으로 넘어갔다 (메인 스레드): <see cref="Zone"/> 만 바뀌고 엔터티 · 내 위치 · 전투 상태는 그대로 이어진다 — 로딩 화면을 띄우지 않는다.
+    /// <see cref="Entered"/> · <see cref="ZoneChanged"/> 는 부르지 않는다.
+    /// </summary>
+    public event Action<ZoneInfo>? ZoneCrossed;
 
     /// <summary>다른 존 서버로 옮긴다 (메인 스레드).</summary>
     public event Action<Transfer>? Transferring;
@@ -708,19 +725,10 @@ public sealed class WorldConnection : IAsyncDisposable
     /// <summary>존 서버에 붙어 Enter 를 보내고 EnterResult 를 기다린다. 받기 작업을 띄운다 (실패면 닫고 끝낸다).</summary>
     private async Task<(EnterResult? Result, ApiError? Error)> OpenAsync(WorldEndpoint endpoint, string ticket, CancellationToken cancellationToken)
     {
-        var transport = _options.TransportFactory?.Invoke(endpoint);
-        var address = endpoint.ToString(); // 오류 문구에 쓸, 실제로 붙는 주소
-        if (transport is null)
+        DropStandby();
+        if (CreateTransport(endpoint, out var address) is not { } transport)
         {
-            var webSocket = _options.PreferWebSocket && endpoint.WebSocketUrl is not null;
-            var encrypted = webSocket ? endpoint.WebSocketUrl!.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) : endpoint.Tls;
-            address = webSocket ? endpoint.WebSocketUrl! : $"{endpoint.Host}:{endpoint.Port}";
-            if (_options.RequireTls && !encrypted)
-            {
-                return (null, new ApiError(WorldErrorCodes.TlsFailed, $"존 서버({address})가 암호화되지 않은 연결만 받습니다 (RequireTls).", 0));
-            }
-
-            transport = webSocket ? new WebSocketWorldTransport() : new TcpWorldTransport(_options.TlsPinnedCertificates);
+            return (null, new ApiError(WorldErrorCodes.TlsFailed, $"존 서버({address})가 암호화되지 않은 연결만 받습니다 (RequireTls).", 0));
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closing.Token);
@@ -747,13 +755,9 @@ public sealed class WorldConnection : IAsyncDisposable
         _lastDisconnect = null;
         _lastKick = null;
         _transport = transport;
-        _host = (transport as TcpWorldTransport)?.RemoteAddress?.ToString() ?? endpoint.Host; // UDP 도 TCP 가 붙은 그 주소로
+        _host = HostOf(transport, endpoint);
         _reader = ReadLoopAsync(transport);
-
-        var hello = new Enter { Ticket = ticket, SchemaHash = WorldProtocolInfo.SchemaHash, ClientVersion = _options.ClientVersion };
-        var frame = new byte[WorldFrame.HeaderSize + hello.GetSize()];
-        WorldFrame.Write(frame, hello);
-        Enqueue(frame);
+        Enqueue(EnterFrame(ticket));
 
         EnterResult? result;
         using (timeout.Token.Register(() => enter.TrySetResult(null)))
@@ -774,6 +778,142 @@ public sealed class WorldConnection : IAsyncDisposable
             : null);
     }
 
+    /// <summary>UDP 도 TCP 가 붙은 그 주소로.</summary>
+    private static string HostOf(IWorldTransport transport, WorldEndpoint endpoint) => (transport as TcpWorldTransport)?.RemoteAddress?.ToString() ?? endpoint.Host;
+
+    private byte[] EnterFrame(string ticket)
+    {
+        var hello = new Enter { Ticket = ticket, SchemaHash = WorldProtocolInfo.SchemaHash, ClientVersion = _options.ClientVersion };
+        var frame = new byte[WorldFrame.HeaderSize + hello.GetSize()];
+        WorldFrame.Write(frame, hello);
+        return frame;
+    }
+
+    /// <summary>엔드포인트에 맞는 전송. <see cref="WorldConnectionOptions.RequireTls"/> 인데 암호화되지 않으면 null.</summary>
+    private IWorldTransport? CreateTransport(WorldEndpoint endpoint, out string address)
+    {
+        address = endpoint.ToString(); // 오류 문구에 쓸, 실제로 붙는 주소
+        if (_options.TransportFactory?.Invoke(endpoint) is { } custom)
+        {
+            return custom;
+        }
+
+        var webSocket = _options.PreferWebSocket && endpoint.WebSocketUrl is not null;
+        var encrypted = webSocket ? endpoint.WebSocketUrl!.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) : endpoint.Tls;
+        address = webSocket ? endpoint.WebSocketUrl! : $"{endpoint.Host}:{endpoint.Port}";
+        if (_options.RequireTls && !encrypted)
+        {
+            return null;
+        }
+
+        return webSocket ? new WebSocketWorldTransport() : new TcpWorldTransport(_options.TlsPinnedCertificates);
+    }
+
+    // ── 심리스 경계: 다른 서버의 이웃 존에 미리 붙기 ──
+
+    /// <summary>미리 붙은 연결. 넘어가면 그 서버가 EnterResult 를 보내고, 그때 이것이 본 연결이 된다.</summary>
+    private sealed class Standby
+    {
+        public Standby(BorderPrepare prepare, IWorldTransport transport, WorldEndpoint endpoint, TaskCompletionSource<bool> done)
+        {
+            Prepare = prepare;
+            Transport = transport;
+            Endpoint = endpoint;
+            Done = done;
+        }
+
+        public BorderPrepare Prepare { get; }
+
+        public IWorldTransport Transport { get; }
+
+        public WorldEndpoint Endpoint { get; }
+
+        /// <summary>true = 본 연결이 되었다, false = 닫혔다.</summary>
+        public TaskCompletionSource<bool> Done { get; }
+
+        /// <summary>받기 작업 (시작한 뒤에).</summary>
+        public TaskCompletionSource<Task> Reader { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private async Task PrepareAsync(BorderPrepare prepare)
+    {
+        DropStandby();
+        var endpoint = new WorldEndpoint(prepare.Host, prepare.Port, prepare.WsUrl.Length == 0 ? null : prepare.WsUrl, prepare.Tls);
+        if (CreateTransport(endpoint, out _) is not { } transport)
+        {
+            return;
+        }
+
+        var standby = new Standby(prepare, transport, endpoint, new TaskCompletionSource<bool>(ContinuationOptions));
+        lock (_standbyGate)
+        {
+            _standby = standby;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        CancelAfter(timeout, _options.ConnectTimeout);
+        try
+        {
+            await transport.ConnectAsync(endpoint, timeout.Token).ConfigureAwait(false);
+            await transport.SendAsync(EnterFrame(prepare.Ticket), timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsConnectionError(ex) || ex is OperationCanceledException or AuthenticationException)
+        {
+            DropStandby(standby); // 못 붙었다 — 넘을 때 서버가 Transfer 로 옮긴다
+            return;
+        }
+
+        standby.Reader.TrySetResult(ReadLoopAsync(transport));
+        if (_closing.IsCancellationRequested)
+        {
+            transport.Dispose();
+        }
+    }
+
+    private void DropStandby(Standby? only = null)
+    {
+        Standby? dropped;
+        lock (_standbyGate)
+        {
+            dropped = _standby;
+            if (dropped is null || (only is not null && dropped != only))
+            {
+                return;
+            }
+
+            _standby = null;
+        }
+
+        dropped.Transport.Dispose();
+        dropped.Done.TrySetResult(false);
+    }
+
+    /// <summary>미리 붙은 연결이 본 연결이 된다 (받기 스레드 — 그 연결의 EnterResult 를 받고). 그 사이 버려졌으면 false.</summary>
+    private bool Promote(IWorldTransport transport)
+    {
+        Standby standby;
+        IWorldTransport? old;
+        lock (_standbyGate)
+        {
+            if (_standby is not { } current || current.Transport != transport)
+            {
+                return false;
+            }
+
+            standby = current;
+            _standby = null;
+            _promoted = standby;
+            old = _transport;
+            _host = HostOf(transport, standby.Endpoint);
+            _lastDisconnect = null;
+            _transport = transport;
+        }
+
+        old?.Dispose();
+        standby.Done.TrySetResult(true);
+        return true;
+    }
+
     /// <summary>연결이 닫힐 때마다: 존 이동이면 새 서버로, 갑작스러우면 재접속, 끝이면 Disconnected.</summary>
     private async Task RunAsync()
     {
@@ -781,13 +921,39 @@ public sealed class WorldConnection : IAsyncDisposable
         {
             while (true)
             {
+                var transport = _transport;
                 await _reader!.ConfigureAwait(false);
-                _transport?.Dispose();
-                _udp?.Dispose(); // 새 연결은 새 채널을 받는다
+                Standby? standby;
+                lock (_standbyGate)
+                {
+                    standby = _promoted ?? _standby;
+                    _promoted = null;
+                }
+
                 if (_closing.IsCancellationRequested)
                 {
+                    transport?.Dispose();
+                    _udp?.Dispose();
                     break;
                 }
+
+                // 걸어서 다른 서버로 넘어갔다: 미리 붙은 연결이 이어받았거나, 옛 연결이 먼저 닫혀 곧 이어받는다
+                if (standby is not null && Volatile.Read(ref _pendingTransfer) is null
+                    && (!ReferenceEquals(_transport, transport) || _lastDisconnect?.Reason == WorldDisconnectReasons.Transferred)
+                    && await PromotedAsync(standby).ConfigureAwait(false))
+                {
+                    lock (_standbyGate)
+                    {
+                        _promoted = null;
+                    }
+
+                    _reader = await standby.Reader.Task.ConfigureAwait(false);
+                    continue;
+                }
+
+                DropStandby();
+                _transport?.Dispose();
+                _udp?.Dispose(); // 새 연결은 새 채널을 받는다
 
                 if (Interlocked.Exchange(ref _pendingTransfer, null) is { } transfer)
                 {
@@ -835,6 +1001,16 @@ public sealed class WorldConnection : IAsyncDisposable
         }
 
         Finish(new WorldDisconnectInfo(WorldDisconnectReasons.ClientClosed, null, false, null));
+    }
+
+    private async Task<bool> PromotedAsync(Standby standby)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        CancelAfter(timeout, _options.ConnectTimeout);
+        using (timeout.Token.Register(() => DropStandby(standby)))
+        {
+            return await standby.Done.Task.ConfigureAwait(false);
+        }
     }
 
     /// <summary>게이트웨이에서 새 티켓 → 존 서버. 유예 안이면 같은 캐릭터 · 같은 존으로 돌아간다.</summary>
@@ -974,7 +1150,7 @@ public sealed class WorldConnection : IAsyncDisposable
 
                 Interlocked.Add(ref _bytesReceived, read);
                 filled += read;
-                var consumed = Parse(buffer.AsSpan(0, filled));
+                var consumed = Parse(transport, buffer.AsSpan(0, filled));
                 if (consumed > 0)
                 {
                     Buffer.BlockCopy(buffer, consumed, buffer, 0, filled - consumed);
@@ -987,7 +1163,11 @@ public sealed class WorldConnection : IAsyncDisposable
         }
         finally
         {
-            if (Volatile.Read(ref _enterApplying) == 0)
+            if (_standby is { } standby && standby.Transport == transport)
+            {
+                DropStandby(standby); // 넘어가기 전에 닫혔다 (멀어졌다 · 그 서버가 죽었다)
+            }
+            else if (ReferenceEquals(_transport, transport) && Volatile.Read(ref _enterApplying) == 0)
             {
                 _enter?.TrySetResult(null); // 입장 응답 · ZoneInfo 전에 끊겼다
             }
@@ -995,7 +1175,7 @@ public sealed class WorldConnection : IAsyncDisposable
     }
 
     /// <summary>온 프레임을 모두 읽는다. 읽은 바이트 수를 돌려준다.</summary>
-    private int Parse(ReadOnlySpan<byte> data)
+    private int Parse(IWorldTransport transport, ReadOnlySpan<byte> data)
     {
         var rest = data;
         while (WorldFrame.TryRead(ref rest, WorldFrame.MaxLength, out var id, out var body, out var error))
@@ -1015,17 +1195,46 @@ public sealed class WorldConnection : IAsyncDisposable
             var message = factory();
             var reader = new WorldReader(body);
             message.Read(ref reader);
-            OnReceived(message);
+            OnReceived(transport, message);
         }
 
         return data.Length - rest.Length;
     }
 
     /// <summary>I/O 스레드에서 먼저 볼 것(입장 응답 · 왕복 시간 · 이동 · 끊김)을 보고, 나머지는 메인 스레드로.</summary>
-    private void OnReceived(IWorldMessage message)
+    private void OnReceived(IWorldTransport transport, IWorldMessage message)
     {
+        IWorldTransport? retired = null;
+        if (!ReferenceEquals(_transport, transport))
+        {
+            var before = _transport;
+            if (message is not EnterResult { Ok: true } || !Promote(transport))
+            {
+                return; // 넘어간 뒤 옛 연결에 남아 있던 것 — 새 서버가 모두 다시 보낸다
+            }
+
+            retired = before;
+            _crossing = true;
+        }
+
+        var crossing = _crossing && (message is EnterResult || message is ZoneInfo);
+        if (message is ZoneInfo)
+        {
+            _crossing = false;
+        }
+
         switch (message)
         {
+            case BorderPrepare prepare:
+                _ = PrepareAsync(prepare);
+                break;
+            case BorderCancel cancel:
+                if (_standby is { } standby && standby.Prepare.MapId == cancel.MapId)
+                {
+                    DropStandby(standby);
+                }
+
+                break;
             case Pong pong:
                 var rtt = unchecked(NowMs() - pong.ClientTime);
                 var previous = Volatile.Read(ref _rttMs);
@@ -1045,6 +1254,22 @@ public sealed class WorldConnection : IAsyncDisposable
 
         Post(() =>
         {
+            if (retired is not null)
+            {
+                _retired = retired;
+            }
+
+            if (ReferenceEquals(_retired, transport))
+            {
+                return;
+            }
+
+            if (crossing)
+            {
+                HandleCrossing(message);
+                return;
+            }
+
             Handle(message);
             if (message is AoiUpdate applied)
             {
@@ -1068,6 +1293,28 @@ public sealed class WorldConnection : IAsyncDisposable
         }
     }
 
+    /// <summary>메인 스레드: 걸어서 다른 서버로 넘어왔다 — 화면은 그대로 두고 연결 · 존 정보만 바꾼다.</summary>
+    private void HandleCrossing(IWorldMessage message)
+    {
+        switch (message)
+        {
+            case EnterResult result:
+                EntityId = result.EntityId;
+                CloseUdp();
+                Entities.Continue();
+                Trade.Reset();   // 거래 · 창고는 서버가 닫았다
+                Storage.Reset();
+                break;
+            case ZoneInfo info:
+                Zone = info;
+                Crossings++;
+                ZoneCrossed?.Invoke(info);
+                break;
+        }
+
+        Notify(message);
+    }
+
     /// <summary>메인 스레드: 상태를 고치고 처리기를 부른다.</summary>
     private void Handle(IWorldMessage message)
     {
@@ -1088,6 +1335,16 @@ public sealed class WorldConnection : IAsyncDisposable
                 Entities.Reset(info);
                 Movement.Reset(Entities.DecodeX(_spawn.X), Entities.DecodeZ(_spawn.Z));
                 ZoneChanged?.Invoke(info);
+                break;
+            case ZoneCrossed crossed when Zone is { } zone:
+                Zone = new ZoneInfo
+                {
+                    MapId = crossed.MapId, Channel = crossed.Channel, Instance = zone.Instance, Width = zone.Width, Height = zone.Height, ViewRadius = zone.ViewRadius,
+                    TickRate = zone.TickRate, MaxSpeed = zone.MaxSpeed, Continent = zone.Continent,
+                    OriginX = crossed.OriginX, OriginZ = crossed.OriginZ, ZoneWidth = crossed.ZoneWidth, ZoneHeight = crossed.ZoneHeight,
+                };
+                Crossings++;
+                ZoneCrossed?.Invoke(Zone);
                 break;
             case UdpOffer offer:
                 OpenUdp(offer);
@@ -1140,6 +1397,11 @@ public sealed class WorldConnection : IAsyncDisposable
                 break;
         }
 
+        Notify(message);
+    }
+
+    private void Notify(IWorldMessage message)
+    {
         List<Action<IWorldMessage>>? handlers;
         lock (_handlerGate)
         {
@@ -1260,6 +1522,7 @@ public sealed class WorldConnection : IAsyncDisposable
             _closing.Cancel();
             _transport?.Dispose();
             _udp?.Dispose();
+            DropStandby();
         });
         if (_reader is { } reader)
         {

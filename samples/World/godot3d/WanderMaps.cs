@@ -24,27 +24,62 @@ public enum MapTheme
 }
 
 /// <summary>클라이언트가 그리고 길을 찾는 데 쓰는 맵 정보.</summary>
-public sealed record WanderMap(int Id, string Name, float Width, float Height, MapTheme Theme, MapRect[] Obstacles, MapExit[] Exits);
+public sealed record WanderMap(int Id, string Name, float Width, float Height, MapTheme Theme, MapRect[] Obstacles, MapExit[] Exits)
+{
+    /// <summary>심리스 대륙 (서버 <c>Neo:World:Continents</c>). 0 이면 혼자 있는 맵.</summary>
+    public int Continent { get; init; }
+
+    /// <summary>대륙 안에서 이 맵의 왼쪽 위 (m).</summary>
+    public float OriginX { get; init; }
+
+    public float OriginZ { get; init; }
+}
 
 /// <summary>
 /// 맵 표 — 서버는 장애물 · 출구의 위치를 보내지 않아(크기만 <c>ZoneInfo</c> 로) 클라이언트가 함께 갖는다.
-/// 서버 <c>appsettings.json</c> 의 <c>Neo:World:Zones</c> 와 같아야 한다 — <c>Neo.Wander.Tests</c> 가 확인한다. 판정은 언제나 서버가 한다.
+/// 맵의 네모는 맵 좌표, 화면 · 길찾기는 <see cref="LandOf"/> 의 대륙 좌표로 한다.
+/// 서버 <c>appsettings.json</c> 의 <c>Neo:World:Zones</c> · <c>Continents</c> 와 같아야 한다 — <c>Neo.Wander.Tests</c> 가 확인한다. 판정은 언제나 서버가 한다.
 /// </summary>
 public static class WanderMaps
 {
     public static readonly WanderMap Meadow = new(1, "초원", 192, 192, MapTheme.Meadow,
         [new(60, 120, 12, 12)],
-        [new(new(188, 86, 4, 20), 2, "숲")]);
+        []) { Continent = 1 };
 
     public static readonly WanderMap Grove = new(2, "숲", 192, 192, MapTheme.Grove,
         [new(40, 40, 8, 8), new(120, 50, 10, 6), new(70, 140, 6, 14), new(150, 130, 12, 8)],
-        [new(new(0, 86, 4, 20), 1, "초원"), new(new(6, 58, 10, 4), 3, "동굴 (파티 던전)")]);
+        [new(new(6, 58, 10, 4), 3, "동굴 (파티 던전)")]) { Continent = 1, OriginX = 192 };
 
     public static readonly WanderMap Cave = new(3, "동굴", 96, 96, MapTheme.Cave,
         [new(30, 55, 12, 4), new(56, 55, 12, 4)],
         [new(new(40, 92, 16, 4), 2, "숲")]);
 
     public static readonly WanderMap[] All = [Meadow, Grove, Cave];
+
+    private static readonly Dictionary<int, WanderMap> s_lands = new();
+
+    /// <summary>걸어서 이어진 맵들 (대륙이 아니면 자기만).</summary>
+    public static WanderMap[] PartsOf(WanderMap map) => map.Continent == 0 ? [map] : Array.FindAll(All, m => m.Continent == map.Continent);
+
+    /// <summary>이 맵이 든 땅 전체를 맵 하나로 (대륙 좌표의 장애물 · 출구). 대륙이 아니면 그 맵 그대로. 같은 대륙이면 같은 인스턴스.</summary>
+    public static WanderMap LandOf(WanderMap map)
+    {
+        if (map.Continent == 0) return map;
+        if (s_lands.TryGetValue(map.Continent, out var land)) return land;
+        var parts = PartsOf(map);
+        var (width, height) = (0f, 0f);
+        var obstacles = new List<MapRect>();
+        var exits = new List<MapExit>();
+        foreach (var p in parts)
+        {
+            MapRect Move(MapRect r) => r with { X = r.X + p.OriginX, Z = r.Z + p.OriginZ };
+            (width, height) = (MathF.Max(width, p.OriginX + p.Width), MathF.Max(height, p.OriginZ + p.Height));
+            foreach (var o in p.Obstacles) obstacles.Add(Move(o));
+            foreach (var e in p.Exits) exits.Add(e with { Area = Move(e.Area) });
+        }
+
+        return s_lands[map.Continent] = new WanderMap(-map.Continent, "대륙", width, height, map.Theme, [.. obstacles], [.. exits]) { Continent = map.Continent };
+    }
 
     /// <summary>모르는 맵이면 크기만 맞춘 빈 들판.</summary>
     public static WanderMap Of(int id, float width, float height)

@@ -178,10 +178,16 @@ public sealed class Scenario3D
         await ShotAsync("8-bag", 0.6);
         _main.Hud.CloseWindows();
 
-        // 10) 맵 옮기기 — 풍경이 바뀐다
-        _main.MoveTo(191, 96);
-        Check("숲으로 옮기면 풍경이 바뀐다", await WaitAsync(() => _main.Map?.Id == 2 && c.Zone?.MapId == 2, 40));
-        await ShotAsync("9-grove", 1.5);
+        // 10) 숲으로 걸어 넘기 — 풍경 · 내 모습 · 가던 길이 그대로 이어진다
+        _main.MoveTo(188, 96);
+        await WaitAsync(() => Near(c, 188, 96, 1), 60);
+        await ShotAsync("9-border", 0.6);
+        var (scene, me3d, back) = (_main.Scene, MyActor(), c.Movement.Corrections);
+        _main.MoveTo(206, 97);
+        Check("경계 너머까지 한 번에 간다", await WaitAsync(() => Near(c, 206, 97, 0.6f), 20), $"{c.Movement.X:0.0}, {c.Movement.Z:0.0}");
+        Check("숲으로 넘어왔다", _main.Map?.Id == 2 && c.Zone?.MapId == 2);
+        Check("화면이 이어진다 (같은 풍경 · 같은 내 모습 · 되돌림 없음)", _main.Scene == scene && MyActor() == me3d && c.Transfers == 0 && c.Movement.Corrections == back, $"넘기 {c.Crossings} · 이동 {c.Transfers} · 보정 {c.Movement.Corrections - back}");
+        await ShotAsync("9-grove", 3.5);
 
         // 11) 파티 던전
         friend.Connection!.LeaveParty();
@@ -189,10 +195,10 @@ public sealed class Scenario3D
         await WaitAsync(() => friend.Connection!.Party.Invites.Count > 0, 5);
         if (friend.Connection!.Party.Invites.Count > 0) friend.Connection.RespondPartyInvite(friend.Connection.Party.Invites[^1].FromId, true);
         Check("파티를 맺는다", await WaitAsync(() => c.Party.Members.Count == 2, 5));
-        _main.MoveTo(11, 71);
-        await WaitAsync(() => Near(c, 11, 71, 1), 40);
+        _main.MoveTo(203, 71);
+        await WaitAsync(() => Near(c, 203, 71, 1), 40);
         await ShotAsync("10-cavemouth", 0.6);
-        _main.MoveTo(11, 60);
+        _main.MoveTo(203, 60);
         Check("동굴로 들어간다", await WaitAsync(() => _main.Map?.Id == 3, 30));
         await ShotAsync("11-cave", 1.5);
         _main.MoveTo(48, 62);

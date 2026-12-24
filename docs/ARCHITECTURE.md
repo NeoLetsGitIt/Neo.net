@@ -734,6 +734,7 @@ builder.Services.UseRedisWorldBackplane();
 - **제재**: `SanctionService` 가 실시간 연결(`IRealtimeConnectionManager`)과 함께 `IAdditionalConnectionManager` 들도 부른다 — 게이트웨이의 `WorldConnectionManager` 가 모든 존 서버에 kick 을 알려 `Kicked{"sanctioned"}` → `Disconnect(Sanctioned)`
 - **재접속 유예**: 연결이 끊겨도 캐릭터는 `ReconnectGrace`(20초) 동안 월드에 남는다 (잠금에 유예 표시). 그 안에 게이트웨이로 다시 들어오면 같은 서버 · 존의 티켓을 받아 **같은 엔터티**에 다시 붙는다. 유예가 끝나면 퇴장 · 잠금 해제
 - **존 이동**: 존 정의의 출구(`Exits`: 사각형 → 대상 맵 · 도착 위치)에 들어가면 대상 맵을 배치해, 같은 서버면 메모리 이동(같은 연결로 새 EnterResult · ZoneInfo), 다른 서버면 티켓을 발급하고 잠금을 그 서버로 넘긴 뒤 `Transfer{host, port, wsUrl, ticket}` → `Disconnect(Transferred, retryAfter 0)`. 클라이언트는 그 서버에 다시 붙어 `Enter{ticket}`
+- **심리스 대륙** (설계 문서 §13): `Neo:World:Continents` 로 맵을 평면에 이어 붙이면 출구 없이 걸어서 넘는다 — 경계 너머의 엔터티가 보이고 전투 · 주변 채팅 · 거래 · NPC 거리도 경계를 넘는다. 클라이언트와 주고받는 위치는 대륙 좌표, 설정 · 저장은 맵 좌표. 서버를 나눌 때는 모든 서버가 맵 정의를 다 갖고 `Neo:World:Maps` 로 띄울 맵만 고른다. 다른 서버로는 `BorderPrepare` 로 미리 붙은 연결에 이어서 들이고, 붙지 못했으면 `Transfer` 로 같은 자리에. 대륙에 넣지 않은 맵은 그대로다
 - 백플레인: 기본은 프로세스 메모리(`InMemoryWorldBackplane` — 서버 1대 · 개발 · 테스트), 여러 대는 `UseRedisWorldBackplane()` (Lua 로 쥔 쪽을 확인하고 바꾼다). 캐릭터 저장은 아래 M4
 
 **저장 · 원장 (M4)** — 캐릭터 진행은 존 서버 메모리 → DB (지연 저장), 골드 · 거래 가능한 아이템은 `Neo.Economy` 원장 (소유자 = 캐릭터 ID).
@@ -1135,6 +1136,7 @@ c.ChatRejected += r => …;                                         // r.Code: W
 ```
 
 - 존 이동(`Transfer`)은 SDK 가 새 서버로 다시 연결하고 `ZoneChanged` 만 올린다. 끊기면 재접속 유예(`ReconnectWindow` 25초 — 서버 유예 20초보다 조금 길게) 안에서 게이트웨이에 새 티켓을 받아 같은 엔터티로 돌아간다. kick · 제재 · 버전 거절 같은 끝 사유는 다시 붙지 않는다.
+- 심리스 경계를 걸어서 넘으면 `ZoneCrossed` 만 온다 (`Crossings` 가 오른다. `ZoneChanged` · `Entered` 는 오지 않는다): `EntityId` · 보이는 엔터티 · 예측 위치 · 쿨다운이 그대로고 `Zone` 만 새 맵이다. 다른 서버면 거래 · 창고 창은 닫힌다. 두 번째 연결은 SDK 가 알아서 붙이고 버린다. TS SDK 도 같다 (`zoneCrossed`).
 - 상태(엔터티 · 이동 확인 · 이벤트)는 `Dispatcher` 로 메인 스레드에서, 연결 제어(입장 · 이동 · 끊김)와 ping(`RoundTripMilliseconds`, 2초)은 I/O 스레드에서. 보내기는 대기열 하나를 작업 하나가 비운다(작은 메시지를 묶어 보냄).
 - 입장 · 존 이동 · 재접속은 `EnterResult`(허락) 와 바로 뒤의 `ZoneInfo` 를 `Dispatcher` 로 적용한 뒤에 끝난다 — `EnterAsync` 가 성공하면 `Zone` 은 null 이 아니고, 상태가 다시 `Entered` 가 되면 새 존이다. 그래서 메인 스레드를 막고 `EnterAsync` 를 기다리면(`.Result`) 끝나지 않는다.
 - 전송은 `IWorldTransport`(TCP · `ClientWebSocket`) — `TransportFactory` 로 바꾼다.

@@ -32,7 +32,7 @@ public sealed class WanderDbContext(DbContextOptions<WanderDbContext> options) :
 
 /// <summary>
 /// 샘플 서버 조립. 테스트 · 부하 측정도 이것으로 띄운다 (<paramref name="configure"/> 로 설정을 더한다).
-/// <c>Wander:SplitMaps = true</c> 면 맵 2(숲) · 3(동굴 던전)을 같은 프로세스의 두 번째 존 서버(TCP 7778)로 띄운다 — 출구가 서버 간 존 이동(Transfer)이 된다 (개발 · 부하 측정용, 실제로는 프로세스 · 기계를 나누고 Redis 백플레인).
+/// <c>Wander:SplitMaps = true</c> 면 맵 2(숲) · 3(동굴 던전)을 같은 프로세스의 두 번째 존 서버(TCP 7778)로 띄운다 — 초원과 숲의 경계가 서버 사이의 경계가 된다 (심리스 — 걸어서 넘는다) (개발 · 부하 측정용, 실제로는 프로세스 · 기계를 나누고 Redis 백플레인).
 /// 프로세스를 나눌 때는 <c>Wander:Role</c>: <c>Gateway</c>(게스트 로그인 · 캐릭터 · 입장 티켓만) · <c>Zone</c>(존 서버만, 맵은 <c>Wander:Maps</c>) — <c>Neo:Redis:ConnectionString</c> 과 서버 DB(<c>Wander:DatabaseProvider = SqlServer</c>)를 함께.
 /// </summary>
 public static class WanderServer
@@ -55,15 +55,15 @@ public static class WanderServer
         builder.Services.AddSingleton<WanderStats>();
         if (role == WanderRole.Zone && builder.Configuration.GetSection("Wander:Maps").Get<ushort[]>() is { Length: > 0 } maps)
         {
-            // 존 서버만: 이 프로세스가 맡을 맵
-            builder.Services.PostConfigure<WorldOptions>(o => o.Zones.RemoveAll(z => !maps.Contains(z.MapId)));
+            // 존 서버만: 이 프로세스가 맡을 맵 (정의는 모두 갖는다 — 대륙의 이웃 맵)
+            builder.Services.PostConfigure<WorldOptions>(o => o.Maps = [.. maps]);
         }
 
         var split = role == WanderRole.All && builder.Configuration.GetValue<bool>("Wander:SplitMaps");
         if (split)
         {
-            // 이 서버는 맵 1 만, 맵 2 는 두 번째 존 서버가
-            builder.Services.PostConfigure<WorldOptions>(o => o.Zones.RemoveAll(z => z.MapId != 1));
+            // 이 서버는 맵 1 만, 나머지는 두 번째 존 서버가
+            builder.Services.PostConfigure<WorldOptions>(o => o.Maps = [1]);
             builder.Services.AddHostedService(sp => new SecondZoneServer(builder.Configuration, builder.Environment, backplane, sp.GetRequiredService<WanderStats>(), sp.GetRequiredService<ILogger<SecondZoneServer>>()));
         }
 
@@ -196,7 +196,7 @@ internal sealed class SecondZoneServer(IConfiguration configuration, IHostEnviro
             ["Neo:World:Entry:PublicWebSocketUrl"] = http.Replace("http://", "ws://", StringComparison.Ordinal).TrimEnd('/') + "/world",
         });
         AddGameServicesFor(builder);
-        builder.Services.PostConfigure<WorldOptions>(o => o.Zones.RemoveAll(z => z.MapId == 1));
+        builder.Services.PostConfigure<WorldOptions>(o => o.Maps = [.. o.Zones.Select(z => z.MapId).Where(m => m != 1)]);
         _app = builder.Build();
         _app.UseNeoWorld();
         stats.Watch(_app.Services.GetRequiredService<WorldEntryHost>()); // 이 서버의 거래 · 퀘스트 · 길드 · 창고도 같은 수치에

@@ -62,6 +62,7 @@ public sealed class BotStats
     private long _gold;
     private long _pickups;
     private readonly ConcurrentBag<double> _transferMs = [];
+    private readonly ConcurrentBag<double> _crossingMs = [];
     private readonly ConcurrentBag<double> _recoverMs = [];
     private int _dropped;
     private long _skills;
@@ -191,6 +192,9 @@ public sealed class BotStats
         if (turnIn is { } t) _turnInMs.Add(t.TotalMilliseconds);
     }
 
+    /// <summary>심리스 경계를 넘은 앞뒤 이동 확인의 간격 (평소에는 틱 간격).</summary>
+    public void Crossed(TimeSpan gap) => _crossingMs.Add(gap.TotalMilliseconds);
+
     /// <summary>서버 간 존 이동 하나가 끝났다 (Transfer → 새 서버 입장).</summary>
     public void Transferred(TimeSpan took) => _transferMs.Add(took.TotalMilliseconds);
 
@@ -286,7 +290,7 @@ public sealed class BotStats
         var live = bots.Select(b => b.Connection).OfType<WorldConnection>().ToList();
         var entered = live.Count(c => c.State == WorldConnectionState.Entered);
         var rtt = live.Where(c => c.RoundTripMilliseconds >= 0).Select(c => c.RoundTripMilliseconds).DefaultIfEmpty(0).Average();
-        return $"[{at:mm\\:ss}] 입장 {entered}/{bots.Count} · 이동 {(now.Moves - last.Moves) / seconds:0}/s · 골드 {now.Pickups} · 스킬 {(now.Skills - last.Skills) / seconds:0}/s · 처치 {now.Kills} · 죽음 {now.Deaths} · 존 이동 {live.Sum(c => c.Transfers)} · 재접속 {live.Sum(c => c.Reconnects)} · 오류 {now.Errors} · RTT {rtt:0.0}ms";
+        return $"[{at:mm\\:ss}] 입장 {entered}/{bots.Count} · 이동 {(now.Moves - last.Moves) / seconds:0}/s · 골드 {now.Pickups} · 스킬 {(now.Skills - last.Skills) / seconds:0}/s · 처치 {now.Kills} · 죽음 {now.Deaths} · 경계 넘기 {live.Sum(c => c.Crossings)} · 존 이동 {live.Sum(c => c.Transfers)} · 재접속 {live.Sum(c => c.Reconnects)} · 오류 {now.Errors} · RTT {rtt:0.0}ms";
     }
 
     /// <summary>끝 보고 (사람이 읽는 표 + JSON).</summary>
@@ -302,6 +306,7 @@ public sealed class BotStats
         var corrections = live.Sum(c => c.Movement.Corrections);
         var samples = _samples.ToList();
         var transferMs = _transferMs.OrderBy(x => x).ToList();
+        var crossingMs = _crossingMs.OrderBy(x => x).ToList();
         var recoverMs = _recoverMs.OrderBy(x => x).ToList();
         var transfersStarted = live.Sum(c => c.Transfers);
         var notRecovered = bots.Count(b => b.AwaitingRecovery);
@@ -368,6 +373,7 @@ public sealed class BotStats
             text.AppendLine($"경매          봇 {(int)(options.Bots * options.AuctionFraction)} · 성공 {auction.Count:N0} (p50 {Pct(auction, 0.5):0}ms · p99 {Pct(auction, 0.99):0}ms · 최대 {auction.DefaultIfEmpty(0).Max():0}ms) · 찾기 {search.Count:N0} (p50 {Pct(search, 0.5):0}ms · p99 {Pct(search, 0.99):0}ms) · 결과 {string.Join(", ", _auctionResults.OrderBy(r => r.Key).Select(r => $"{r.Key} {r.Value}"))} · 답 없음 {_marketTimeouts}");
         }
 
+        text.AppendLine($"경계 넘기     {live.Sum(c => c.Crossings)} (앞뒤 이동 확인 간격 p50 {Pct(crossingMs, 0.5):0}ms · p99 {Pct(crossingMs, 0.99):0}ms · 최대 {(crossingMs.Count == 0 ? 0 : crossingMs[^1]):0}ms)");
         text.AppendLine($"존 이동       {transfersStarted} (새 서버 입장 {transferMs.Count} · p50 {Pct(transferMs, 0.5):0}ms · p99 {Pct(transferMs, 0.99):0}ms) · 재접속 {live.Sum(c => c.Reconnects)}");
         if (_dropped > 0)
         {
@@ -442,6 +448,9 @@ public sealed class BotStats
             Exp = Interlocked.Read(ref _exp),
             LevelUps = Interlocked.Read(ref _levelUps),
             LootItems = Interlocked.Read(ref _items),
+            Crossings = live.Sum(c => c.Crossings),
+            CrossingGapP50Ms = Pct(crossingMs, 0.5),
+            CrossingGapP99Ms = Pct(crossingMs, 0.99),
             TransfersCompleted = transferMs.Count,
             TransferP50Ms = Pct(transferMs, 0.5),
             TransferP99Ms = Pct(transferMs, 0.99),

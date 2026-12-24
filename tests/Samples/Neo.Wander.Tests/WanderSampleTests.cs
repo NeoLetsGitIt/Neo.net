@@ -245,9 +245,9 @@ public class WanderSampleTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Walking_through_the_exit_transfers_to_the_second_zone_server(bool webSocket)
+    public async Task Walking_east_crosses_to_the_second_zone_server_without_a_break(bool webSocket)
     {
-        // 출구 바로 옆에서 시작
+        // 숲과의 경계 가까이에서 시작
         await using var server = await WanderTestServer.StartAsync(split: true, settings: new Dictionary<string, string?> { ["Neo:World:Zones:0:SpawnX"] = "184", ["Neo:World:Zones:0:SpawnZ"] = "96" });
         var gate = new SerialDispatcher();
         var (client, world) = await server.NewPlayerAsync(webSocket, gate);
@@ -256,10 +256,12 @@ public class WanderSampleTests
         var c = (await world.EnterAsync(character.Id)).Value;
         await using var _c = c;
         Assert.Equal(1, c.Zone!.MapId);
+        var entity = c.EntityId;
 
-        Assert.True(await WalkAsync(c, gate, 190.5f, 96, () => c.Zone?.MapId == 2, 15), "숲(맵 2)으로");
-        Assert.Equal(1, c.Transfers); // 다른 존 서버로 옮겼다 (같은 서버 안의 맵 이동이면 0)
-        Assert.True(c.Movement.X < 16);
+        Assert.True(await WalkAsync(c, gate, 200, 96, () => c.Zone?.MapId == 2, 15), "숲(맵 2)으로");
+        Assert.Equal((1, 0), (c.Crossings, c.Transfers)); // 다른 존 서버로 걸어 넘었다 — 존 이동(다시 채우기) 없이
+        Assert.True(c.Movement.X is > 192 and < 201, $"대륙 좌표 {c.Movement.X}");
+        Assert.Equal(entity, c.EntityId);
 
         // 다시 걸을 수 있다 (새 서버에서 이동 확인)
         float x;
@@ -314,7 +316,7 @@ public class WanderSampleTests
         Assert.True(await WaitAsync(() => { lock (gate.Gate) return rejectedA.Any(r => r.Code == WorldChatResultCodes.Blocked); }, 5));
 
         // B 가 숲(다른 존 서버)으로 → 존 채팅은 닿지 않고, 귓속말은 서버를 넘어 닿는다
-        Assert.True(await WalkAsync(b, gate, 190.5f, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
+        Assert.True(await WalkAsync(b, gate, 200, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
         lock (gate.Gate) a.SayToZone("초원 사람들");
         lock (gate.Gate) a.Whisper("bay" + suffix, "숲은 어때?"); // 이름은 대소문자를 가리지 않는다
         Assert.True(await WaitAsync(() => Seen(gotB, m => m.Channel == WorldChatChannels.Whisper && m.Text == "숲은 어때?" && m.To == "Bay" + suffix), 5), "다른 존 서버로 귓속말");
@@ -348,18 +350,18 @@ public class WanderSampleTests
         lock (gate.Gate) b.RespondPartyInvite(b.Party.Invites[0].FromId, accept: true);
         Assert.True(await WaitAsync(() => { lock (gate.Gate) return a.Party.Members.Count == 2 && b.Party.Members.Count == 2; }, 5), "파티");
 
-        Assert.True(await WalkAsync(a, gate, 190.5f, 96, () => a.Zone?.MapId == 2, 15), "A 숲으로");
-        Assert.True(await WalkAsync(b, gate, 190.5f, 96, () => b.Zone?.MapId == 2, 15), "B 숲으로");
+        Assert.True(await WalkAsync(a, gate, 200, 96, () => a.Zone?.MapId == 2, 15), "A 숲으로");
+        Assert.True(await WalkAsync(b, gate, 200, 96, () => b.Zone?.MapId == 2, 15), "B 숲으로");
 
         // 파티원이 먼저 — 파티장이 먼저 열어야 한다
-        Assert.True(await WalkAsync(b, gate, 11, 60, () => { lock (gate.Gate) return results.Any(r => r.Action == WorldPartyActions.Instance); }, 15), "B 동굴 입구로");
+        Assert.True(await WalkAsync(b, gate, 203, 60, () => { lock (gate.Gate) return results.Any(r => r.Action == WorldPartyActions.Instance); }, 15), "B 동굴 입구로");
         lock (gate.Gate) Assert.Equal(WorldPartyResultCodes.LeaderFirst, results.Last(r => r.Action == WorldPartyActions.Instance).Code);
         Assert.Equal(2, b.Zone!.MapId);
 
-        Assert.True(await WalkAsync(a, gate, 11, 60, () => a.Zone?.MapId == 3, 15), "A 동굴(던전)로");
+        Assert.True(await WalkAsync(a, gate, 203, 60, () => a.Zone?.MapId == 3, 15), "A 동굴(던전)로");
         Assert.NotEqual(0u, a.Zone!.Instance);
-        Assert.True(await WalkAsync(b, gate, 11, 64), "입구 바깥에서 한 발 물러섰다가");
-        Assert.True(await WalkAsync(b, gate, 11, 60, () => b.Zone?.MapId == 3, 15), "B 도 동굴로");
+        Assert.True(await WalkAsync(b, gate, 203, 64), "입구 바깥에서 한 발 물러섰다가");
+        Assert.True(await WalkAsync(b, gate, 203, 60, () => b.Zone?.MapId == 3, 15), "B 도 동굴로");
         Assert.Equal(a.Zone.Instance, b.Zone!.Instance);
 
         // 던전에서 나가면 동굴 입구 앞(숲)으로 저장된다
@@ -534,7 +536,7 @@ public class WanderSampleTests
         Assert.True(await WaitAsync(() => Read(() => a.Guild.Members.Count == 2 && b.Guild.Members.Count == 2 && b.Guild.GuildId == a.Guild.GuildId), 5), "둘 다 길드원");
 
         // B 가 숲(다른 존 서버)으로 → 길드 채팅 · 금고 알림은 서버를 넘는다, 접속 상태는 그대로
-        Assert.True(await WalkAsync(b, gate, 190.5f, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
+        Assert.True(await WalkAsync(b, gate, 200, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
         Assert.True(Read(() => a.Guild.TryGetMember(bay.Id, out var m) && m.Online));
         lock (gate.Gate) b.SayToGuild("숲에서 인사");
         Assert.True(await WaitAsync(() => Read(() => chatA.Any(m => m.Channel == WorldChatChannels.Guild && m.Text == "숲에서 인사" && m.From == "Bay" + suffix)), 5), "길드 채팅");
@@ -571,7 +573,7 @@ public class WanderSampleTests
         await b.DisposeAsync();
         var b2 = (await worldB.EnterAsync(bay2.Id)).Value;
         await using var _cb2 = b2;
-        Assert.True(await WalkAsync(b2, gate, 190.5f, 96, () => b2.Zone?.MapId == 2, 15), "두 번째 캐릭터도 숲으로");
+        Assert.True(await WalkAsync(b2, gate, 200, 96, () => b2.Zone?.MapId == 2, 15), "두 번째 캐릭터도 숲으로");
         Assert.True(await WalkAsync(b2, gate, store.X - 1, store.Z - 1), "창고지기에게");
         lock (gate.Gate) b2.OpenStorage(store.Id);
         Assert.True(await WaitAsync(() => Read(() => b2.Storage.IsOpen && b2.Storage.CountOf(2002) == 2 && b2.Storage.Gold == 2), 5), "같은 계정 창고");
@@ -645,8 +647,8 @@ public class WanderSampleTests
         string Codes() => Read(() => "우편 " + string.Join(",", mailResults.Select(r => $"{r.Action}:{r.Code}")) + " 경매 " + string.Join(",", auctionResults.Select(r => $"{r.Action}:{r.Code}")));
 
         // B 는 숲으로 → 초원의 A 가 보낸 우편이 다른 존 서버의 B 에게
-        Assert.True(await WalkAsync(b, gate, 190.5f, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
-        Assert.True(await WalkAsync(b, gate, 16, 90), "숲 우편함 · 경매인 옆으로");
+        Assert.True(await WalkAsync(b, gate, 200, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
+        Assert.True(await WalkAsync(b, gate, 208, 90), "숲 우편함 · 경매인 옆으로");
         lock (gate.Gate) a.SendMail("bay" + suffix, "선물", "젤리 두 개", 3, [new KeyValuePair<ushort, uint>(2001, 2)]);
         Assert.True(await WaitAsync(() => Read(() => arrivedB == 1), 5), "새 우편 알림 " + Codes());
         lock (gate.Gate) b.RequestMail();

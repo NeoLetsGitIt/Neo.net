@@ -239,17 +239,55 @@
     "ZoneInfo": {
       "id": "0x0012",
       "dir": "s2c",
-      "doc": "입장 직후 존 정보 — q16 좌표는 [0, width] · [0, height] 범위",
+      "doc": "입장 직후 존 정보 — q16 좌표는 [0, width] · [0, height] 범위. 심리스 대륙(§13)의 존이면 그 범위와 모든 위치가 대륙 좌표다",
       "fields": {
         "mapId": "u16",
         "channel": "u16",
         "instance": "u32",
-        "width": { "type": "u16", "doc": "존 너비 (m)" },
-        "height": { "type": "u16", "doc": "존 높이 (m)" },
+        "width": { "type": "u16", "doc": "좌표 범위의 너비 (m) — 존 너비, 대륙이면 대륙 너비" },
+        "height": { "type": "u16", "doc": "좌표 범위의 높이 (m)" },
         "viewRadius": { "type": "u16", "doc": "시야 반경 (m) = AOI 셀 크기" },
         "tickRate": { "type": "u8", "doc": "초당 틱" },
-        "maxSpeed": { "type": "u16", "doc": "최대 이동 속도 (cm/s)" }
+        "maxSpeed": { "type": "u16", "doc": "최대 이동 속도 (cm/s)" },
+        "continent": { "type": "u16", "doc": "대륙 ID (Neo:World:Continents). 0 이면 혼자 있는 맵" },
+        "originX": { "type": "u16", "doc": "대륙 안에서 이 맵의 왼쪽 위 (m). 대륙이 아니면 0" },
+        "originZ": "u16",
+        "zoneWidth": { "type": "u16", "doc": "이 맵의 너비 (m)" },
+        "zoneHeight": { "type": "u16", "doc": "이 맵의 높이 (m)" }
       }
+    },
+    "ZoneCrossed": {
+      "id": "0x0015",
+      "dir": "s2c",
+      "doc": "심리스 대륙에서 걸어서 이웃 맵으로 넘어갔다 (§13). 연결 · 좌표 · 엔터티 ID · 보이는 엔터티는 그대로다",
+      "fields": {
+        "mapId": "u16",
+        "channel": "u16",
+        "originX": { "type": "u16", "doc": "대륙 안에서 새 맵의 왼쪽 위 (m)" },
+        "originZ": "u16",
+        "zoneWidth": "u16",
+        "zoneHeight": "u16"
+      }
+    },
+    "BorderPrepare": {
+      "id": "0x0016",
+      "dir": "s2c",
+      "doc": "다른 존 서버가 맡은 이웃 맵에 다가간다 (§13.4) — 지금 연결은 그대로 두고 두 번째 연결을 붙여 Enter{ticket} 을 보내 둔다. 넘어가면 그 연결로 EnterResult 가 온다. 무시하면 넘어갈 때 Transfer 를 받는다",
+      "fields": {
+        "host": "string",
+        "port": "u16",
+        "wsUrl": "string",
+        "ticket": "string",
+        "mapId": "u16",
+        "channel": "u16",
+        "tls": { "type": "bool", "doc": "host:port(TCP) 가 TLS 를 받는다" }
+      }
+    },
+    "BorderCancel": {
+      "id": "0x0017",
+      "dir": "s2c",
+      "doc": "경계에서 멀어졌다 — 미리 붙여 둔 연결을 닫는다",
+      "fields": { "mapId": "u16" }
     },
     "UdpOffer": {
       "id": "0x0014",

@@ -36,6 +36,7 @@ public static class WorldEntryServiceCollectionExtensions
         services.TryAddSingleton<IWorldTicketStore>(sp => sp.GetRequiredService<InMemoryWorldBackplane>());
         services.TryAddSingleton<IWorldSessionStore>(sp => sp.GetRequiredService<InMemoryWorldBackplane>());
         services.TryAddSingleton<IWorldBus>(sp => sp.GetRequiredService<InMemoryWorldBackplane>());
+        services.TryAddSingleton<IWorldBorderBus>(sp => sp.GetRequiredService<InMemoryWorldBackplane>());
         services.TryAddSingleton<Neo.World.Party.IWorldPartyStore>(sp => sp.GetRequiredService<InMemoryWorldBackplane>());
         services.TryAddSingleton<IWorldInstanceStore>(sp => sp.GetRequiredService<InMemoryWorldBackplane>());
         services.TryAddSingleton<IWorldCharacterResolver, DefaultWorldCharacterResolver>();
@@ -57,6 +58,7 @@ public static class WorldEntryServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Singleton<IWorldTicketStore>(sp => sp.GetRequiredService<RedisWorldBackplane>()));
         services.Replace(ServiceDescriptor.Singleton<IWorldSessionStore>(sp => sp.GetRequiredService<RedisWorldBackplane>()));
         services.Replace(ServiceDescriptor.Singleton<IWorldBus>(sp => sp.GetRequiredService<RedisWorldBackplane>()));
+        services.Replace(ServiceDescriptor.Singleton<IWorldBorderBus>(sp => sp.GetRequiredService<RedisWorldBackplane>()));
         services.Replace(ServiceDescriptor.Singleton<Neo.World.Party.IWorldPartyStore>(sp => sp.GetRequiredService<RedisWorldBackplane>()));
         services.Replace(ServiceDescriptor.Singleton<IWorldInstanceStore>(sp => sp.GetRequiredService<RedisWorldBackplane>()));
         return services;
@@ -72,6 +74,7 @@ public static class WorldEntryServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Singleton<IWorldTicketStore>(backplane));
         services.Replace(ServiceDescriptor.Singleton<IWorldSessionStore>(backplane));
         services.Replace(ServiceDescriptor.Singleton<IWorldBus>(backplane));
+        services.Replace(ServiceDescriptor.Singleton<IWorldBorderBus>(backplane));
         services.Replace(ServiceDescriptor.Singleton<Neo.World.Party.IWorldPartyStore>(backplane));
         services.Replace(ServiceDescriptor.Singleton<IWorldInstanceStore>(backplane));
         return services;

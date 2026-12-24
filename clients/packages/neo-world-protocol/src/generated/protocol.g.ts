@@ -13,7 +13,7 @@ import {
 } from "../runtime";
 
 /** 스키마 해시 — 입장(Enter) 때 서버와 같은 스키마인지 확인한다. */
-export const SCHEMA_HASH = 0xF830A883;
+export const SCHEMA_HASH = 0x52E2F866;
 
 /** 메시지 ID. */
 export const MessageIds = {
@@ -24,6 +24,9 @@ export const MessageIds = {
   Enter: 0x0010,
   EnterResult: 0x0011,
   ZoneInfo: 0x0012,
+  ZoneCrossed: 0x0015,
+  BorderPrepare: 0x0016,
+  BorderCancel: 0x0017,
   UdpOffer: 0x0014,
   Transfer: 0x0013,
   MoveInput: 0x0101,
@@ -855,14 +858,14 @@ export const EnterResult: WorldMessageCodec<EnterResult> = {
   }),
 };
 
-/** 입장 직후 존 정보 — q16 좌표는 [0, width] · [0, height] 범위 (0x0012 · s2c) */
+/** 입장 직후 존 정보 — q16 좌표는 [0, width] · [0, height] 범위. 심리스 대륙(§13)의 존이면 그 범위와 모든 위치가 대륙 좌표다 (0x0012 · s2c) */
 export interface ZoneInfo {
   mapId: number;
   channel: number;
   instance: number;
-  /** 존 너비 (m) */
+  /** 좌표 범위의 너비 (m) — 존 너비, 대륙이면 대륙 너비 */
   width: number;
-  /** 존 높이 (m) */
+  /** 좌표 범위의 높이 (m) */
   height: number;
   /** 시야 반경 (m) = AOI 셀 크기 */
   viewRadius: number;
@@ -870,12 +873,21 @@ export interface ZoneInfo {
   tickRate: number;
   /** 최대 이동 속도 (cm/s) */
   maxSpeed: number;
+  /** 대륙 ID (Neo:World:Continents). 0 이면 혼자 있는 맵 */
+  continent: number;
+  /** 대륙 안에서 이 맵의 왼쪽 위 (m). 대륙이 아니면 0 */
+  originX: number;
+  originZ: number;
+  /** 이 맵의 너비 (m) */
+  zoneWidth: number;
+  /** 이 맵의 높이 (m) */
+  zoneHeight: number;
 }
 
 export const ZoneInfo: WorldMessageCodec<ZoneInfo> = {
   id: 0x0012,
   name: "ZoneInfo",
-  size: () => 17,
+  size: () => 27,
   write: (w, m) => {
     w.writeU16(m.mapId);
     w.writeU16(m.channel);
@@ -885,6 +897,11 @@ export const ZoneInfo: WorldMessageCodec<ZoneInfo> = {
     w.writeU16(m.viewRadius);
     w.writeU8(m.tickRate);
     w.writeU16(m.maxSpeed);
+    w.writeU16(m.continent);
+    w.writeU16(m.originX);
+    w.writeU16(m.originZ);
+    w.writeU16(m.zoneWidth);
+    w.writeU16(m.zoneHeight);
   },
   read: (r) => ({
     mapId: r.readU16(),
@@ -895,6 +912,103 @@ export const ZoneInfo: WorldMessageCodec<ZoneInfo> = {
     viewRadius: r.readU16(),
     tickRate: r.readU8(),
     maxSpeed: r.readU16(),
+    continent: r.readU16(),
+    originX: r.readU16(),
+    originZ: r.readU16(),
+    zoneWidth: r.readU16(),
+    zoneHeight: r.readU16(),
+  }),
+};
+
+/** 심리스 대륙에서 걸어서 이웃 맵으로 넘어갔다 (§13). 연결 · 좌표 · 엔터티 ID · 보이는 엔터티는 그대로다 (0x0015 · s2c) */
+export interface ZoneCrossed {
+  mapId: number;
+  channel: number;
+  /** 대륙 안에서 새 맵의 왼쪽 위 (m) */
+  originX: number;
+  originZ: number;
+  zoneWidth: number;
+  zoneHeight: number;
+}
+
+export const ZoneCrossed: WorldMessageCodec<ZoneCrossed> = {
+  id: 0x0015,
+  name: "ZoneCrossed",
+  size: () => 12,
+  write: (w, m) => {
+    w.writeU16(m.mapId);
+    w.writeU16(m.channel);
+    w.writeU16(m.originX);
+    w.writeU16(m.originZ);
+    w.writeU16(m.zoneWidth);
+    w.writeU16(m.zoneHeight);
+  },
+  read: (r) => ({
+    mapId: r.readU16(),
+    channel: r.readU16(),
+    originX: r.readU16(),
+    originZ: r.readU16(),
+    zoneWidth: r.readU16(),
+    zoneHeight: r.readU16(),
+  }),
+};
+
+/** 다른 존 서버가 맡은 이웃 맵에 다가간다 (§13.4) — 지금 연결은 그대로 두고 두 번째 연결을 붙여 Enter{ticket} 을 보내 둔다. 넘어가면 그 연결로 EnterResult 가 온다. 무시하면 넘어갈 때 Transfer 를 받는다 (0x0016 · s2c) */
+export interface BorderPrepare {
+  host: string;
+  port: number;
+  wsUrl: string;
+  ticket: string;
+  mapId: number;
+  channel: number;
+  /** host:port(TCP) 가 TLS 를 받는다 */
+  tls: boolean;
+}
+
+export const BorderPrepare: WorldMessageCodec<BorderPrepare> = {
+  id: 0x0016,
+  name: "BorderPrepare",
+  size: (m) => {
+    let size = 7;
+    size += stringSize(m.host);
+    size += stringSize(m.wsUrl);
+    size += stringSize(m.ticket);
+    return size;
+  },
+  write: (w, m) => {
+    w.writeString(m.host);
+    w.writeU16(m.port);
+    w.writeString(m.wsUrl);
+    w.writeString(m.ticket);
+    w.writeU16(m.mapId);
+    w.writeU16(m.channel);
+    w.writeBool(m.tls);
+  },
+  read: (r) => ({
+    host: r.readString(),
+    port: r.readU16(),
+    wsUrl: r.readString(),
+    ticket: r.readString(),
+    mapId: r.readU16(),
+    channel: r.readU16(),
+    tls: r.readBool(),
+  }),
+};
+
+/** 경계에서 멀어졌다 — 미리 붙여 둔 연결을 닫는다 (0x0017 · s2c) */
+export interface BorderCancel {
+  mapId: number;
+}
+
+export const BorderCancel: WorldMessageCodec<BorderCancel> = {
+  id: 0x0017,
+  name: "BorderCancel",
+  size: () => 2,
+  write: (w, m) => {
+    w.writeU16(m.mapId);
+  },
+  read: (r) => ({
+    mapId: r.readU16(),
   }),
 };
 
@@ -3411,6 +3525,9 @@ export const codecsById: ReadonlyMap<number, WorldMessageCodec<unknown>> = new M
   [0x0010, Enter as WorldMessageCodec<unknown>],
   [0x0011, EnterResult as WorldMessageCodec<unknown>],
   [0x0012, ZoneInfo as WorldMessageCodec<unknown>],
+  [0x0015, ZoneCrossed as WorldMessageCodec<unknown>],
+  [0x0016, BorderPrepare as WorldMessageCodec<unknown>],
+  [0x0017, BorderCancel as WorldMessageCodec<unknown>],
   [0x0014, UdpOffer as WorldMessageCodec<unknown>],
   [0x0013, Transfer as WorldMessageCodec<unknown>],
   [0x0101, MoveInput as WorldMessageCodec<unknown>],

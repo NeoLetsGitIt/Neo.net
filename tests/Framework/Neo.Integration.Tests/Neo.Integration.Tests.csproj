@@ -33,6 +33,7 @@
     <!-- 월드 입장 시나리오: 메모리 백플레인(Neo.Framework.Tests)과 같은 파일을 Redis 로 돌린다 -->
     <Compile Include="..\Neo.Framework.Tests\WorldEntryScenarios.cs" Link="WorldEntryScenarios.cs" />
     <Compile Include="..\Neo.Framework.Tests\WorldEntryScenarios.Party.cs" Link="WorldEntryScenarios.Party.cs" />
+    <Compile Include="..\Neo.Framework.Tests\WorldEntryScenarios.Borders.cs" Link="WorldEntryScenarios.Borders.cs" />
     <Compile Include="..\Neo.Framework.Tests\WorldPartyStoreScenarios.cs" Link="WorldPartyStoreScenarios.cs" />
     <Compile Include="..\Neo.Framework.Tests\WorldDatabaseChecks.cs" Link="WorldDatabaseChecks.cs" />
     <!-- 월드 저장 · 길드 · 창고 · 거래 시나리오 (RedisWorldPersistenceTests): internal 로 컴파일된다 -->

@@ -23,11 +23,9 @@ public sealed partial class WorldEntryHost
     private static readonly JsonSerializerOptions PartyJson = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<string, WorldParty> _parties = new();
     private readonly ConcurrentDictionary<string, long> _partyVersions = new();
-    private readonly ConcurrentDictionary<string, long> _partyKeys = new();
     private readonly ConcurrentDictionary<string, uint> _lootTurns = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<(byte Code, string Name)>> _inviteAcks = new();
     private readonly Lock _partyGate = new();
-    private long _nextPartyKey;
     private Task? _vitalsLoop;
 
     private WorldPartyOptions Party => _world.Party;
@@ -442,7 +440,6 @@ public sealed partial class WorldEntryHost
             {
                 _parties.TryRemove(partyId, out _);
                 _lootTurns.TryRemove(partyId, out _);
-                _partyKeys.TryRemove(partyId, out _);
             }
 
             foreach (var userId in left)
@@ -508,9 +505,13 @@ public sealed partial class WorldEntryHost
         }
 
         player.PartyId = partyId;
-        player.Link = new PartyLink(_partyKeys.GetOrAdd(partyId, _ => Interlocked.Increment(ref _nextPartyKey)));
+        player.Link = new PartyLink(PartyKey(partyId));
         _zones.SetParty(player.Session.Id, player.Link);
     }
+
+    /// <summary>파티 ID → 존 안에서 쓰는 번호. 어느 서버에서나 같다 (경계 너머 다른 서버의 파티원도 알아보게).</summary>
+    private static long PartyKey(string partyId)
+        => BitConverter.ToInt64(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(partyId))) | 1;
 
     private void DetachParty(WorldPlayer player)
     {

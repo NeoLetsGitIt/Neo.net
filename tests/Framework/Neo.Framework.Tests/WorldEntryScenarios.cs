@@ -558,6 +558,18 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
             }
         }
 
+        /// <summary>지금까지 온 것을 <see cref="Received{T}"/> 로 옮긴다 (기다리지 않는다).</summary>
+        public void Pump()
+        {
+            lock (_received)
+            {
+                while (_incoming.Reader.TryRead(out var next))
+                {
+                    _received.Add(next);
+                }
+            }
+        }
+
         /// <summary>서버가 연결을 닫았는지 (10초 안).</summary>
         public async Task<bool> WaitClosedAsync()
         {
@@ -585,6 +597,9 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
                         Disconnect.TypeId => new Disconnect(),
                         Kicked.TypeId => new Kicked(),
                         Transfer.TypeId => new Transfer(),
+                        BorderPrepare.TypeId => new BorderPrepare(),
+                        BorderCancel.TypeId => new BorderCancel(),
+                        ZoneCrossed.TypeId => new ZoneCrossed(),
                         ChatMessage.TypeId => new ChatMessage(),
                         ChatResult.TypeId => new ChatResult(),
                         SkillResult.TypeId => new SkillResult(),

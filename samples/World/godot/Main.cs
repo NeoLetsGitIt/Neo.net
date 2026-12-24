@@ -120,7 +120,7 @@ public partial class Main : Control
             RefreshWallet();
         }
 
-        _hud.Text = $"맵 {c.Zone.MapId} · 채널 {c.Zone.Channel} · 보이는 엔터티 {c.Entities.Count} · RTT {c.RoundTripMilliseconds:0}ms · 주운 골드 {_picked} · 존 이동 {c.Transfers}";
+        _hud.Text = $"맵 {c.Zone.MapId} · 채널 {c.Zone.Channel} · 보이는 엔터티 {c.Entities.Count} · RTT {c.RoundTripMilliseconds:0}ms · 주운 골드 {_picked} · 경계 넘기 {c.Crossings} · 존 이동 {c.Transfers}";
         UpdateCombatUi(c);
         _map.QueueRedraw();
     }
@@ -391,6 +391,7 @@ public partial class Main : Control
         c.GoldPicked += g => _picked += g.Amount;
         c.ChatReceived += m => _chatLog.AddText(WanderText.ChatLine(m) + "\n");
         c.ChatRejected += r => _chatLog.AddText($"(보내지 못함: {WanderText.RejectReason(r.Code)})\n");
+        c.ZoneCrossed += z => _status.Text = $"맵 {z.MapId} 로 걸어 넘어왔습니다";
         c.ZoneChanged += z => _status.Text = $"맵 {z.MapId} 로 왔습니다";
         c.Reconnecting += () => _status.Text = "연결이 끊겨 다시 들어가는 중…";
         c.Kicked += reason => _status.Text = $"다른 곳에서 접속해 끊겼습니다 ({reason})";
@@ -438,13 +439,29 @@ public partial class MapView : Control
 
     public event Action<uint>? EntityClicked;
 
-    private float MapScale => Connection is { } c ? Mathf.Min(Size.X / c.Entities.Width, Size.Y / c.Entities.Height) : 1;
+    // 맵 하나가 화면에 들어오는 크기로 — 대륙이면 나를 따라 옆으로 민다
+    private float MapScale => Connection?.Zone is { } z ? Mathf.Min(Size.X / z.ZoneWidth, Size.Y / z.ZoneHeight) : 1;
+
+    /// <summary>화면 왼쪽 위의 월드 좌표.</summary>
+    private Vector2 MapOrigin
+    {
+        get
+        {
+            if (Connection is not { } c) return Vector2.Zero;
+            var view = Size / MapScale;
+            return new Vector2(
+                Mathf.Clamp(c.Movement.X - view.X / 2, 0, Mathf.Max(0, c.Entities.Width - view.X)),
+                Mathf.Clamp(c.Movement.Z - view.Y / 2, 0, Mathf.Max(0, c.Entities.Height - view.Y)));
+        }
+    }
+
+    public MapView() => ClipContents = true;
 
     public override void _GuiInput(InputEvent @event)
     {
         var c = Connection;
         if (c?.Zone is null || @event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click) return;
-        var (wx, wz) = (click.Position.X / MapScale, click.Position.Y / MapScale);
+        var (wx, wz) = (click.Position.X / MapScale + MapOrigin.X, click.Position.Y / MapScale + MapOrigin.Y);
         var best = c.Entities.All.Values
             .Where(e => e.Id != c.EntityId && e.Kind is WorldEntityKinds.Monster or WorldEntityKinds.Player)
             .Select(e => (e.Id, Distance: c.Entities.TryGetRenderPosition(e.Id, out var x, out var z) ? MathF.Sqrt((x - wx) * (x - wx) + (z - wz) * (z - wz)) : float.MaxValue))
@@ -458,8 +475,15 @@ public partial class MapView : Control
         var c = Connection;
         if (c?.Zone is null) return;
         var scale = MapScale;
-        Vector2 At(float x, float z) => new(x * scale, z * scale);
-        DrawRect(new Rect2(Vector2.Zero, new Vector2(c.Entities.Width, c.Entities.Height) * scale), new Color(0.3f, 0.5f, 0.3f), filled: false, width: 2);
+        var origin = MapOrigin;
+        Vector2 At(float x, float z) => new((x - origin.X) * scale, (z - origin.Y) * scale);
+        if (c.Zone.Continent != 0)
+        {
+            // 지금 맵의 네모 (대륙 안) — 넘어가면 옆으로 옮겨 간다
+            DrawRect(new Rect2(At(c.Zone.OriginX, c.Zone.OriginZ), new Vector2(c.Zone.ZoneWidth, c.Zone.ZoneHeight) * scale), new Color(0.3f, 0.5f, 0.3f, 0.12f));
+        }
+
+        DrawRect(new Rect2(At(0, 0), new Vector2(c.Entities.Width, c.Entities.Height) * scale), new Color(0.3f, 0.5f, 0.3f), filled: false, width: 2);
 
         foreach (var entity in c.Entities.All.Values)
         {
@@ -492,7 +516,7 @@ public partial class MapView : Control
         }
 
         // 퀘스트 NPC (엔터티가 아니라 정의의 자리 — QuestCatalog): 보라 네모 + 이름, 반납할 퀘스트가 있으면 노란 테두리
-        foreach (var npc in c.Quests.NpcsOn(c.Zone.MapId))
+        foreach (var npc in c.Quests.Npcs.Where(n => WanderSession.IsHere(c, n.MapId)))
         {
             var at = At(npc.X, npc.Z);
             DrawRect(new Rect2(at - new Vector2(5, 5), new Vector2(10, 10)), new Color(0.7f, 0.4f, 1f));
@@ -502,7 +526,7 @@ public partial class MapView : Control
         }
 
         // 창고지기 (M9, StorageCatalog): 청록 네모 + 이름, 창고가 열려 있으면 흰 테두리
-        foreach (var npc in c.Storage.Npcs.Where(n => n.MapId == c.Zone.MapId))
+        foreach (var npc in c.Storage.Npcs.Where(n => WanderSession.IsHere(c, n.MapId)))
         {
             var at = At(npc.X, npc.Z);
             DrawRect(new Rect2(at - new Vector2(5, 5), new Vector2(10, 10)), new Color(0.2f, 0.85f, 0.8f));
@@ -513,7 +537,7 @@ public partial class MapView : Control
         // 우편함(하늘색) · 경매인(금색) (M10)
         foreach (var (npc, color) in c.Mail.Npcs.Select(n => (n, new Color(0.45f, 0.75f, 1f))).Concat(c.Auction.Npcs.Select(n => (n, new Color(1f, 0.75f, 0.2f)))))
         {
-            if (npc.MapId != c.Zone.MapId) continue;
+            if (!WanderSession.IsHere(c, npc.MapId)) continue;
             var at = At(npc.X, npc.Z);
             DrawRect(new Rect2(at - new Vector2(5, 5), new Vector2(10, 10)), color);
             DrawString(ThemeDB.FallbackFont, at + new Vector2(8, 4), npc.Name, HorizontalAlignment.Left, -1, 12, color.Lightened(0.5f));
@@ -522,12 +546,12 @@ public partial class MapView : Control
         DrawCircle(At(c.Movement.X, c.Movement.Z), 6, new Color(0.3f, 1f, 0.4f));
     }
 
-    /// <summary>같은 존의 파티원 엔터티 (PartyVitals 의 엔터티 번호 · 맵 · 인스턴스로).</summary>
+    /// <summary>화면의 파티원 엔터티 (PartyVitals 의 엔터티 번호 · 맵 · 인스턴스로).</summary>
     private static bool IsPartyMember(WorldConnection c, uint entityId)
     {
         foreach (var member in c.Party.Members)
         {
-            if (c.Party.TryGetVitals(member.Id, out var v) && v.EntityId == entityId && v.MapId == c.Zone!.MapId && v.Instance == c.Zone.Instance && v.Channel == c.Zone.Channel) return true;
+            if (c.Party.TryGetVitals(member.Id, out var v) && v.EntityId == entityId && WanderSession.IsHere(c, v.MapId) && v.Instance == c.Zone.Instance && v.Channel == c.Zone.Channel) return true;
         }
 
         return false;

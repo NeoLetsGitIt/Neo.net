@@ -31,7 +31,7 @@ public partial class Main : Node3D
     private readonly List<(float X, float Z)> _route = [];
     private WanderSession? _session;
     private WanderPath? _path;
-    private WorldScene? _scene;
+    private Landscape? _scene;
     private ZoneInfo? _zone;
     private Hud _hud = null!;
     private Overlay _overlay = null!;
@@ -65,7 +65,7 @@ public partial class Main : Node3D
 
     internal Overlay Overlay => _overlay;
 
-    internal WorldScene? Scene => _scene;
+    internal Landscape? Scene => _scene;
 
     internal int RouteCount => _route.Count;
 
@@ -210,11 +210,21 @@ public partial class Main : Node3D
     private void EnterZone(WorldConnection c)
     {
         var firstZone = _zone is null;
+        var seamless = _zone is { Continent: not 0 } before && before.Continent == c.Zone!.Continent;
         _zone = c.Zone;
+        if (seamless)
+        {
+            // 걸어서 이어진 대륙 안 — 모습 · 카메라 · 가던 길을 그대로 두고 빛과 이름만
+            ShowMap(WanderMaps.Of(c.Zone!.MapId, c.Zone.ZoneWidth, c.Zone.ZoneHeight));
+            _hud.ShowMap(Map!);
+            _hud.Log($"({Map!.Name} 에 들어왔습니다)");
+            return;
+        }
+
         ClearActors();
         StopMoving();
-        ShowMap(WanderMaps.Of(c.Zone!.MapId, c.Entities.Width, c.Entities.Height));
-        _path = new WanderPath(Map!);
+        ShowMap(WanderMaps.Of(c.Zone!.MapId, c.Zone.ZoneWidth, c.Zone.ZoneHeight));
+        _path = new WanderPath(WanderMaps.LandOf(Map!));
         _hud.ShowMap(Map!);
         _hud.Log($"({Map!.Name} 에 들어왔습니다)");
         _self = new Vector3(c.Movement.X, 0, c.Movement.Z);
@@ -225,9 +235,16 @@ public partial class Main : Node3D
     private void ShowMap(WanderMap map)
     {
         if (Map == map && _scene is not null) return;
-        _scene?.QueueFree();
+        var sameLand = _scene is not null && Map is not null && WanderMaps.LandOf(Map) == WanderMaps.LandOf(map);
         Map = map;
-        AddChild(_scene = new WorldScene(map));
+        if (sameLand)
+        {
+            _scene!.SetMood(map.Theme, instant: false);
+            return;
+        }
+
+        _scene?.QueueFree();
+        AddChild(_scene = new Landscape(map));
     }
 
     private void ClearActors()
