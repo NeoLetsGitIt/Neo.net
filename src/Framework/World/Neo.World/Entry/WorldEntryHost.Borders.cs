@@ -13,7 +13,7 @@ namespace Neo.World.Entry;
 public sealed partial class WorldEntryHost
 {
     private readonly Channel<ZoneId> _neighbors = Channel.CreateUnbounded<ZoneId>(new UnboundedChannelOptions { SingleReader = true });
-    private IReadOnlyDictionary<ushort, ContinentPlace> _places = new Dictionary<ushort, ContinentPlace>();
+    private IReadOnlyDictionary<ushort, ContinentPlace> _places => _registry.Places;
     private readonly IWorldBorderBus? _borderBus;
     private readonly ConcurrentDictionary<string, BorderSender> _senders = new();
     private readonly ConcurrentDictionary<string, Parked> _parked = new();
@@ -23,7 +23,7 @@ public sealed partial class WorldEntryHost
     private IAsyncDisposable? _borderSubscription;
 
     /// <summary>다른 서버의 이웃 존으로 걸어서 넘어갈 준비 (지금 있는 서버 쪽).</summary>
-    private sealed class Crossing(string id, ZoneId target, string serverId)
+    internal sealed class Crossing(string id, ZoneId target, string serverId)
     {
         public string Id { get; } = id;
 
@@ -37,7 +37,6 @@ public sealed partial class WorldEntryHost
 
     private void InitializeBorders()
     {
-        _places = ContinentPlace.Build(_world);
         if (_places.Count == 0)
         {
             return;
@@ -409,7 +408,7 @@ public sealed partial class WorldEntryHost
                 return; // 그 사이 내보냈다 (중복 접속 · 제재)
             }
 
-            LeaveTrade(player); // 거래는 같은 서버에서만
+            Leaving(player); // 거래는 같은 서버에서만
             var crossing = player.Crossing;
             player.Crossing = null;
             _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
@@ -549,42 +548,5 @@ public sealed partial class WorldEntryHost
             session.Close(WorldDisconnectReason.Transferred);
             return EnterResultCodes.Busy;
         }
-    }
-
-    // ── 거리 ──
-
-    /// <summary>같은 존이거나, 같은 대륙의 같은 채널 (경계 너머로 서로 보인다).</summary>
-    private static bool Connected(in ZonePosition a, in ZonePosition b)
-        => a.Zone == b.Zone || (a.Continent != 0 && a.Continent == b.Continent && a.Zone.Channel == b.Zone.Channel);
-
-    /// <summary>맵 <paramref name="mapId"/> 의 (x, z) 에서 거리 안인가 — 대륙이면 경계 너머에서도.</summary>
-    private bool IsNear(in ZonePosition at, ushort mapId, float x, float z, float range)
-    {
-        float dx, dz;
-        if (at.Continent != 0 && _places.TryGetValue(mapId, out var place) && place.Continent.Id == at.Continent)
-        {
-            (dx, dz) = (at.WorldX - (x + place.OriginX), at.WorldZ - (z + place.OriginZ));
-        }
-        else if (at.Zone.MapId == mapId)
-        {
-            (dx, dz) = (at.X - x, at.Z - z);
-        }
-        else
-        {
-            return false;
-        }
-
-        return dx * dx + dz * dz <= range * range;
-    }
-
-    /// <summary>NPC 목록 항목 — 위치는 클라이언트가 쓰는 좌표로 (대륙의 맵이면 대륙 좌표).</summary>
-    private QuestNpcInfo NpcInfo(ushort id, string name, ushort mapId, float x, float z)
-    {
-        var place = _places.GetValueOrDefault(mapId);
-        return new QuestNpcInfo
-        {
-            Id = id, Name = name, MapId = mapId,
-            X = (ushort)Math.Clamp(x + (place?.OriginX ?? 0), 0, ushort.MaxValue), Z = (ushort)Math.Clamp(z + (place?.OriginZ ?? 0), 0, ushort.MaxValue),
-        };
     }
 }

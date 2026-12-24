@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Neo.Core.Localization;
 using Neo.Core.Results;
@@ -53,7 +52,7 @@ public sealed partial class AccountService<TUser>
         var checkedName = await CheckDisplayNameAsync(request.DisplayName, user.Id, nameof(ChangeDisplayNameRequest.DisplayName), cancellationToken).ConfigureAwait(false);
         if (checkedName.IsFailure) return Result.Failure<UserDto>(checkedName.Error);
         var name = checkedName.Value;
-        if (string.Equals(user.DisplayName, name, StringComparison.Ordinal)) return Result.Success(await ToDtoAsync(user).ConfigureAwait(false));
+        if (string.Equals(user.DisplayName, name, StringComparison.Ordinal)) return Result.Success(await _members.ToDtoAsync(user).ConfigureAwait(false));
 
         var cooldown = _options.DisplayName.ChangeCooldown;
         var claims = cooldown > TimeSpan.Zero ? await _users.GetClaimsAsync(user).ConfigureAwait(false) : null;
@@ -76,7 +75,7 @@ public sealed partial class AccountService<TUser>
         }
 
         _logger.LogInformation("표시 이름 변경: {UserId}", user.Id);
-        return Result.Success(await ToDtoAsync(user).ConfigureAwait(false));
+        return Result.Success(await _members.ToDtoAsync(user).ConfigureAwait(false));
     }
 
     /// <summary>표시 이름을 다듬고(앞뒤 공백) 규칙 · 필터 · 고유성을 확인한다. 실패는 필드 <paramref name="field"/> 의 검증 오류 (고유성은 409).</summary>
@@ -89,7 +88,7 @@ public sealed partial class AccountService<TUser>
         string? reason = null;
         if (length < rules.MinLength || length > rules.MaxLength) reason = NeoText.Get("account.display_name_length", rules.MinLength, rules.MaxLength);
         else if (!Regex.IsMatch(name, rules.AllowedPattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100))) reason = NeoText.Get("account.display_name_invalid");
-        else if (_services.GetService<IDisplayNameFilter>() is { } filter && await filter.CheckAsync(name, userId, cancellationToken).ConfigureAwait(false) is { } rejected)
+        else if (_displayNameFilter is { } filter && await filter.CheckAsync(name, userId, cancellationToken).ConfigureAwait(false) is { } rejected)
             reason = NeoText.Get(rejected);   // 키가 없으면 문장 그대로
 
         if (reason is not null)

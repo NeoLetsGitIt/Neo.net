@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Neo.Core.Abstractions;
 using Neo.Core.Domain;
 using Neo.Core.Paging;
@@ -19,6 +20,9 @@ public abstract class CollectionRepositoryBase<TEntity, TKey> : IRepository<TEnt
         Clock = clock;
         CurrentUser = currentUser;
     }
+
+    // 비교할 수 없는 키면 붙이지 않는다 (메모리에서 정렬할 수 없다)
+    private static readonly Expression<Func<TEntity, object>>[] KeyOrder = typeof(IComparable).IsAssignableFrom(typeof(TKey)) ? [e => e.Id] : [];
 
     protected IClock Clock { get; }
 
@@ -58,10 +62,10 @@ public abstract class CollectionRepositoryBase<TEntity, TKey> : IRepository<TEnt
     public virtual Task DiscardChangesAsync(TEntity entity, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     public virtual Task<IReadOnlyList<TEntity>> ListAsync(ISpecification<TEntity>? specification = null, CancellationToken cancellationToken = default)
-        => Task.FromResult<IReadOnlyList<TEntity>>(SpecificationEvaluator.Apply(Query(), specification).ToList());
+        => Task.FromResult<IReadOnlyList<TEntity>>(SpecificationEvaluator.Apply(Query(), specification, keys: KeyOrder).ToList());
 
     public virtual Task<TEntity?> FirstOrDefaultAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
-        => Task.FromResult(SpecificationEvaluator.Apply(Query(), specification).FirstOrDefault());
+        => Task.FromResult(SpecificationEvaluator.Apply(Query(), specification, keys: KeyOrder).FirstOrDefault());
 
     public virtual Task<int> CountAsync(ISpecification<TEntity>? specification = null, CancellationToken cancellationToken = default)
         => Task.FromResult(SpecificationEvaluator.Apply(Query(), specification, applyPaging: false).Count());
@@ -71,7 +75,7 @@ public abstract class CollectionRepositoryBase<TEntity, TKey> : IRepository<TEnt
 
     public virtual Task<PagedResult<TEntity>> PageAsync(PageRequest page, ISpecification<TEntity>? specification = null, CancellationToken cancellationToken = default)
     {
-        var query = SpecificationEvaluator.Apply(Query(), specification, applyPaging: false);
+        var query = SpecificationEvaluator.Apply(Query(), specification, applyPaging: false, KeyOrder, paged: true);
         var total = query.LongCount();
         var items = query.Skip(page.Skip).Take(page.Size).ToList();
         return Task.FromResult(new PagedResult<TEntity>(items, page.Page, page.Size, total));

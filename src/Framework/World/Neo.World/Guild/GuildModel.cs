@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Neo.World.Protocol;
 
 namespace Neo.World.Guild;
 
@@ -29,85 +30,6 @@ public sealed class WorldGuild
 
 /// <summary>길드원 한 명 (캐릭터 — 한 캐릭터는 길드 하나에만).</summary>
 public sealed record WorldGuildMember(string CharacterId, string UserId, string Name, byte Rank);
-
-/// <summary>등급 (<c>GuildMemberInfo.rank</c>) — 숫자가 작을수록 높다.</summary>
-public static class GuildRanks
-{
-    public const byte Master = 1;
-    public const byte Officer = 2;
-    public const byte Member = 3;
-
-    public static bool IsValid(byte rank) => rank is Master or Officer or Member;
-}
-
-/// <summary><c>GuildResult.action</c>.</summary>
-public static class GuildActions
-{
-    public const byte Create = 1;
-    public const byte Invite = 2;
-    public const byte Respond = 3;
-    public const byte Leave = 4;
-    public const byte Kick = 5;
-    public const byte SetRank = 6;
-    public const byte Transfer = 7;
-    public const byte Disband = 8;
-    public const byte Deposit = 9;
-    public const byte Withdraw = 10;
-}
-
-/// <summary><c>GuildResult.code</c>.</summary>
-public static class GuildResultCodes
-{
-    public const byte Ok = 0;
-
-    /// <summary>그 이름 · ID 의 캐릭터가 없다 (접속 안 함 · 길드에 없음).</summary>
-    public const byte NotFound = 1;
-
-    /// <summary>(나 · 상대가) 이미 길드에 있다.</summary>
-    public const byte AlreadyInGuild = 2;
-
-    public const byte NotInGuild = 3;
-
-    /// <summary>등급이 모자란다.</summary>
-    public const byte NoPermission = 4;
-
-    public const byte Full = 5;
-
-    /// <summary>초대가 없거나 끝났다.</summary>
-    public const byte NoInvite = 6;
-
-    /// <summary>상대가 초대를 거절했다 (초대한 사람에게 가는 알림).</summary>
-    public const byte Declined = 7;
-
-    public const byte Self = 8;
-
-    /// <summary>저장소 · 원장이 바쁘다 · 응답이 없다 — 다시.</summary>
-    public const byte Busy = 9;
-
-    public const byte NameTaken = 10;
-
-    public const byte InvalidName = 11;
-
-    /// <summary>골드가 모자란다 (만들기 비용 · 넣기 · 금고에서 꺼내기).</summary>
-    public const byte NotEnoughGold = 12;
-
-    public const byte InvalidRank = 13;
-
-    /// <summary>길드장은 다른 길드원이 있으면 떠날 수 없다 — 먼저 넘긴다.</summary>
-    public const byte MasterMustTransfer = 14;
-
-    /// <summary>해산하려면 금고가 비어 있어야 한다.</summary>
-    public const byte BankNotEmpty = 15;
-
-    /// <summary>이 서버는 길드를 쓰지 않는다 (저장 · 원장 · 길드 저장소 없음).</summary>
-    public const byte Unavailable = 16;
-
-    /// <summary>가방(원장)을 아직 읽는 중.</summary>
-    public const byte Loading = 17;
-
-    /// <summary>0 골드 등.</summary>
-    public const byte InvalidAmount = 18;
-}
 
 /// <summary>저장소에 쓴 결과.</summary>
 public enum GuildWriteResult

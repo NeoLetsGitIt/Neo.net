@@ -454,8 +454,8 @@ public sealed class WorldContinentTests
         var a = land.Join(120, 64);
         var b = land.Join(136, 64);
         var far = land.Join(200, 64);
-        a.Send(new ZoneCommand { Kind = ZoneCommandKind.Chat, Session = a.Session, Payload = new ZoneChat(Neo.World.Chat.ChatChannels.Say, "가", "안녕") });
-        a.Send(new ZoneCommand { Kind = ZoneCommandKind.Chat, Session = a.Session, Payload = new ZoneChat(Neo.World.Chat.ChatChannels.Zone, "가", "모두") });
+        a.Send(new ZoneCommand { Kind = ZoneCommandKind.Chat, Session = a.Session, Payload = new ZoneChat(ChatChannels.Say, "가", "안녕") });
+        a.Send(new ZoneCommand { Kind = ZoneCommandKind.Chat, Session = a.Session, Payload = new ZoneChat(ChatChannels.Zone, "가", "모두") });
         land.Tick(2);
         var heard = Assert.Single(b.Read().OfType<ChatMessage>());
         Assert.Equal(("안녕", a.Id, "가"), (heard.Text, heard.SpeakerId, heard.From));

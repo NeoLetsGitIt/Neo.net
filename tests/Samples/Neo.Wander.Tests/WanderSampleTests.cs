@@ -536,7 +536,13 @@ public class WanderSampleTests
         Assert.True(await WaitAsync(() => Read(() => a.Guild.Members.Count == 2 && b.Guild.Members.Count == 2 && b.Guild.GuildId == a.Guild.GuildId), 5), "둘 다 길드원");
 
         // B 가 숲(다른 존 서버)으로 → 길드 채팅 · 금고 알림은 서버를 넘는다, 접속 상태는 그대로
-        Assert.True(await WalkAsync(b, gate, 200, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
+        var arrived = 0;
+        using (b.On<GuildState>(_ => arrived++))
+        {
+            Assert.True(await WalkAsync(b, gate, 200, 96, () => b.Zone?.MapId == 2, 15), "숲(맵 2)으로");
+            Assert.True(await WaitAsync(() => Read(() => arrived > 0), 10), "새 서버가 길드를 읽었다"); // 그 전의 길드 채팅은 NoGuild
+        }
+
         Assert.True(Read(() => a.Guild.TryGetMember(bay.Id, out var m) && m.Online));
         lock (gate.Gate) b.SayToGuild("숲에서 인사");
         Assert.True(await WaitAsync(() => Read(() => chatA.Any(m => m.Channel == WorldChatChannels.Guild && m.Text == "숲에서 인사" && m.From == "Bay" + suffix)), 5), "길드 채팅");

@@ -2,59 +2,29 @@
  * 내 파티 (C# Neo.Client.World WorldParty 와 같다): 파티원 · 파티장 · 분배 규칙 · 파티원 위치/HP(다른 존 · 서버도) · 받은 초대.
  * 존 이동 · 재접속 뒤에도 서버가 PartyState 를 다시 보내 그대로 이어진다.
  */
-import type {
+import {
+  PartyInvite,
   PartyInvited,
-  PartyMember,
-  PartyMemberVitals,
+  PartyKick,
+  PartyLeave,
+  type PartyMember,
+  type PartyMemberVitals,
+  PartyPromote,
+  PartyRespond,
   PartyResult,
+  PartySetLoot,
   PartyState,
   PartyVitals,
 } from "@neo/world-protocol";
 import { Signal } from "./combat";
+import { WorldChatChannels } from "./generated/constants.g";
+import type { WorldRoute, WorldSender } from "./sender";
 
-/** PartyResult.action — 서버 PartyActions 와 같다. */
-export const WorldPartyActions = {
-  invite: 1,
-  respond: 2,
-  leave: 3,
-  kick: 4,
-  promote: 5,
-  lootRule: 6,
-  /** 파티 인스턴스(던전) 입장 — 출구에 들어갔을 때의 거절. */
-  instance: 7,
-} as const;
-
-/** PartyResult.code — 서버 PartyResultCodes 와 같다. */
-export const WorldPartyResultCodes = {
-  ok: 0,
-  notFound: 1,
-  alreadyInParty: 2,
-  full: 3,
-  notLeader: 4,
-  noInvite: 5,
-  notInParty: 6,
-  /** 상대가 초대를 거절했다 (초대한 사람에게 오는 알림 — name 이 상대). */
-  declined: 7,
-  self: 8,
-  busy: 9,
-  invalidRule: 10,
-  /** 인스턴스: 파티가 있어야 한다. */
-  needParty: 11,
-  /** 인스턴스: 파티장이 먼저 들어가야 한다. */
-  leaderFirst: 12,
-  /** 인스턴스: 레벨이 모자란다. */
-  levelTooLow: 13,
-  /** 인스턴스를 띄울 서버가 없다. */
-  noServer: 14,
-} as const;
-
-/** 분배 규칙 (PartyState.lootRule). */
-export const WorldPartyLootRules = {
-  /** 잡은 사람이 모두. */
-  freeForAll: 1,
-  /** 골드는 나누고, 아이템은 차례대로. */
-  roundRobin: 2,
-} as const;
+export {
+  WorldPartyActions,
+  WorldPartyLootRules,
+  WorldPartyResultCodes,
+} from "./generated/constants.g";
 
 export class WorldParty {
   /** 파티 ID (없으면 빈 문자열). */
@@ -119,4 +89,53 @@ export class WorldParty {
   forget(fromId: string): void {
     this.invites = this.invites.filter((i) => i.fromId !== fromId);
   }
+
+  /** 받을 메시지를 연결한다 (WorldConnection 이 만들 때). */
+  attach(route: WorldRoute): void {
+    route(PartyState, (m) => this.state(m));
+    route(PartyVitals, (m) => this.memberVitals(m));
+    route(PartyInvited, (m) => this.invite(m));
+    route(PartyResult, (m) => this.result.emit(m));
+  }
 }
+
+type Self = WorldSender & { readonly party: WorldParty };
+
+/** 파티 요청 — WorldConnection 의 메서드가 된다 (connection.inviteToParty(…)). 답은 party 의 신호로 온다. */
+export const partyRequests = {
+  /** 파티원 모두에게 말한다 (다른 서버의 파티원도). 파티가 없으면 chatRejected 로 noParty. */
+  sayToParty(this: Self, text: string): boolean {
+    return this.chat(WorldChatChannels.party, text);
+  },
+
+  /** 캐릭터 이름으로 파티에 초대한다 (파티가 있으면 파티장만). 결과는 party.result (invite). */
+  inviteToParty(this: Self, characterName: string): boolean {
+    return this.send(PartyInvite, { target: characterName });
+  },
+
+  /** 받은 초대(party.invites 의 fromId)에 답한다. 수락하면 party.changed. */
+  respondPartyInvite(this: Self, fromId: string, accept: boolean): boolean {
+    this.party.forget(fromId);
+    return this.send(PartyRespond, { from: fromId, accept });
+  },
+
+  /** 파티를 떠난다 (파티장이면 다음 사람이 파티장, 둘만 남았으면 해산). */
+  leaveParty(this: Self): boolean {
+    return this.send(PartyLeave, {});
+  },
+
+  /** 파티원을 내보낸다 (파티장만). */
+  kickFromParty(this: Self, characterId: string): boolean {
+    return this.send(PartyKick, { memberId: characterId });
+  },
+
+  /** 파티장을 넘긴다 (파티장만). */
+  promoteToLeader(this: Self, characterId: string): boolean {
+    return this.send(PartyPromote, { memberId: characterId });
+  },
+
+  /** 분배 규칙(WorldPartyLootRules)을 바꾼다 (파티장만). */
+  setPartyLootRule(this: Self, rule: number): boolean {
+    return this.send(PartySetLoot, { rule });
+  },
+};

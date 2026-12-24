@@ -351,10 +351,10 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
         var far = Join(zone, 220, 220);
         var everyone = new[] { speaker, near, outside, far };
 
-        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Chat, Session = speaker, Payload = new ZoneChat(Neo.World.Chat.ChatChannels.Say, "말하는이", "안녕") });
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Chat, Session = speaker, Payload = new ZoneChat(ChatChannels.Say, "말하는이", "안녕") });
         zone.RunTick();
         var said = speaker.Single<ChatMessage>();
-        Assert.Equal(("말하는이", "안녕", Neo.World.Chat.ChatChannels.Say, EntityId(zone, speaker)), (said.From, said.Text, said.Channel, said.SpeakerId));
+        Assert.Equal(("말하는이", "안녕", ChatChannels.Say, EntityId(zone, speaker)), (said.From, said.Text, said.Channel, said.SpeakerId));
         Assert.Equal("안녕", near.Single<ChatMessage>().Text);
         Assert.Empty(outside.Of<ChatMessage>());
         Assert.Empty(far.Of<ChatMessage>());
@@ -364,7 +364,7 @@ public sealed class WorldZoneTests(ITestOutputHelper output)
             s.Clear();
         }
 
-        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Chat, Session = far, Payload = new ZoneChat(Neo.World.Chat.ChatChannels.Zone, "멀리", "모두 안녕") });
+        zone.TryEnqueue(new ZoneCommand { Kind = ZoneCommandKind.Chat, Session = far, Payload = new ZoneChat(ChatChannels.Zone, "멀리", "모두 안녕") });
         zone.RunTick();
         Assert.All(everyone, s => Assert.Equal("모두 안녕", s.Single<ChatMessage>().Text));
     }

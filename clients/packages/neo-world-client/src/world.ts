@@ -5,22 +5,12 @@
 import { ApiError, ApiResult, type NeoClient, type WalletDto } from "@neo/game-client";
 import {
   AoiUpdate,
-  AuctionBid,
-  AuctionBuyout,
-  AuctionCancel,
-  AuctionCatalog,
-  AuctionCreate,
-  AuctionPage,
-  AuctionResult,
-  AuctionSearch,
   BorderCancel,
   BorderPrepare,
   ChatMessage,
   ChatResult,
   ChatSend,
-  CombatEvent,
   codecsById,
-  Died,
   Disconnect,
   decodeBody,
   Enter,
@@ -28,105 +18,45 @@ import {
   EntityInfos,
   EntitySnapshot,
   type EntityState,
-  Equip,
-  EquipResult,
   encodeFrame,
   FrameDecoder,
   GoldPickup,
-  GuildBank,
-  GuildCreate,
-  GuildDeposit,
-  GuildDisband,
-  GuildInvite,
-  GuildInvited,
-  GuildKick,
-  GuildLeave,
-  GuildPresence,
-  GuildRespond,
-  GuildResult,
-  GuildSetRank,
-  GuildState,
-  GuildTransfer,
-  GuildWithdraw,
-  Inventory,
   Kicked,
-  LootReceived,
-  MailArrived,
-  MailCatalog,
-  MailClaim,
-  MailContent,
-  MailDelete,
-  MailList,
-  MailListRequest,
-  MailOpen,
-  MailResult,
-  MailSend,
   MoveAck,
   MoveInput,
-  PartyInvite,
-  PartyInvited,
-  PartyKick,
-  PartyLeave,
-  PartyPromote,
-  PartyRespond,
-  PartyResult,
-  PartySetLoot,
-  PartyState,
-  PartyVitals,
   Ping,
   Pong,
-  Progress,
-  QuestAbandon,
-  QuestAccept,
-  QuestCatalog,
-  QuestCompleted,
-  QuestDialog,
-  QuestLog,
-  QuestResult,
-  QuestTalk,
-  QuestTurnIn,
-  QuestUpdated,
   q16,
-  Respawn,
-  Respawned,
   SCHEMA_HASH,
-  SkillResult,
-  Stats,
-  StorageCatalog,
-  StorageContents,
-  StorageDeposit,
-  StorageOpen,
-  StorageResult,
-  StorageWithdraw,
-  TargetInfo,
-  TargetSelect,
-  TradeCancel,
-  TradeClosed,
-  TradeConfirm,
-  TradeLock,
-  TradeOffer,
-  TradeRequest,
-  TradeRequested,
-  TradeRespond,
-  TradeResult,
-  TradeState,
   Transfer,
-  Unequip,
-  UseSkill,
-  Vitals,
   type WorldMessageCodec,
   ZoneCrossed,
   ZoneInfo,
 } from "@neo/world-protocol";
-import { WorldAuction, WorldAuctionScopes, WorldAuctionSorts } from "./auction";
-import { Signal, WorldCombat } from "./combat";
+import { auctionRequests, WorldAuction } from "./auction";
+import { combatRequests, Signal, WorldCombat } from "./combat";
 import { MovementPredictor, WorldEntities } from "./entities";
-import { WorldGuild } from "./guild";
-import { WorldMailbox } from "./mail";
-import { WorldParty } from "./party";
-import { WorldQuests } from "./quests";
-import { WorldStorage } from "./storage";
-import { WorldTrade } from "./trade";
+import {
+  WorldChatChannels,
+  WorldDisconnectReasons,
+  WorldEnterCodes,
+  WorldErrorCodes,
+} from "./generated/constants.g";
+import { guildRequests, WorldGuild } from "./guild";
+import { mailRequests, WorldMailbox } from "./mail";
+import { partyRequests, WorldParty } from "./party";
+import { questsRequests, WorldQuests } from "./quests";
+import type { WorldRoute } from "./sender";
+import { storageRequests, WorldStorage } from "./storage";
+import { tradeRequests, WorldTrade } from "./trade";
+
+export {
+  WorldChatChannels,
+  WorldChatResultCodes,
+  WorldDisconnectReasons,
+  WorldEnterCodes,
+  WorldErrorCodes,
+} from "./generated/constants.g";
 
 export { Signal };
 
@@ -137,85 +67,9 @@ export const WorldRoutes = {
   wallet: (id: string): string => `api/world/characters/${encodeURIComponent(id)}/wallet`,
 } as const;
 
-/** 채팅 채널 (서버 Neo.World.Chat.ChatChannels 와 같은 값). */
-export const WorldChatChannels = {
-  /** 주변 — 말한 사람의 시야 반경 안. */
-  say: 1,
-  /** 존 전체. */
-  zone: 2,
-  /** 귓속말 (캐릭터 이름, 다른 존 서버도). */
-  whisper: 3,
-  /** 파티 — 다른 서버의 파티원에게도 간다. 파티가 없으면 noParty 로 거절된다. */
-  party: 4,
-  /** 길드 — 다른 서버의 길드원에게도 간다. 길드가 없으면 noGuild 로 거절된다. */
-  guild: 5,
-} as const;
-
-/** 채팅 거절 사유 (ChatResult.code). */
-export const WorldChatResultCodes = {
-  empty: 1,
-  tooLong: 2,
-  rateLimited: 3,
-  blocked: 4,
-  targetNotFound: 5,
-  unsupported: 6,
-  notInZone: 7,
-  /** 파티 채널인데 파티가 없다. */
-  noParty: 8,
-  /** 길드 채널인데 길드가 없다. */
-  noGuild: 9,
-} as const;
-
-/** 캐릭터 · 입장 오류 코드 (ApiError.code). */
-export const WorldErrorCodes = {
-  nameTaken: "world.name_taken",
-  characterLimit: "world.character_limit",
-  characterOnline: "world.character_online",
-  /** 길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다). */
-  characterInGuild: "world.character_in_guild",
-  /** 받지 않은 우편 첨부가 있는 캐릭터는 지울 수 없다 (먼저 받는다). */
-  characterHasMail: "world.character_has_mail",
-  /** 열린 경매에 올렸거나 최고 입찰자인 캐릭터는 지울 수 없다 (끝난 뒤에). */
-  characterInAuction: "world.character_in_auction",
-  characterNotFound: "world.character_not_found",
-  noServer: "world.no_server",
-  /** 존 서버가 입장을 거절했다 (message 에 EnterResult 코드). */
-  enterRejected: "world.enter_rejected",
-  /** 존 서버에 붙지 못했다. */
-  connectFailed: "world.connect_failed",
-} as const;
-
-/** 서버 Disconnect 사유 (서버 WorldDisconnectReason 과 같은 값). */
-export const WorldDisconnectReasons = {
-  clientClosed: 0,
-  protocolError: 1,
-  frameTooLarge: 2,
-  rateLimited: 3,
-  slowConsumer: 4,
-  serverShutdown: 5,
-  kicked: 6,
-  duplicate: 7,
-  sanctioned: 8,
-  serverError: 9,
-  transferred: 10,
-} as const;
-
 /** 다시 들어가도 소용없는 사유. */
 export const isFinalDisconnect = (reason: number): boolean =>
   reason === 7 || reason === 8 || reason === 6 || reason === 1 || reason === 2;
-
-/** EnterResult 코드. */
-export const WorldEnterCodes = {
-  ok: 0,
-  invalidTicket: 1,
-  schemaMismatch: 2,
-  zoneFull: 3,
-  unknownZone: 4,
-  alreadyInZone: 5,
-  wrongServer: 6,
-  busy: 7,
-  characterUnavailable: 8,
-} as const;
 
 export interface WorldCharacterDto {
   id: string;
@@ -331,6 +185,7 @@ export class NeoWorld {
  * 존 서버 연결 하나 (캐릭터 하나). 받은 메시지로 entities · movement 를 채우고 on(codec) 처리기를 부른다.
  * Transfer 면 새 서버로, 갑자기 끊기면 게이트웨이에서 새 티켓을 받아 다시 들어간다. duplicate · 제재 · kick 이면 끝난다(onDisconnected).
  */
+// biome-ignore lint/suspicious/noUnsafeDeclarationMerging: 기능마다의 요청 메서드 (파일 아래의 Object.assign)
 export class WorldConnection {
   state: WorldConnectionState = "connecting";
   /** 내 엔터티 ID (존이 바뀌면 바뀐다). */
@@ -385,6 +240,8 @@ export class WorldConnection {
     createSocket: (url: string) => WorldSocket;
   };
   private readonly handlers = new Map<number, Set<(message: unknown) => void>>();
+  /** 기능의 상태가 받는 메시지. */
+  private readonly routes = new Map<number, (message: unknown) => void>();
   private socket?: WorldSocket;
   private decoder = new FrameDecoder();
   private pendingTransfer?: Transfer;
@@ -401,7 +258,6 @@ export class WorldConnection {
   private lastKick?: string;
   private spawn?: EntityState;
   private closing = false;
-  private skillSeq = 0;
   private pingTimer?: ReturnType<typeof setInterval>;
   private enterWaiter?: (result: EnterResult | undefined) => void;
   /** 입장 허락을 받고 ZoneInfo 를 기다리는 중. */
@@ -430,6 +286,19 @@ export class WorldConnection {
     };
     this.entities = new WorldEntities(this.options.now);
     this.combat = new WorldCombat(this.options.now);
+    const route: WorldRoute = (codec, handler) =>
+      this.routes.set(codec.id, handler as (message: unknown) => void);
+    for (const feature of [
+      this.combat,
+      this.party,
+      this.trade,
+      this.quests,
+      this.guild,
+      this.storage,
+      this.mail,
+      this.auction,
+    ])
+      feature.attach(route);
   }
 
   /** 메시지 처리기. 돌려준 함수로 뗀다. */
@@ -455,32 +324,6 @@ export class WorldConnection {
     return this.send(ChatSend, { channel, target, text });
   }
 
-  /** 타깃을 고른다 (0 = 풀기). 서버가 확인하면 combat.targetChanged. */
-  selectTarget(entityId: number): boolean {
-    return this.send(TargetSelect, { targetId: entityId });
-  }
-
-  /** 스킬을 쓴다 (targetId 0 = 지금 타깃). 결과는 combat.skillResult (같은 순번). 순번을 돌려준다 — 연결이 없으면 0. */
-  useSkill(skillId: number, targetId = 0): number {
-    this.skillSeq = (this.skillSeq % 0xffff) + 1;
-    return this.send(UseSkill, { seq: this.skillSeq, skillId, targetId }) ? this.skillSeq : 0;
-  }
-
-  /** 죽은 뒤 부활한다 (combat.respawnIn 이 0 이 된 뒤). */
-  respawn(): boolean {
-    return this.send(Respawn, { point: 0 });
-  }
-
-  /** 가방의 아이템을 낀다. 결과는 combat.equipResult. */
-  equip(itemId: number): boolean {
-    return this.send(Equip, { itemId });
-  }
-
-  /** 장비 칸(WorldEquipSlots)을 비운다. */
-  unequip(slot: number): boolean {
-    return this.send(Unequip, { slot });
-  }
-
   /** 주변(시야 반경 안)에 말한다. */
   say(text: string): boolean {
     return this.chat(WorldChatChannels.say, text);
@@ -494,240 +337,6 @@ export class WorldConnection {
   /** 캐릭터 이름으로 귓속말 (다른 존 서버에 있어도). */
   whisper(characterName: string, text: string): boolean {
     return this.chat(WorldChatChannels.whisper, text, characterName);
-  }
-
-  /** 파티원 모두에게 말한다 (다른 서버의 파티원도). 파티가 없으면 chatRejected 로 noParty. */
-  sayToParty(text: string): boolean {
-    return this.chat(WorldChatChannels.party, text);
-  }
-
-  /** 캐릭터 이름으로 파티에 초대한다 (파티가 있으면 파티장만). 결과는 party.result (invite). */
-  inviteToParty(characterName: string): boolean {
-    return this.send(PartyInvite, { target: characterName });
-  }
-
-  /** 받은 초대(party.invites 의 fromId)에 답한다. 수락하면 party.changed. */
-  respondPartyInvite(fromId: string, accept: boolean): boolean {
-    this.party.forget(fromId);
-    return this.send(PartyRespond, { from: fromId, accept });
-  }
-
-  /** 파티를 떠난다 (파티장이면 다음 사람이 파티장, 둘만 남았으면 해산). */
-  leaveParty(): boolean {
-    return this.send(PartyLeave, {});
-  }
-
-  /** 파티원을 내보낸다 (파티장만). */
-  kickFromParty(characterId: string): boolean {
-    return this.send(PartyKick, { memberId: characterId });
-  }
-
-  /** 파티장을 넘긴다 (파티장만). */
-  promoteToLeader(characterId: string): boolean {
-    return this.send(PartyPromote, { memberId: characterId });
-  }
-
-  /** 분배 규칙(WorldPartyLootRules)을 바꾼다 (파티장만). */
-  setPartyLootRule(rule: number): boolean {
-    return this.send(PartySetLoot, { rule });
-  }
-
-  /** 캐릭터 이름으로 거래를 신청한다 (같은 존 · 가까이). 결과는 trade.result (request), 상대가 받으면 trade.changed. */
-  requestTrade(characterName: string): boolean {
-    return this.send(TradeRequest, { target: characterName });
-  }
-
-  /** 받은 신청(trade.requests 의 tradeId)에 답한다. 수락하면 창이 열린다. */
-  respondTrade(tradeId: string, accept: boolean): boolean {
-    this.trade.forget(tradeId);
-    return this.send(TradeRespond, { tradeId, accept });
-  }
-
-  /** 내 제안 전체를 바꾼다 (골드 · 아이템). 상대의 잠금 · 양쪽 확정이 풀린다. 잠근 뒤에는 locked. */
-  offerTrade(gold: number, items: { itemId: number; count: number }[] = []): boolean {
-    return this.send(TradeOffer, { gold, items });
-  }
-
-  /** 내 제안을 잠근다 — 둘 다 잠그면 확정할 수 있다. */
-  lockTrade(): boolean {
-    return this.send(TradeLock, {});
-  }
-
-  /** 확정한다 — 둘 다 확정하면 서버가 원장 작업 하나로 주고받는다 (trade.closed completed). */
-  confirmTrade(): boolean {
-    return this.send(TradeConfirm, {});
-  }
-
-  /** 신청 · 창을 닫는다 (주고받는 중이면 settling). */
-  cancelTrade(): boolean {
-    return this.send(TradeCancel, {});
-  }
-
-  /** 퀘스트 NPC 에게 말한다 (같은 맵 · 가까이): 대화 목표가 오르고 quests.dialogOpened. */
-  talkToNpc(npcId: number): boolean {
-    return this.send(QuestTalk, { npcId });
-  }
-
-  /** 퀘스트를 받는다 (주는 NPC 근처). 결과는 quests.result (accept). */
-  acceptQuest(questId: number): boolean {
-    return this.send(QuestAccept, { questId });
-  }
-
-  /** 진행 중인 퀘스트를 버린다. */
-  abandonQuest(questId: number): boolean {
-    return this.send(QuestAbandon, { questId });
-  }
-
-  /** 반납한다 (반납 NPC 근처, 목표를 다 채웠을 때) — 모은 아이템을 내고 보상을 받는다 (quests.questCompleted). */
-  turnInQuest(questId: number): boolean {
-    return this.send(QuestTurnIn, { questId });
-  }
-
-  /** 길드원 모두에게 말한다 (다른 서버의 길드원도). 길드가 없으면 chatRejected 로 noGuild. */
-  sayToGuild(text: string): boolean {
-    return this.chat(WorldChatChannels.guild, text);
-  }
-
-  /** 길드를 만든다 (이름은 월드에서 고유, 서버 설정의 비용을 원장에서 낸다). 결과는 guild.result (create). */
-  createGuild(name: string): boolean {
-    return this.send(GuildCreate, { name });
-  }
-
-  /** 캐릭터 이름으로 길드에 초대한다 (간부 이상, 다른 서버의 캐릭터도). */
-  inviteToGuild(characterName: string): boolean {
-    return this.send(GuildInvite, { target: characterName });
-  }
-
-  /** 받은 초대(guild.invites 의 guildId)에 답한다. */
-  respondGuildInvite(guildId: string, accept: boolean): boolean {
-    this.guild.forget(guildId);
-    return this.send(GuildRespond, { guildId, accept });
-  }
-
-  /** 길드를 떠난다 (길드장은 다른 길드원이 있으면 먼저 넘긴다). */
-  leaveGuild(): boolean {
-    return this.send(GuildLeave, {});
-  }
-
-  /** 길드원을 내보낸다 (자기보다 낮은 등급만). */
-  kickFromGuild(characterId: string): boolean {
-    return this.send(GuildKick, { memberId: characterId });
-  }
-
-  /** 등급을 바꾼다 (길드장만 — officer · member). */
-  setGuildRank(characterId: string, rank: number): boolean {
-    return this.send(GuildSetRank, { memberId: characterId, rank });
-  }
-
-  /** 길드장을 넘긴다 (길드장만 — 나는 간부가 된다). */
-  transferGuild(characterId: string): boolean {
-    return this.send(GuildTransfer, { memberId: characterId });
-  }
-
-  /** 길드를 해산한다 (길드장만, 금고가 비어 있어야 한다). */
-  disbandGuild(): boolean {
-    return this.send(GuildDisband, {});
-  }
-
-  /** 길드 금고에 골드를 넣는다 (길드원 누구나). 모든 길드원에게 guild.bankChanged. */
-  depositToGuild(gold: number): boolean {
-    return this.send(GuildDeposit, { gold });
-  }
-
-  /** 길드 금고에서 골드를 꺼낸다 (간부 이상). */
-  withdrawFromGuild(gold: number): boolean {
-    return this.send(GuildWithdraw, { gold });
-  }
-
-  /** 창고 NPC 근처에서 계정 창고를 연다 → storage.changed. */
-  openStorage(npcId: number): boolean {
-    return this.send(StorageOpen, { npcId });
-  }
-
-  /** 가방에서 계정 창고로 넣는다 (골드 · 아이템 여럿을 한 번에 — 모두 되거나 하나도 안 된다). 캐릭터 귀속 아이템은 안 된다. */
-  depositToStorage(gold: number, items: { itemId: number; count: number }[] = []): boolean {
-    return this.send(StorageDeposit, { gold, items });
-  }
-
-  /** 계정 창고에서 가방으로 꺼낸다. */
-  withdrawFromStorage(gold: number, items: { itemId: number; count: number }[] = []): boolean {
-    return this.send(StorageWithdraw, { gold, items });
-  }
-
-  /** 받은 우편 목록을 달라 → mail.changed. */
-  requestMail(): boolean {
-    return this.send(MailListRequest, {});
-  }
-
-  /** 우편을 읽는다 (읽음 표시) → mail.opened. */
-  openMail(mailId: string): boolean {
-    return this.send(MailOpen, { mailId });
-  }
-
-  /**
-   * 캐릭터 이름으로 우편을 보낸다 (접속하지 않은 캐릭터도). 첨부 · 우편값은 바로 빠진다 — 모두 되거나 하나도 안 된다.
-   * 거래할 수 없는 아이템은 안 되고, 계정 귀속은 같은 계정의 캐릭터에게만. 결과는 mail.result (send).
-   */
-  sendMail(
-    to: string,
-    subject: string,
-    body = "",
-    gold = 0,
-    items: { itemId: number; count: number }[] = [],
-  ): boolean {
-    return this.send(MailSend, { to, subject, body, gold, items });
-  }
-
-  /** 첨부를 모두 받는다 (가방 칸이 있어야). 결과는 mail.result (claim). */
-  claimMail(mailId: string): boolean {
-    return this.send(MailClaim, { mailId });
-  }
-
-  /** 우편을 지운다 (받지 않은 첨부가 있으면 거절된다). */
-  deleteMail(mailId: string): boolean {
-    return this.send(MailDelete, { mailId });
-  }
-
-  /** 경매를 찾는다 (아이템 하나 또는 이름의 일부, 비우면 모두) → auction.changed. */
-  searchAuctions(
-    query: { scope?: number; text?: string; itemId?: number; sort?: number; page?: number } = {},
-  ): boolean {
-    return this.send(AuctionSearch, {
-      scope: query.scope ?? WorldAuctionScopes.all,
-      itemId: query.itemId ?? 0,
-      text: query.text ?? "",
-      sort: query.sort ?? WorldAuctionSorts.endingSoon,
-      page: query.page ?? 0,
-    });
-  }
-
-  /**
-   * 가방의 아이템을 경매에 올린다 (buyout 0 = 즉시 구매 없음, duration 은 auction.durations 의 순번).
-   * 결과는 auction.result (create). 팔리면 대금이, 안 팔리면 물건이 우편으로 온다.
-   */
-  createAuction(
-    itemId: number,
-    count: number,
-    startPrice: number,
-    buyout = 0,
-    duration = 0,
-  ): boolean {
-    return this.send(AuctionCreate, { itemId, count, startPrice, buyout, duration });
-  }
-
-  /** 입찰한다 — 골드가 바로 맡겨지고, 밀려나면 우편으로 돌아온다. 낮으면 bidTooLow 와 최소 금액이 온다. */
-  bidAuction(auctionId: string, amount: number): boolean {
-    return this.send(AuctionBid, { auctionId, amount });
-  }
-
-  /** 즉시 구매한다 — 물건은 우편으로 온다. */
-  buyoutAuction(auctionId: string): boolean {
-    return this.send(AuctionBuyout, { auctionId });
-  }
-
-  /** 내가 올린 경매를 거둔다 (입찰이 없을 때만) — 물건은 우편으로 온다. */
-  cancelAuction(auctionId: string): boolean {
-    return this.send(AuctionCancel, { auctionId });
   }
 
   /** 내 캐릭터를 (x, z) 로 — 예측에 바로 반영하고 MoveInput 을 보낸다. 순번을 돌려준다. */
@@ -1159,128 +768,8 @@ export class WorldConnection {
       case ChatResult.id:
         this.chatRejected.emit(message as ChatResult);
         break;
-      case Vitals.id:
-        this.combat.vitals(message as Vitals);
-        break;
-      case TargetInfo.id:
-        this.combat.target(message as TargetInfo);
-        break;
-      case SkillResult.id:
-        this.combat.result(message as SkillResult);
-        break;
-      case CombatEvent.id:
-        this.combat.hit(message as CombatEvent);
-        break;
-      case Died.id:
-        this.combat.death(message as Died);
-        break;
-      case Respawned.id:
-        this.combat.revive(message as Respawned);
-        break;
-      case Progress.id:
-        this.combat.progress(message as Progress);
-        break;
-      case Stats.id:
-        this.combat.stats(message as Stats);
-        break;
-      case LootReceived.id:
-        this.combat.loot(message as LootReceived);
-        break;
-      case Inventory.id:
-        this.combat.inventory(message as Inventory);
-        break;
-      case EquipResult.id:
-        this.combat.equip(message as EquipResult);
-        break;
-      case PartyState.id:
-        this.party.state(message as PartyState);
-        break;
-      case PartyVitals.id:
-        this.party.memberVitals(message as PartyVitals);
-        break;
-      case PartyInvited.id:
-        this.party.invite(message as PartyInvited);
-        break;
-      case PartyResult.id:
-        this.party.result.emit(message as PartyResult);
-        break;
-      case TradeRequested.id:
-        this.trade.request(message as TradeRequested);
-        break;
-      case TradeState.id:
-        this.trade.state(message as TradeState);
-        break;
-      case TradeResult.id:
-        this.trade.result.emit(message as TradeResult);
-        break;
-      case TradeClosed.id:
-        this.trade.close(message as TradeClosed);
-        break;
-      case QuestCatalog.id:
-        this.quests.catalog(message as QuestCatalog);
-        break;
-      case QuestLog.id:
-        this.quests.log(message as QuestLog);
-        break;
-      case QuestUpdated.id:
-        this.quests.update(message as QuestUpdated);
-        break;
-      case QuestDialog.id:
-        this.quests.openDialog(message as QuestDialog);
-        break;
-      case QuestResult.id:
-        this.quests.result.emit(message as QuestResult);
-        break;
-      case QuestCompleted.id:
-        this.quests.questCompleted.emit(message as QuestCompleted);
-        break;
-      case GuildState.id:
-        this.guild.state(message as GuildState);
-        break;
-      case GuildPresence.id:
-        this.guild.presence(message as GuildPresence);
-        break;
-      case GuildBank.id:
-        this.guild.bankUpdate(message as GuildBank);
-        break;
-      case GuildInvited.id:
-        this.guild.invite(message as GuildInvited);
-        break;
-      case GuildResult.id:
-        this.guild.result.emit(message as GuildResult);
-        break;
-      case StorageCatalog.id:
-        this.storage.catalog(message as StorageCatalog);
-        break;
-      case StorageContents.id:
-        this.storage.contents(message as StorageContents);
-        break;
-      case StorageResult.id:
-        this.storage.handleResult(message as StorageResult);
-        break;
-      case MailCatalog.id:
-        this.mail.catalog(message as MailCatalog);
-        break;
-      case MailList.id:
-        this.mail.list(message as MailList);
-        break;
-      case MailContent.id:
-        this.mail.content(message as MailContent);
-        break;
-      case MailArrived.id:
-        this.mail.handleArrived(message as MailArrived);
-        break;
-      case MailResult.id:
-        this.mail.handleResult(message as MailResult);
-        break;
-      case AuctionCatalog.id:
-        this.auction.catalog(message as AuctionCatalog);
-        break;
-      case AuctionPage.id:
-        this.auction.results(message as AuctionPage);
-        break;
-      case AuctionResult.id:
-        this.auction.result.emit(message as AuctionResult);
+      default:
+        this.routes.get(id)?.(message);
         break;
     }
     this.notify(id, message);
@@ -1291,6 +780,21 @@ export class WorldConnection {
     if (set) for (const handler of [...set]) handler(message);
   }
 }
+
+// 기능마다의 요청(각 파일)을 연결의 메서드로 — connection.inviteToParty(…)
+const requests = {
+  ...combatRequests,
+  ...partyRequests,
+  ...tradeRequests,
+  ...questsRequests,
+  ...guildRequests,
+  ...storageRequests,
+  ...mailRequests,
+  ...auctionRequests,
+};
+type WorldRequests = typeof requests;
+export interface WorldConnection extends WorldRequests {}
+Object.assign(WorldConnection.prototype, requests);
 
 const rejected = (result: EnterResult | undefined): ApiError =>
   new ApiError(

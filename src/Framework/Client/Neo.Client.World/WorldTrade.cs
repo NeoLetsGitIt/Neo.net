@@ -4,81 +4,6 @@ using Neo.World.Protocol;
 
 namespace Neo.Client.World;
 
-/// <summary><c>TradeResult.action</c> — 서버 Neo.World.Trade.TradeActions 와 같다.</summary>
-public static class WorldTradeActions
-{
-    public const byte Request = 1;
-    public const byte Respond = 2;
-    public const byte Offer = 3;
-    public const byte Lock = 4;
-    public const byte Confirm = 5;
-    public const byte Cancel = 6;
-}
-
-/// <summary><c>TradeResult.code</c> — 서버 Neo.World.Trade.TradeResultCodes 와 같다.</summary>
-public static class WorldTradeResultCodes
-{
-    public const byte Ok = 0;
-    public const byte NotFound = 1;
-    public const byte Self = 2;
-
-    /// <summary>상대가 다른 거래 중이다.</summary>
-    public const byte PartnerBusy = 3;
-
-    public const byte TooFar = 4;
-
-    /// <summary>열린 거래가 없다 (또는 다른 거래 ID).</summary>
-    public const byte NoTrade = 5;
-
-    /// <summary>잠근 뒤에는 제안을 바꿀 수 없다.</summary>
-    public const byte Locked = 6;
-
-    /// <summary>둘 다 잠가야 확정할 수 있다.</summary>
-    public const byte NotLocked = 7;
-
-    public const byte NotOwned = 8;
-    public const byte UnknownItem = 9;
-    public const byte NotTradable = 10;
-    public const byte InvalidOffer = 11;
-
-    /// <summary>가방을 읽는 중 (입장 직후).</summary>
-    public const byte Loading = 12;
-
-    public const byte AlreadyTrading = 13;
-
-    /// <summary>이 서버는 거래를 하지 않는다 (저장 · 원장이 꺼져 있다).</summary>
-    public const byte Unavailable = 14;
-
-    /// <summary>주고받는 중 — 취소할 수 없다.</summary>
-    public const byte Settling = 15;
-
-    public const byte BagFull = 16;
-}
-
-/// <summary><c>TradeClosed.reason</c> — 서버 Neo.World.Trade.TradeCloseReasons 와 같다.</summary>
-public static class WorldTradeCloseReasons
-{
-    public const byte Completed = 1;
-    public const byte Cancelled = 2;
-    public const byte Declined = 3;
-
-    /// <summary>신청에 답이 없었거나 창이 너무 오래 열려 있었다.</summary>
-    public const byte Expired = 4;
-
-    public const byte TooFar = 5;
-
-    /// <summary>한쪽이 떠났다 (끊김 · 존 이동 · 퇴장).</summary>
-    public const byte Left = 6;
-
-    /// <summary>원장 반영 실패 — 아무것도 바뀌지 않았다.</summary>
-    public const byte Failed = 7;
-
-    public const byte BagFull = 8;
-
-    /// <summary>잠근 뒤 다른 곳에서 써 버렸다 — 아무것도 바뀌지 않았다.</summary>
-    public const byte NotOwned = 9;
-}
-
 /// <summary>
 /// 내 거래 (<see cref="WorldConnection.Trade"/>, 메인 스레드에서 채운다): 받은 신청, 열린 창(내 쪽 · 상대 쪽 제안 · 잠금 · 확정).
 /// 서버가 거래 하나를 상태 하나(<c>TradeState</c>, 버전이 오른다)로 보내므로 그대로 그리면 된다. 끊기거나 존을 옮기면 서버가 거래를 닫는다 — 다시 들어오면 비운다.
@@ -113,6 +38,15 @@ public sealed class WorldTrade
 
     /// <summary>거래가 끝났다 (<see cref="WorldTradeCloseReasons"/> — Completed 면 가방이 곧 바뀐다).</summary>
     public event Action<TradeClosed>? Closed;
+
+    /// <summary>받을 메시지를 연결한다 (<see cref="WorldConnection"/> 이 만들 때).</summary>
+    internal void Attach(WorldConnection connection)
+    {
+        connection.Route<TradeRequested>(Handle);
+        connection.Route<TradeState>(Handle);
+        connection.Route<TradeResult>(Handle);
+        connection.Route<TradeClosed>(Handle);
+    }
 
     internal void Handle(IWorldMessage message)
     {
@@ -160,4 +94,35 @@ public sealed class WorldTrade
             Changed?.Invoke();
         }
     }
+}
+
+/// <summary>거래 요청 — <c>connection.RespondTrade(...)</c> 처럼 부른다. 답은 <see cref="WorldConnection.Trade"/> 의 이벤트로 온다.</summary>
+public static class WorldTradeRequests
+{
+    /// <summary>캐릭터 이름으로 거래를 신청한다 (같은 존 · 가까이). 결과는 <see cref="WorldTrade.Result"/> (Request), 상대가 받으면 <see cref="WorldTrade.Changed"/>.</summary>
+    public static bool RequestTrade(this WorldConnection connection, string characterName) => connection.Send(new TradeRequest { Target = characterName });
+
+    /// <summary>받은 신청(<see cref="WorldTrade.Requests"/> 의 <c>TradeId</c>)에 답한다. 수락하면 창이 열린다.</summary>
+    public static bool RespondTrade(this WorldConnection connection, string tradeId, bool accept)
+    {
+        connection.Trade.Forget(tradeId);
+        return connection.Send(new TradeRespond { TradeId = tradeId, Accept = accept });
+    }
+
+    /// <summary>내 제안 전체를 바꾼다 (골드 · 아이템 ID → 수). 상대의 잠금 · 양쪽 확정이 풀린다. 잠근 뒤에는 Locked.</summary>
+    public static bool OfferTrade(this WorldConnection connection, uint gold, IEnumerable<KeyValuePair<ushort, uint>>? items = null)
+    {
+        var offer = new TradeOffer { Gold = gold };
+        WorldStacks.Add(offer.Items, items);
+        return connection.Send(offer);
+    }
+
+    /// <summary>내 제안을 잠근다 — 둘 다 잠그면 확정할 수 있다.</summary>
+    public static bool LockTrade(this WorldConnection connection) => connection.Send(new TradeLock());
+
+    /// <summary>확정한다 — 둘 다 확정하면 서버가 원장 작업 하나로 주고받는다 (<see cref="WorldTrade.Closed"/> Completed).</summary>
+    public static bool ConfirmTrade(this WorldConnection connection) => connection.Send(new TradeConfirm());
+
+    /// <summary>신청 · 창을 닫는다 (주고받는 중이면 Settling).</summary>
+    public static bool CancelTrade(this WorldConnection connection) => connection.Send(new TradeCancel());
 }

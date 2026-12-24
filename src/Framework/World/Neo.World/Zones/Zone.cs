@@ -651,7 +651,7 @@ public sealed partial class Zone
 
         var speakerId = _store.Ids[speaker];
         var message = new ChatMessage { Channel = chat.Channel, SpeakerId = speakerId, From = chat.Speaker, To = "", Text = chat.Text };
-        if (chat.Channel == Neo.World.Chat.ChatChannels.Zone)
+        if (chat.Channel == ChatChannels.Zone)
         {
             for (var i = 0; i < _playerCount; i++)
             {

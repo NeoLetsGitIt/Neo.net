@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -22,14 +23,20 @@ public class EfRepository<TEntity, TKey> : IRepository<TEntity, TKey>
 
     protected DbSet<TEntity> Set => Context.Set<TEntity>();
 
+    /// <summary>기본 키 속성들 — 정렬의 마지막 기준.</summary>
+    private IEnumerable<Expression<Func<TEntity, object>>> KeyOrder()
+        => (Context.Model.FindEntityType(typeof(TEntity))?.FindPrimaryKey()?.Properties ?? [])
+            .Select(p => p.Name)
+            .Select(name => (Expression<Func<TEntity, object>>)(e => EF.Property<object>(e, name)));
+
     public virtual async Task<TEntity?> GetByIdAsync(TKey id, CancellationToken cancellationToken = default)
         => await Set.FindAsync(new object[] { id }, cancellationToken).ConfigureAwait(false);
 
     public virtual async Task<IReadOnlyList<TEntity>> ListAsync(ISpecification<TEntity>? specification = null, CancellationToken cancellationToken = default)
-        => await EfSpecificationEvaluator.Apply(Set, specification).ToListAsync(cancellationToken).ConfigureAwait(false);
+        => await EfSpecificationEvaluator.Apply(Set, specification, keys: KeyOrder()).ToListAsync(cancellationToken).ConfigureAwait(false);
 
     public virtual Task<TEntity?> FirstOrDefaultAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
-        => EfSpecificationEvaluator.Apply(Set, specification).FirstOrDefaultAsync(cancellationToken);
+        => EfSpecificationEvaluator.Apply(Set, specification, keys: KeyOrder()).FirstOrDefaultAsync(cancellationToken);
 
     public virtual Task<int> CountAsync(ISpecification<TEntity>? specification = null, CancellationToken cancellationToken = default)
         => EfSpecificationEvaluator.Apply(Set, specification, applyPaging: false).CountAsync(cancellationToken);
@@ -39,7 +46,7 @@ public class EfRepository<TEntity, TKey> : IRepository<TEntity, TKey>
 
     public virtual async Task<PagedResult<TEntity>> PageAsync(PageRequest page, ISpecification<TEntity>? specification = null, CancellationToken cancellationToken = default)
     {
-        var query = EfSpecificationEvaluator.Apply(Set, specification, applyPaging: false);
+        var query = EfSpecificationEvaluator.Apply(Set, specification, applyPaging: false, KeyOrder(), paged: true);
         var total = await query.LongCountAsync(cancellationToken).ConfigureAwait(false);
         var items = await query.Skip(page.Skip).Take(page.Size).ToListAsync(cancellationToken).ConfigureAwait(false);
         return new PagedResult<TEntity>(items, page.Page, page.Size, total);
@@ -118,14 +125,16 @@ public class EfRepository<TEntity, TKey> : IRepository<TEntity, TKey>
 
 public static class EfSpecificationEvaluator
 {
-    public static IQueryable<T> Apply<T>(IQueryable<T> query, ISpecification<T>? spec, bool applyPaging = true) where T : class
+    public static IQueryable<T> Apply<T>(IQueryable<T> query, ISpecification<T>? spec, bool applyPaging = true,
+        IEnumerable<Expression<Func<T, object>>>? keys = null, bool paged = false) where T : class
     {
-        if (spec is null) return query;
+        if (spec is not null)
+        {
+            query = spec.Includes.Aggregate(query, (q, include) => q.Include(include));
+            query = spec.IncludeStrings.Aggregate(query, (q, include) => q.Include(include));
+            if (spec.AsNoTracking) query = query.AsNoTracking();
+        }
 
-        query = spec.Includes.Aggregate(query, (q, include) => q.Include(include));
-        query = spec.IncludeStrings.Aggregate(query, (q, include) => q.Include(include));
-        if (spec.AsNoTracking) query = query.AsNoTracking();
-
-        return SpecificationEvaluator.Apply(query, spec, applyPaging);
+        return SpecificationEvaluator.Apply(query, spec, applyPaging, keys, paged);
     }
 }

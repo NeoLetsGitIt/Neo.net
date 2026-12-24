@@ -1,9 +1,6 @@
 using System.Reflection;
 using Neo.Client.World;
 using Neo.World.Protocol;
-using ServerChat = Neo.World.Chat;
-using ServerGuild = Neo.World.Guild;
-using ServerStorage = Neo.World.Storage;
 
 namespace Neo.Client.Tests;
 
@@ -94,13 +91,13 @@ public sealed class WorldGuildStorageClientTests
     [Fact]
     public void Codes_match_the_server()
     {
-        AssertSameConstants(typeof(ServerGuild.GuildRanks), typeof(WorldGuildRanks));
-        AssertSameConstants(typeof(ServerGuild.GuildActions), typeof(WorldGuildActions));
-        AssertSameConstants(typeof(ServerGuild.GuildResultCodes), typeof(WorldGuildResultCodes));
-        AssertSameConstants(typeof(ServerStorage.StorageActions), typeof(WorldStorageActions));
-        AssertSameConstants(typeof(ServerStorage.StorageResultCodes), typeof(WorldStorageResultCodes));
-        Assert.Equal(ServerChat.ChatChannels.Guild, WorldChatChannels.Guild);
-        Assert.Equal(ServerChat.ChatResultCodes.NoGuild, WorldChatResultCodes.NoGuild);
+        AssertSameConstants(typeof(Neo.World.Protocol.GuildRanks), typeof(WorldGuildRanks));
+        AssertSameConstants(typeof(Neo.World.Protocol.GuildActions), typeof(WorldGuildActions));
+        AssertSameConstants(typeof(Neo.World.Protocol.GuildResultCodes), typeof(WorldGuildResultCodes));
+        AssertSameConstants(typeof(Neo.World.Protocol.StorageActions), typeof(WorldStorageActions));
+        AssertSameConstants(typeof(Neo.World.Protocol.StorageResultCodes), typeof(WorldStorageResultCodes));
+        Assert.Equal(Neo.World.Protocol.ChatChannels.Guild, WorldChatChannels.Guild);
+        Assert.Equal(Neo.World.Protocol.ChatResultCodes.NoGuild, WorldChatResultCodes.NoGuild);
         Assert.Equal(Neo.World.Characters.WorldCharacterErrors.InGuild, WorldErrorCodes.CharacterInGuild);
     }
 

@@ -2,62 +2,29 @@
  * 내 길드 (C# Neo.Client.World WorldGuild 와 같다): 길드원 · 등급 · 접속 상태 · 금고 · 받은 초대.
  * 길드는 DB 에 남으므로 존 이동 · 재접속 · 다시 입장해도 서버가 GuildState 를 다시 보낸다.
  */
-import type {
+import {
   GuildBank,
+  GuildCreate,
+  GuildDeposit,
+  GuildDisband,
+  GuildInvite,
   GuildInvited,
-  GuildMemberInfo,
+  GuildKick,
+  GuildLeave,
+  type GuildMemberInfo,
   GuildPresence,
+  GuildRespond,
   GuildResult,
+  GuildSetRank,
   GuildState,
+  GuildTransfer,
+  GuildWithdraw,
 } from "@neo/world-protocol";
 import { Signal } from "./combat";
+import { WorldChatChannels } from "./generated/constants.g";
+import type { WorldRoute, WorldSender } from "./sender";
 
-/** GuildMemberInfo.rank — 서버 GuildRanks 와 같다 (작을수록 높다). */
-export const WorldGuildRanks = {
-  master: 1,
-  officer: 2,
-  member: 3,
-} as const;
-
-/** GuildResult.action — 서버 GuildActions 와 같다. */
-export const WorldGuildActions = {
-  create: 1,
-  invite: 2,
-  respond: 3,
-  leave: 4,
-  kick: 5,
-  setRank: 6,
-  transfer: 7,
-  disband: 8,
-  deposit: 9,
-  withdraw: 10,
-} as const;
-
-/** GuildResult.code — 서버 GuildResultCodes 와 같다. */
-export const WorldGuildResultCodes = {
-  ok: 0,
-  notFound: 1,
-  alreadyInGuild: 2,
-  notInGuild: 3,
-  noPermission: 4,
-  full: 5,
-  noInvite: 6,
-  /** 상대가 초대를 거절했다 (초대한 사람에게 오는 알림 — name 이 상대). */
-  declined: 7,
-  self: 8,
-  busy: 9,
-  nameTaken: 10,
-  invalidName: 11,
-  notEnoughGold: 12,
-  invalidRank: 13,
-  /** 길드장은 다른 길드원이 있으면 떠날 수 없다 — 먼저 넘긴다. */
-  masterMustTransfer: 14,
-  /** 해산하려면 금고가 비어 있어야 한다. */
-  bankNotEmpty: 15,
-  unavailable: 16,
-  loading: 17,
-  invalidAmount: 18,
-} as const;
+export { WorldGuildActions, WorldGuildRanks, WorldGuildResultCodes } from "./generated/constants.g";
 
 export class WorldGuild {
   /** 길드 ID (없으면 빈 문자열). */
@@ -128,4 +95,74 @@ export class WorldGuild {
   forget(guildId: string): void {
     this.invites = this.invites.filter((i) => i.guildId !== guildId);
   }
+
+  /** 받을 메시지를 연결한다 (WorldConnection 이 만들 때). */
+  attach(route: WorldRoute): void {
+    route(GuildState, (m) => this.state(m));
+    route(GuildPresence, (m) => this.presence(m));
+    route(GuildBank, (m) => this.bankUpdate(m));
+    route(GuildInvited, (m) => this.invite(m));
+    route(GuildResult, (m) => this.result.emit(m));
+  }
 }
+
+type Self = WorldSender & { readonly guild: WorldGuild };
+
+/** 길드 요청 — WorldConnection 의 메서드가 된다 (connection.createGuild(…)). 답은 guild 의 신호로 온다. */
+export const guildRequests = {
+  /** 길드원 모두에게 말한다 (다른 서버의 길드원도). 길드가 없으면 chatRejected 로 noGuild. */
+  sayToGuild(this: Self, text: string): boolean {
+    return this.chat(WorldChatChannels.guild, text);
+  },
+
+  /** 길드를 만든다 (이름은 월드에서 고유, 서버 설정의 비용을 원장에서 낸다). 결과는 guild.result (create). */
+  createGuild(this: Self, name: string): boolean {
+    return this.send(GuildCreate, { name });
+  },
+
+  /** 캐릭터 이름으로 길드에 초대한다 (간부 이상, 다른 서버의 캐릭터도). */
+  inviteToGuild(this: Self, characterName: string): boolean {
+    return this.send(GuildInvite, { target: characterName });
+  },
+
+  /** 받은 초대(guild.invites 의 guildId)에 답한다. */
+  respondGuildInvite(this: Self, guildId: string, accept: boolean): boolean {
+    this.guild.forget(guildId);
+    return this.send(GuildRespond, { guildId, accept });
+  },
+
+  /** 길드를 떠난다 (길드장은 다른 길드원이 있으면 먼저 넘긴다). */
+  leaveGuild(this: Self): boolean {
+    return this.send(GuildLeave, {});
+  },
+
+  /** 길드원을 내보낸다 (자기보다 낮은 등급만). */
+  kickFromGuild(this: Self, characterId: string): boolean {
+    return this.send(GuildKick, { memberId: characterId });
+  },
+
+  /** 등급을 바꾼다 (길드장만 — officer · member). */
+  setGuildRank(this: Self, characterId: string, rank: number): boolean {
+    return this.send(GuildSetRank, { memberId: characterId, rank });
+  },
+
+  /** 길드장을 넘긴다 (길드장만 — 나는 간부가 된다). */
+  transferGuild(this: Self, characterId: string): boolean {
+    return this.send(GuildTransfer, { memberId: characterId });
+  },
+
+  /** 길드를 해산한다 (길드장만, 금고가 비어 있어야 한다). */
+  disbandGuild(this: Self): boolean {
+    return this.send(GuildDisband, {});
+  },
+
+  /** 길드 금고에 골드를 넣는다 (길드원 누구나). 모든 길드원에게 guild.bankChanged. */
+  depositToGuild(this: Self, gold: number): boolean {
+    return this.send(GuildDeposit, { gold });
+  },
+
+  /** 길드 금고에서 골드를 꺼낸다 (간부 이상). */
+  withdrawFromGuild(this: Self, gold: number): boolean {
+    return this.send(GuildWithdraw, { gold });
+  },
+};

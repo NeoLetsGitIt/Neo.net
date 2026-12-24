@@ -65,31 +65,6 @@ public sealed class WorldMailOptions
     }
 }
 
-/// <summary>우편 종류 (<c>MailInfo.kind</c>).</summary>
-public static class MailKinds
-{
-    public const byte Player = 1;
-    public const byte System = 2;
-
-    /// <summary>경매: 낙찰 · 즉시 구매한 물건.</summary>
-    public const byte AuctionWon = 3;
-
-    /// <summary>경매: 판매 대금 (수수료를 뺀).</summary>
-    public const byte AuctionSold = 4;
-
-    /// <summary>경매: 더 높은 입찰에 밀려 돌아온 골드.</summary>
-    public const byte AuctionOutbid = 5;
-
-    /// <summary>경매: 입찰 없이 끝나 돌아온 물건.</summary>
-    public const byte AuctionExpired = 6;
-
-    /// <summary>경매: 거둬들인 물건.</summary>
-    public const byte AuctionCancelled = 7;
-
-    /// <summary>받지 않아 보낸 사람에게 돌아온 우편.</summary>
-    public const byte Returned = 8;
-}
-
 /// <summary>우편 한 통.</summary>
 public sealed record WorldMail
 {
@@ -125,73 +100,3 @@ public sealed record WorldMailbox(IReadOnlyList<WorldMail> Mails, int Total, int
 
 /// <summary>플레이어가 보내는 우편.</summary>
 public sealed record WorldMailDraft(string SenderId, string SenderName, string RecipientId, string RecipientName, string Subject, string Body, WorldAssets Assets);
-
-/// <summary><c>MailResult.action</c>.</summary>
-public static class MailActions
-{
-    public const byte Send = 1;
-    public const byte List = 2;
-    public const byte Open = 3;
-    public const byte Claim = 4;
-    public const byte Delete = 5;
-}
-
-/// <summary><c>MailResult.code</c>.</summary>
-public static class MailResultCodes
-{
-    public const byte Ok = 0;
-
-    /// <summary>이 서버는 우편을 쓰지 않는다 (저장 · 원장 · 우편 저장소 없음).</summary>
-    public const byte Unavailable = 1;
-
-    /// <summary>모르는 우편 · 모르는 아이템.</summary>
-    public const byte NotFound = 2;
-
-    /// <summary>우편함과 멀다.</summary>
-    public const byte TooFar = 3;
-
-    /// <summary>제목이 비었거나 제목 · 본문이 너무 길다.</summary>
-    public const byte InvalidText = 4;
-
-    /// <summary>0개 · 같은 아이템 두 번 · 너무 많은 종류.</summary>
-    public const byte InvalidAmount = 5;
-
-    /// <summary>골드(우편값 포함) · 아이템이 모자란다.</summary>
-    public const byte NotOwned = 6;
-
-    /// <summary>우편으로 보낼 수 없는 아이템 (거래 불가 · 귀속 — 계정 귀속은 같은 계정의 캐릭터에게만).</summary>
-    public const byte NotSendable = 7;
-
-    /// <summary>받는 사람의 우편함이 가득 찼다.</summary>
-    public const byte MailboxFull = 8;
-
-    /// <summary>가방 칸이 모자란다.</summary>
-    public const byte BagFull = 9;
-
-    /// <summary>앞 요청이 많이 밀렸다 · 원장이 바쁘다 — 다시.</summary>
-    public const byte Busy = 10;
-
-    /// <summary>가방(원장)을 아직 읽는 중.</summary>
-    public const byte Loading = 11;
-
-    /// <summary>거래 중에는 첨부를 보낼 수 없다.</summary>
-    public const byte InTrade = 12;
-
-    /// <summary>자기에게는 보낼 수 없다.</summary>
-    public const byte Self = 13;
-
-    /// <summary>받을 첨부가 없다 (이미 받았다).</summary>
-    public const byte NothingToClaim = 14;
-
-    /// <summary>받지 않은 첨부가 있어 지울 수 없다.</summary>
-    public const byte HasAttachments = 15;
-
-    /// <summary>채팅 필터가 막았다.</summary>
-    public const byte Blocked = 16;
-
-    /// <summary>1분에 보낼 수 있는 수를 넘었다.</summary>
-    public const byte RateLimited = 17;
-
-    /// <summary>그 이름의 캐릭터가 없다.</summary>
-    public const byte RecipientNotFound = 18;
-}

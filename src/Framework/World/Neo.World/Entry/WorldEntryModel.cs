@@ -207,6 +207,10 @@ public sealed record WorldBusMessage
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Users { get; init; }
 
+    /// <summary><see cref="WorldBusMessageKind.Feature"/>: 어느 기능의 무슨 메시지인지.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Topic { get; init; }
+
     /// <summary>길드 메시지: 길드 ID.</summary>
     public string GuildId { get; init; } = "";
 
@@ -235,13 +239,13 @@ public enum WorldBusMessageKind
 
     PartyInviteAck = 6,
 
-    /// <summary>파티가 바뀌었다 (모든 서버에) — 이 서버의 파티원에게 PartyState 를.</summary>
+    /// <summary>파티가 바뀌었다 (파티원이 있는 서버에) — 이 서버의 파티원에게 PartyState 를.</summary>
     PartyChanged = 7,
 
-    /// <summary>파티 채팅 (모든 서버에) — 이 서버의 파티원에게.</summary>
+    /// <summary>파티 채팅 (파티원이 있는 서버에) — 이 서버의 파티원에게.</summary>
     PartyChat = 8,
 
-    /// <summary>한 서버의 파티원 위치 · HP 묶음 (모든 서버에).</summary>
+    /// <summary>한 서버의 파티원 위치 · HP 묶음 (그 파티원이 있는 서버에).</summary>
     PartyVitals = 9,
 
     /// <summary>이 사용자에게 PartyResult 알림 (초대 거절 등).</summary>
@@ -252,16 +256,16 @@ public enum WorldBusMessageKind
 
     GuildInviteAck = 12,
 
-    /// <summary>길드가 바뀌었다 (모든 서버에) — 이 서버의 길드원에게 GuildState 를.</summary>
+    /// <summary>길드가 바뀌었다 (길드원이 있는 서버에 — 큰 길드면 모든 서버에, 아래도 같다) — 이 서버의 길드원에게 GuildState 를.</summary>
     GuildChanged = 13,
 
-    /// <summary>길드 채팅 (모든 서버에).</summary>
+    /// <summary>길드 채팅.</summary>
     GuildChat = 14,
 
-    /// <summary>길드원이 접속 · 퇴장했다 (모든 서버에).</summary>
+    /// <summary>길드원이 접속 · 퇴장했다.</summary>
     GuildPresence = 15,
 
-    /// <summary>길드 금고가 바뀌었다 (모든 서버에).</summary>
+    /// <summary>길드 금고가 바뀌었다.</summary>
     GuildBank = 16,
 
     /// <summary>이 사용자에게 GuildResult 알림 (초대 거절 등).</summary>
@@ -284,6 +288,9 @@ public enum WorldBusMessageKind
 
     /// <summary>맡았다 (<see cref="WorldBusMessage.Code"/> 0) · 못 맡았다.</summary>
     BorderHandOffAck = 23,
+
+    /// <summary>게임의 기능이 주고받는 메시지 — 무엇인지는 <see cref="WorldBusMessage.Topic"/> (<see cref="WorldFeatureRegistry.OnBus(string, Func{WorldBusMessage, Task}, bool)"/>).</summary>
+    Feature = 100,
 }
 
 /// <summary>kick 사유 문자열.</summary>

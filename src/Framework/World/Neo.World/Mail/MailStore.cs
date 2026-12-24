@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Neo.Data.EntityFramework;
 using Neo.Economy;
 using Neo.World.Characters;
+using Neo.World.Protocol;
 
 namespace Neo.World.Mail;
 

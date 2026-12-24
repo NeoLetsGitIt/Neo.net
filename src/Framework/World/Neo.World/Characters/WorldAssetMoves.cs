@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Neo.Core.Results;
 using Neo.Economy;
 using Neo.Economy.Contracts;
 
@@ -90,17 +91,24 @@ internal enum WorldLedgerOutcome
 
 internal static class WorldLedger
 {
+    /// <summary><see cref="ApplyAsync(Func{Task{Result{LedgerReceiptDto}}}, string, string, int, ILogger, CancellationToken)"/> — 원장 작업 하나를.</summary>
+    public static Task<WorldLedgerOutcome> ApplyAsync(ILedgerService ledger, LedgerOperation operation, int attempts, ILogger logger, CancellationToken cancellationToken)
+        => ApplyAsync(() => ledger.ApplyAsync(operation, cancellationToken), operation.Reason, operation.ReferenceId, attempts, logger, cancellationToken);
+
     /// <summary>
-    /// 작업을 반영한다. 응답을 못 받으면(반영됐을 수도) 같은 작업을 같은 참조 ID 로 <paramref name="attempts"/> 번까지 다시 보낸다 — 원장이 한 번만 반영한다.
+    /// 작업을 반영한다 — 월드의 모든 기능(거래 · 길드 · 창고 · 퀘스트 · 드롭 · 우편 · 경매)이 이 규칙 하나를 쓴다.
+    /// 응답을 못 받으면(반영됐을 수도) 같은 작업을 같은 참조 ID 로 <paramref name="attempts"/> 번까지 다시 보낸다 — 원장이 한 번만 반영한다.
+    /// 잔액 부족 · 거절은 다시 보내도 같으므로 바로 끝낸다. 마지막 시도의 예외는 그대로 던진다 (반영됐는지 모른다).
     /// </summary>
-    public static async Task<WorldLedgerOutcome> ApplyAsync(ILedgerService ledger, LedgerOperation operation, int attempts, ILogger logger, CancellationToken cancellationToken)
+    public static async Task<WorldLedgerOutcome> ApplyAsync(
+        Func<Task<Result<LedgerReceiptDto>>> operation, string reason, string referenceId, int attempts, ILogger logger, CancellationToken cancellationToken = default)
     {
         var unknown = false; // 앞 시도의 결과를 모른다
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                var result = await ledger.ApplyAsync(operation, cancellationToken).ConfigureAwait(false);
+                var result = await operation().ConfigureAwait(false);
                 if (result.IsSuccess)
                 {
                     // 이 호출 안에서 응답을 잃은 뒤의 Replayed 는 우리가 반영한 것이다
@@ -114,7 +122,7 @@ internal static class WorldLedger
 
                 if (result.Error.Code != EconomyErrorCodes.Busy)
                 {
-                    logger.LogWarning("원장 작업 거절: {Reason} {Reference} {Code}", operation.Reason, operation.ReferenceId, result.Error.Code);
+                    logger.LogWarning("원장 작업 거절: {Reason} {Reference} {Code}", reason, referenceId, result.Error.Code);
                     return WorldLedgerOutcome.Busy;
                 }
             }
@@ -129,7 +137,7 @@ internal static class WorldLedger
             catch (Exception ex) when (ex is not OperationCanceledException && attempt < attempts)
             {
                 unknown = true;
-                logger.LogWarning(ex, "원장 작업 오류 ({Attempt}/{Max}): {Reason} {Reference} — 같은 참조 ID 로 다시", attempt, attempts, operation.Reason, operation.ReferenceId);
+                logger.LogWarning(ex, "원장 작업 오류 ({Attempt}/{Max}): {Reason} {Reference} — 같은 참조 ID 로 다시", attempt, attempts, reason, referenceId);
             }
 
             if (attempt >= attempts)

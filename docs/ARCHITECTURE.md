@@ -35,7 +35,7 @@ Neo.net/
 │  │  ├─ Directory.Build.props     # 이 아래 프로젝트는 모두 NuGet 패키지 (IsPackable, SourceLink, PACKAGE.md)
 │  │  ├─ Core/                     # 기반 — 다른 모든 그룹이 참조
 │  │  │  ├─ Neo.Core               # Result/Error, 예외, Entity/AggregateRoot, Specification, Paging, IClock, ICurrentUser, 문구 카탈로그, 추적 소스
-│  │  │  ├─ Neo.Utilities          # 문자열/날짜/컬렉션/변환 확장, 해시, 파일, 재시도, ID 생성, 한국 특화 헬퍼
+│  │  │  ├─ Neo.Utilities          # 문자열/날짜/컬렉션/변환 확장, 파일, 재시도, ID 생성, 한국 특화 헬퍼
 │  │  │  └─ Neo.Security           # 비밀번호 해시(PBKDF2), AES-GCM 암호화, 보안 토큰
 │  │  ├─ Data/                     # 데이터 접근 — 추상화 1개 + 공급자 여러 개
 │  │  │  ├─ Neo.Data               # IRepository / IUnitOfWork / ISqlExecutor(Dapper) / 연결 팩토리 (추상화)
@@ -45,6 +45,7 @@ Neo.net/
 │  │  │  ├─ Neo.Data.MySql         # MySQL 공급자 (Pomelo)
 │  │  │  ├─ Neo.Data.MariaDB       # MariaDB 공급자 (Pomelo)
 │  │  │  ├─ Neo.Data.InMemory      # 메모리 DB (SQLite 메모리 + 순수 메모리 저장소)
+│  │  │  ├─ Neo.Data.Outbox        # 트랜잭션 아웃박스 — 같은 저장에 이벤트를 넣고 IEventBus 로 발행 · 재시도 (§5.6)
 │  │  │  ├─ Neo.Data.Providers     # 공급자 묶음 — 설정으로 고르는 AddNeoDatabase<TContext>
 │  │  │  ├─ Neo.Data.Files         # JSON/XML/CSV 직렬화, IFileStore(로컬), 파일 기반 Repository
 │  │  │  ├─ Neo.Data.Files.Azure   # IFileStore → Azure Blob Storage
@@ -68,9 +69,9 @@ Neo.net/
 │  │  │  ├─ Neo.Identity.Contracts # 회원 API DTO (서버·앱·게임 클라이언트 공유, 의존성 없음 — netstandard2.1;net10.0)
 │  │  │  ├─ Neo.Identity           # ASP.NET Core Identity, 쿠키+JWT 동시 인증, 회원 API, 한국어 오류
 │  │  │  └─ Neo.Identity.Blazor    # 회원 화면(로그인·가입·이메일 인증·비밀번호 재설정·2단계 인증·계정 관리)
-│  │  ├─ Economy/                  # 재화 · 아이템 원장 · 트랜잭션 아웃박스 — 기능 모듈 (§5.6)
+│  │  ├─ Economy/                  # 재화 · 아이템 원장 — 기능 모듈 (§5.6)
 │  │  │  ├─ Neo.Economy.Contracts  # 원장 API DTO · 경로 · 오류 코드 (서버·게임 클라이언트 공유, 의존성 없음 — netstandard2.1;net10.0)
-│  │  │  └─ Neo.Economy            # ILedgerService(음수 없음 · 동시성 토큰 · 사유/참조 ID 멱등), 아웃박스 발행기, 원장 API
+│  │  │  └─ Neo.Economy            # ILedgerService(음수 없음 · 동시성 토큰 · 사유/참조 ID 멱등), 원장 API
 │  │  ├─ Config/                   # 서버 설정 기능 — model/CommonDB/Config 에서 neo-codegen 이 Generated/ 를 만든다 (docs/ENTITY_CODEGEN.md)
 │  │  │  ├─ Neo.Config.Contracts   # 설정 API DTO · 요청 · 경로 (서버·앱 공유, 의존성 없음)
 │  │  │  ├─ Neo.Config             # 저장 프로시저 기반 Repository · Service (ASP.NET 없이 워커에서도 사용)
@@ -180,12 +181,12 @@ flowchart BT
 | 그룹 | 역할 | 참조해도 되는 그룹 |
 |---|---|---|
 | **Core** | 모든 코드의 바탕 — 결과/오류, 엔터티, 시간·사용자 추상화, 보안 기본 | (자기 그룹만) |
-| **Data** | 저장소 추상화(`Neo.Data`) + 공급자별 구현 | Core |
+| **Data** | 저장소 추상화(`Neo.Data`) + 공급자별 구현, 트랜잭션 아웃박스 | Core (예외 하나: `Neo.Data.Outbox` → `Neo.Infrastructure` 의 이벤트 버스) |
 | **Business** | 유스케이스 기반 클래스·검증·CQRS·이벤트 | Core, Data |
 | **Integration** | 캐시·메시지·메일·관측성·네트워크 — 추상화(`Neo.Infrastructure`) + 교체 구현 | Core |
 | **Presentation** | 웹·Blazor·앱(MVVM)·MAUI 기반 | Core, Data, Integration |
 | **Identity** | 회원 기능 전체 (DB·외부 연결·화면을 묶는 수직 모듈) | Core, Data, Integration, Presentation |
-| **Economy** | 재화 · 아이템 원장과 트랜잭션 아웃박스 (EF · 이벤트 버스 · API 를 묶는 수직 모듈) | Core, Data, Integration, Presentation |
+| **Economy** | 재화 · 아이템 원장 (EF · 아웃박스 · API 를 묶는 수직 모듈) | Core, Data, Integration, Presentation |
 | **Config** | 서버 설정 기능 (엔티티 XML 에서 생성한 저장 프로시저 · Repository · API) | Core, Data, Presentation |
 | **World** | 존 서버 (MMORPG 월드: 전송 · 패킷 프로토콜 → 시뮬레이션 · AOI · 입장 · 원장 연결, §5.7) | Core, Data, Integration, Presentation, Identity, Economy |
 | **Testing** | 서비스 테스트 도우미 | Core, Data, Business |
@@ -292,7 +293,7 @@ flowchart TD
 | `InMemory` | `ConcurrentDictionary` | 가장 가벼운 메모리 저장소 |
 | `JsonFile` / `XmlFile` | 엔터티 타입별 파일 1개 | 소규모·설정성 데이터, 데모 |
 
-모든 구현이 동일하게 제공: **감사 필드 자동 기록**(`IAuditable`), **소프트 삭제**(`ISoftDeletable`), **명세 기반 조회/페이징**, **도메인 이벤트 발행**(EF).
+모든 구현이 동일하게 제공: **감사 필드 자동 기록**(`IAuditable`), **소프트 삭제**(`ISoftDeletable`), **명세 기반 조회/페이징** (두 번째 정렬은 `ApplyThenBy`, 정렬 · 쪽 나누기의 마지막 기준은 언제나 키 — 같은 값의 행이 쪽 사이에서 겹치거나 빠지지 않는다), **도메인 이벤트 발행**(EF).
 `RepositoryTests` 가 모든 공급자에 같은 테스트를 돌려 보장합니다.
 
 > ASP.NET Core Identity 를 함께 쓰는 서비스는 `NeoIdentityDbContext<TUser>` 를 상속합니다. 같은 규칙(`NeoModelConventions`)이 적용되고, 회원 테이블과 서비스 테이블이 한 DB/한 마이그레이션에 들어갑니다.
@@ -392,7 +393,7 @@ app.MapNeoAccountEndpoints();                                         // Web
 
 - **인증 방식 자동 선택**: `Authorization: Bearer` 헤더가 있으면 JWT, 없으면 쿠키 (`Neo.Smart` 정책 스킴). 같은 API 를 Blazor 화면과 MAUI 앱이 함께 사용
 - `/api/**` 요청은 로그인 페이지로 리다이렉트하지 않고 401/403 을 반환
-- `IAccountService` 하나를 화면(Blazor 정적 SSR 페이지)과 API 가 공유
+- `IAccountService` 하나를 화면(Blazor 정적 SSR 페이지)과 API 가 공유. 토큰의 발급 · 회전 · 폐기는 `AccountTokenService` (`IAccountTokenService`), 메일은 `AccountMailer`, 게스트 · 제재 · DTO 는 `AccountMembers`
 - 비밀번호 정책·잠금은 `Neo:Identity` 로 설정, 오류 메시지는 한국어(`KoreanIdentityErrorDescriber`)
 - JWT 는 `Neo:Jwt:SigningKey` 가 있을 때만 활성화 (**운영 키는 비밀 저장소에서 주입**)
 - 감사 필드(`CreatedBy` 등)에는 쿠키/JWT 어느 쪽이든 로그인 사용자 ID 가 기록됨
@@ -621,7 +622,7 @@ protected override void OnModelCreating(ModelBuilder builder)
 {
     base.OnModelCreating(builder);
     builder.AddNeoEconomy();   // NeoAssetBalances · NeoLedgerOperations · NeoLedgerEntries
-    builder.AddNeoOutbox();    // NeoOutboxMessages
+    builder.AddNeoOutbox();    // NeoOutboxMessages (using Neo.Data.Outbox)
 }
 
 // Program / DI
@@ -656,7 +657,7 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 | `GET api/admin/economy/users/{userId}` · `…/ledger` | 회원의 지갑 · 원장 |
 | `POST api/admin/economy/users/{userId}/operations` `{reason, referenceId, changes, note?}` | 지급 · 회수 (`LedgerReceiptDto`) — 작업자 ID 를 기록 |
 
-**트랜잭션 아웃박스 (`Neo.Economy.Outbox`)** — 원장 밖에서도 쓴다: `db.AddOutboxEvent(e)` 로 넣고 업무 데이터와 같은 `SaveChanges` 로 저장한다.
+**트랜잭션 아웃박스 (패키지 `Neo.Data.Outbox`)** — 원장 없이도 쓴다 (`Neo.Web` 을 끌고 오지 않는다): `db.AddOutboxEvent(e)` 로 넣고 업무 데이터와 같은 `SaveChanges` 로 저장한다.
 - 발행기(`OutboxPublisherService`)가 `PollInterval`(1초) 마다 보낼 줄을 `BatchSize`(50) 개 잡아 `IEventBus.PublishAsync<실제 형식>` 으로 보낸다 (메모리 버스 · RabbitMQ — §7). 여러 서버가 돌아도 한 줄은 **조건부 UPDATE 로 한 발행기만** 잡는다 (`LockTimeout` 1분 — 발행기가 죽으면 그 뒤 다른 발행기가)
 - 실패하면 `RetryBaseDelay`(2초) × 2^(시도-1), 최대 `RetryMaxDelay`(5분) 뒤 다시. `MaxAttempts`(10) 를 넘거나 형식을 찾지 못하면 포기(`FailedAtUtc` · `LastError` · 오류 로그) — 다시 보내려면 `FailedAtUtc` 를 비우고 `NextAttemptAtUtc` 를 지금으로
 - **최소 한 번** 전달이다: 보낸 뒤 처리 시각을 적기 전에 죽으면 다시 보낸다 — 받는 쪽은 `EventId` 로 중복을 거른다. 순서는 넣은 순서대로 시도하지만 실패 · 재시도가 끼면 보장하지 않는다
@@ -686,6 +687,9 @@ var result = await ledger.ApplyAsync(new LedgerOperation(userId, "shop.purchase"
 - **IOCP**: 직접 다루지 않는다. Kestrel 소켓 전송이 Windows 에서 IOCP, Linux 에서 epoll 을 쓰고, `Neo.World` 는 그 위의 연결 처리기(`ConnectionHandler` · `PipeReader`/`PipeWriter`)로 원시 TCP 를 받는다. WebSocket(`/world`, 브라우저 · Unity WebGL · Cocos 웹)도 같은 `IWorldSession` 으로 감싸 이후 처리는 똑같다
 - **프레임**: `[u16 길이][u16 메시지 ID][본문]`, **리틀 엔디언**, 길이 = ID + 본문(최대 65535). WebSocket 은 바이너리 메시지 하나에 프레임 하나 이상
 - **스키마 → 코드**: `model/world/protocol.json` → `dotnet run --project tools/Neo.CodeGen -- protocol model/world/protocol.json` → C# `Neo.World.Protocol/Generated` · TS `@neo/world-protocol/src/generated`. 타입 `u8 bool u16 q16 u32 i32 varint string list<T>` + 구조체. 생성 결과가 커밋본과 다르면 CodeGen 테스트가 실패한다. C# · TS 가 같은 바이트를 만드는지는 골든 파일(`model/world/golden/*.bin`)을 두 테스트가 함께 확인한다
+- **결과 코드 · 채널 같은 상수**도 `protocol.json` 의 `constants` 한 곳에 적는다 → 서버 `Neo.World.Protocol`(`TradeResultCodes` …) · C# SDK(`WorldTradeResultCodes` …) · TS. 스키마 해시에는 들어가지 않아 코드를 더해도 옛 클라이언트가 들어온다
+- **기능 하나 = `WorldFeature` 하나**: 파티 · 길드 · 거래 · 퀘스트 · 창고 · 우편 · 경매 · 가방 · 보상이 저마다 패킷 · 서버 간 메시지 · 들고 나는 때(`OnEntered` · `OnZoneChanged` · `OnLogoutAsync` · `Housekeep` …)를 `Register` 에서 연결한다. 게임 고유 기능도 같은 길로 붙인다 — `AddNeoWorld().AddEntry().AddFeature<MyFeature>()`. 플레이어마다의 상태는 `player.State<T>()`, 다른 서버에는 `WorldFeatureRegistry.OnBus(topic, …)` 와 `WorldUserRouter`. 한 기능의 예외는 다른 기능 · 입장을 막지 않는다
+- **서버 간 메시지**: 받는 서버는 온 차례대로 처리한다. 파티 · 길드 소식은 구성원이 있는 서버에만 보낸다 (`WorldUserRouter` — 세션 잠금에서 찾는다. 32명을 넘거나 찾지 못하면 모든 서버에)
 - **할당 없음**: 메시지 객체를 재사용해 읽고(`Read(ref WorldReader)` — 목록 용량 재사용), 세션 송신 버퍼(ArrayPool 이중 버퍼)에 바로 쓴다. 받기 → 처리 → 보내기 경로의 할당 0 을 테스트로 확인한다 (`GC.GetAllocatedBytesForCurrentThread`). 문자열 필드는 읽을 때 할당한다
 - **보내기**: `session.Send(msg)` 는 버퍼에 붙이기만 하고, 받은 배치를 처리한 뒤 세션마다 한 번 flush (존 틱이 생기면 틱 끝에 한 번). Nagle 끔. 송신 대기가 `MaxPendingOutboundBytes`(256KB)를 넘으면 느린 클라이언트로 보고 끊는다
 - **보호**: 받는 프레임 길이 상한(`MaxInboundFrameLength`, 기본 4KB — 넘으면 본문이 오기 전에 끊는다), 세션당 메시지 · 바이트 토큰 버킷(넘으면 버리고, 위반이 쌓이면 끊는다). 끊을 때는 사유(`Disconnect.reason`)를 먼저 보낸다

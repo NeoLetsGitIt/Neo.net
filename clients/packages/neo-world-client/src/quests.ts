@@ -2,69 +2,32 @@
  * 내 퀘스트 (C# Neo.Client.World WorldQuests 와 같다): 정의 전체(QuestCatalog — 입장 때 한 번) · 진행 중 · 끝낸 횟수 · NPC · 대화.
  * 진행은 서버가 보낸다 (처치 · 드롭 · 대화 · 거래) — 클라이언트는 talkToNpc · 받기 · 버리기 · 반납만 보낸다.
  */
-import type {
+import {
+  QuestAbandon,
+  QuestAccept,
   QuestCatalog,
   QuestCompleted,
   QuestDialog,
-  QuestInfo,
+  type QuestInfo,
   QuestLog,
-  QuestNpcInfo,
-  QuestObjectiveInfo,
+  type QuestNpcInfo,
+  type QuestObjectiveInfo,
   QuestResult,
-  QuestRewardInfo,
+  type QuestRewardInfo,
+  QuestTalk,
+  QuestTurnIn,
   QuestUpdated,
 } from "@neo/world-protocol";
 import { Signal } from "./combat";
+import { WorldQuestStates } from "./generated/constants.g";
+import type { WorldRoute, WorldSender } from "./sender";
 
-/** QuestObjectiveInfo.kind — 서버 QuestObjectiveKinds 와 같다. */
-export const WorldQuestObjectiveKinds = {
-  /** 몬스터 처치 (target = 몬스터 종류). */
-  kill: 1,
-  /** 아이템 모으기 (target = 아이템 ID, 반납할 때 낸다). */
-  collect: 2,
-  /** NPC 와 대화 (target = NPC ID). */
-  talk: 3,
-} as const;
-
-/** QuestEntry.state · QuestUpdated.state — 서버 QuestStates 와 같다. */
-export const WorldQuestStates = {
-  none: 0,
-  active: 1,
-  /** 목표를 다 채웠다 — 반납 NPC 에게. */
-  ready: 2,
-  completed: 3,
-} as const;
-
-/** QuestResult.action — 서버 QuestActions 와 같다. */
-export const WorldQuestActions = {
-  accept: 1,
-  abandon: 2,
-  turnIn: 3,
-  talk: 4,
-} as const;
-
-/** QuestResult.code — 서버 QuestResultCodes 와 같다. */
-export const WorldQuestResultCodes = {
-  ok: 0,
-  unknownQuest: 1,
-  unknownNpc: 2,
-  tooFar: 3,
-  levelTooLow: 4,
-  prerequisite: 5,
-  alreadyActive: 6,
-  alreadyCompleted: 7,
-  notActive: 8,
-  notReady: 9,
-  logFull: 10,
-  bagFull: 11,
-  loading: 12,
-  failed: 13,
-  /** 이 서버는 퀘스트를 하지 않는다. */
-  unavailable: 14,
-  notOwned: 15,
-  /** 같은 퀘스트를 반납하는 중이다. */
-  busy: 16,
-} as const;
+export {
+  WorldQuestActions,
+  WorldQuestObjectiveKinds,
+  WorldQuestResultCodes,
+  WorldQuestStates,
+} from "./generated/constants.g";
 
 /** 퀘스트 정의 하나 (QuestCatalog 를 퀘스트별로 묶은 것). */
 export interface WorldQuestDefinition {
@@ -178,4 +141,39 @@ export class WorldQuests {
     this.dialog = dialog;
     this.dialogOpened.emit(dialog);
   }
+
+  /** 받을 메시지를 연결한다 (WorldConnection 이 만들 때). */
+  attach(route: WorldRoute): void {
+    route(QuestCatalog, (m) => this.catalog(m));
+    route(QuestLog, (m) => this.log(m));
+    route(QuestUpdated, (m) => this.update(m));
+    route(QuestDialog, (m) => this.openDialog(m));
+    route(QuestResult, (m) => this.result.emit(m));
+    route(QuestCompleted, (m) => this.questCompleted.emit(m));
+  }
 }
+
+type Self = WorldSender & { readonly quests: WorldQuests };
+
+/** 퀘스트 요청 — WorldConnection 의 메서드가 된다 (connection.acceptQuest(…)). 답은 quests 의 신호로 온다. */
+export const questsRequests = {
+  /** 퀘스트 NPC 에게 말한다 (같은 맵 · 가까이): 대화 목표가 오르고 quests.dialogOpened. */
+  talkToNpc(this: Self, npcId: number): boolean {
+    return this.send(QuestTalk, { npcId });
+  },
+
+  /** 퀘스트를 받는다 (주는 NPC 근처). 결과는 quests.result (accept). */
+  acceptQuest(this: Self, questId: number): boolean {
+    return this.send(QuestAccept, { questId });
+  },
+
+  /** 진행 중인 퀘스트를 버린다. */
+  abandonQuest(this: Self, questId: number): boolean {
+    return this.send(QuestAbandon, { questId });
+  },
+
+  /** 반납한다 (반납 NPC 근처, 목표를 다 채웠을 때) — 모은 아이템을 내고 보상을 받는다 (quests.questCompleted). */
+  turnInQuest(this: Self, questId: number): boolean {
+    return this.send(QuestTurnIn, { questId });
+  },
+};

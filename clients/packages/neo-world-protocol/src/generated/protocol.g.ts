@@ -125,6 +125,549 @@ export const MessageIds = {
   AuctionResult: 0x0D08,
 } as const;
 
+/** 서버가 끊은 사유 (Disconnect.reason). */
+export const DisconnectReasons = {
+  /** 클라이언트가 닫았다 · 네트워크가 끊겼다. */
+  clientClosed: 0,
+  /** 잘못된 프레임 · 본문. */
+  protocolError: 1,
+  /** 프레임이 MaxInboundFrameLength 를 넘었다. */
+  frameTooLarge: 2,
+  /** 패킷 속도 제한을 계속 넘었다. */
+  rateLimited: 3,
+  /** 송신 대기가 MaxPendingOutboundBytes 를 넘었다 (느린 클라이언트). */
+  slowConsumer: 4,
+  /** 서버 종료. */
+  serverShutdown: 5,
+  /** 게임 코드가 끊었다. */
+  kicked: 6,
+  /** 같은 계정이 다른 곳에서 들어왔다 (§6, M3). */
+  duplicate: 7,
+  /** 제재 (§6, M3). */
+  sanctioned: 8,
+  /** 서버 내부 오류 (메시지 처리기 예외). */
+  serverError: 9,
+  /** 다른 존 서버로 옮긴다 — 바로 앞의 Transfer 로 다시 붙는다 (§8.4, M3). */
+  transferred: 10,
+} as const;
+
+/** 엔터티 종류 (EntityState.kind). */
+export const EntityKinds = {
+  player: 1,
+  npc: 2,
+  gold: 3,
+  monster: 4,
+} as const;
+
+/** 채팅 채널 (ChatSend.channel · ChatMessage.channel). */
+export const ChatChannels = {
+  /** 주변 — 말한 사람의 시야 반경 안 (AOI 격자로 찾는다). */
+  say: 1,
+  /** 존(맵 · 채널 · 인스턴스) 전체. */
+  zone: 2,
+  /** 귓속말 — 캐릭터 이름으로, 다른 존 서버에 있어도 (백플레인 메시지). */
+  whisper: 3,
+  /** 파티 — 다른 서버의 파티원에게도 간다. 파티가 없으면 noParty 로 거절된다. */
+  party: 4,
+  /** 길드 — 다른 서버의 길드원에게도 간다. 길드가 없으면 noGuild 로 거절된다. */
+  guild: 5,
+  /** 우편 — 채팅으로는 쓸 수 없다. 서버가 우편 제목 · 본문을 채팅 필터에 넘길 때의 채널. */
+  mail: 6,
+} as const;
+
+/** 채팅 거절 사유 (ChatResult.code). */
+export const ChatResultCodes = {
+  empty: 1,
+  tooLong: 2,
+  rateLimited: 3,
+  blocked: 4,
+  targetNotFound: 5,
+  unsupported: 6,
+  notInZone: 7,
+  /** 파티 채팅인데 파티가 없다. */
+  noParty: 8,
+  /** 길드 채팅인데 길드가 없다. */
+  noGuild: 9,
+} as const;
+
+/** 입장 결과 코드 (EnterResult.code). */
+export const EnterResultCodes = {
+  ok: 0,
+  invalidTicket: 1,
+  schemaMismatch: 2,
+  zoneFull: 3,
+  unknownZone: 4,
+  alreadyInZone: 5,
+  /** 티켓이 다른 존 서버용이다. */
+  wrongServer: 6,
+  /** 같은 계정의 이전 접속을 정리하는 중 (이전 서버가 응답하지 않음) — 잠시 뒤 게이트웨이에서 다시. */
+  busy: 7,
+  /** 캐릭터를 읽지 못했다 (없거나 이 계정의 것이 아니다, 또는 DB 장애). */
+  characterUnavailable: 8,
+} as const;
+
+/** SkillResult.code. */
+export const SkillResultCodes = {
+  ok: 0,
+  unknownSkill: 1,
+  noTarget: 2,
+  targetDead: 3,
+  outOfRange: 4,
+  cooldown: 5,
+  globalCooldown: 6,
+  dead: 7,
+  notVisible: 8,
+  invalidTarget: 9,
+} as const;
+
+/** CombatEvent.flags. */
+export const CombatFlags = {
+  critical: 1,
+  killed: 2,
+} as const;
+
+/** 장비 칸 (EquippedItem.slot) — 캐릭터 진행 Equipped 의 키는 Name. */
+export const EquipSlots = {
+  none: 0,
+  weapon: 1,
+  armor: 2,
+  accessory: 3,
+} as const;
+
+/** EquipResult.code. */
+export const EquipResultCodes = {
+  ok: 0,
+  unknownItem: 1,
+  notEquippable: 2,
+  notOwned: 3,
+  loading: 4,
+  emptySlot: 5,
+  unknownSlot: 6,
+} as const;
+
+/** 분배 규칙 (PartyState.lootRule). */
+export const PartyLootRules = {
+  /** 자유: 잡은 사람이 골드 · 아이템을 모두 갖는다. */
+  freeForAll: 1,
+  /** 순서대로: 골드는 나누고, 아이템은 근처 파티원에게 차례로. */
+  roundRobin: 2,
+} as const;
+
+/** PartyResult.action. */
+export const PartyActions = {
+  invite: 1,
+  respond: 2,
+  leave: 3,
+  kick: 4,
+  promote: 5,
+  lootRule: 6,
+  /** 파티 인스턴스 입장 (출구). */
+  instance: 7,
+} as const;
+
+/** PartyResult.code. */
+export const PartyResultCodes = {
+  ok: 0,
+  /** 그 이름 · ID 의 캐릭터가 없다 (접속 안 함 · 파티에 없음). */
+  notFound: 1,
+  /** 상대가 이미 파티에 있다. */
+  alreadyInParty: 2,
+  full: 3,
+  notLeader: 4,
+  /** 초대가 없거나 끝났다. */
+  noInvite: 5,
+  notInParty: 6,
+  /** 상대가 초대를 거절했다 (초대한 사람에게 가는 알림). */
+  declined: 7,
+  /** 자기 자신. */
+  self: 8,
+  /** 저장소가 바쁘다 · 응답이 없다 — 다시. */
+  busy: 9,
+  invalidRule: 10,
+  /** 인스턴스: 파티가 있어야 들어간다. */
+  needParty: 11,
+  /** 인스턴스: 파티장이 먼저 들어가야 한다. */
+  leaderFirst: 12,
+  /** 인스턴스: 레벨이 모자란다. */
+  levelTooLow: 13,
+  /** 인스턴스를 띄울 서버가 없다. */
+  noServer: 14,
+} as const;
+
+/** TradeResult.action. */
+export const TradeActions = {
+  request: 1,
+  respond: 2,
+  offer: 3,
+  lock: 4,
+  confirm: 5,
+  cancel: 6,
+} as const;
+
+/** TradeResult.code. */
+export const TradeResultCodes = {
+  ok: 0,
+  /** 그 이름의 캐릭터가 이 존 서버에 없다 (접속 안 함 · 재접속 유예 중). */
+  notFound: 1,
+  /** 자기 자신. */
+  self: 2,
+  /** 상대가 다른 거래 중이다 (신청을 받은 것 포함). */
+  partnerBusy: 3,
+  /** 같은 존이 아니거나 Range 밖. */
+  tooFar: 4,
+  /** 거래가 없다 · 끝났다 · 다른 거래 ID. */
+  noTrade: 5,
+  /** 잠근 뒤에는 제안을 바꿀 수 없다. */
+  locked: 6,
+  /** 둘 다 잠가야 확정할 수 있다. */
+  notLocked: 7,
+  /** 그만큼 갖고 있지 않다 (아이템 · 골드). */
+  notOwned: 8,
+  /** 모르는 아이템. */
+  unknownItem: 9,
+  /** 거래할 수 없는 아이템 (ItemDefinition.Tradable = false). */
+  notTradable: 10,
+  /** 한 번에 내놓을 수 있는 종류 수(MaxItems)를 넘었다 · 같은 아이템을 두 번 · 개수 0. */
+  invalidOffer: 11,
+  /** 가방 · 캐릭터를 아직 읽는 중 (입장 직후) — 잠시 뒤 다시. */
+  loading: 12,
+  /** 이미 거래 중이다 (먼저 닫는다). */
+  alreadyTrading: 13,
+  /** 이 존 서버에서는 거래를 하지 않는다 (저장 · 원장을 끈 서버, Enabled = false). */
+  unavailable: 14,
+  /** 주고받는 중이라 취소할 수 없다 — 곧 TradeClosed 가 온다. */
+  settling: 15,
+  /** 받는 쪽 가방에 자리가 없다 (Neo:World:Combat:BagSlots). */
+  bagFull: 16,
+} as const;
+
+/** TradeClosed.reason. */
+export const TradeCloseReasons = {
+  /** 주고받았다 (원장 작업 하나로). */
+  completed: 1,
+  cancelled: 2,
+  declined: 3,
+  /** 신청에 답이 없거나(RequestLifetime) 창을 너무 오래 열어 두었다(Timeout). */
+  expired: 4,
+  /** 둘이 멀어졌다 (KeepRange). */
+  tooFar: 5,
+  /** 한쪽이 떠났다 (끊김 · 존 이동 · 로그아웃 · kick). */
+  left: 6,
+  /** 원장이 받지 않았다 (잔액 부족이 아닌 오류 · 응답 없음). */
+  failed: 7,
+  bagFull: 8,
+  /** 주고받기 직전 확인에서 내놓은 것을 더 갖고 있지 않았다 (원장 잔액 부족 포함). */
+  notOwned: 9,
+} as const;
+
+/** QuestObjectiveInfo.kind. */
+export const QuestObjectiveKinds = {
+  /** 몬스터 처치 — 잡은 사람 · 경험치를 나눈 근처 파티원. */
+  kill: 1,
+  /** 아이템 모으기 — 가방(원장)에 있는 수, 반납할 때 낸다. */
+  collect: 2,
+  /** NPC 와 대화 (QuestTalk). */
+  talk: 3,
+} as const;
+
+/** QuestEntry.state · QuestUpdated.state. */
+export const QuestStates = {
+  /** 진행 중이 아니다 (버렸다). */
+  none: 0,
+  active: 1,
+  /** 목표를 다 채웠다 — 반납할 수 있다. */
+  ready: 2,
+  completed: 3,
+} as const;
+
+/** QuestResult.action. */
+export const QuestActions = {
+  accept: 1,
+  abandon: 2,
+  turnIn: 3,
+  talk: 4,
+} as const;
+
+/** QuestResult.code. */
+export const QuestResultCodes = {
+  ok: 0,
+  unknownQuest: 1,
+  unknownNpc: 2,
+  /** NPC 와 같은 맵 · TalkRange 안이 아니다. */
+  tooFar: 3,
+  levelTooLow: 4,
+  /** 선행 퀘스트를 끝내지 않았다. */
+  prerequisite: 5,
+  alreadyActive: 6,
+  /** 이미 끝냈다 (반복할 수 없는 퀘스트). */
+  alreadyCompleted: 7,
+  notActive: 8,
+  /** 목표를 다 채우지 않았다. */
+  notReady: 9,
+  /** 진행 중인 퀘스트가 MaxActive 개다. */
+  logFull: 10,
+  /** 보상 아이템을 받을 가방 칸이 없다. */
+  bagFull: 11,
+  /** 캐릭터 · 가방을 아직 읽는 중. */
+  loading: 12,
+  /** 원장이 받지 않았다 — 다시. */
+  failed: 13,
+  /** 이 존 서버는 퀘스트를 하지 않는다 (저장 · 원장을 끔). */
+  unavailable: 14,
+  /** 낼 아이템이 모자란다 (거래 창에 올린 것은 빼고 센다). */
+  notOwned: 15,
+  /** 이 퀘스트를 반납하는 중이다. */
+  busy: 16,
+} as const;
+
+/** 등급 (GuildMemberInfo.rank) — 숫자가 작을수록 높다. */
+export const GuildRanks = {
+  master: 1,
+  officer: 2,
+  member: 3,
+} as const;
+
+/** GuildResult.action. */
+export const GuildActions = {
+  create: 1,
+  invite: 2,
+  respond: 3,
+  leave: 4,
+  kick: 5,
+  setRank: 6,
+  transfer: 7,
+  disband: 8,
+  deposit: 9,
+  withdraw: 10,
+} as const;
+
+/** GuildResult.code. */
+export const GuildResultCodes = {
+  ok: 0,
+  /** 그 이름 · ID 의 캐릭터가 없다 (접속 안 함 · 길드에 없음). */
+  notFound: 1,
+  /** (나 · 상대가) 이미 길드에 있다. */
+  alreadyInGuild: 2,
+  notInGuild: 3,
+  /** 등급이 모자란다. */
+  noPermission: 4,
+  full: 5,
+  /** 초대가 없거나 끝났다. */
+  noInvite: 6,
+  /** 상대가 초대를 거절했다 (초대한 사람에게 가는 알림). */
+  declined: 7,
+  self: 8,
+  /** 저장소 · 원장이 바쁘다 · 응답이 없다 — 다시. */
+  busy: 9,
+  nameTaken: 10,
+  invalidName: 11,
+  /** 골드가 모자란다 (만들기 비용 · 넣기 · 금고에서 꺼내기). */
+  notEnoughGold: 12,
+  invalidRank: 13,
+  /** 길드장은 다른 길드원이 있으면 떠날 수 없다 — 먼저 넘긴다. */
+  masterMustTransfer: 14,
+  /** 해산하려면 금고가 비어 있어야 한다. */
+  bankNotEmpty: 15,
+  /** 이 서버는 길드를 쓰지 않는다 (저장 · 원장 · 길드 저장소 없음). */
+  unavailable: 16,
+  /** 가방(원장)을 아직 읽는 중. */
+  loading: 17,
+  /** 0 골드 등. */
+  invalidAmount: 18,
+} as const;
+
+/** StorageResult.action. */
+export const StorageActions = {
+  open: 1,
+  deposit: 2,
+  withdraw: 3,
+} as const;
+
+/** StorageResult.code. */
+export const StorageResultCodes = {
+  ok: 0,
+  /** 이 서버는 창고를 쓰지 않는다 (저장 · 원장 · 창고 NPC 없음). */
+  unavailable: 1,
+  /** 모르는 NPC · 모르는 아이템. */
+  notFound: 2,
+  /** NPC 와 멀다 (다른 맵 포함). */
+  tooFar: 3,
+  /** 창고를 열지 않았다. */
+  notOpen: 4,
+  /** 아무것도 없음 · 0개 · 같은 아이템 두 번 · 너무 많은 종류. */
+  invalidAmount: 5,
+  /** 그만큼 갖고 있지 않다 (넣기: 가방, 꺼내기: 창고). */
+  notOwned: 6,
+  /** 캐릭터 귀속 아이템은 창고에 넣을 수 없다. */
+  characterBound: 7,
+  /** 창고 칸이 모자란다. */
+  storageFull: 8,
+  /** 가방 칸이 모자란다. */
+  bagFull: 9,
+  /** 같은 계정의 다른 창고 요청이 처리 중 · 원장이 바쁘다 — 다시. */
+  busy: 10,
+  /** 가방(원장)을 아직 읽는 중. */
+  loading: 11,
+  /** 거래 중에는 창고를 쓸 수 없다 (거래 창에 올린 것이 사라지지 않게). */
+  inTrade: 12,
+} as const;
+
+/** 우편 종류 (MailInfo.kind). */
+export const MailKinds = {
+  player: 1,
+  system: 2,
+  /** 경매: 낙찰 · 즉시 구매한 물건. */
+  auctionWon: 3,
+  /** 경매: 판매 대금 (수수료를 뺀). */
+  auctionSold: 4,
+  /** 경매: 더 높은 입찰에 밀려 돌아온 골드. */
+  auctionOutbid: 5,
+  /** 경매: 입찰 없이 끝나 돌아온 물건. */
+  auctionExpired: 6,
+  /** 경매: 거둬들인 물건. */
+  auctionCancelled: 7,
+  /** 받지 않아 보낸 사람에게 돌아온 우편. */
+  returned: 8,
+} as const;
+
+/** MailResult.action. */
+export const MailActions = {
+  send: 1,
+  list: 2,
+  open: 3,
+  claim: 4,
+  delete: 5,
+} as const;
+
+/** MailResult.code. */
+export const MailResultCodes = {
+  ok: 0,
+  /** 이 서버는 우편을 쓰지 않는다 (저장 · 원장 · 우편 저장소 없음). */
+  unavailable: 1,
+  /** 모르는 우편 · 모르는 아이템. */
+  notFound: 2,
+  /** 우편함과 멀다. */
+  tooFar: 3,
+  /** 제목이 비었거나 제목 · 본문이 너무 길다. */
+  invalidText: 4,
+  /** 0개 · 같은 아이템 두 번 · 너무 많은 종류. */
+  invalidAmount: 5,
+  /** 골드(우편값 포함) · 아이템이 모자란다. */
+  notOwned: 6,
+  /** 우편으로 보낼 수 없는 아이템 (거래 불가 · 귀속 — 계정 귀속은 같은 계정의 캐릭터에게만). */
+  notSendable: 7,
+  /** 받는 사람의 우편함이 가득 찼다. */
+  mailboxFull: 8,
+  /** 가방 칸이 모자란다. */
+  bagFull: 9,
+  /** 앞 요청이 많이 밀렸다 · 원장이 바쁘다 — 다시. */
+  busy: 10,
+  /** 가방(원장)을 아직 읽는 중. */
+  loading: 11,
+  /** 거래 중에는 첨부를 보낼 수 없다. */
+  inTrade: 12,
+  /** 자기에게는 보낼 수 없다. */
+  self: 13,
+  /** 받을 첨부가 없다 (이미 받았다). */
+  nothingToClaim: 14,
+  /** 받지 않은 첨부가 있어 지울 수 없다. */
+  hasAttachments: 15,
+  /** 채팅 필터가 막았다. */
+  blocked: 16,
+  /** 1분에 보낼 수 있는 수를 넘었다. */
+  rateLimited: 17,
+  /** 그 이름의 캐릭터가 없다. */
+  recipientNotFound: 18,
+} as const;
+
+/** AuctionSearch.scope. */
+export const AuctionScopes = {
+  all: 0,
+  mine: 1,
+  bids: 2,
+} as const;
+
+/** AuctionSearch.sort. */
+export const AuctionSorts = {
+  endingSoon: 0,
+  priceLow: 1,
+  priceHigh: 2,
+  newest: 3,
+} as const;
+
+/** AuctionInfo.flags. */
+export const AuctionFlags = {
+  mine: 1,
+  highestBidder: 2,
+} as const;
+
+/** AuctionResult.action. */
+export const AuctionActions = {
+  search: 1,
+  create: 2,
+  bid: 3,
+  buyout: 4,
+  cancel: 5,
+} as const;
+
+/** AuctionResult.code. */
+export const AuctionResultCodes = {
+  ok: 0,
+  /** 이 서버는 경매장을 쓰지 않는다. */
+  unavailable: 1,
+  /** 없는(끝난 · 팔린 · 거둔) 경매 · 모르는 아이템. */
+  notFound: 2,
+  /** 경매인과 멀다. */
+  tooFar: 3,
+  /** 개수 0 · 시작가 0 · 즉시 구매가가 시작가보다 낮음 · 상한 초과 · 모르는 기간 · 모르는 찾기 조건. */
+  invalidAmount: 4,
+  /** 그만큼 갖고 있지 않다 (올리기). */
+  notOwned: 5,
+  /** 거래할 수 없는 아이템. */
+  notTradable: 6,
+  /** 골드가 모자란다 (올리는 값 · 입찰 · 구매). */
+  notEnoughGold: 7,
+  /** 올려 둘 수 있는 수를 넘었다. */
+  tooManyListings: 8,
+  /** 입찰가가 낮다 (price 가 최소 금액). */
+  bidTooLow: 9,
+  /** 자기(같은 계정)가 올린 경매에는 입찰할 수 없다. */
+  self: 10,
+  /** 즉시 구매가가 없다. */
+  noBuyout: 11,
+  /** 입찰이 있어 거둘 수 없다. */
+  hasBids: 12,
+  /** 내가 올린 경매가 아니다. */
+  notSeller: 13,
+  /** 앞 요청이 많이 밀렸다 · 원장이 바쁘다 — 다시. */
+  busy: 14,
+  /** 가방(원장)을 아직 읽는 중. */
+  loading: 15,
+  /** 거래 중에는 올리기 · 입찰 · 구매를 할 수 없다. */
+  inTrade: 16,
+} as const;
+
+/** 캐릭터 · 입장 오류 코드 (ApiError.code). enterRejected · connectFailed · tlsFailed 는 클라이언트 SDK 가 만든다. */
+export const EntryErrorCodes = {
+  nameTaken: "world.name_taken",
+  characterLimit: "world.character_limit",
+  characterOnline: "world.character_online",
+  /** 길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다). */
+  characterInGuild: "world.character_in_guild",
+  /** 받지 않은 우편 첨부가 있는 캐릭터는 지울 수 없다 (먼저 받는다). */
+  characterHasMail: "world.character_has_mail",
+  /** 열린 경매에 올렸거나 최고 입찰자인 캐릭터는 지울 수 없다 (끝난 뒤에). */
+  characterInAuction: "world.character_in_auction",
+  characterNotFound: "world.character_not_found",
+  noServer: "world.no_server",
+  /** 존 서버가 입장을 거절했다 — ApiError.Message 에 EnterResult 코드. */
+  enterRejected: "world.enter_rejected",
+  /** 존 서버에 붙지 못했다 (연결 · 시간 초과). */
+  connectFailed: "world.connect_failed",
+  /** 존 서버와 안전하게 연결하지 못했다: 인증서를 믿을 수 없거나(이름 · 만료 · 발급자 · 지문), RequireTls 인데 서버가 평문이다. */
+  tlsFailed: "world.tls_failed",
+} as const;
+
 /** 스냅샷에 실리는 엔터티 하나의 상태 */
 export interface EntityState {
   id: number;

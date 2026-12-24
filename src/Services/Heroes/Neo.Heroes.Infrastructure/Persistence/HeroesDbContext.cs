@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Neo.Data.Outbox;
 using Neo.Economy;
 using Neo.Heroes.Domain;
 using Neo.Identity;

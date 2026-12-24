@@ -2,63 +2,26 @@
  * 내 거래 (C# Neo.Client.World WorldTrade 와 같다): 받은 신청, 열린 창(내 쪽 · 상대 쪽 제안 · 잠금 · 확정).
  * 서버가 거래 하나를 상태 하나(TradeState, 버전이 오른다)로 보내므로 그대로 그리면 된다. 끊기거나 존을 옮기면 서버가 거래를 닫는다 — 다시 들어오면 비운다.
  */
-import type { TradeClosed, TradeRequested, TradeResult, TradeState } from "@neo/world-protocol";
+import {
+  TradeCancel,
+  TradeClosed,
+  TradeConfirm,
+  TradeLock,
+  TradeOffer,
+  TradeRequest,
+  TradeRequested,
+  TradeRespond,
+  TradeResult,
+  TradeState,
+} from "@neo/world-protocol";
 import { Signal } from "./combat";
+import type { WorldRoute, WorldSender } from "./sender";
 
-/** TradeResult.action — 서버 TradeActions 와 같다. */
-export const WorldTradeActions = {
-  request: 1,
-  respond: 2,
-  offer: 3,
-  lock: 4,
-  confirm: 5,
-  cancel: 6,
-} as const;
-
-/** TradeResult.code — 서버 TradeResultCodes 와 같다. */
-export const WorldTradeResultCodes = {
-  ok: 0,
-  notFound: 1,
-  self: 2,
-  /** 상대가 다른 거래 중이다. */
-  partnerBusy: 3,
-  tooFar: 4,
-  /** 열린 거래가 없다 (또는 다른 거래 ID). */
-  noTrade: 5,
-  /** 잠근 뒤에는 제안을 바꿀 수 없다. */
-  locked: 6,
-  /** 둘 다 잠가야 확정할 수 있다. */
-  notLocked: 7,
-  notOwned: 8,
-  unknownItem: 9,
-  notTradable: 10,
-  invalidOffer: 11,
-  /** 가방을 읽는 중 (입장 직후). */
-  loading: 12,
-  alreadyTrading: 13,
-  /** 이 서버는 거래를 하지 않는다 (저장 · 원장이 꺼져 있다). */
-  unavailable: 14,
-  /** 주고받는 중 — 취소할 수 없다. */
-  settling: 15,
-  bagFull: 16,
-} as const;
-
-/** TradeClosed.reason — 서버 TradeCloseReasons 와 같다. */
-export const WorldTradeCloseReasons = {
-  completed: 1,
-  cancelled: 2,
-  declined: 3,
-  /** 신청에 답이 없었거나 창이 너무 오래 열려 있었다. */
-  expired: 4,
-  tooFar: 5,
-  /** 한쪽이 떠났다 (끊김 · 존 이동 · 퇴장). */
-  left: 6,
-  /** 원장 반영 실패 — 아무것도 바뀌지 않았다. */
-  failed: 7,
-  bagFull: 8,
-  /** 잠근 뒤 다른 곳에서 써 버렸다 — 아무것도 바뀌지 않았다. */
-  notOwned: 9,
-} as const;
+export {
+  WorldTradeActions,
+  WorldTradeCloseReasons,
+  WorldTradeResultCodes,
+} from "./generated/constants.g";
 
 export class WorldTrade {
   /** 받은 거래 신청 (답하면 · 닫히면 빠진다). */
@@ -128,4 +91,48 @@ export class WorldTrade {
       this.changed.emit();
     }
   }
+
+  /** 받을 메시지를 연결한다 (WorldConnection 이 만들 때). */
+  attach(route: WorldRoute): void {
+    route(TradeRequested, (m) => this.request(m));
+    route(TradeState, (m) => this.state(m));
+    route(TradeResult, (m) => this.result.emit(m));
+    route(TradeClosed, (m) => this.close(m));
+  }
 }
+
+type Self = WorldSender & { readonly trade: WorldTrade };
+
+/** 거래 요청 — WorldConnection 의 메서드가 된다 (connection.respondTrade(…)). 답은 trade 의 신호로 온다. */
+export const tradeRequests = {
+  /** 캐릭터 이름으로 거래를 신청한다 (같은 존 · 가까이). 결과는 trade.result (request), 상대가 받으면 trade.changed. */
+  requestTrade(this: Self, characterName: string): boolean {
+    return this.send(TradeRequest, { target: characterName });
+  },
+
+  /** 받은 신청(trade.requests 의 tradeId)에 답한다. 수락하면 창이 열린다. */
+  respondTrade(this: Self, tradeId: string, accept: boolean): boolean {
+    this.trade.forget(tradeId);
+    return this.send(TradeRespond, { tradeId, accept });
+  },
+
+  /** 내 제안 전체를 바꾼다 (골드 · 아이템). 상대의 잠금 · 양쪽 확정이 풀린다. 잠근 뒤에는 locked. */
+  offerTrade(this: Self, gold: number, items: { itemId: number; count: number }[] = []): boolean {
+    return this.send(TradeOffer, { gold, items });
+  },
+
+  /** 내 제안을 잠근다 — 둘 다 잠그면 확정할 수 있다. */
+  lockTrade(this: Self): boolean {
+    return this.send(TradeLock, {});
+  },
+
+  /** 확정한다 — 둘 다 확정하면 서버가 원장 작업 하나로 주고받는다 (trade.closed completed). */
+  confirmTrade(this: Self): boolean {
+    return this.send(TradeConfirm, {});
+  },
+
+  /** 신청 · 창을 닫는다 (주고받는 중이면 settling). */
+  cancelTrade(this: Self): boolean {
+    return this.send(TradeCancel, {});
+  },
+};

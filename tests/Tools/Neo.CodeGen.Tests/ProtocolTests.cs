@@ -46,10 +46,44 @@ public sealed class ProtocolTests
     [InlineData("""{ "messages": { "a": { "id": "1", "dir": "c2s" } } }""", "PascalCase")]
     [InlineData("""{ "messages": { "A": { "id": "1", "dir": "c2s", "fields": { "xs": { "type": "list<u8>", "optional": true } } } } }""", "list 는 선택 필드가 될 수 없습니다")]
     [InlineData("""{ "structs": { "S": { "fields": { "a": { "type": "u8", "optional": true }, "b": { "type": "u8", "optional": true }, "c": { "type": "u8", "optional": true }, "d": { "type": "u8", "optional": true }, "e": { "type": "u8", "optional": true }, "f": { "type": "u8", "optional": true }, "g": { "type": "u8", "optional": true }, "h": { "type": "u8", "optional": true }, "i": { "type": "u8", "optional": true } } } } }""", "8개까지")]
+    [InlineData("""{ "constants": { "codes": { "values": { "ok": 0 } } } }""", "PascalCase")]
+    [InlineData("""{ "constants": { "Codes": { "values": { "ok": 256 } } } }""", "u8 이 아닙니다")]
+    [InlineData("""{ "constants": { "Codes": { "values": { "ok": 0, "no": 0 } } } }""", "겹칩니다")]
+    [InlineData("""{ "constants": { "Codes": { "type": "string", "values": { "ok": "a\"b" } } } }""", "string 이 아닙니다")]
+    [InlineData("""{ "constants": { "Codes": { "values": {} } } }""", "비었습니다")]
+    [InlineData("""{ "structs": { "Codes": { "fields": { "a": "u8" } } }, "constants": { "Codes": { "values": { "ok": 0 } } } }""", "두 번 정의")]
     public void Rejects_invalid_schemas(string json, string expected)
     {
         var ex = Assert.Throws<ProtocolSchemaException>(() => ProtocolSchemaLoader.Parse(json));
         Assert.Contains(ex.Errors, e => e.Contains(expected, StringComparison.Ordinal));
+    }
+
+    /// <summary>결과 코드 · 종류는 한 곳(constants)에서 서버 · C# 클라이언트 · TS 클라이언트로.</summary>
+    [Fact]
+    public void Constants_are_generated_for_the_server_and_both_clients()
+    {
+        const string constants = """
+            "client": { "prefix": "Game", "csharp": { "namespace": "Game.Client", "output": "c.cs" }, "typescript": { "output": "c.ts", "from": "@game/protocol" } },
+            "constants": {
+              "MoveCodes": { "doc": "이동 결과", "values": { "ok": 0, "tooFar": { "value": 3, "doc": "너무 <멀다>" } } },
+              "ErrorCodes": { "client": "GameErrors", "type": "string", "values": { "notFound": "game.not_found" } }
+            },
+            """;
+        var schema = ProtocolSchemaLoader.Parse(Schema.Insert(1, constants));
+        Assert.Equal(ProtocolSchemaLoader.Parse(Schema).Hash, schema.Hash); // 코드를 더해도 옛 클라이언트가 들어온다
+
+        var server = ProtocolCSharpEmitter.Emit(schema);
+        Assert.Contains("public static partial class MoveCodes", server);
+        Assert.Contains("    /// <summary>너무 &lt;멀다&gt;</summary>\n    public const byte TooFar = 3;", server);
+        Assert.Contains("public const string NotFound = \"game.not_found\";", server);
+
+        var client = ProtocolCSharpEmitter.EmitClientConstants(schema);
+        Assert.Contains("namespace Game.Client;", client);
+        Assert.Contains("public static partial class GameMoveCodes", client);
+        Assert.Contains("public static partial class GameErrors", client);
+
+        Assert.Contains("export const MoveCodes = {\n  ok: 0,\n  /** 너무 <멀다> */\n  tooFar: 3,\n} as const;", ProtocolTypeScriptEmitter.Emit(schema));
+        Assert.Contains("export {\n  ErrorCodes as GameErrors,\n  MoveCodes as GameMoveCodes,\n} from \"@game/protocol\";", ProtocolTypeScriptEmitter.EmitClientConstants(schema));
     }
 
     [Fact]
@@ -146,7 +180,7 @@ public sealed class ProtocolTests
         var schema = ProtocolSchemaLoader.LoadFile(path, out var baseDirectory);
         var outputs = ProtocolGenerator.Plan(schema, baseDirectory);
 
-        Assert.Equal(2, outputs.Count);
+        Assert.Equal(4, outputs.Count); // 서버 C# · TS 프로토콜 · 클라이언트 상수 둘
         var stale = ProtocolGenerator.Stale(outputs);
         Assert.True(stale.Count == 0,
             "생성 결과가 다릅니다 — dotnet run --project tools/Neo.CodeGen -- protocol model/world/protocol.json 후 커밋하세요: "

@@ -148,7 +148,7 @@ internal static class NeoRateLimiting
             {
                 var policy = options.Policies[globalName];
                 limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                    IsExempt(context, web, options) ? RateLimitPartition.GetNoLimiter("exempt") : Partition("global:" + globalName, policy, context, options));
+                    RequestPaths.IsExempt(context.Request.Path, web, options.ExemptPaths) ? RateLimitPartition.GetNoLimiter("exempt") : Partition("global:" + globalName, policy, context, options));
             }
         });
     }
@@ -162,18 +162,6 @@ internal static class NeoRateLimiting
                 throw new InvalidOperationException("Neo:Web:RateLimit:Store 가 Redis 인데 IDistributedRateLimitStore 가 없습니다 — AddNeoRedis 를 호출하세요.");
             return next;
         }
-    }
-
-    private static bool IsExempt(HttpContext context, NeoWebOptions web, NeoRateLimitOptions options)
-    {
-        var path = context.Request.Path;
-        if (path.StartsWithSegments(web.HealthCheckPath, StringComparison.OrdinalIgnoreCase)) return true;
-        foreach (var prefix in options.ExemptPaths)
-        {
-            if (path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase)) return true;
-        }
-
-        return false;
     }
 
     /// <summary>정책 → 파티션 (키: 정책 이름 · 엔드포인트 · 사용자/IP).</summary>

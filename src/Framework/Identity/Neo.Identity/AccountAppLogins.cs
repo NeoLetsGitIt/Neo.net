@@ -1,7 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Neo.Core.Localization;
 using Neo.Core.Results;
@@ -126,7 +125,7 @@ public sealed partial class AccountService<TUser>
             if (await _users.IsLockedOutAsync(user).ConfigureAwait(false)) return Result.Failure<TokenResponse>(AccountErrors.LockedOut());
         }
 
-        return await IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return await _tokens.IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<Result<TUser>> CreateGuestAsync(string deviceId, string secret, string? displayName, CancellationToken cancellationToken)
@@ -156,7 +155,7 @@ public sealed partial class AccountService<TUser>
 
         await _users.SetAuthenticationTokenAsync(user, GuestAccounts.LoginProvider, GuestAccounts.SecretTokenName, _users.PasswordHasher.HashPassword(user, secret)).ConfigureAwait(false);
         _logger.LogInformation("게스트 가입: {UserId}", user.Id);
-        await NotifyCreatedAsync(user, cancellationToken).ConfigureAwait(false);
+        await _created.NotifyAsync(user, cancellationToken).ConfigureAwait(false);
         return Result.Success(user);
     }
 
@@ -164,7 +163,7 @@ public sealed partial class AccountService<TUser>
     {
         var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
         if (user is null) return Result.Failure<TokenResponse>(AccountErrors.NotFound());
-        if (!await IsGuestAsync(user).ConfigureAwait(false))
+        if (!await _members.IsGuestAsync(user).ConfigureAwait(false))
             return Result.Failure<TokenResponse>(Error.Conflict("account.not_guest", NeoText.Get("account.not_guest")));
 
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
@@ -205,28 +204,20 @@ public sealed partial class AccountService<TUser>
         if (!password.Succeeded) return Result.Failure<TokenResponse>(ToError(password));
 
         await FinishGuestUpgradeAsync(user, "password", cancellationToken).ConfigureAwait(false);
-        if (_options.SendConfirmationEmail) await SendConfirmationAsync(user, cancellationToken).ConfigureAwait(false);
+        if (_options.SendConfirmationEmail) await _mailer.SendConfirmationAsync(user, cancellationToken).ConfigureAwait(false);
 
         // 이메일 인증을 요구하는 서비스: 승격은 끝났지만 인증 전에는 토큰을 줄 수 없다 (일반 가입과 같은 규칙)
-        if (MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
-        return await IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (_members.MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
+        return await _tokens.IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>게스트 자격 증명(기기 비밀값)을 지우고 이전 리프레시 토큰을 모두 폐기한다. 기기 ID 연결은 남긴다.</summary>
     private async Task FinishGuestUpgradeAsync(TUser user, string how, CancellationToken cancellationToken)
     {
         await _users.RemoveAuthenticationTokenAsync(user, GuestAccounts.LoginProvider, GuestAccounts.SecretTokenName).ConfigureAwait(false);
-        await RevokeAllTokensAsync(user.Id, cancellationToken).ConfigureAwait(false);
+        await _tokens.RevokeAllTokensAsync(user.Id, cancellationToken).ConfigureAwait(false);
         _logger.LogInformation("게스트 승격 ({How}): {UserId}", how, user.Id);
     }
-
-    /// <summary>게스트 = 이메일·비밀번호가 없고 기기 비밀값이 있는 계정.</summary>
-    private async Task<bool> IsGuestAsync(TUser user)
-        => user.Email is null && user.PasswordHash is null
-           && await _users.GetAuthenticationTokenAsync(user, GuestAccounts.LoginProvider, GuestAccounts.SecretTokenName).ConfigureAwait(false) is not null;
-
-    /// <summary>이메일 인증을 요구하는 서비스에서 아직 인증하지 않은 이메일이 있는지. 이메일이 없는 계정(게스트 등)은 인증할 것이 없어 예외.</summary>
-    private bool MustConfirmEmail(TUser user) => _options.RequireConfirmedEmail && !user.EmailConfirmed && user.Email is not null;
 
     // ─────────────────────────────────────────────── 네이티브 ID 토큰
 
@@ -244,7 +235,7 @@ public sealed partial class AccountService<TUser>
         }
 
         if (await _users.IsLockedOutAsync(user).ConfigureAwait(false)) return Result.Failure<TokenResponse>(AccountErrors.LockedOut());
-        if (MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
+        if (_members.MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
 
         // 2단계 인증 계정은 비밀번호 토큰 발급과 같은 규칙 — 코드(또는 복구 코드)가 함께 와야 한다
         if (await _users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
@@ -253,7 +244,7 @@ public sealed partial class AccountService<TUser>
             if (verified.IsFailure) return Result.Failure<TokenResponse>(verified.Error);
         }
 
-        return await IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return await _tokens.IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<Result<TokenResponse>> LinkExternalTokenAsync(string userId, ExternalTokenRequest request, CancellationToken cancellationToken = default)
@@ -274,7 +265,7 @@ public sealed partial class AccountService<TUser>
             if ((await _users.GetLoginsAsync(user).ConfigureAwait(false)).Any(l => l.LoginProvider == provider))
                 return Result.Failure<TokenResponse>(Error.Conflict("account.login_already_linked", NeoText.Get("account.login_already_linked", provider)));
 
-            var wasGuest = await IsGuestAsync(user).ConfigureAwait(false);
+            var wasGuest = await _members.IsGuestAsync(user).ConfigureAwait(false);
             var linked = await _users.AddLoginAsync(user, new UserLoginInfo(provider, subject, provider)).ConfigureAwait(false);
             if (!linked.Succeeded) return Result.Failure<TokenResponse>(ToError(linked));
 
@@ -294,16 +285,15 @@ public sealed partial class AccountService<TUser>
             }
         }
 
-        if (MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
-        return await IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (_members.MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
+        return await _tokens.IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<Result<ExternalIdentity>> ValidateIdTokenAsync(ExternalTokenRequest request, CancellationToken cancellationToken)
     {
-        var validator = _services.GetService<IExternalIdTokenValidator>();
-        if (validator is null || !validator.IsEnabled(request.Provider))
+        if (_idTokens is null || !_idTokens.IsEnabled(request.Provider))
             return Result.Failure<ExternalIdentity>(ExternalTokenErrors.ProviderDisabled(request.Provider));
-        return await validator.ValidateAsync(request.Provider, request.IdToken, request.Nonce, cancellationToken).ConfigureAwait(false);
+        return await _idTokens.ValidateAsync(request.Provider, request.IdToken, request.Nonce, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -332,9 +322,9 @@ public sealed partial class AccountService<TUser>
         if (!created.Succeeded) return Result.Failure<TUser>(ToError(created));
 
         _logger.LogInformation("ID 토큰 가입: {UserId} ({Provider}{Relay})", user.Id, identity.Provider, identity.IsPrivateEmail ? ", 중계 이메일" : string.Empty);
-        await NotifyCreatedAsync(user, cancellationToken).ConfigureAwait(false);
+        await _created.NotifyAsync(user, cancellationToken).ConfigureAwait(false);
         if (!user.EmailConfirmed && _options.SendConfirmationEmail)
-            await SendConfirmationAsync(user, cancellationToken).ConfigureAwait(false);
+            await _mailer.SendConfirmationAsync(user, cancellationToken).ConfigureAwait(false);
         return Result.Success(user);
     }
 

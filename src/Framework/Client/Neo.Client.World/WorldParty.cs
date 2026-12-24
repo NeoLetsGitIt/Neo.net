@@ -4,61 +4,6 @@ using Neo.World.Protocol;
 
 namespace Neo.Client.World;
 
-/// <summary><c>PartyResult.action</c> — 서버 Neo.World.Party.PartyActions 와 같다.</summary>
-public static class WorldPartyActions
-{
-    public const byte Invite = 1;
-    public const byte Respond = 2;
-    public const byte Leave = 3;
-    public const byte Kick = 4;
-    public const byte Promote = 5;
-    public const byte LootRule = 6;
-
-    /// <summary>파티 인스턴스(던전) 입장 — 출구에 들어갔을 때의 거절.</summary>
-    public const byte Instance = 7;
-}
-
-/// <summary><c>PartyResult.code</c> — 서버 Neo.World.Party.PartyResultCodes 와 같다.</summary>
-public static class WorldPartyResultCodes
-{
-    public const byte Ok = 0;
-    public const byte NotFound = 1;
-    public const byte AlreadyInParty = 2;
-    public const byte Full = 3;
-    public const byte NotLeader = 4;
-    public const byte NoInvite = 5;
-    public const byte NotInParty = 6;
-
-    /// <summary>상대가 초대를 거절했다 (초대한 사람에게 오는 알림 — <c>name</c> 이 상대).</summary>
-    public const byte Declined = 7;
-
-    public const byte Self = 8;
-    public const byte Busy = 9;
-    public const byte InvalidRule = 10;
-
-    /// <summary>인스턴스: 파티가 있어야 한다.</summary>
-    public const byte NeedParty = 11;
-
-    /// <summary>인스턴스: 파티장이 먼저 들어가야 한다.</summary>
-    public const byte LeaderFirst = 12;
-
-    /// <summary>인스턴스: 레벨이 모자란다.</summary>
-    public const byte LevelTooLow = 13;
-
-    /// <summary>인스턴스를 띄울 서버가 없다.</summary>
-    public const byte NoServer = 14;
-}
-
-/// <summary>분배 규칙 (<c>PartyState.lootRule</c>).</summary>
-public static class WorldPartyLootRules
-{
-    /// <summary>잡은 사람이 모두.</summary>
-    public const byte FreeForAll = 1;
-
-    /// <summary>골드는 나누고, 아이템은 차례대로.</summary>
-    public const byte RoundRobin = 2;
-}
-
 /// <summary>
 /// 내 파티 (<see cref="WorldConnection.Party"/>, 메인 스레드에서 채운다): 파티원 · 파티장 · 분배 규칙 · 파티원 위치/HP(다른 존 · 서버도) · 받은 초대.
 /// 존 이동 · 재접속 뒤에도 서버가 PartyState 를 다시 보내 그대로 이어진다.
@@ -102,6 +47,15 @@ public sealed class WorldParty
 
     /// <summary>요청 결과 · 알림 (<see cref="WorldPartyActions"/> · <see cref="WorldPartyResultCodes"/> — 강퇴 · 거절 · 인스턴스 입장 거절도).</summary>
     public event Action<PartyResult>? Result;
+
+    /// <summary>받을 메시지를 연결한다 (<see cref="WorldConnection"/> 이 만들 때).</summary>
+    internal void Attach(WorldConnection connection)
+    {
+        connection.Route<PartyState>(Handle);
+        connection.Route<PartyVitals>(Handle);
+        connection.Route<PartyInvited>(Handle);
+        connection.Route<PartyResult>(Handle);
+    }
 
     internal void Handle(IWorldMessage message)
     {
@@ -154,4 +108,33 @@ public sealed class WorldParty
     }
 
     internal void Forget(string fromId) => _invites.RemoveAll(i => i.FromId == fromId);
+}
+
+/// <summary>파티 요청 — <c>connection.InviteToParty(...)</c> 처럼 부른다. 답은 <see cref="WorldConnection.Party"/> 의 이벤트로 온다.</summary>
+public static class WorldPartyRequests
+{
+    /// <summary>파티원 모두에게 말한다 (다른 서버의 파티원도). 파티가 없으면 <see cref="WorldConnection.ChatRejected"/> 로 NoParty.</summary>
+    public static bool SayToParty(this WorldConnection connection, string text) => connection.Chat(WorldChatChannels.Party, text);
+
+    /// <summary>캐릭터 이름으로 파티에 초대한다 (파티가 있으면 파티장만). 결과는 <see cref="WorldParty.Result"/> (Invite).</summary>
+    public static bool InviteToParty(this WorldConnection connection, string characterName) => connection.Send(new PartyInvite { Target = characterName });
+
+    /// <summary>받은 초대(<see cref="WorldParty.Invites"/> 의 <c>FromId</c>)에 답한다. 수락하면 <see cref="WorldParty.Changed"/>.</summary>
+    public static bool RespondPartyInvite(this WorldConnection connection, string fromId, bool accept)
+    {
+        connection.Party.Forget(fromId);
+        return connection.Send(new PartyRespond { From = fromId, Accept = accept });
+    }
+
+    /// <summary>파티를 떠난다 (파티장이면 다음 사람이 파티장, 둘만 남았으면 해산).</summary>
+    public static bool LeaveParty(this WorldConnection connection) => connection.Send(new PartyLeave());
+
+    /// <summary>파티원을 내보낸다 (파티장만).</summary>
+    public static bool KickFromParty(this WorldConnection connection, string characterId) => connection.Send(new PartyKick { MemberId = characterId });
+
+    /// <summary>파티장을 넘긴다 (파티장만).</summary>
+    public static bool PromoteToLeader(this WorldConnection connection, string characterId) => connection.Send(new PartyPromote { MemberId = characterId });
+
+    /// <summary>분배 규칙(<see cref="WorldPartyLootRules"/>)을 바꾼다 (파티장만).</summary>
+    public static bool SetPartyLootRule(this WorldConnection connection, byte rule) => connection.Send(new PartySetLoot { Rule = rule });
 }

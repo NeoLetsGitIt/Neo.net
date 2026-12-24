@@ -2,81 +2,29 @@
  * 경매장 (C# Neo.Client.World WorldAuction 과 같다): 경매인 자리 · 기간 · 수수료, 마지막으로 찾은 쪽.
  * 물건 · 대금 · 환불은 모두 우편으로 온다 (mail.arrived). 가격은 다른 사람의 입찰로 바뀔 수 있다 — 다시 찾으면 새 값이다.
  */
-import type {
+import {
+  AuctionBid,
+  AuctionBuyout,
+  AuctionCancel,
   AuctionCatalog,
-  AuctionInfo,
+  AuctionCreate,
+  type AuctionInfo,
   AuctionPage,
   AuctionResult,
-  QuestNpcInfo,
+  AuctionSearch,
+  type QuestNpcInfo,
 } from "@neo/world-protocol";
 import { Signal } from "./combat";
+import { WorldAuctionScopes, WorldAuctionSorts } from "./generated/constants.g";
+import type { WorldRoute, WorldSender } from "./sender";
 
-/** 찾는 범위 (AuctionSearch.scope) — 서버 AuctionScopes 와 같다. */
-export const WorldAuctionScopes = {
-  all: 0,
-  mine: 1,
-  bids: 2,
-} as const;
-
-/** 정렬 (AuctionSearch.sort) — 서버 AuctionSorts 와 같다. */
-export const WorldAuctionSorts = {
-  endingSoon: 0,
-  priceLow: 1,
-  priceHigh: 2,
-  newest: 3,
-} as const;
-
-/** AuctionInfo.flags — 서버 AuctionFlags 와 같다. */
-export const WorldAuctionFlags = {
-  mine: 1,
-  highestBidder: 2,
-} as const;
-
-/** AuctionResult.action — 서버 AuctionActions 와 같다. */
-export const WorldAuctionActions = {
-  search: 1,
-  create: 2,
-  bid: 3,
-  buyout: 4,
-  cancel: 5,
-} as const;
-
-/** AuctionResult.code — 서버 AuctionResultCodes 와 같다. */
-export const WorldAuctionResultCodes = {
-  ok: 0,
-  /** 이 서버는 경매장을 쓰지 않는다. */
-  unavailable: 1,
-  /** 없는(끝난 · 팔린 · 거둔) 경매 · 모르는 아이템. */
-  notFound: 2,
-  /** 경매인과 멀다. */
-  tooFar: 3,
-  /** 개수 0 · 시작가 0 · 즉시 구매가가 시작가보다 낮음 · 상한 초과 · 모르는 기간 · 모르는 찾기 조건. */
-  invalidAmount: 4,
-  /** 그만큼 갖고 있지 않다 (올리기). */
-  notOwned: 5,
-  /** 거래할 수 없는 아이템. */
-  notTradable: 6,
-  /** 골드가 모자란다 (올리는 값 · 입찰 · 구매). */
-  notEnoughGold: 7,
-  /** 올려 둘 수 있는 수를 넘었다. */
-  tooManyListings: 8,
-  /** 입찰가가 낮다 (price 가 최소 금액). */
-  bidTooLow: 9,
-  /** 자기(같은 계정)가 올린 경매에는 입찰할 수 없다. */
-  self: 10,
-  /** 즉시 구매가가 없다. */
-  noBuyout: 11,
-  /** 입찰이 있어 거둘 수 없다. */
-  hasBids: 12,
-  /** 내가 올린 경매가 아니다. */
-  notSeller: 13,
-  /** 앞 요청이 많이 밀렸다 · 원장이 바쁘다 — 다시. */
-  busy: 14,
-  /** 가방(원장)을 아직 읽는 중. */
-  loading: 15,
-  /** 거래 중에는 올리기 · 입찰 · 구매를 할 수 없다. */
-  inTrade: 16,
-} as const;
+export {
+  WorldAuctionActions,
+  WorldAuctionFlags,
+  WorldAuctionResultCodes,
+  WorldAuctionScopes,
+  WorldAuctionSorts,
+} from "./generated/constants.g";
 
 export class WorldAuction {
   /** 이 서버가 경매장을 쓴다 (입장 때 안내가 왔다). */
@@ -130,4 +78,60 @@ export class WorldAuction {
     this.auctions = [...page.auctions];
     this.changed.emit();
   }
+
+  /** 받을 메시지를 연결한다 (WorldConnection 이 만들 때). */
+  attach(route: WorldRoute): void {
+    route(AuctionCatalog, (m) => this.catalog(m));
+    route(AuctionPage, (m) => this.results(m));
+    route(AuctionResult, (m) => this.result.emit(m));
+  }
 }
+
+type Self = WorldSender & { readonly auction: WorldAuction };
+
+/** 경매장 요청 — WorldConnection 의 메서드가 된다 (connection.createAuction(…)). 답은 auction 의 신호로 온다. */
+export const auctionRequests = {
+  /** 경매를 찾는다 (아이템 하나 또는 이름의 일부, 비우면 모두) → auction.changed. */
+  searchAuctions(
+    this: Self,
+    query: { scope?: number; text?: string; itemId?: number; sort?: number; page?: number } = {},
+  ): boolean {
+    return this.send(AuctionSearch, {
+      scope: query.scope ?? WorldAuctionScopes.all,
+      itemId: query.itemId ?? 0,
+      text: query.text ?? "",
+      sort: query.sort ?? WorldAuctionSorts.endingSoon,
+      page: query.page ?? 0,
+    });
+  },
+
+  /**
+   * 가방의 아이템을 경매에 올린다 (buyout 0 = 즉시 구매 없음, duration 은 auction.durations 의 순번).
+   * 결과는 auction.result (create). 팔리면 대금이, 안 팔리면 물건이 우편으로 온다.
+   */
+  createAuction(
+    this: Self,
+    itemId: number,
+    count: number,
+    startPrice: number,
+    buyout = 0,
+    duration = 0,
+  ): boolean {
+    return this.send(AuctionCreate, { itemId, count, startPrice, buyout, duration });
+  },
+
+  /** 입찰한다 — 골드가 바로 맡겨지고, 밀려나면 우편으로 돌아온다. 낮으면 bidTooLow 와 최소 금액이 온다. */
+  bidAuction(this: Self, auctionId: string, amount: number): boolean {
+    return this.send(AuctionBid, { auctionId, amount });
+  },
+
+  /** 즉시 구매한다 — 물건은 우편으로 온다. */
+  buyoutAuction(this: Self, auctionId: string): boolean {
+    return this.send(AuctionBuyout, { auctionId });
+  },
+
+  /** 내가 올린 경매를 거둔다 (입찰이 없을 때만) — 물건은 우편으로 온다. */
+  cancelAuction(this: Self, auctionId: string): boolean {
+    return this.send(AuctionCancel, { auctionId });
+  },
+};

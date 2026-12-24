@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Neo.World.Protocol;
 using Neo.World.Zones;
 
 namespace Neo.World.Entry;
@@ -14,10 +15,10 @@ public sealed record WorldEntryResult(WorldEntryGrant? Grant, string? Error)
 public static class WorldEntryErrors
 {
     /// <summary>이 사용자의 캐릭터가 아니다.</summary>
-    public const string CharacterNotFound = "world.character_not_found";
+    public const string CharacterNotFound = EntryErrorCodes.CharacterNotFound;
 
     /// <summary>그 맵을 띄울 수 있는 살아 있는 존 서버가 없다.</summary>
-    public const string NoServer = "world.no_server";
+    public const string NoServer = EntryErrorCodes.NoServer;
 }
 
 /// <summary>

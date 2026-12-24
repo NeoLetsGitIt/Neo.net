@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net 트랜잭션 아웃박스: 업무 데이터와 같은 저장에 통합 이벤트를 넣고 IEventBus 로 발행 · 재시도 (EF Core — SQL Server · MariaDB · MySQL · PostgreSQL · SQLite)</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Data.EntityFramework\Neo.Data.EntityFramework.csproj" />
+    <ProjectReference Include="..\..\Integration\Neo.Infrastructure\Neo.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Neo.Framework.Tests" />
+    <InternalsVisibleTo Include="Neo.Integration.Tests" />
+  </ItemGroup>
+
+</Project>

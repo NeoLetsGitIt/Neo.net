@@ -1,13 +1,12 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
-using Neo.Economy.Contracts;
 using Neo.World.Characters;
+using Neo.World.Entry;
 using Neo.World.Protocol;
-using Neo.World.Trade;
 using Neo.World.Zones;
 
-namespace Neo.World.Entry;
+namespace Neo.World.Trade;
 
 /// <summary>
 /// 플레이어 간 거래 (M8, docs/MMORPG_SERVER_DESIGN.md §10). 같은 존(= 같은 존 서버)의 두 캐릭터만 — 서버 간 메시지가 없다.
@@ -20,28 +19,31 @@ namespace Neo.World.Entry;
 /// 상태는 모두 <c>_tradeGate</c> 안에서 바꾼다 (요청은 I/O 스레드 여럿에서 동시에 온다 — 확정이 두 번 와도 주고받기는 한 번만).
 /// 원장이 정본이라 메모리 가방 확인을 비켜 간 것(다른 서버의 같은 캐릭터 등)은 원장의 잔액 0 이상 검사가 막는다.
 /// </summary>
-public sealed partial class WorldEntryHost
+public sealed class WorldTradeFeature(WorldFeatureContext context, WorldInventory inventory, ILogger<WorldTradeFeature> logger) : WorldFeature(context, logger)
 {
     private readonly ConcurrentDictionary<string, TradeSession> _trades = new(StringComparer.Ordinal);
     private readonly Lock _tradeGate = new();
-    private Task? _tradeLoop;
+    private readonly WorldInventory _inventory = inventory;
 
-    private WorldTradeOptions TradeOptions => _world.Trade;
+    private WorldTradeOptions TradeOptions => Options.Trade;
 
-    private bool TradeEnabled => _persistence is not null && TradeOptions.Enabled;
+    private bool Enabled => Persistence is not null && TradeOptions.Enabled;
 
     /// <summary>열려 있는 거래 수 (신청 · 창 · 주고받는 중).</summary>
     public int ActiveTrades => _trades.Count;
 
     /// <summary>거래가 끝났다 (완료 · 취소 · 실패 등 — <see cref="WorldTradeOutcome.Reason"/>). 지표 · 로그 · 테스트용 — 오래 걸리는 일은 하지 않는다.</summary>
-    public event Action<WorldTradeOutcome>? TradeClosed;
+    public event Action<WorldTradeOutcome>? Closed;
+
+    /// <summary>열린 거래(신청 · 창 · 주고받는 중)가 있다 — 다른 곳에서 가방을 옮기지 않는다.</summary>
+    public bool IsTrading(WorldPlayer player) => player.Trade is not null;
 
     /// <summary>
     /// 이 사용자가 열린 거래에 내놓은 아이템 수 (원장 코드). 다른 곳에서 아이템을 쓰기 전에(퀘스트 반납 등) 뺀다 — 잠근 제안이 주고받기 전에 사라지지 않게.
     /// </summary>
-    internal long OfferedInTrade(string userId, string code)
+    internal long Offered(string userId, string code)
     {
-        if (!_players.TryGetValue(userId, out var player) || player.Trade is not { } trade)
+        if (!Players.TryGet(userId, out var player) || player.Trade is not { } trade)
         {
             return 0;
         }
@@ -55,79 +57,31 @@ public sealed partial class WorldEntryHost
 
     // ── 클라이언트 요청 (I/O 스레드) ──────────────────────────────
 
-    internal void OnTradeRequest(IWorldSession session, string target)
+    protected internal override void Register(WorldFeatureRegistry registry)
     {
-        if (!_bySession.TryGetValue(session.Id, out var player))
-        {
-            return;
-        }
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await RequestTradeAsync(player, target).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "거래 신청 실패: {UserId}", player.UserId);
-                SendTradeResult(player, TradeActions.Request, TradeResultCodes.Unavailable, target);
-            }
-        });
+        registry.On<TradeRequest>((player, message) => Run(player, TradeActions.Request, message.Target, () => RequestTradeAsync(player, message.Target)));
+        registry.On<TradeRespond>((player, message) => Run(player, TradeActions.Respond, "", () => RespondTradeAsync(player, message.TradeId, message.Accept)));
+        registry.On<TradeOffer>((player, message) => OfferTrade(player, message.Gold, message.Items));
+        registry.On<TradeLock>((player, _) => LockTrade(player));
+        registry.On<TradeConfirm>((player, _) => ConfirmTrade(player));
+        registry.On<TradeCancel>((player, _) => CancelTrade(player));
     }
 
-    internal void OnTradeRespond(IWorldSession session, string tradeId, bool accept)
+    private void Run(WorldPlayer player, byte action, string name, Func<Task> work) => _ = Task.Run(async () =>
     {
-        if (!_bySession.TryGetValue(session.Id, out var player))
+        try
         {
-            return;
+            await work().ConfigureAwait(false);
         }
-
-        _ = Task.Run(async () =>
+        catch (Exception ex)
         {
-            try
-            {
-                await RespondTradeAsync(player, tradeId, accept).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "거래 답 실패: {UserId}", player.UserId);
-                SendTradeResult(player, TradeActions.Respond, TradeResultCodes.Unavailable, "");
-            }
-        });
-    }
+            Logger.LogWarning(ex, "거래 요청 실패: {UserId} 동작 {Action}", player.UserId, action);
+            SendTradeResult(player, action, TradeResultCodes.Unavailable, name);
+        }
+    });
 
-    internal void OnTradeOffer(IWorldSession session, uint gold, IReadOnlyList<ItemStack> items)
+    private void CancelTrade(WorldPlayer player)
     {
-        if (_bySession.TryGetValue(session.Id, out var player))
-        {
-            OfferTrade(player, gold, items);
-        }
-    }
-
-    internal void OnTradeLock(IWorldSession session)
-    {
-        if (_bySession.TryGetValue(session.Id, out var player))
-        {
-            LockTrade(player);
-        }
-    }
-
-    internal void OnTradeConfirm(IWorldSession session)
-    {
-        if (_bySession.TryGetValue(session.Id, out var player))
-        {
-            ConfirmTrade(player);
-        }
-    }
-
-    internal void OnTradeCancel(IWorldSession session)
-    {
-        if (!_bySession.TryGetValue(session.Id, out var player))
-        {
-            return;
-        }
-
         byte code;
         lock (_tradeGate)
         {
@@ -149,18 +103,18 @@ public sealed partial class WorldEntryHost
     private async Task RequestTradeAsync(WorldPlayer player, string name)
     {
         name = name.Trim();
-        var code = !TradeEnabled ? TradeResultCodes.Unavailable
-            : !BagLoaded(player) ? TradeResultCodes.Loading
+        var code = !Enabled ? TradeResultCodes.Unavailable
+            : !_inventory.BagLoaded(player) ? TradeResultCodes.Loading
             : player.Trade is not null ? TradeResultCodes.AlreadyTrading
             : TradeResultCodes.Ok;
-        var target = code == TradeResultCodes.Ok ? FindLocal(name) : null;
+        var target = code == TradeResultCodes.Ok ? Players.FindByName(name) : null;
         if (code == TradeResultCodes.Ok)
         {
             code = target is null ? TradeResultCodes.NotFound
                 : target.UserId == player.UserId ? TradeResultCodes.Self
-                : !BagLoaded(target) ? TradeResultCodes.Loading
+                : !_inventory.BagLoaded(target) ? TradeResultCodes.Loading
                 : target.Trade is not null ? TradeResultCodes.PartnerBusy
-                : await WithinAsync(player, target, TradeOptions.Range).ConfigureAwait(false) ? TradeResultCodes.Ok
+                : await Players.IsWithinAsync(player, target, TradeOptions.Range).ConfigureAwait(false) ? TradeResultCodes.Ok
                 : TradeResultCodes.TooFar;
         }
 
@@ -179,7 +133,7 @@ public sealed partial class WorldEntryHost
                 : TradeResultCodes.Ok;
             if (code == TradeResultCodes.Ok)
             {
-                trade = new TradeSession($"{ServerId}:trade:{Guid.NewGuid():N}", player, target!, _time.GetUtcNow() + TradeOptions.RequestLifetime);
+                trade = new TradeSession($"{ServerId}:trade:{Guid.NewGuid():N}", player, target!, Time.GetUtcNow() + TradeOptions.RequestLifetime);
                 player.Trade = trade;
                 target!.Trade = trade;
                 _trades[trade.Id] = trade;
@@ -189,8 +143,8 @@ public sealed partial class WorldEntryHost
         SendTradeResult(player, TradeActions.Request, code, target!.ChatName);
         if (trade is not null)
         {
-            SendToPlayer(target!, new TradeRequested { TradeId = trade.Id, FromId = player.CharacterId, FromName = player.ChatName });
-            _logger.LogDebug("거래 신청: {Trade} {From} → {To}", trade.Id, player.UserId, target!.UserId);
+            Players.Send(target!, new TradeRequested { TradeId = trade.Id, FromId = player.CharacterId, FromName = player.ChatName });
+            Logger.LogDebug("거래 신청: {Trade} {From} → {To}", trade.Id, player.UserId, target!.UserId);
         }
     }
 
@@ -222,7 +176,7 @@ public sealed partial class WorldEntryHost
             return;
         }
 
-        var near = await WithinAsync(trade.A, player, TradeOptions.Range).ConfigureAwait(false);
+        var near = await Players.IsWithinAsync(trade.A, player, TradeOptions.Range).ConfigureAwait(false);
         byte code;
         lock (_tradeGate)
         {
@@ -230,7 +184,7 @@ public sealed partial class WorldEntryHost
             if (code == TradeResultCodes.Ok)
             {
                 trade.Status = TradeStatus.Open;
-                trade.Deadline = _time.GetUtcNow() + TradeOptions.Timeout;
+                trade.Deadline = Time.GetUtcNow() + TradeOptions.Timeout;
                 trade.Version++;
                 SendTradeStateLocked(trade);
             }
@@ -275,7 +229,7 @@ public sealed partial class WorldEntryHost
 
         if (code == TradeResultCodes.Ok)
         {
-            code = Owns(player, gold, items);
+            code = _inventory.Owns(player, gold, items);
         }
 
         lock (_tradeGate)
@@ -373,14 +327,14 @@ public sealed partial class WorldEntryHost
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "거래 반영 실패: {Trade}", trade.Id);
+            Logger.LogError(ex, "거래 반영 실패: {Trade}", trade.Id);
         }
 
         var elapsed = Stopwatch.GetElapsedTime(trade.SettleStarted).TotalMilliseconds;
         if (reason == TradeCloseReasons.Completed)
         {
             ApplyTrade(trade);
-            _logger.LogInformation("거래 완료: {Trade} {A} ↔ {B} ({Elapsed:F1}ms)", trade.Id, trade.A.CharacterId, trade.B.CharacterId, elapsed);
+            Logger.LogInformation("거래 완료: {Trade} {A} ↔ {B} ({Elapsed:F1}ms)", trade.Id, trade.A.CharacterId, trade.B.CharacterId, elapsed);
         }
 
         lock (_tradeGate)
@@ -392,9 +346,7 @@ public sealed partial class WorldEntryHost
         {
             foreach (var player in new[] { trade.A, trade.B })
             {
-                ApplyStats(player);
-                SendInventory(player);
-                RefreshCollectQuests(player);
+                _inventory.SendChanges(player, stats: true);
             }
         }
     }
@@ -411,7 +363,7 @@ public sealed partial class WorldEntryHost
             }
         }
 
-        if (!await WithinAsync(trade.A, trade.B, TradeOptions.KeepRange).ConfigureAwait(false))
+        if (!await Players.IsWithinAsync(trade.A, trade.B, TradeOptions.KeepRange).ConfigureAwait(false))
         {
             return (TradeCloseReasons.TooFar, null);
         }
@@ -420,19 +372,19 @@ public sealed partial class WorldEntryHost
         {
             var player = trade.Player(side);
             var offer = trade.Sides[side];
-            if (Owns(player, offer.Gold, offer.Items) != TradeResultCodes.Ok)
+            if (_inventory.Owns(player, offer.Gold, offer.Items) != TradeResultCodes.Ok)
             {
                 return (TradeCloseReasons.NotOwned, player);
             }
 
-            if (!HasRoom(trade.Player(1 - side), offer.Items, trade.Sides[1 - side].Items))
+            if (!_inventory.HasRoom(trade.Player(1 - side), offer.Items, trade.Sides[1 - side].Items))
             {
                 return (TradeCloseReasons.BagFull, trade.Player(1 - side));
             }
         }
 
         // 모아 둔 골드(아직 원장에 없음)를 먼저 반영한다 — 원장 잔액으로 거래한다
-        var economy = _persistence!.Economy;
+        var economy = Persistence!.Economy;
         for (var side = 0; side < 2; side++)
         {
             if (trade.Sides[side].Gold > 0 && !await economy.FlushGoldAsync(trade.Player(side).CharacterId).ConfigureAwait(false))
@@ -442,38 +394,12 @@ public sealed partial class WorldEntryHost
         }
 
         var request = new WorldTrade(trade.Id, OfferOf(trade, 0), OfferOf(trade, 1));
-        for (var attempt = 1; attempt <= TradeOptions.SettleAttempts; attempt++)
+        return await WorldLedger.ApplyAsync(() => economy.TradeAsync(request), WorldLedgerReasons.Trade, trade.Id, TradeOptions.SettleAttempts, Logger).ConfigureAwait(false) switch
         {
-            try
-            {
-                var result = await economy.TradeAsync(request).ConfigureAwait(false);
-                if (result.IsSuccess)
-                {
-                    return (TradeCloseReasons.Completed, null);
-                }
-
-                if (result.Error.Code == EconomyErrorCodes.InsufficientBalance)
-                {
-                    _logger.LogInformation("거래 잔액 부족: {Trade} — {Message}", trade.Id, result.Error.Message);
-                    return (TradeCloseReasons.NotOwned, null);
-                }
-
-                if (result.Error.Code != EconomyErrorCodes.Busy)
-                {
-                    _logger.LogWarning("거래 반영 거절: {Trade} {Code}", trade.Id, result.Error.Code);
-                    return (TradeCloseReasons.Failed, null);
-                }
-            }
-            catch (Exception ex) when (attempt < TradeOptions.SettleAttempts)
-            {
-                // 응답을 못 받았다 (반영됐을 수도) — 같은 거래 ID 로 다시 보내면 원장이 한 번만 반영한다
-                _logger.LogWarning(ex, "거래 반영 오류 ({Attempt}/{Max}): {Trade} — 같은 거래 ID 로 다시", attempt, TradeOptions.SettleAttempts, trade.Id);
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt)).ConfigureAwait(false);
-        }
-
-        return (TradeCloseReasons.Failed, null);
+            WorldLedgerOutcome.Applied or WorldLedgerOutcome.Replayed => (TradeCloseReasons.Completed, null),
+            WorldLedgerOutcome.Insufficient => (TradeCloseReasons.NotOwned, null),
+            _ => (TradeCloseReasons.Failed, null),
+        };
     }
 
     private static WorldTradeOffer OfferOf(TradeSession trade, int side)
@@ -495,8 +421,8 @@ public sealed partial class WorldEntryHost
             var taken = trade.Sides[1 - side];
             lock (player)
             {
-                player.WalletGold += taken.Gold - given.Gold;
-                if (player.Items is { } bag)
+                player.Bag.WalletGold += taken.Gold - given.Gold;
+                if (player.Bag.Items is { } bag)
                 {
                     foreach (var (item, count) in given.Items)
                     {
@@ -516,7 +442,7 @@ public sealed partial class WorldEntryHost
                 {
                     foreach (var (slot, code) in c.Progress.Equipped.ToArray())
                     {
-                        if (given.Items.Exists(i => i.Item.ResolvedCode == code) && Owned(player, code) <= 0)
+                        if (given.Items.Exists(i => i.Item.ResolvedCode == code) && _inventory.Owned(player, code) <= 0)
                         {
                             c.Progress.Equipped.Remove(slot);
                         }
@@ -529,7 +455,7 @@ public sealed partial class WorldEntryHost
     // ── 닫기 ──────────────────────────────────────────────────
 
     /// <summary>떠난다(끊김 · 존 이동 · 퇴장): 열린 거래를 닫는다. 주고받는 중이면 그대로 둔다 (주고받기가 떠난 것을 보고 닫거나, 이미 원장에 보냈으면 끝낸다).</summary>
-    private void LeaveTrade(WorldPlayer player)
+    protected internal override void OnLeaving(WorldPlayer player)
     {
         if (player.Trade is null)
         {
@@ -562,34 +488,39 @@ public sealed partial class WorldEntryHost
                 player.Trade = null;
             }
 
-            SendToPlayer(player, new TradeClosed { TradeId = trade.Id, Reason = reason, ByMe = by == player });
+            Players.Send(player, new TradeClosed { TradeId = trade.Id, Reason = reason, ByMe = by == player });
         }
 
         var outcome = new WorldTradeOutcome(trade.Id, trade.A.CharacterId, trade.B.CharacterId, reason, settleMilliseconds);
         try
         {
-            TradeClosed?.Invoke(outcome);
+            Closed?.Invoke(outcome);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "TradeClosed 처리기 오류");
+            Logger.LogWarning(ex, "TradeClosed 처리기 오류");
         }
     }
 
     /// <summary>답이 없는 신청 · 너무 오래 열린 창 · 멀어진 거래를 닫는다 (<see cref="WorldTradeOptions.CheckInterval"/>).</summary>
-    private async Task TradeLoopAsync(CancellationToken stopping)
+    protected internal override async Task RunAsync(CancellationToken stopping)
     {
+        if (!Enabled)
+        {
+            return;
+        }
+
         try
         {
             while (!stopping.IsCancellationRequested)
             {
-                await Task.Delay(TradeOptions.CheckInterval, _time, stopping).ConfigureAwait(false);
+                await Task.Delay(TradeOptions.CheckInterval, Time, stopping).ConfigureAwait(false);
                 if (_trades.IsEmpty)
                 {
                     continue;
                 }
 
-                var now = _time.GetUtcNow();
+                var now = Time.GetUtcNow();
                 var open = new List<TradeSession>();
                 lock (_tradeGate)
                 {
@@ -607,7 +538,7 @@ public sealed partial class WorldEntryHost
                 }
 
                 // 거리는 존 틱에 묻는다 — 모두 한꺼번에
-                var checks = open.Select(t => WithinAsync(t.A, t.B, TradeOptions.KeepRange)).ToList();
+                var checks = open.Select(t => Players.IsWithinAsync(t.A, t.B, TradeOptions.KeepRange)).ToList();
                 var near = await Task.WhenAll(checks).ConfigureAwait(false);
                 lock (_tradeGate)
                 {
@@ -626,111 +557,20 @@ public sealed partial class WorldEntryHost
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "거래 확인 루프가 멈췄다");
+            Logger.LogError(ex, "거래 확인 루프가 멈췄다");
         }
     }
 
     // ── 확인 도우미 ────────────────────────────────────────────
 
-    /// <summary>둘이 같은 존(또는 이어진 이웃 존) · 그 거리 안에 있다 (존 틱이 위치를 답한다). 한쪽이라도 존에 없으면 false.</summary>
-    private async Task<bool> WithinAsync(WorldPlayer a, WorldPlayer b, float range)
-    {
-        var positions = await Task.WhenAll(PositionOrNullAsync(a.Session.Id), PositionOrNullAsync(b.Session.Id)).ConfigureAwait(false);
-        if (positions[0] is not { } pa || positions[1] is not { } pb || !Connected(pa, pb))
-        {
-            return false;
-        }
-
-        var (dx, dz) = (pa.WorldX - pb.WorldX, pa.WorldZ - pb.WorldZ);
-        return dx * dx + dz * dz <= range * range;
-    }
-
     /// <summary>접속해 있다 (이 서버 · 유예 중 아님).</summary>
     private bool Present(WorldPlayer player)
-        => _players.TryGetValue(player.UserId, out var current) && current == player && player.DetachedUntil is null && player.Session.IsConnected;
-
-    private static bool BagLoaded(WorldPlayer player)
-    {
-        if (player.Character is null)
-        {
-            return false;
-        }
-
-        lock (player)
-        {
-            return player.Items is not null;
-        }
-    }
-
-    /// <summary>골드(원장 + 아직 반영 안 된 것)와 아이템을 그만큼 갖고 있다.</summary>
-    private static byte Owns(WorldPlayer player, long gold, List<(ItemDefinition Item, long Count)> items)
-    {
-        lock (player)
-        {
-            if (player.Items is not { } bag)
-            {
-                return TradeResultCodes.Loading;
-            }
-
-            if (gold > player.WalletGold + Interlocked.Read(ref player.GoldEarned))
-            {
-                return TradeResultCodes.NotOwned;
-            }
-
-            foreach (var (item, count) in items)
-            {
-                if (bag.GetValueOrDefault(item.ResolvedCode) < count)
-                {
-                    return TradeResultCodes.NotOwned;
-                }
-            }
-        }
-
-        return TradeResultCodes.Ok;
-    }
-
-    private static long Owned(WorldPlayer player, string code)
-    {
-        lock (player)
-        {
-            return player.Items?.GetValueOrDefault(code) ?? 0;
-        }
-    }
-
-    /// <summary>받을 것을 넣어도 가방 칸(<see cref="WorldCombatOptions.BagSlots"/>, 아이템 종류 수)을 넘지 않는다 — 내놓아 0 이 되는 종류는 칸이 빈다.</summary>
-    private bool HasRoom(WorldPlayer receiver, List<(ItemDefinition Item, long Count)> incoming, List<(ItemDefinition Item, long Count)> outgoing)
-    {
-        if (Combat.BagSlots <= 0 || incoming.Count == 0)
-        {
-            return true;
-        }
-
-        lock (receiver)
-        {
-            if (receiver.Items is not { } bag)
-            {
-                return false;
-            }
-
-            var after = new Dictionary<string, long>(bag.Where(b => b.Value > 0), StringComparer.Ordinal);
-            foreach (var (item, count) in outgoing)
-            {
-                after[item.ResolvedCode] = after.GetValueOrDefault(item.ResolvedCode) - count;
-            }
-
-            foreach (var (item, count) in incoming)
-            {
-                after[item.ResolvedCode] = after.GetValueOrDefault(item.ResolvedCode) + count;
-            }
-
-            return after.Count(a => a.Value > 0 && Combat.FindItem(a.Key) is not null) <= Combat.BagSlots;
-        }
-    }
+        => Players.IsCurrent(player) && player.DetachedUntil is null && player.Session.IsConnected;
 
     // ── 보내기 ────────────────────────────────────────────────
 
     private void SendTradeResult(WorldPlayer player, byte action, byte code, string name)
-        => SendToPlayer(player, new TradeResult { Action = action, Code = code, Name = name });
+        => Players.Send(player, new TradeResult { Action = action, Code = code, Name = name });
 
     private void SendTradeStateLocked(TradeSession trade)
     {
@@ -761,11 +601,11 @@ public sealed partial class WorldEntryHost
                 state.TheirItems.Add(new ItemStack { ItemId = item.Id, Count = (uint)count });
             }
 
-            SendToPlayer(trade.Player(side), state);
+            Players.Send(trade.Player(side), state);
         }
     }
 
-    private enum TradeStatus
+    internal enum TradeStatus
     {
         Requested,
         Open,
@@ -774,7 +614,7 @@ public sealed partial class WorldEntryHost
     }
 
     /// <summary>거래 하나 — 모든 필드는 <c>_tradeGate</c> 안에서 바꾼다 (주고받는 중에는 아무도 바꾸지 않는다).</summary>
-    private sealed class TradeSession(string id, WorldPlayer a, WorldPlayer b, DateTimeOffset deadline)
+    internal sealed class TradeSession(string id, WorldPlayer a, WorldPlayer b, DateTimeOffset deadline)
     {
         public string Id { get; } = id;
 
@@ -800,7 +640,7 @@ public sealed partial class WorldEntryHost
         public int SideOf(WorldPlayer player) => player == A ? 0 : player == B ? 1 : -1;
     }
 
-    private sealed class TradeSide
+    internal sealed class TradeSide
     {
         public long Gold { get; set; }
 
@@ -811,5 +651,19 @@ public sealed partial class WorldEntryHost
         public bool Confirmed { get; set; }
 
         public bool IsEmpty => Gold == 0 && Items.Count == 0;
+    }
+}
+
+internal static class WorldTradePlayerExtensions
+{
+    private sealed class Current
+    {
+        public volatile WorldTradeFeature.TradeSession? Trade;
+    }
+
+    extension(WorldPlayer player)
+    {
+        /// <summary>열린 거래 (신청 · 창 · 주고받는 중, M8). 거래 기능의 잠금 안에서 바꾼다.</summary>
+        internal WorldTradeFeature.TradeSession? Trade { get => player.State<Current>().Trade; set => player.State<Current>().Trade = value; }
     }
 }

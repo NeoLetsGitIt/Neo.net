@@ -201,21 +201,22 @@ public sealed partial class RedisWorldBackplane : IWorldDirectory, IWorldTicketS
 
     public async Task<IAsyncDisposable> SubscribeAsync(string serverId, Func<WorldBusMessage, Task> handler, CancellationToken cancellationToken = default)
     {
-        var subscriber = _redis.GetSubscriber();
-        void OnMessage(RedisChannel channel, RedisValue value)
+        // 채널마다 큐로 받아(보낸 차례가 지켜진다 — 콜백 구독은 아니다) 받은 함 하나에 넣고, 거기서 하나씩 처리한다
+        var inbox = new WorldBusInbox(handler);
+        void OnMessage(ChannelMessage received)
         {
-            if (JsonSerializer.Deserialize<WorldBusMessage>(value.ToString(), Json) is { } message)
+            if (JsonSerializer.Deserialize<WorldBusMessage>(received.Message.ToString(), Json) is { } message)
             {
-                // 받는 스레드를 막지 않는다
-                _ = Task.Run(() => handler(message), CancellationToken.None);
+                inbox.Post(message);
             }
         }
 
-        var own = Channel(serverId);
-        var all = Channel(null);
-        await subscriber.SubscribeAsync(own, OnMessage).ConfigureAwait(false);
-        await subscriber.SubscribeAsync(all, OnMessage).ConfigureAwait(false);
-        return new Unsubscriber(subscriber, own, all, OnMessage);
+        var subscriber = _redis.GetSubscriber();
+        var own = await subscriber.SubscribeAsync(Channel(serverId)).ConfigureAwait(false);
+        var all = await subscriber.SubscribeAsync(Channel(null)).ConfigureAwait(false);
+        own.OnMessage(OnMessage);
+        all.OnMessage(OnMessage);
+        return new Subscription(own, all, inbox);
     }
 
     // ── 경계 묶음 ──
@@ -238,12 +239,13 @@ public sealed partial class RedisWorldBackplane : IWorldDirectory, IWorldTicketS
         public async ValueTask DisposeAsync() => await queue.UnsubscribeAsync().ConfigureAwait(false);
     }
 
-    private sealed class Unsubscriber(ISubscriber subscriber, RedisChannel own, RedisChannel all, Action<RedisChannel, RedisValue> handler) : IAsyncDisposable
+    private sealed class Subscription(ChannelMessageQueue own, ChannelMessageQueue all, WorldBusInbox inbox) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
-            await subscriber.UnsubscribeAsync(own, handler).ConfigureAwait(false);
-            await subscriber.UnsubscribeAsync(all, handler).ConfigureAwait(false);
+            await own.UnsubscribeAsync().ConfigureAwait(false);
+            await all.UnsubscribeAsync().ConfigureAwait(false);
+            await inbox.DisposeAsync().ConfigureAwait(false);
         }
     }
 }

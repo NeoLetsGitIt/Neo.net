@@ -10,8 +10,7 @@ import {
   type ZoneInfo,
 } from "@neo/world-protocol";
 
-/** 엔터티 종류 (EntityState.kind). */
-export const WorldEntityKinds = { player: 1, npc: 2, gold: 3, monster: 4 } as const;
+export { WorldEntityKinds } from "./generated/constants.g";
 
 const capacity = 16;
 

@@ -285,7 +285,7 @@ namespace Neo.Heroes.Migrations.SqlServer.Migrations
                     b.ToTable("NeoLedgerOperations", (string)null);
                 });
 
-            modelBuilder.Entity("Neo.Economy.Outbox.NeoOutboxMessage", b =>
+            modelBuilder.Entity("Neo.Data.Outbox.NeoOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");

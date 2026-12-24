@@ -7,6 +7,451 @@
   "typescript": {
     "output": "../../clients/packages/neo-world-protocol/src/generated/protocol.g.ts"
   },
+  "client": {
+    "$comment": "constants 를 클라이언트 SDK 의 이름(World + 이름, 표의 client 가 있으면 그것)으로",
+    "prefix": "World",
+    "csharp": { "namespace": "Neo.Client.World", "output": "../../src/Framework/Client/Neo.Client.World/Generated/WorldConstants.g.cs" },
+    "typescript": { "output": "../../clients/packages/neo-world-client/src/generated/constants.g.ts", "from": "@neo/world-protocol" }
+  },
+  "constants": {
+    "DisconnectReasons": {
+      "doc": "서버가 끊은 사유 (Disconnect.reason).",
+      "values": {
+        "clientClosed": { "value": 0, "doc": "클라이언트가 닫았다 · 네트워크가 끊겼다." },
+        "protocolError": { "value": 1, "doc": "잘못된 프레임 · 본문." },
+        "frameTooLarge": { "value": 2, "doc": "프레임이 MaxInboundFrameLength 를 넘었다." },
+        "rateLimited": { "value": 3, "doc": "패킷 속도 제한을 계속 넘었다." },
+        "slowConsumer": { "value": 4, "doc": "송신 대기가 MaxPendingOutboundBytes 를 넘었다 (느린 클라이언트)." },
+        "serverShutdown": { "value": 5, "doc": "서버 종료." },
+        "kicked": { "value": 6, "doc": "게임 코드가 끊었다." },
+        "duplicate": { "value": 7, "doc": "같은 계정이 다른 곳에서 들어왔다 (§6, M3)." },
+        "sanctioned": { "value": 8, "doc": "제재 (§6, M3)." },
+        "serverError": { "value": 9, "doc": "서버 내부 오류 (메시지 처리기 예외)." },
+        "transferred": { "value": 10, "doc": "다른 존 서버로 옮긴다 — 바로 앞의 Transfer 로 다시 붙는다 (§8.4, M3)." }
+      }
+    },
+    "EntityKinds": {
+      "doc": "엔터티 종류 (EntityState.kind).",
+      "values": {
+        "player": 1,
+        "npc": 2,
+        "gold": 3,
+        "monster": 4
+      }
+    },
+    "ChatChannels": {
+      "doc": "채팅 채널 (ChatSend.channel · ChatMessage.channel).",
+      "values": {
+        "say": { "value": 1, "doc": "주변 — 말한 사람의 시야 반경 안 (AOI 격자로 찾는다)." },
+        "zone": { "value": 2, "doc": "존(맵 · 채널 · 인스턴스) 전체." },
+        "whisper": { "value": 3, "doc": "귓속말 — 캐릭터 이름으로, 다른 존 서버에 있어도 (백플레인 메시지)." },
+        "party": { "value": 4, "doc": "파티 — 다른 서버의 파티원에게도 간다. 파티가 없으면 noParty 로 거절된다." },
+        "guild": { "value": 5, "doc": "길드 — 다른 서버의 길드원에게도 간다. 길드가 없으면 noGuild 로 거절된다." },
+        "mail": { "value": 6, "doc": "우편 — 채팅으로는 쓸 수 없다. 서버가 우편 제목 · 본문을 채팅 필터에 넘길 때의 채널." }
+      }
+    },
+    "ChatResultCodes": {
+      "doc": "채팅 거절 사유 (ChatResult.code).",
+      "values": {
+        "empty": 1,
+        "tooLong": 2,
+        "rateLimited": 3,
+        "blocked": 4,
+        "targetNotFound": 5,
+        "unsupported": 6,
+        "notInZone": 7,
+        "noParty": { "value": 8, "doc": "파티 채팅인데 파티가 없다." },
+        "noGuild": { "value": 9, "doc": "길드 채팅인데 길드가 없다." }
+      }
+    },
+    "EnterResultCodes": {
+      "client": "WorldEnterCodes",
+      "doc": "입장 결과 코드 (EnterResult.code).",
+      "values": {
+        "ok": 0,
+        "invalidTicket": 1,
+        "schemaMismatch": 2,
+        "zoneFull": 3,
+        "unknownZone": 4,
+        "alreadyInZone": 5,
+        "wrongServer": { "value": 6, "doc": "티켓이 다른 존 서버용이다." },
+        "busy": { "value": 7, "doc": "같은 계정의 이전 접속을 정리하는 중 (이전 서버가 응답하지 않음) — 잠시 뒤 게이트웨이에서 다시." },
+        "characterUnavailable": { "value": 8, "doc": "캐릭터를 읽지 못했다 (없거나 이 계정의 것이 아니다, 또는 DB 장애)." }
+      }
+    },
+    "SkillResultCodes": {
+      "doc": "SkillResult.code.",
+      "values": {
+        "ok": 0,
+        "unknownSkill": 1,
+        "noTarget": 2,
+        "targetDead": 3,
+        "outOfRange": 4,
+        "cooldown": 5,
+        "globalCooldown": 6,
+        "dead": 7,
+        "notVisible": 8,
+        "invalidTarget": 9
+      }
+    },
+    "CombatFlags": {
+      "clientCSharp": false,
+      "doc": "CombatEvent.flags.",
+      "values": {
+        "critical": 1,
+        "killed": 2
+      }
+    },
+    "EquipSlots": {
+      "doc": "장비 칸 (EquippedItem.slot) — 캐릭터 진행 Equipped 의 키는 Name.",
+      "values": {
+        "none": 0,
+        "weapon": 1,
+        "armor": 2,
+        "accessory": 3
+      }
+    },
+    "EquipResultCodes": {
+      "doc": "EquipResult.code.",
+      "values": {
+        "ok": 0,
+        "unknownItem": 1,
+        "notEquippable": 2,
+        "notOwned": 3,
+        "loading": 4,
+        "emptySlot": 5,
+        "unknownSlot": 6
+      }
+    },
+    "PartyLootRules": {
+      "doc": "분배 규칙 (PartyState.lootRule).",
+      "values": {
+        "freeForAll": { "value": 1, "doc": "자유: 잡은 사람이 골드 · 아이템을 모두 갖는다." },
+        "roundRobin": { "value": 2, "doc": "순서대로: 골드는 나누고, 아이템은 근처 파티원에게 차례로." }
+      }
+    },
+    "PartyActions": {
+      "doc": "PartyResult.action.",
+      "values": {
+        "invite": 1,
+        "respond": 2,
+        "leave": 3,
+        "kick": 4,
+        "promote": 5,
+        "lootRule": 6,
+        "instance": { "value": 7, "doc": "파티 인스턴스 입장 (출구)." }
+      }
+    },
+    "PartyResultCodes": {
+      "doc": "PartyResult.code.",
+      "values": {
+        "ok": 0,
+        "notFound": { "value": 1, "doc": "그 이름 · ID 의 캐릭터가 없다 (접속 안 함 · 파티에 없음)." },
+        "alreadyInParty": { "value": 2, "doc": "상대가 이미 파티에 있다." },
+        "full": 3,
+        "notLeader": 4,
+        "noInvite": { "value": 5, "doc": "초대가 없거나 끝났다." },
+        "notInParty": 6,
+        "declined": { "value": 7, "doc": "상대가 초대를 거절했다 (초대한 사람에게 가는 알림)." },
+        "self": { "value": 8, "doc": "자기 자신." },
+        "busy": { "value": 9, "doc": "저장소가 바쁘다 · 응답이 없다 — 다시." },
+        "invalidRule": 10,
+        "needParty": { "value": 11, "doc": "인스턴스: 파티가 있어야 들어간다." },
+        "leaderFirst": { "value": 12, "doc": "인스턴스: 파티장이 먼저 들어가야 한다." },
+        "levelTooLow": { "value": 13, "doc": "인스턴스: 레벨이 모자란다." },
+        "noServer": { "value": 14, "doc": "인스턴스를 띄울 서버가 없다." }
+      }
+    },
+    "TradeActions": {
+      "doc": "TradeResult.action.",
+      "values": {
+        "request": 1,
+        "respond": 2,
+        "offer": 3,
+        "lock": 4,
+        "confirm": 5,
+        "cancel": 6
+      }
+    },
+    "TradeResultCodes": {
+      "doc": "TradeResult.code.",
+      "values": {
+        "ok": 0,
+        "notFound": { "value": 1, "doc": "그 이름의 캐릭터가 이 존 서버에 없다 (접속 안 함 · 재접속 유예 중)." },
+        "self": { "value": 2, "doc": "자기 자신." },
+        "partnerBusy": { "value": 3, "doc": "상대가 다른 거래 중이다 (신청을 받은 것 포함)." },
+        "tooFar": { "value": 4, "doc": "같은 존이 아니거나 Range 밖." },
+        "noTrade": { "value": 5, "doc": "거래가 없다 · 끝났다 · 다른 거래 ID." },
+        "locked": { "value": 6, "doc": "잠근 뒤에는 제안을 바꿀 수 없다." },
+        "notLocked": { "value": 7, "doc": "둘 다 잠가야 확정할 수 있다." },
+        "notOwned": { "value": 8, "doc": "그만큼 갖고 있지 않다 (아이템 · 골드)." },
+        "unknownItem": { "value": 9, "doc": "모르는 아이템." },
+        "notTradable": { "value": 10, "doc": "거래할 수 없는 아이템 (ItemDefinition.Tradable = false)." },
+        "invalidOffer": { "value": 11, "doc": "한 번에 내놓을 수 있는 종류 수(MaxItems)를 넘었다 · 같은 아이템을 두 번 · 개수 0." },
+        "loading": { "value": 12, "doc": "가방 · 캐릭터를 아직 읽는 중 (입장 직후) — 잠시 뒤 다시." },
+        "alreadyTrading": { "value": 13, "doc": "이미 거래 중이다 (먼저 닫는다)." },
+        "unavailable": { "value": 14, "doc": "이 존 서버에서는 거래를 하지 않는다 (저장 · 원장을 끈 서버, Enabled = false)." },
+        "settling": { "value": 15, "doc": "주고받는 중이라 취소할 수 없다 — 곧 TradeClosed 가 온다." },
+        "bagFull": { "value": 16, "doc": "받는 쪽 가방에 자리가 없다 (Neo:World:Combat:BagSlots)." }
+      }
+    },
+    "TradeCloseReasons": {
+      "doc": "TradeClosed.reason.",
+      "values": {
+        "completed": { "value": 1, "doc": "주고받았다 (원장 작업 하나로)." },
+        "cancelled": 2,
+        "declined": 3,
+        "expired": { "value": 4, "doc": "신청에 답이 없거나(RequestLifetime) 창을 너무 오래 열어 두었다(Timeout)." },
+        "tooFar": { "value": 5, "doc": "둘이 멀어졌다 (KeepRange)." },
+        "left": { "value": 6, "doc": "한쪽이 떠났다 (끊김 · 존 이동 · 로그아웃 · kick)." },
+        "failed": { "value": 7, "doc": "원장이 받지 않았다 (잔액 부족이 아닌 오류 · 응답 없음)." },
+        "bagFull": 8,
+        "notOwned": { "value": 9, "doc": "주고받기 직전 확인에서 내놓은 것을 더 갖고 있지 않았다 (원장 잔액 부족 포함)." }
+      }
+    },
+    "QuestObjectiveKinds": {
+      "doc": "QuestObjectiveInfo.kind.",
+      "values": {
+        "kill": { "value": 1, "doc": "몬스터 처치 — 잡은 사람 · 경험치를 나눈 근처 파티원." },
+        "collect": { "value": 2, "doc": "아이템 모으기 — 가방(원장)에 있는 수, 반납할 때 낸다." },
+        "talk": { "value": 3, "doc": "NPC 와 대화 (QuestTalk)." }
+      }
+    },
+    "QuestStates": {
+      "doc": "QuestEntry.state · QuestUpdated.state.",
+      "values": {
+        "none": { "value": 0, "doc": "진행 중이 아니다 (버렸다)." },
+        "active": 1,
+        "ready": { "value": 2, "doc": "목표를 다 채웠다 — 반납할 수 있다." },
+        "completed": 3
+      }
+    },
+    "QuestActions": {
+      "doc": "QuestResult.action.",
+      "values": {
+        "accept": 1,
+        "abandon": 2,
+        "turnIn": 3,
+        "talk": 4
+      }
+    },
+    "QuestResultCodes": {
+      "doc": "QuestResult.code.",
+      "values": {
+        "ok": 0,
+        "unknownQuest": 1,
+        "unknownNpc": 2,
+        "tooFar": { "value": 3, "doc": "NPC 와 같은 맵 · TalkRange 안이 아니다." },
+        "levelTooLow": 4,
+        "prerequisite": { "value": 5, "doc": "선행 퀘스트를 끝내지 않았다." },
+        "alreadyActive": 6,
+        "alreadyCompleted": { "value": 7, "doc": "이미 끝냈다 (반복할 수 없는 퀘스트)." },
+        "notActive": 8,
+        "notReady": { "value": 9, "doc": "목표를 다 채우지 않았다." },
+        "logFull": { "value": 10, "doc": "진행 중인 퀘스트가 MaxActive 개다." },
+        "bagFull": { "value": 11, "doc": "보상 아이템을 받을 가방 칸이 없다." },
+        "loading": { "value": 12, "doc": "캐릭터 · 가방을 아직 읽는 중." },
+        "failed": { "value": 13, "doc": "원장이 받지 않았다 — 다시." },
+        "unavailable": { "value": 14, "doc": "이 존 서버는 퀘스트를 하지 않는다 (저장 · 원장을 끔)." },
+        "notOwned": { "value": 15, "doc": "낼 아이템이 모자란다 (거래 창에 올린 것은 빼고 센다)." },
+        "busy": { "value": 16, "doc": "이 퀘스트를 반납하는 중이다." }
+      }
+    },
+    "GuildRanks": {
+      "doc": "등급 (GuildMemberInfo.rank) — 숫자가 작을수록 높다.",
+      "values": {
+        "master": 1,
+        "officer": 2,
+        "member": 3
+      }
+    },
+    "GuildActions": {
+      "doc": "GuildResult.action.",
+      "values": {
+        "create": 1,
+        "invite": 2,
+        "respond": 3,
+        "leave": 4,
+        "kick": 5,
+        "setRank": 6,
+        "transfer": 7,
+        "disband": 8,
+        "deposit": 9,
+        "withdraw": 10
+      }
+    },
+    "GuildResultCodes": {
+      "doc": "GuildResult.code.",
+      "values": {
+        "ok": 0,
+        "notFound": { "value": 1, "doc": "그 이름 · ID 의 캐릭터가 없다 (접속 안 함 · 길드에 없음)." },
+        "alreadyInGuild": { "value": 2, "doc": "(나 · 상대가) 이미 길드에 있다." },
+        "notInGuild": 3,
+        "noPermission": { "value": 4, "doc": "등급이 모자란다." },
+        "full": 5,
+        "noInvite": { "value": 6, "doc": "초대가 없거나 끝났다." },
+        "declined": { "value": 7, "doc": "상대가 초대를 거절했다 (초대한 사람에게 가는 알림)." },
+        "self": 8,
+        "busy": { "value": 9, "doc": "저장소 · 원장이 바쁘다 · 응답이 없다 — 다시." },
+        "nameTaken": 10,
+        "invalidName": 11,
+        "notEnoughGold": { "value": 12, "doc": "골드가 모자란다 (만들기 비용 · 넣기 · 금고에서 꺼내기)." },
+        "invalidRank": 13,
+        "masterMustTransfer": { "value": 14, "doc": "길드장은 다른 길드원이 있으면 떠날 수 없다 — 먼저 넘긴다." },
+        "bankNotEmpty": { "value": 15, "doc": "해산하려면 금고가 비어 있어야 한다." },
+        "unavailable": { "value": 16, "doc": "이 서버는 길드를 쓰지 않는다 (저장 · 원장 · 길드 저장소 없음)." },
+        "loading": { "value": 17, "doc": "가방(원장)을 아직 읽는 중." },
+        "invalidAmount": { "value": 18, "doc": "0 골드 등." }
+      }
+    },
+    "StorageActions": {
+      "doc": "StorageResult.action.",
+      "values": {
+        "open": 1,
+        "deposit": 2,
+        "withdraw": 3
+      }
+    },
+    "StorageResultCodes": {
+      "doc": "StorageResult.code.",
+      "values": {
+        "ok": 0,
+        "unavailable": { "value": 1, "doc": "이 서버는 창고를 쓰지 않는다 (저장 · 원장 · 창고 NPC 없음)." },
+        "notFound": { "value": 2, "doc": "모르는 NPC · 모르는 아이템." },
+        "tooFar": { "value": 3, "doc": "NPC 와 멀다 (다른 맵 포함)." },
+        "notOpen": { "value": 4, "doc": "창고를 열지 않았다." },
+        "invalidAmount": { "value": 5, "doc": "아무것도 없음 · 0개 · 같은 아이템 두 번 · 너무 많은 종류." },
+        "notOwned": { "value": 6, "doc": "그만큼 갖고 있지 않다 (넣기: 가방, 꺼내기: 창고)." },
+        "characterBound": { "value": 7, "doc": "캐릭터 귀속 아이템은 창고에 넣을 수 없다." },
+        "storageFull": { "value": 8, "doc": "창고 칸이 모자란다." },
+        "bagFull": { "value": 9, "doc": "가방 칸이 모자란다." },
+        "busy": { "value": 10, "doc": "같은 계정의 다른 창고 요청이 처리 중 · 원장이 바쁘다 — 다시." },
+        "loading": { "value": 11, "doc": "가방(원장)을 아직 읽는 중." },
+        "inTrade": { "value": 12, "doc": "거래 중에는 창고를 쓸 수 없다 (거래 창에 올린 것이 사라지지 않게)." }
+      }
+    },
+    "MailKinds": {
+      "doc": "우편 종류 (MailInfo.kind).",
+      "values": {
+        "player": 1,
+        "system": 2,
+        "auctionWon": { "value": 3, "doc": "경매: 낙찰 · 즉시 구매한 물건." },
+        "auctionSold": { "value": 4, "doc": "경매: 판매 대금 (수수료를 뺀)." },
+        "auctionOutbid": { "value": 5, "doc": "경매: 더 높은 입찰에 밀려 돌아온 골드." },
+        "auctionExpired": { "value": 6, "doc": "경매: 입찰 없이 끝나 돌아온 물건." },
+        "auctionCancelled": { "value": 7, "doc": "경매: 거둬들인 물건." },
+        "returned": { "value": 8, "doc": "받지 않아 보낸 사람에게 돌아온 우편." }
+      }
+    },
+    "MailActions": {
+      "doc": "MailResult.action.",
+      "values": {
+        "send": 1,
+        "list": 2,
+        "open": 3,
+        "claim": 4,
+        "delete": 5
+      }
+    },
+    "MailResultCodes": {
+      "doc": "MailResult.code.",
+      "values": {
+        "ok": 0,
+        "unavailable": { "value": 1, "doc": "이 서버는 우편을 쓰지 않는다 (저장 · 원장 · 우편 저장소 없음)." },
+        "notFound": { "value": 2, "doc": "모르는 우편 · 모르는 아이템." },
+        "tooFar": { "value": 3, "doc": "우편함과 멀다." },
+        "invalidText": { "value": 4, "doc": "제목이 비었거나 제목 · 본문이 너무 길다." },
+        "invalidAmount": { "value": 5, "doc": "0개 · 같은 아이템 두 번 · 너무 많은 종류." },
+        "notOwned": { "value": 6, "doc": "골드(우편값 포함) · 아이템이 모자란다." },
+        "notSendable": { "value": 7, "doc": "우편으로 보낼 수 없는 아이템 (거래 불가 · 귀속 — 계정 귀속은 같은 계정의 캐릭터에게만)." },
+        "mailboxFull": { "value": 8, "doc": "받는 사람의 우편함이 가득 찼다." },
+        "bagFull": { "value": 9, "doc": "가방 칸이 모자란다." },
+        "busy": { "value": 10, "doc": "앞 요청이 많이 밀렸다 · 원장이 바쁘다 — 다시." },
+        "loading": { "value": 11, "doc": "가방(원장)을 아직 읽는 중." },
+        "inTrade": { "value": 12, "doc": "거래 중에는 첨부를 보낼 수 없다." },
+        "self": { "value": 13, "doc": "자기에게는 보낼 수 없다." },
+        "nothingToClaim": { "value": 14, "doc": "받을 첨부가 없다 (이미 받았다)." },
+        "hasAttachments": { "value": 15, "doc": "받지 않은 첨부가 있어 지울 수 없다." },
+        "blocked": { "value": 16, "doc": "채팅 필터가 막았다." },
+        "rateLimited": { "value": 17, "doc": "1분에 보낼 수 있는 수를 넘었다." },
+        "recipientNotFound": { "value": 18, "doc": "그 이름의 캐릭터가 없다." }
+      }
+    },
+    "AuctionScopes": {
+      "doc": "AuctionSearch.scope.",
+      "values": {
+        "all": 0,
+        "mine": 1,
+        "bids": 2
+      }
+    },
+    "AuctionSorts": {
+      "doc": "AuctionSearch.sort.",
+      "values": {
+        "endingSoon": 0,
+        "priceLow": 1,
+        "priceHigh": 2,
+        "newest": 3
+      }
+    },
+    "AuctionFlags": {
+      "doc": "AuctionInfo.flags.",
+      "values": {
+        "mine": 1,
+        "highestBidder": 2
+      }
+    },
+    "AuctionActions": {
+      "doc": "AuctionResult.action.",
+      "values": {
+        "search": 1,
+        "create": 2,
+        "bid": 3,
+        "buyout": 4,
+        "cancel": 5
+      }
+    },
+    "AuctionResultCodes": {
+      "doc": "AuctionResult.code.",
+      "values": {
+        "ok": 0,
+        "unavailable": { "value": 1, "doc": "이 서버는 경매장을 쓰지 않는다." },
+        "notFound": { "value": 2, "doc": "없는(끝난 · 팔린 · 거둔) 경매 · 모르는 아이템." },
+        "tooFar": { "value": 3, "doc": "경매인과 멀다." },
+        "invalidAmount": { "value": 4, "doc": "개수 0 · 시작가 0 · 즉시 구매가가 시작가보다 낮음 · 상한 초과 · 모르는 기간 · 모르는 찾기 조건." },
+        "notOwned": { "value": 5, "doc": "그만큼 갖고 있지 않다 (올리기)." },
+        "notTradable": { "value": 6, "doc": "거래할 수 없는 아이템." },
+        "notEnoughGold": { "value": 7, "doc": "골드가 모자란다 (올리는 값 · 입찰 · 구매)." },
+        "tooManyListings": { "value": 8, "doc": "올려 둘 수 있는 수를 넘었다." },
+        "bidTooLow": { "value": 9, "doc": "입찰가가 낮다 (price 가 최소 금액)." },
+        "self": { "value": 10, "doc": "자기(같은 계정)가 올린 경매에는 입찰할 수 없다." },
+        "noBuyout": { "value": 11, "doc": "즉시 구매가가 없다." },
+        "hasBids": { "value": 12, "doc": "입찰이 있어 거둘 수 없다." },
+        "notSeller": { "value": 13, "doc": "내가 올린 경매가 아니다." },
+        "busy": { "value": 14, "doc": "앞 요청이 많이 밀렸다 · 원장이 바쁘다 — 다시." },
+        "loading": { "value": 15, "doc": "가방(원장)을 아직 읽는 중." },
+        "inTrade": { "value": 16, "doc": "거래 중에는 올리기 · 입찰 · 구매를 할 수 없다." }
+      }
+    },
+    "EntryErrorCodes": {
+      "client": "WorldErrorCodes",
+      "doc": "캐릭터 · 입장 오류 코드 (ApiError.code). enterRejected · connectFailed · tlsFailed 는 클라이언트 SDK 가 만든다.",
+      "type": "string",
+      "values": {
+        "nameTaken": "world.name_taken",
+        "characterLimit": "world.character_limit",
+        "characterOnline": "world.character_online",
+        "characterInGuild": { "value": "world.character_in_guild", "doc": "길드에 있는 캐릭터는 지울 수 없다 (먼저 떠난다)." },
+        "characterHasMail": { "value": "world.character_has_mail", "doc": "받지 않은 우편 첨부가 있는 캐릭터는 지울 수 없다 (먼저 받는다)." },
+        "characterInAuction": { "value": "world.character_in_auction", "doc": "열린 경매에 올렸거나 최고 입찰자인 캐릭터는 지울 수 없다 (끝난 뒤에)." },
+        "characterNotFound": "world.character_not_found",
+        "noServer": "world.no_server",
+        "enterRejected": { "value": "world.enter_rejected", "doc": "존 서버가 입장을 거절했다 — ApiError.Message 에 EnterResult 코드." },
+        "connectFailed": { "value": "world.connect_failed", "doc": "존 서버에 붙지 못했다 (연결 · 시간 초과)." },
+        "tlsFailed": { "value": "world.tls_failed", "doc": "존 서버와 안전하게 연결하지 못했다: 인증서를 믿을 수 없거나(이름 · 만료 · 발급자 · 지문), RequireTls 인데 서버가 평문이다." }
+      }
+    }
+  },
   "structs": {
     "EntityState": {
       "doc": "스냅샷에 실리는 엔터티 하나의 상태",

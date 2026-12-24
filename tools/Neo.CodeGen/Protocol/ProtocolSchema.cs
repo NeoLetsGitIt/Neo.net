@@ -14,9 +14,12 @@ internal sealed record ProtocolSchema(
     string? CSharpOutput,
     string? TypeScriptOutput,
     IReadOnlyList<ProtocolType> Structs,
-    IReadOnlyList<ProtocolType> Messages)
+    IReadOnlyList<ProtocolType> Messages,
+    IReadOnlyList<ProtocolConstants> Constants,
+    ProtocolClient? Client = null)
 {
-    /// <summary>스키마 해시 (FNV-1a 32): 이름 · ID · 방향 · 필드 이름 · 타입이 같으면 같다. 입장 때 서버 · 클라이언트 호환 확인에 쓴다.</summary>
+    /// <summary>스키마 해시 (FNV-1a 32): 이름 · ID · 방향 · 필드 이름 · 타입이 같으면 같다. 입장 때 서버 · 클라이언트 호환 확인에 쓴다.
+    /// 상수(<see cref="Constants"/>)는 넣지 않는다 — 결과 코드를 더해도 옛 클라이언트가 들어올 수 있다.</summary>
     public uint Hash
     {
         get
@@ -44,6 +47,16 @@ internal sealed record ProtocolSchema(
         }
     }
 }
+
+/// <summary>상수 표 (결과 코드 · 종류 …). 값은 모두 u8 이거나 모두 string.</summary>
+/// <param name="ClientCSharp">C# 클라이언트에도 만든다 (<c>clientCSharp: false</c> 면 SDK 가 손으로 쓴 형식이 있다 — 그 값도 프로토콜의 상수를 가리킨다).</param>
+internal sealed record ProtocolConstants(string Name, string ClientName, string? Doc, bool IsString, bool ClientCSharp, IReadOnlyList<ProtocolConstant> Values);
+
+/// <param name="Literal">C# · TS 에 그대로 쓰는 리터럴 (숫자 또는 따옴표 친 문자열).</param>
+internal sealed record ProtocolConstant(string Name, string Literal, string? Doc);
+
+/// <summary>클라이언트 SDK 에 자기 이름으로 만드는 상수 (<c>client</c>).</summary>
+internal sealed record ProtocolClient(string CSharpNamespace, string? CSharpOutput, string? TypeScriptOutput, string TypeScriptFrom);
 
 /// <summary>메시지(ID 있음) 또는 구조체(ID 0).</summary>
 internal sealed record ProtocolType(string Name, bool IsStruct, ushort Id, string Direction, string? Doc, IReadOnlyList<ProtocolField> Fields)
@@ -105,6 +118,15 @@ internal static partial class ProtocolSchemaLoader
             tsOutput = GetString(ts, "output");
         }
 
+        string prefix = "";
+        ProtocolClient? client = null;
+        if (root.TryGetProperty("client", out var c))
+        {
+            prefix = GetString(c, "prefix") ?? "";
+            var (clientCs, clientTs) = (c.TryGetProperty("csharp", out var x) ? x : default, c.TryGetProperty("typescript", out var y) ? y : default);
+            client = new ProtocolClient(GetString(clientCs, "namespace") ?? "Neo.Client.World", GetString(clientCs, "output"), GetString(clientTs, "output"), GetString(clientTs, "from") ?? "@neo/world-protocol");
+        }
+
         csNamespace ??= "Neo.World.Protocol";
         if (!NamespacePattern().IsMatch(csNamespace))
         {
@@ -122,6 +144,17 @@ internal static partial class ProtocolSchemaLoader
             {
                 errors.Add($"이름 '{type.Name}' 이 두 번 정의되었습니다.");
             }
+        }
+
+        var constants = ReadConstants(root, prefix, errors);
+        foreach (var name in constants.Select(t => t.Name).Where(n => !names.Add(n)))
+        {
+            errors.Add($"이름 '{name}' 이 두 번 정의되었습니다.");
+        }
+
+        foreach (var group in constants.GroupBy(t => t.ClientName).Where(g => g.Count() > 1))
+        {
+            errors.Add($"클라이언트 이름 '{group.Key}' 이 겹칩니다: {string.Join(", ", group.Select(t => t.Name))}.");
         }
 
         foreach (var group in rawMessages.GroupBy(m => m.Id).Where(g => g.Count() > 1))
@@ -194,7 +227,71 @@ internal static partial class ProtocolSchemaLoader
             throw new ProtocolSchemaException(errors);
         }
 
-        return new ProtocolSchema(csNamespace, csOutput, tsOutput, structs, messages);
+        return new ProtocolSchema(csNamespace, csOutput, tsOutput, structs, messages, constants, client);
+    }
+
+    private static List<ProtocolConstants> ReadConstants(JsonElement root, string prefix, List<string> errors)
+    {
+        var result = new List<ProtocolConstants>();
+        if (!root.TryGetProperty("constants", out var section))
+        {
+            return result;
+        }
+
+        foreach (var table in section.EnumerateObject())
+        {
+            var where = $"constants.{table.Name}";
+            var clientName = GetString(table.Value, "client") ?? prefix + table.Name;
+            if (!TypeNamePattern().IsMatch(table.Name) || !TypeNamePattern().IsMatch(clientName))
+            {
+                errors.Add($"{where}: 이름은 PascalCase 식별자여야 합니다.");
+            }
+
+            var type = GetString(table.Value, "type") ?? "u8";
+            if (type is not ("u8" or "string"))
+            {
+                errors.Add($"{where}: type 은 u8 · string 중 하나여야 합니다.");
+            }
+
+            var values = new List<ProtocolConstant>();
+            if (table.Value.TryGetProperty("values", out var entries))
+            {
+                foreach (var entry in entries.EnumerateObject())
+                {
+                    if (!IdentifierPattern().IsMatch(entry.Name))
+                    {
+                        errors.Add($"{where}.{entry.Name}: 상수 이름은 camelCase 식별자여야 합니다.");
+                    }
+
+                    var value = entry.Value.ValueKind == JsonValueKind.Object && entry.Value.TryGetProperty("value", out var inner) ? inner : entry.Value;
+                    string? literal = type == "string"
+                        ? value.ValueKind == JsonValueKind.String && ConstantTextPattern().IsMatch(value.GetString()!) ? $"\"{value.GetString()}\"" : null
+                        : value.ValueKind == JsonValueKind.Number && value.TryGetByte(out var number) ? number.ToString(CultureInfo.InvariantCulture) : null;
+                    if (literal is null)
+                    {
+                        errors.Add($"{where}.{entry.Name}: 값이 {type} 이 아닙니다 (string 은 영문 · 숫자 · . _ - 만).");
+                        continue;
+                    }
+
+                    if (values.Exists(v => v.Name == entry.Name || v.Literal == literal))
+                    {
+                        errors.Add($"{where}.{entry.Name}: 이름이나 값이 겹칩니다.");
+                    }
+
+                    values.Add(new ProtocolConstant(entry.Name, literal, GetString(entry.Value, "doc")));
+                }
+            }
+
+            if (values.Count == 0)
+            {
+                errors.Add($"{where}: values 가 비었습니다.");
+            }
+
+            result.Add(new ProtocolConstants(table.Name, clientName, GetString(table.Value, "doc"), type == "string",
+                !table.Value.TryGetProperty("clientCSharp", out var clientCSharp) || clientCSharp.ValueKind != JsonValueKind.False, values));
+        }
+
+        return result;
     }
 
     private static bool ContainsCycle(string target, ProtocolType current, Dictionary<string, ProtocolType> structs, HashSet<string> visiting)
@@ -327,6 +424,9 @@ internal static partial class ProtocolSchemaLoader
 
     [GeneratedRegex(@"^[a-z][A-Za-z0-9]*$")]
     private static partial Regex IdentifierPattern();
+
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+$")]
+    private static partial Regex ConstantTextPattern();
 
     [GeneratedRegex(@"^[A-Z][A-Za-z0-9]*$")]
     private static partial Regex TypeNamePattern();

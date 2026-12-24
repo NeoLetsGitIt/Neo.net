@@ -5,48 +5,13 @@ using Neo.World.Protocol;
 
 namespace Neo.Client.World;
 
-/// <summary><c>SkillResult.code</c> — 서버 Neo.World.Zones.SkillResultCodes 와 같다.</summary>
-public static class WorldSkillResultCodes
-{
-    public const byte Ok = 0;
-    public const byte UnknownSkill = 1;
-    public const byte NoTarget = 2;
-    public const byte TargetDead = 3;
-    public const byte OutOfRange = 4;
-    public const byte Cooldown = 5;
-    public const byte GlobalCooldown = 6;
-    public const byte Dead = 7;
-    public const byte NotVisible = 8;
-    public const byte InvalidTarget = 9;
-}
-
 /// <summary><c>CombatEvent.flags</c>.</summary>
 [Flags]
 public enum WorldCombatFlags : byte
 {
     None = 0,
-    Critical = 1,
-    Killed = 2,
-}
-
-/// <summary>장비 칸 (<c>EquippedItem.slot</c>).</summary>
-public static class WorldEquipSlots
-{
-    public const byte Weapon = 1;
-    public const byte Armor = 2;
-    public const byte Accessory = 3;
-}
-
-/// <summary><c>EquipResult.code</c>.</summary>
-public static class WorldEquipResultCodes
-{
-    public const byte Ok = 0;
-    public const byte UnknownItem = 1;
-    public const byte NotEquippable = 2;
-    public const byte NotOwned = 3;
-    public const byte Loading = 4;
-    public const byte EmptySlot = 5;
-    public const byte UnknownSlot = 6;
+    Critical = CombatFlags.Critical,
+    Killed = CombatFlags.Killed,
 }
 
 /// <summary>
@@ -60,6 +25,7 @@ public sealed class WorldCombat
     private readonly Dictionary<ushort, long> _readyAt = new();
     private readonly Dictionary<ushort, uint> _items = new();
     private readonly Dictionary<byte, ushort> _equipped = new();
+    private ushort _skillSeq;
     private long _globalReadyAt;
     private long _respawnAt;
 
@@ -149,12 +115,31 @@ public sealed class WorldCombat
     /// <summary>장비 결과 (코드는 <see cref="WorldEquipResultCodes"/>).</summary>
     public event Action<EquipResult>? EquipResult;
 
+    /// <summary>스킬 순번 (1부터, 0 은 건너뛴다).</summary>
+    internal ushort NextSkillSeq() => _skillSeq = _skillSeq == ushort.MaxValue ? (ushort)1 : (ushort)(_skillSeq + 1);
+
     internal void Reset()
     {
         TargetId = 0;
         TargetKind = 0;
         TargetHp = TargetMaxHp = 0;
         IsDead = false;
+    }
+
+    /// <summary>받을 메시지를 연결한다 (<see cref="WorldConnection"/> 이 만들 때).</summary>
+    internal void Attach(WorldConnection connection)
+    {
+        connection.Route<TargetInfo>(Handle);
+        connection.Route<SkillResult>(Handle);
+        connection.Route<CombatEvent>(Handle);
+        connection.Route<Vitals>(Handle);
+        connection.Route<Died>(Handle);
+        connection.Route<Respawned>(Handle);
+        connection.Route<Progress>(Handle);
+        connection.Route<Stats>(Handle);
+        connection.Route<LootReceived>(Handle);
+        connection.Route<Inventory>(Handle);
+        connection.Route<EquipResult>(Handle);
     }
 
     internal void Handle(IWorldMessage message)
@@ -253,4 +238,30 @@ public sealed class WorldCombat
         var left = at - Now;
         return left > 0 ? TimeSpan.FromMilliseconds(left) : TimeSpan.Zero;
     }
+}
+
+/// <summary>타깃 · 스킬 · 부활 · 장비 요청 — <c>connection.UseSkill(...)</c> 처럼 부른다. 답은 <see cref="WorldConnection.Combat"/> 의 이벤트로 온다.</summary>
+public static class WorldCombatRequests
+{
+    /// <summary>타깃을 고른다 (0 = 풀기). 서버가 확인하면 <see cref="WorldCombat.TargetChanged"/>.</summary>
+    public static bool SelectTarget(this WorldConnection connection, uint entityId) => connection.Send(new TargetSelect { TargetId = entityId });
+
+    /// <summary>
+    /// 스킬을 쓴다 (targetId 0 = 지금 타깃). 결과는 <see cref="WorldCombat.SkillResult"/> (같은 순번), 피해는 <see cref="WorldCombat.CombatEvent"/>.
+    /// 돌려주는 값은 순번 — 연결이 없으면 0.
+    /// </summary>
+    public static ushort UseSkill(this WorldConnection connection, ushort skillId, uint targetId = 0)
+    {
+        var seq = connection.Combat.NextSkillSeq();
+        return connection.Send(new UseSkill { Seq = seq, SkillId = skillId, TargetId = targetId }) ? seq : (ushort)0;
+    }
+
+    /// <summary>죽은 뒤 부활한다 (<see cref="WorldCombat.RespawnIn"/> 이 0 이 된 뒤).</summary>
+    public static bool Respawn(this WorldConnection connection) => connection.Send(new Respawn { Point = 0 });
+
+    /// <summary>가방의 아이템을 낀다. 결과는 <see cref="WorldCombat.EquipResult"/>.</summary>
+    public static bool Equip(this WorldConnection connection, ushort itemId) => connection.Send(new Equip { ItemId = itemId });
+
+    /// <summary>장비 칸(<see cref="WorldEquipSlots"/>)을 비운다.</summary>
+    public static bool Unequip(this WorldConnection connection, byte slot) => connection.Send(new Unequip { Slot = slot });
 }

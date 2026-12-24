@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
-using Neo.World.Auction;
+using Neo.World.Characters;
+using Neo.World.Entry;
+using Neo.World.Mail;
 using Neo.World.Protocol;
 using Neo.World.Trade;
+using static Neo.World.Entry.WorldWire;
 
-namespace Neo.World.Entry;
+namespace Neo.World.Auction;
 
 /// <summary>
 /// 경매장 (M10, docs/MMORPG_SERVER_DESIGN.md §10). 모든 존 서버가 같은 경매장(DB)을 본다.
@@ -15,71 +18,80 @@ namespace Neo.World.Entry;
 /// <item>끝난 경매는 모든 존 서버가 <see cref="WorldAuctionOptions.SweepInterval"/> 마다 찾아 정산한다 — 참조 ID 가 경매마다 하나라 한 번만</item>
 /// </list>
 /// </summary>
-public sealed partial class WorldEntryHost
+public sealed class WorldAuctionFeature(
+    WorldFeatureContext context, WorldInventory inventory, WorldTradeFeature trade, WorldMailFeature mail, ILogger<WorldAuctionFeature> logger, IWorldAuctionService? auctions = null)
+    : WorldFeature(context, logger)
 {
     /// <summary>찾기에서 볼 수 있는 가장 뒤 (행 수) — 깊은 쪽을 훑는 요청이 DB 를 오래 쓰지 않게.</summary>
     private const int MaxSearchOffset = 10_000;
 
-    private readonly IWorldAuctionService? _auctions;
-    private AuctionCatalog? _auctionCatalog;
-    private Task? _auctionLoop;
+    private readonly IWorldAuctionService? _auctions = auctions;
+    private readonly WorldInventory _inventory = inventory;
+    private readonly WorldTradeFeature _trade = trade;
+    private readonly WorldMailFeature _mail = mail;
+    private AuctionCatalog? _catalog;
 
-    private WorldAuctionOptions AuctionOptions => _world.Auction;
+    private WorldAuctionOptions AuctionOptions => Options.Auction;
 
-    private bool AuctionEnabled => MailEnabled && _auctions is not null && AuctionOptions.Enabled;
+    private bool Enabled => _mail.Enabled && _auctions is not null && AuctionOptions.Enabled;
 
     /// <summary>경매 요청이 끝났다 (캐릭터, 동작 <see cref="AuctionActions"/>, 코드 <see cref="AuctionResultCodes"/>, 걸린 시간 ms). 통계 · 로그용.</summary>
-    public event Action<string, byte, byte, double>? AuctionHandled;
+    public event Action<string, byte, byte, double>? Handled;
 
     /// <summary>이 서버가 시간이 지난 경매를 정산했다 (낙찰이면 판 가격, 유찰이면 0).</summary>
-    public event Action<long>? AuctionSettled;
+    public event Action<long>? Settled;
 
-    internal void OnAuctionSearch(IWorldSession session, AuctionSearch search) => RunAuction(session, AuctionActions.Search, "", player => SearchAuctionsAsync(player, search));
-
-    internal void OnAuctionCreate(IWorldSession session, AuctionCreate create) => RunAuction(session, AuctionActions.Create, "", player => CreateAuctionAsync(player, create));
-
-    internal void OnAuctionBid(IWorldSession session, string auctionId, uint amount) => RunAuction(session, AuctionActions.Bid, auctionId, player => amount == 0
-        ? Task.FromResult(new AuctionReply(AuctionResultCodes.InvalidAmount, auctionId))
-        : BuyAsync(player, auctionId, bidder => _auctions!.BidAsync(auctionId, bidder, amount)));
-
-    internal void OnAuctionBuyout(IWorldSession session, string auctionId)
-        => RunAuction(session, AuctionActions.Buyout, auctionId, player => BuyAsync(player, auctionId, bidder => _auctions!.BuyoutAsync(auctionId, bidder)));
-
-    internal void OnAuctionCancel(IWorldSession session, string auctionId) => RunAuction(session, AuctionActions.Cancel, auctionId, async player =>
+    protected internal override void Register(WorldFeatureRegistry registry)
     {
-        var outcome = await _auctions!.CancelAsync(auctionId, player.CharacterId).ConfigureAwait(false);
-        await NotifyMailAsync(outcome.Mailed ?? []).ConfigureAwait(false);
-        return new AuctionReply(outcome.Code, auctionId);
-    });
+        registry.On<AuctionSearch>((player, message) => Run(player, AuctionActions.Search, "", p => SearchAuctionsAsync(p, message)));
+        registry.On<AuctionCreate>((player, message) => Run(player, AuctionActions.Create, "", p => CreateAuctionAsync(p, message)));
+        registry.On<AuctionBid>((player, message) => Run(player, AuctionActions.Bid, message.AuctionId, p => message.Amount == 0
+            ? Task.FromResult(new AuctionReply(AuctionResultCodes.InvalidAmount, message.AuctionId))
+            : BuyAsync(p, message.AuctionId, bidder => _auctions!.BidAsync(message.AuctionId, bidder, message.Amount))));
+        registry.On<AuctionBuyout>((player, message) => Run(player, AuctionActions.Buyout, message.AuctionId,
+            p => BuyAsync(p, message.AuctionId, bidder => _auctions!.BuyoutAsync(message.AuctionId, bidder))));
+        registry.On<AuctionCancel>((player, message) => Run(player, AuctionActions.Cancel, message.AuctionId, async p =>
+        {
+            var outcome = await _auctions!.CancelAsync(message.AuctionId, p.CharacterId).ConfigureAwait(false);
+            await _mail.NotifyAsync(outcome.Mailed ?? []).ConfigureAwait(false);
+            return new AuctionReply(outcome.Code, message.AuctionId);
+        }));
+    }
+
+    /// <summary>입장 · 재접속 뒤: 경매장.</summary>
+    protected internal override Task OnReadyAsync(WorldPlayer player)
+    {
+        if (Enabled)
+        {
+            Players.Send(player, CatalogMessage());
+        }
+
+        return Task.CompletedTask;
+    }
 
     private readonly record struct AuctionReply(byte Code, string AuctionId = "", long Price = 0, bool Silent = false);
 
-    private void RunAuction(IWorldSession session, byte action, string auctionId, Func<WorldPlayer, Task<AuctionReply>> work)
+    private void Run(WorldPlayer player, byte action, string auctionId, Func<WorldPlayer, Task<AuctionReply>> work)
     {
-        if (!_bySession.TryGetValue(session.Id, out var player))
-        {
-            return;
-        }
-
-        if (!AuctionEnabled || player.Character is null)
+        if (!Enabled || player.Character is null)
         {
             Reply(new AuctionReply(AuctionResultCodes.Unavailable, auctionId));
             return;
         }
 
         var started = Stopwatch.GetTimestamp();
-        var accepted = RunMarket(player, async () =>
+        var accepted = player.State<WorldMarketQueue>().TryRun(async () =>
         {
             var reply = new AuctionReply(AuctionResultCodes.Busy, auctionId);
             try
             {
-                reply = await NearAsync(player, AuctionOptions.Npcs, AuctionOptions.Range).ConfigureAwait(false)
+                reply = await Players.IsNearAnyAsync(player, AuctionOptions.Npcs, AuctionOptions.Range).ConfigureAwait(false)
                     ? await work(player).ConfigureAwait(false)
                     : new AuctionReply(AuctionResultCodes.TooFar, auctionId);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "경매 요청 실패: {Character} 동작 {Action} {Auction}", player.CharacterId, action, auctionId);
+                Logger.LogWarning(ex, "경매 요청 실패: {Character} 동작 {Action} {Auction}", player.CharacterId, action, auctionId);
             }
 
             if (!reply.Silent)
@@ -87,14 +99,14 @@ public sealed partial class WorldEntryHost
                 Reply(reply);
             }
 
-            AuctionHandled?.Invoke(player.CharacterId, action, reply.Code, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            Handled?.Invoke(player.CharacterId, action, reply.Code, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         });
         if (!accepted)
         {
             Reply(new AuctionReply(AuctionResultCodes.Busy, auctionId));
         }
 
-        void Reply(AuctionReply reply) => SendToPlayer(player, new AuctionResult { Action = action, Code = reply.Code, AuctionId = reply.AuctionId, Price = ToUInt(reply.Price) });
+        void Reply(AuctionReply reply) => Players.Send(player, new AuctionResult { Action = action, Code = reply.Code, AuctionId = reply.AuctionId, Price = ToUInt(reply.Price) });
     }
 
     private async Task<AuctionReply> SearchAuctionsAsync(WorldPlayer player, AuctionSearch search)
@@ -126,7 +138,7 @@ public sealed partial class WorldEntryHost
         {
             var (auctions, more) = await _auctions!.SearchAsync(new WorldAuctionQuery(search.Scope, player.CharacterId, codes, search.Sort, search.Page)).ConfigureAwait(false);
             page.More = more;
-            var now = _time.GetUtcNow().UtcDateTime;
+            var now = Time.GetUtcNow().UtcDateTime;
             foreach (var auction in auctions)
             {
                 if (Combat.FindItem(auction.ItemCode) is not { } item)
@@ -150,7 +162,7 @@ public sealed partial class WorldEntryHost
             }
         }
 
-        SendToPlayer(player, page);
+        Players.Send(player, page);
         return new AuctionReply(AuctionResultCodes.Ok, Silent: true);
     }
 
@@ -173,22 +185,22 @@ public sealed partial class WorldEntryHost
             return new AuctionReply(AuctionResultCodes.NotTradable);
         }
 
-        if (player.Trade is not null)
+        if (_trade.IsTrading(player))
         {
             return new AuctionReply(AuctionResultCodes.InTrade);
         }
 
-        if (Owns(player, 0, [(item, create.Count)]) is var owns && owns != TradeResultCodes.Ok)
+        if (_inventory.Owns(player, 0, [(item, create.Count)]) is var owns && owns != TradeResultCodes.Ok)
         {
             return new AuctionReply(owns == TradeResultCodes.Loading ? AuctionResultCodes.Loading : AuctionResultCodes.NotOwned);
         }
 
-        if (AvailableGold(player) < AuctionOptions.ListingFee)
+        if (_inventory.AvailableGold(player) < AuctionOptions.ListingFee)
         {
             return new AuctionReply(AuctionResultCodes.NotEnoughGold);
         }
 
-        if (AuctionOptions.ListingFee > 0 && !await _persistence!.Economy.FlushGoldAsync(player.CharacterId).ConfigureAwait(false))
+        if (AuctionOptions.ListingFee > 0 && !await Persistence!.Economy.FlushGoldAsync(player.CharacterId).ConfigureAwait(false))
         {
             return new AuctionReply(AuctionResultCodes.Busy);
         }
@@ -201,24 +213,24 @@ public sealed partial class WorldEntryHost
             return new AuctionReply(code);
         }
 
-        ChangeBag(player, -AuctionOptions.ListingFee, new Dictionary<string, long> { [item.ResolvedCode] = create.Count }, -1);
+        _inventory.ChangeBag(player, -AuctionOptions.ListingFee, new Dictionary<string, long> { [item.ResolvedCode] = create.Count }, -1);
         return new AuctionReply(AuctionResultCodes.Ok, id.ToString("N"), create.StartPrice);
     }
 
     /// <summary>입찰 · 즉시 구매: 모아 둔 골드를 먼저 반영하고 → 원장이 잔액을 본다 (경매 가격은 그 사이 바뀔 수 있다).</summary>
     private async Task<AuctionReply> BuyAsync(WorldPlayer player, string auctionId, Func<WorldBidder, Task<WorldAuctionOutcome>> buy)
     {
-        if (player.Trade is not null)
+        if (_trade.IsTrading(player))
         {
             return new AuctionReply(AuctionResultCodes.InTrade, auctionId);
         }
 
-        if (AvailableGold(player) is null)
+        if (_inventory.AvailableGold(player) is null)
         {
             return new AuctionReply(AuctionResultCodes.Loading, auctionId);
         }
 
-        if (!await _persistence!.Economy.FlushGoldAsync(player.CharacterId).ConfigureAwait(false))
+        if (!await Persistence!.Economy.FlushGoldAsync(player.CharacterId).ConfigureAwait(false))
         {
             return new AuctionReply(AuctionResultCodes.Busy, auctionId);
         }
@@ -226,34 +238,39 @@ public sealed partial class WorldEntryHost
         var outcome = await buy(new WorldBidder(player.CharacterId, player.UserId, player.ChatName)).ConfigureAwait(false);
         if (outcome.Code == AuctionResultCodes.Ok)
         {
-            ChangeBag(player, -outcome.Spent, Characters.WorldAssets.None.Items, -1);
-            await NotifyMailAsync(outcome.Mailed ?? []).ConfigureAwait(false);
+            _inventory.ChangeBag(player, -outcome.Spent, WorldAssets.None.Items, -1);
+            await _mail.NotifyAsync(outcome.Mailed ?? []).ConfigureAwait(false);
         }
 
         return new AuctionReply(outcome.Code, auctionId, outcome.Price);
     }
 
-    private AuctionCatalog AuctionCatalogMessage()
+    private AuctionCatalog CatalogMessage()
     {
-        if (_auctionCatalog is null)
+        if (_catalog is null)
         {
             var catalog = new AuctionCatalog { ListingFee = (uint)AuctionOptions.ListingFee, SaleFeePercent = (byte)AuctionOptions.SaleFeePercent, MaxListings = (byte)AuctionOptions.MaxListings };
-            catalog.Npcs.AddRange(AuctionOptions.Npcs.Select(NpcInfo));
+            catalog.Npcs.AddRange(AuctionOptions.Npcs.Select(Players.NpcInfo));
             catalog.Durations.AddRange(AuctionOptions.ResolvedDurations.Select(ToSeconds));
-            _auctionCatalog = catalog;
+            _catalog = catalog;
         }
 
-        return _auctionCatalog;
+        return _catalog;
     }
 
-    private async Task AuctionLoopAsync(CancellationToken stopping)
+    protected internal override async Task RunAsync(CancellationToken stopping)
     {
         const int batch = 100;
+        if (!Enabled)
+        {
+            return;
+        }
+
         try
         {
             while (!stopping.IsCancellationRequested)
             {
-                await Task.Delay(AuctionOptions.SweepInterval, _time, stopping).ConfigureAwait(false);
+                await Task.Delay(AuctionOptions.SweepInterval, Time, stopping).ConfigureAwait(false);
                 try
                 {
                     IReadOnlyList<WorldAuctionOutcome> settled;
@@ -262,15 +279,15 @@ public sealed partial class WorldEntryHost
                         settled = await _auctions!.SettleAsync(batch, stopping).ConfigureAwait(false);
                         foreach (var outcome in settled)
                         {
-                            AuctionSettled?.Invoke(outcome.Price);
-                            await NotifyMailAsync(outcome.Mailed ?? []).ConfigureAwait(false);
+                            Settled?.Invoke(outcome.Price);
+                            await _mail.NotifyAsync(outcome.Mailed ?? []).ConfigureAwait(false);
                         }
                     }
                     while (settled.Count == batch);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    _logger.LogWarning(ex, "경매 정산 실패 — 다음에 다시");
+                    Logger.LogWarning(ex, "경매 정산 실패 — 다음에 다시");
                 }
             }
         }

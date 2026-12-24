@@ -554,8 +554,8 @@ partial class WorldPersistenceTests : WorldEntryScenarios
         await a.SendAsync(new PartyInvite { Target = "bo" });
         await b.SendAsync(new PartyRespond { From = (await b.WaitForAsync<PartyInvited>()).FromId, Accept = true });
         await a.WaitForAsync<PartyState>(s => s.Members.Count == 2);
-        await a.SendAsync(new PartySetLoot { Rule = Neo.World.Party.PartyLootRules.RoundRobin });
-        await b.WaitForAsync<PartyState>(s => s.LootRule == Neo.World.Party.PartyLootRules.RoundRobin);
+        await a.SendAsync(new PartySetLoot { Rule = PartyLootRules.RoundRobin });
+        await b.WaitForAsync<PartyState>(s => s.LootRule == PartyLootRules.RoundRobin);
 
         async Task KillAsync(uint seq)
         {

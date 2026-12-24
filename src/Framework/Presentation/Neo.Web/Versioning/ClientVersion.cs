@@ -193,15 +193,6 @@ public sealed class ClientVersionMiddleware
     }
 
     private bool IsExempt(HttpContext context)
-    {
-        if (context.GetEndpoint()?.Metadata.GetMetadata<AllowAnyClientVersionAttribute>() is not null) return true;
-        var path = context.Request.Path;
-        if (path.StartsWithSegments(_web.HealthCheckPath, StringComparison.OrdinalIgnoreCase)) return true;
-        foreach (var prefix in _options.ExemptPaths)
-        {
-            if (path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase)) return true;
-        }
-
-        return false;
-    }
+        => context.GetEndpoint()?.Metadata.GetMetadata<AllowAnyClientVersionAttribute>() is not null
+            || RequestPaths.IsExempt(context.Request.Path, _web, _options.ExemptPaths);
 }
