@@ -398,6 +398,9 @@ public static class IdentityExtensions
                 "user_id=" + Uri.EscapeDataString(t.User.Id),
                 "email=" + Uri.EscapeDataString(t.User.Email),
                 "name=" + Uri.EscapeDataString(t.User.DisplayName ?? t.User.Email));
+            if (t.RefreshToken is not null) fragment += "&refresh_token=" + Uri.EscapeDataString(t.RefreshToken);
+            if (t.RefreshExpiresAtUtc is { } refreshExpires)
+                fragment += "&refresh_expires_at=" + new DateTimeOffset(DateTime.SpecifyKind(refreshExpires, DateTimeKind.Utc)).ToUnixTimeSeconds();
             return Results.Redirect($"{redirectUri}#{fragment}");
         }).ExcludeFromDescription();
 

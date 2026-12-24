@@ -50,6 +50,13 @@ public abstract class CollectionRepositoryBase<TEntity, TKey> : IRepository<TEnt
         return Task.FromResult(entity);
     }
 
+    /// <summary>저장된 객체의 복사본을 준다 — UpdateAsync 를 부르기 전에는 다른 조회에 보이지 않는다.</summary>
+    public virtual async Task<TEntity?> GetForUpdateAsync(TKey id, CancellationToken cancellationToken = default)
+        => await GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is { } entity ? EntityCloner.Clone(entity) : null;
+
+    /// <summary>GetForUpdateAsync 가 복사본을 주므로 되돌릴 것이 없다.</summary>
+    public virtual Task DiscardChangesAsync(TEntity entity, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     public virtual Task<IReadOnlyList<TEntity>> ListAsync(ISpecification<TEntity>? specification = null, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<TEntity>>(SpecificationEvaluator.Apply(Query(), specification).ToList());
 

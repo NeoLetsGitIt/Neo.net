@@ -1,4 +1,4 @@
-import { neoFetch } from "./index";
+import { neoFetch, neoFetchAnonymous } from "./index";
 
 /**
  * Neo.Identity 회원 API (서버 MapNeoAccountEndpoints — 주소는 C# Neo.Identity.Contracts.AccountRoutes 와 같다).
@@ -8,6 +8,8 @@ import { neoFetch } from "./index";
 export const accountRoutes = {
   register: "/api/account/register",
   token: "/api/account/token",
+  tokenRefresh: "/api/account/token/refresh",
+  tokenRevoke: "/api/account/token/revoke",
   login: "/api/account/login",
   loginTwoFactor: "/api/account/login/2fa",
   loginRecovery: "/api/account/login/recovery",
@@ -51,6 +53,9 @@ export interface TokenResponse {
   accessToken: string;
   expiresAtUtc: string;
   user: AccountUser;
+  /** 새 액세스 토큰을 받는 데 쓴다. 한 번 쓰면 바뀐다(회전). 서버가 발급하지 않으면 없다. */
+  refreshToken?: string | null;
+  refreshExpiresAtUtc?: string | null;
 }
 
 export interface ExternalProvider {
@@ -70,6 +75,18 @@ export const neoAccount = {
     post<void>(accountRoutes.loginRecovery, request),
   /** JWT 발급 (앱). */
   issueToken: (request: LoginRequest) => post<TokenResponse>(accountRoutes.token, request),
+  /** 리프레시 토큰 → 새 토큰 쌍. 앱은 보통 NeoSessionProvider 가 부른다. */
+  refreshToken: (refreshToken: string) =>
+    neoFetchAnonymous<TokenResponse>(accountRoutes.tokenRefresh, {
+      method: "POST",
+      body: JSON.stringify({ refreshToken }),
+    }),
+  /** 리프레시 토큰 폐기 (이 기기 로그아웃). */
+  revokeToken: (refreshToken: string) =>
+    neoFetchAnonymous<void>(accountRoutes.tokenRevoke, {
+      method: "POST",
+      body: JSON.stringify({ refreshToken }),
+    }),
   register: (request: RegisterRequest) => post<AccountUser>(accountRoutes.register, request),
   externalProviders: () => neoFetch<ExternalProvider[]>(accountRoutes.externalProviders),
   me: () => neoFetch<AccountUser>(accountRoutes.me),

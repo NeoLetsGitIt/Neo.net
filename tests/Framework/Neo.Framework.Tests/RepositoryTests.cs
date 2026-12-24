@@ -34,6 +34,24 @@ public sealed class ItemCreatedRecorder : IDomainEventHandler<ItemCreated>
     }
 }
 
+/// <summary>이벤트를 받아 같은 스코프의 저장소로 다시 저장하는 처리기 (이름이 Source 인 항목만).</summary>
+public sealed class CopyOnCreated : IDomainEventHandler<ItemCreated>
+{
+    public const string Source = "copy-source";
+    public const string Copy = "copy-result";
+    private readonly IServiceProvider _services;
+
+    public CopyOnCreated(IServiceProvider services) => _services = services;
+
+    public async Task HandleAsync(ItemCreated domainEvent, CancellationToken cancellationToken)
+    {
+        if (_services.GetService<IRepository<Item, Guid>>() is not { } repo) return;
+        if (await repo.GetByIdAsync(domainEvent.ItemId, cancellationToken) is not { Name: Source }) return;
+        await repo.AddAsync(Item.Create(Copy, 1), cancellationToken);
+        await _services.GetRequiredService<IUnitOfWork>().SaveChangesAsync(cancellationToken);
+    }
+}
+
 /// <summary>
 /// 같은 계약(IRepository)을 모든 저장소 구현에 대해 동일하게 검증한다.
 /// 새 저장소 구현을 추가하면 여기 Provider 를 하나 추가하면 된다.
@@ -129,6 +147,77 @@ public class RepositoryTests
 
         lock (ItemCreatedRecorder.Received) Assert.Contains(item.Id, ItemCreatedRecorder.Received);
         Assert.Empty(item.DomainEvents);
+    }
+
+    [Theory]
+    [InlineData("commit", true)]
+    [InlineData("rollback", false)]
+    [InlineData("dispose", false)]
+    [InlineData("ef-commit", true)]
+    [InlineData("ef-dispose", false)]
+    public async Task Ef_dispatches_events_only_after_the_transaction_commits(string end, bool dispatched)
+    {
+        await using var sp = Build("sqlite", new FakeClock());
+        await sp.InitializeNeoDatabaseAsync<TestDbContext>(Neo.Data.DatabaseInitializeMode.EnsureCreated);
+        await using var scope = sp.CreateAsyncScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IRepository<Item, Guid>>();
+        var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var context = scope.ServiceProvider.GetRequiredService<TestDbContext>();
+        var item = Item.Create("tx", 1);
+
+        async Task SaveAsync()
+        {
+            await repo.AddAsync(item);
+            await uow.SaveChangesAsync();
+            Assert.False(WasDispatched(item.Id)); // 커밋 전에는 나가지 않는다
+        }
+
+        if (end.StartsWith("ef-", StringComparison.Ordinal))
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            await SaveAsync();
+            if (end == "ef-commit") await transaction.CommitAsync();
+        }
+        else
+        {
+            await using var transaction = await uow.BeginTransactionAsync();
+            await using (await uow.BeginTransactionAsync()) await SaveAsync(); // 안쪽 트랜잭션은 바깥에 참여한다
+            if (end == "commit") await transaction.CommitAsync();
+            if (end == "rollback") await transaction.RollbackAsync();
+        }
+
+        Assert.Equal(dispatched, WasDispatched(item.Id));
+
+        // 이전 트랜잭션의 이벤트가 다음 저장에 섞이지 않는다
+        var next = Item.Create("next", 1);
+        await repo.AddAsync(next);
+        await uow.SaveChangesAsync();
+        Assert.True(WasDispatched(next.Id));
+        Assert.Equal(dispatched, WasDispatched(item.Id));
+    }
+
+    [Fact]
+    public async Task Event_handler_can_save_with_the_same_context_after_commit()
+    {
+        await using var sp = Build("sqlite", new FakeClock());
+        await sp.InitializeNeoDatabaseAsync<TestDbContext>(Neo.Data.DatabaseInitializeMode.EnsureCreated);
+        await using var scope = sp.CreateAsyncScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IRepository<Item, Guid>>();
+        var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+        await using (var transaction = await uow.BeginTransactionAsync())
+        {
+            await repo.AddAsync(Item.Create(CopyOnCreated.Source, 1));
+            await uow.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(1, await repo.CountAsync(new WhereSpecification<Item>(x => x.Name == CopyOnCreated.Copy)));
+    }
+
+    private static bool WasDispatched(Guid id)
+    {
+        lock (ItemCreatedRecorder.Received) return ItemCreatedRecorder.Received.Contains(id);
     }
 
     [Fact]

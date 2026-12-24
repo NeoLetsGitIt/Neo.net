@@ -1,4 +1,4 @@
-import { getNeoClientConfig } from "@neo/client";
+import { configureNeoClient, getNeoClientConfig, neoFetch } from "@neo/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -51,6 +51,95 @@ afterEach(() => {
   localStorage.clear();
   Platform.OS = "ios";
   calls.length = 0;
+  configureNeoClient({ fetch: undefined });
+});
+
+/** 토큰 회전을 흉내 내는 서버. "access-N" 중 최신 것만 받는다. */
+function tokenServer(options: { refresh?: () => Response } = {}) {
+  let version = 0;
+  const requests: string[] = [];
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const server = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input)).pathname;
+    const token = new Headers(init?.headers).get("Authorization") ?? "";
+    requests.push(`${path} ${token || init?.body}`);
+    if (path.endsWith("/token/revoke")) return new Response(null, { status: 204 });
+    if (path.endsWith("/token/refresh")) {
+      if (options.refresh) return options.refresh();
+      version++;
+      return json({
+        accessToken: `access-${version}`,
+        expiresAtUtc: new Date(later).toISOString(),
+        refreshToken: `refresh-${version}`,
+        user: { id: "u1", email: "a@neo.test", displayName: "Neo" },
+      });
+    }
+    return token === `Bearer access-${version}` && version > 0 ? json("ok") : json({}, 401);
+  });
+  configureNeoClient({ fetch: server as typeof fetch });
+  return requests;
+}
+
+describe("token refresh", () => {
+  const refreshable = { ...saved, accessToken: "access-0", refreshToken: "refresh-0" };
+  const start = async (session: StoredSession) => {
+    store.set("test.session", JSON.stringify(session));
+    const { result } = renderHook(() => useNeoSession(), setup());
+    await waitFor(() => expect(result.current.session).not.toBeNull());
+    return result;
+  };
+
+  it("refreshes an expired token once before concurrent requests and stores the new one", async () => {
+    const requests = tokenServer();
+    const result = await start({ ...refreshable, expiresAt: Date.now() - 1000 });
+
+    await act(async () => {
+      expect(await Promise.all([neoFetch("/a"), neoFetch("/b")])).toEqual(["ok", "ok"]);
+    });
+
+    expect(requests.filter((r) => r.includes("/token/refresh"))).toEqual([
+      '/api/account/token/refresh {"refreshToken":"refresh-0"}',
+    ]);
+    expect(result.current.session?.accessToken).toBe("access-1");
+    expect(JSON.parse(store.get("test.session") ?? "{}").refreshToken).toBe("refresh-1");
+  });
+
+  it("refreshes after a 401 and sends the request again", async () => {
+    const requests = tokenServer();
+    await start(refreshable);
+    await act(async () => expect(await neoFetch("/a")).toBe("ok"));
+    expect(requests.map((r) => r.split(" ")[0])).toEqual([
+      "/a",
+      "/api/account/token/refresh",
+      "/a",
+    ]);
+  });
+
+  it("signs out when the server rejects the refresh token", async () => {
+    tokenServer({ refresh: () => new Response("{}", { status: 401 }) });
+    const result = await start(refreshable);
+    await act(async () => {
+      await expect(neoFetch("/a")).rejects.toMatchObject({ status: 401 });
+    });
+    expect(result.current.session).toBeNull();
+    expect(store.has("test.session")).toBe(false);
+  });
+
+  it("keeps the session when the refresh fails for a temporary reason", async () => {
+    tokenServer({ refresh: () => new Response("{}", { status: 503 }) });
+    const result = await start(refreshable);
+    await act(async () => {
+      await expect(neoFetch("/a")).rejects.toMatchObject({ status: 401 });
+    });
+    expect(result.current.session?.refreshToken).toBe("refresh-0");
+  });
+
+  it("revokes the refresh token on sign out", async () => {
+    const requests = tokenServer();
+    const result = await start(refreshable);
+    await act(() => result.current.signOut());
+    expect(requests).toEqual(['/api/account/token/revoke {"refreshToken":"refresh-0"}']);
+  });
 });
 
 describe("NeoSessionProvider", () => {

@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Neo.App.Session;
 using Neo.Network.Http;
 
 namespace Neo.App.Account;
@@ -23,6 +25,7 @@ public static class AccountServiceCollectionExtensions
             o.BaseAddress = apiBaseAddress;
             o.RetryCount = 1;
         });
+        services.TryAddSingleton<IAccessTokenRefresher, AccountTokenRefresher>(); // AuthSession 이 토큰 갱신 · 폐기에 쓴다
         services.AddTransient<LoginViewModel>();
         return services;
     }

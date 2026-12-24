@@ -2,6 +2,7 @@
 
   <!-- 프레임워크 회원·웹 기능 테스트: 샘플 서비스 없이 Neo.Identity.TestHost(프레임워크만 쓰는 최소 앱)로 검증한다. -->
   <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Framework\Testing\Neo.Testing\Neo.Testing.csproj" />
     <ProjectReference Include="..\Neo.Identity.TestHost\Neo.Identity.TestHost.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Presentation\Neo.App\Neo.App.csproj" />
   </ItemGroup>

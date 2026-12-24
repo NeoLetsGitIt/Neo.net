@@ -15,6 +15,17 @@ public sealed class AccountApiClient : ApiClientBase
     public Task<Result<TokenResponse>> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
         => PostAsync<LoginRequest, TokenResponse>(AccountRoutes.Token, request, cancellationToken);
 
+    /// <summary>리프레시 토큰 → 새 토큰 쌍 (이전 리프레시 토큰은 못 쓰게 된다). 보통 직접 부르지 않는다 — IAuthSession 이 한다.</summary>
+    public Task<Result<TokenResponse>> RefreshAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default)
+        => PostAsync<RefreshTokenRequest, TokenResponse>(AccountRoutes.TokenRefresh, request, cancellationToken);
+
+    /// <summary>리프레시 토큰 폐기 (이 기기 로그아웃). IAuthSession.SignOut 이 부른다.</summary>
+    public async Task<Result> RevokeAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default)
+    {
+        var result = await PostAsync<RefreshTokenRequest, object?>(AccountRoutes.TokenRevoke, request, cancellationToken).ConfigureAwait(false);
+        return result.IsSuccess ? Result.Success() : Result.Failure(result.Error);
+    }
+
     public Task<Result<UserDto>> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
         => PostAsync<RegisterRequest, UserDto>(AccountRoutes.Register, request, cancellationToken);
 

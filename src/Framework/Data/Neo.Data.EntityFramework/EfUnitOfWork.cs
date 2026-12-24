@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Neo.Data.EntityFramework.Interceptors;
 using Neo.Data.Repositories;
 
 namespace Neo.Data.EntityFramework;
@@ -7,10 +8,12 @@ namespace Neo.Data.EntityFramework;
 public sealed class EfUnitOfWork : IUnitOfWork
 {
     private readonly DbContext _context;
+    private readonly DomainEventInterceptor? _events;
 
-    public EfUnitOfWork(DbContext context)
+    public EfUnitOfWork(DbContext context, DomainEventInterceptor? events = null)
     {
         _context = context;
+        _events = events;
     }
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
@@ -23,19 +26,36 @@ public sealed class EfUnitOfWork : IUnitOfWork
             return NoOpTransaction.Instance;
 
         var transaction = await _context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        return new EfTransaction(transaction);
+        _events?.Own(transaction.TransactionId);
+        return new EfTransaction(transaction, _events);
     }
 
     private sealed class EfTransaction : IUnitOfWorkTransaction
     {
         private readonly IDbContextTransaction _transaction;
+        private readonly DomainEventInterceptor? _events;
+        private readonly Guid _id;
 
-        public EfTransaction(IDbContextTransaction transaction) => _transaction = transaction;
+        public EfTransaction(IDbContextTransaction transaction, DomainEventInterceptor? events)
+        {
+            _transaction = transaction;
+            _events = events;
+            _id = transaction.TransactionId;
+        }
 
-        public Task CommitAsync(CancellationToken cancellationToken = default) => _transaction.CommitAsync(cancellationToken);
+        /// <summary>커밋한 뒤, 트랜잭션 안에서 저장한 도메인 이벤트를 발행한다.</summary>
+        public async Task CommitAsync(CancellationToken cancellationToken = default)
+        {
+            await _transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            if (_events is not null) await _events.PublishAsync(_id, cancellationToken).ConfigureAwait(false);
+        }
 
         public Task RollbackAsync(CancellationToken cancellationToken = default) => _transaction.RollbackAsync(cancellationToken);
 
-        public ValueTask DisposeAsync() => _transaction.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            _events?.Discard(_id);
+            return _transaction.DisposeAsync();
+        }
     }
 }
