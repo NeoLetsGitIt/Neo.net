@@ -339,9 +339,7 @@ public sealed class WorldConnection : IAsyncDisposable
             return false;
         }
 
-        var frame = new byte[WorldFrame.HeaderSize + message.GetSize()];
-        WorldFrame.Write(frame, message);
-        Enqueue(frame);
+        Enqueue(WorldFrame.ToArray(message));
         return true;
     }
 
@@ -509,12 +507,7 @@ public sealed class WorldConnection : IAsyncDisposable
     private static string HostOf(IWorldTransport transport, WorldEndpoint endpoint) => (transport as TcpWorldTransport)?.RemoteAddress?.ToString() ?? endpoint.Host;
 
     private byte[] EnterFrame(string ticket)
-    {
-        var hello = new Enter { Ticket = ticket, SchemaHash = WorldProtocolInfo.SchemaHash, ClientVersion = _options.ClientVersion };
-        var frame = new byte[WorldFrame.HeaderSize + hello.GetSize()];
-        WorldFrame.Write(frame, hello);
-        return frame;
-    }
+        => WorldFrame.ToArray(new Enter { Ticket = ticket, SchemaHash = WorldProtocolInfo.SchemaHash, ClientVersion = _options.ClientVersion });
 
     /// <summary>엔드포인트에 맞는 전송. <see cref="WorldConnectionOptions.RequireTls"/> 인데 암호화되지 않으면 null.</summary>
     private IWorldTransport? CreateTransport(WorldEndpoint endpoint, out string address)

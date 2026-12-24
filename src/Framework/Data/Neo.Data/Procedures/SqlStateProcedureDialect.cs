@@ -1,9 +1,8 @@
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
-using System.Text;
-using Neo.Core.Localization;
 using Neo.Core.Results;
+using Neo.Utilities.Extensions;
 
 namespace Neo.Data.Procedures;
 
@@ -11,27 +10,7 @@ namespace Neo.Data.Procedures;
 public static class ProcedureNames
 {
     /// <summary>ConfigServer → config_server, GetServerByHostName → get_server_by_host_name</summary>
-    public static string ToSnake(string pascal)
-    {
-        var sb = new StringBuilder(pascal.Length + 4);
-        for (var i = 0; i < pascal.Length; i++)
-        {
-            var c = pascal[i];
-            if (char.IsUpper(c))
-            {
-                var prevLower = i > 0 && (char.IsLower(pascal[i - 1]) || char.IsDigit(pascal[i - 1]));
-                var nextLower = i + 1 < pascal.Length && char.IsLower(pascal[i + 1]);
-                if (i > 0 && (prevLower || (nextLower && char.IsUpper(pascal[i - 1]))))
-                    sb.Append('_');
-                sb.Append(char.ToLowerInvariant(c));
-            }
-            else
-            {
-                sb.Append(c);
-            }
-        }
-        return sb.ToString();
-    }
+    public static string ToSnake(string pascal) => pascal.ToSnakeCase();
 
     /// <summary>논리 이름 → PostgreSQL · MySQL 파라미터 이름: host_name → p_host_name</summary>
     public static string Parameter(string logicalName) => "p_" + logicalName;
@@ -52,12 +31,6 @@ public abstract class SqlStateProcedureDialect : IProcedureDialect
     /// <summary>결과 코드는 예외(SQLSTATE)로만 오고, OUTPUT 은 실행기가 결과 행에서 읽었다.</summary>
     public int Complete(DbCommand command, ProcedureCall call, ProcArgs args) => ErrorDomain.Success;
 
-    public Error? Translate(DbException exception, ProcedureCall call)
-        => IsDuplicate(exception) ? Error.Conflict("duplicate", NeoText.Get("neo.error.duplicate"))
-            : IsReferenceViolation(exception) ? Error.Conflict("reference", NeoText.Get("neo.error.reference"))
-            : IsCheckViolation(exception) ? new Error("check", NeoText.Get("neo.error.check"), ErrorType.Validation)
-            : null;
-
     public RaisedCode? Raised(DbException exception, DbCommand command, ProcedureCall call, ProcArgs args)
     {
         var state = exception.SqlState;
@@ -69,15 +42,6 @@ public abstract class SqlStateProcedureDialect : IProcedureDialect
     }
 
     public virtual string Describe(DbCommand command) => command.CommandText;
-
-    /// <summary>유니크 키 위반 (PostgreSQL 23505 · MySQL 1062).</summary>
-    protected abstract bool IsDuplicate(DbException exception);
-
-    /// <summary>외래 키 위반 — 참조 대상 없음 · 참조하는 행이 있어 삭제 불가 (PostgreSQL 23503 · MySQL 1451 · 1452).</summary>
-    protected abstract bool IsReferenceViolation(DbException exception);
-
-    /// <summary>CHECK 제약 위반 → Validation(check, 400). 기본은 SQLSTATE 23514 (PostgreSQL) — MySQL · MariaDB 는 오류 번호로 덮어쓴다.</summary>
-    protected virtual bool IsCheckViolation(DbException exception) => exception.SqlState == "23514";
 
     /// <summary>프로시저가 알린 메시지 (드라이버가 덧붙인 SQLSTATE 등은 뺀다).</summary>
     protected virtual string MessageOf(DbException exception) => exception.Message;

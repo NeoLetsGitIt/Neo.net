@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Neo.Core.Results;
+using Neo.Data.Sql;
 
 namespace Neo.Data.Procedures;
 
@@ -26,8 +27,8 @@ public interface IProcedureDialect
     /// </summary>
     int Complete(DbCommand command, ProcedureCall call, ProcArgs args);
 
-    /// <summary>예상된 DB 예외(유니크 위반)를 <see cref="Error"/> 로 바꾼다. 모르는 예외는 null.</summary>
-    Error? Translate(DbException exception, ProcedureCall call);
+    /// <summary>예상된 DB 예외(유니크 · 외래 키 · CHECK 위반)를 <see cref="Error"/> 로 바꾼다. 모르는 예외는 null. 규칙은 모든 엔진이 <see cref="DbErrors"/> 하나를 쓴다.</summary>
+    Error? Translate(DbException exception, ProcedureCall call) => DbErrors.Translate(exception);
 
     /// <summary>
     /// 프로시저가 스스로 알린 결과 코드 (코드 0 이 아닐 때만). 아니면 null — 실행기가 예외를 그대로 던진다.

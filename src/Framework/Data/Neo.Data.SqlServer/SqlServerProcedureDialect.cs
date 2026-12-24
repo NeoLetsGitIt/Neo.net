@@ -2,7 +2,6 @@ using System.Data;
 using System.Data.Common;
 using System.Text;
 using Microsoft.Data.SqlClient;
-using Neo.Core.Localization;
 using Neo.Core.Results;
 using Neo.Data.Procedures;
 
@@ -78,25 +77,6 @@ public sealed class SqlServerProcedureDialect : IProcedureDialect
 
         return command.Parameters[ReturnValue].Value is int code ? code : ErrorDomain.Success;
     }
-
-    public Error? Translate(DbException exception, ProcedureCall call)
-        => exception is SqlException { Number: 2601 or 2627 } ? Error.Conflict("duplicate", NeoText.Get("neo.error.duplicate"))
-            : IsReferenceViolation(exception) ? Error.Conflict("reference", NeoText.Get("neo.error.reference"))
-            : IsCheckViolation(exception) ? new Error("check", NeoText.Get("neo.error.check"), ErrorType.Validation)
-            : null;
-
-    /// <summary>CHECK 제약 위반 (547 중 FOREIGN KEY · REFERENCE 가 아닌 것) → Validation(check, 400). 생성 SP 의 CATCH 는 CHECK 가 있는 엔티티에서 다시 던진다.</summary>
-    public static bool IsCheckViolation(Exception exception)
-        => exception is SqlException { Number: 547 } sql && !IsReferenceViolation(exception)
-            && sql.Message.Contains("CHECK", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// 외래 키 위반 (547). 547 은 CHECK 위반과 번호가 같으므로 메시지의 제약 종류(FOREIGN KEY · REFERENCE)로 가른다 —
-    /// 이 두 낱말은 서버 언어가 바뀌어도 메시지에 그대로 남는다. 생성 SP 의 CATCH 도 같은 규칙으로 다시 던진다.
-    /// </summary>
-    public static bool IsReferenceViolation(Exception exception)
-        => exception is SqlException { Number: 547 } sql
-            && (sql.Message.Contains("FOREIGN KEY", StringComparison.OrdinalIgnoreCase) || sql.Message.Contains("REFERENCE", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// RAISERROR · THROW 의 사용자 메시지(번호 50000 이상, 심각도 16 이하)만 담긴 예외면 RETURN 값을 읽는다 —

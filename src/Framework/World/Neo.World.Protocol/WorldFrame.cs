@@ -46,6 +46,14 @@ public static class WorldFrame
         return total;
     }
 
+    /// <summary>메시지 하나의 프레임을 새 배열로 (클라이언트 · 도구 — 서버의 보내기는 버퍼 풀에 쓴다).</summary>
+    public static byte[] ToArray<T>(T message) where T : IWorldMessage
+    {
+        var frame = new byte[HeaderSize + message.GetSize()];
+        Write(frame, message);
+        return frame;
+    }
+
     /// <summary>메시지 하나를 프레임으로 <paramref name="output"/> 에 쓴다 (버퍼 풀 · 파이프 — 할당 없음).</summary>
     public static int Write<T>(IBufferWriter<byte> output, T message) where T : IWorldMessage
     {

@@ -34,10 +34,6 @@ public sealed class PostgreSqlProcedureDialect : SqlStateProcedureDialect
         command.CommandText = $"SELECT * FROM {call.SnakeName(Provider)}({string.Join(", ", arguments)})";
     }
 
-    protected override bool IsDuplicate(DbException exception) => exception is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
-
-    protected override bool IsReferenceViolation(DbException exception) => exception is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
-
     protected override string MessageOf(DbException exception) => exception is PostgresException pg ? pg.MessageText : exception.Message;
 
     /// <summary>byte(uint8)는 smallint 로 (PostgreSQL 에 1바이트 정수가 없다).</summary>

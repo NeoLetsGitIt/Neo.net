@@ -6,6 +6,7 @@ using Neo.Data.MariaDB;
 using Neo.Data.MySql;
 using Neo.Data.PostgreSql;
 using Neo.Data.Procedures;
+using Neo.Data.Sql;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -83,11 +84,23 @@ public sealed class EngineProcedureDialectTests
     {
         var dialect = new PostgreSqlProcedureDialect();
         var duplicate = new PostgresException("중복", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation);
-        Assert.Equal("duplicate", dialect.Translate(duplicate, Insert)!.Code);
+        Assert.Equal("duplicate", ((IProcedureDialect)dialect).Translate(duplicate, Insert)!.Code);
 
         using var command = new NpgsqlCommand();
         var raised = dialect.Raised(new PostgresException("p_config_path 가 필요합니다.", "ERROR", "ERROR", "CF002"), command, Insert, []);
         Assert.Equal(new RaisedCode(2, "p_config_path 가 필요합니다."), raised);   // "CF002: …" 가 아니라 메시지만
+    }
+
+    [Theory]
+    [InlineData("23505", DbErrorKind.Duplicate, "duplicate")]
+    [InlineData("23503", DbErrorKind.Reference, "reference")]
+    [InlineData("23514", DbErrorKind.Check, "check")]
+    [InlineData("CF002", DbErrorKind.None, null)]
+    public void Ef_and_procedures_share_one_error_classifier(string state, DbErrorKind kind, string? code)
+    {
+        var exception = new StateException(state, "x");
+        Assert.Equal(kind, DbErrors.Classify(new InvalidOperationException("바깥", exception)));   // EF 는 DbUpdateException 으로 감싼다
+        Assert.Equal(code, ((IProcedureDialect)new MySqlProcedureDialect()).Translate(exception, Insert)?.Code);
     }
 
     [Fact]
