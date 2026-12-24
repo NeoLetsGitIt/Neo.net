@@ -63,7 +63,10 @@ public interface IWorldBus
     /// <summary><paramref name="serverId"/> 가 null 이면 모든 존 서버에.</summary>
     Task PublishAsync(string? serverId, WorldBusMessage message, CancellationToken cancellationToken = default);
 
-    /// <summary>이 서버 앞 · 모두 앞 메시지를 받는다. 돌려준 것을 Dispose 하면 그만 받는다.</summary>
+    /// <summary>
+    /// 이 서버 앞 · 모두 앞 메시지를 받는다. 처리기는 <b>온 차례대로 한 번에 하나씩</b> 불린다 — 앞의 것이 끝나야 다음이 오므로,
+    /// 오래 걸리거나 다른 메시지를 기다리는 일은 처리기 안에서 기다리지 않고 따로 돌린다. 돌려준 것을 Dispose 하면 그만 받는다.
+    /// </summary>
     Task<IAsyncDisposable> SubscribeAsync(string serverId, Func<WorldBusMessage, Task> handler, CancellationToken cancellationToken = default);
 }
 
@@ -297,7 +300,7 @@ public sealed partial class InMemoryWorldBackplane(TimeProvider? time = null) : 
             if (serverId is null || serverId == subscriber)
             {
                 // pub/sub 처럼 보낸 쪽을 막지 않는다
-                _ = Task.Run(() => subscription.Handler(message), CancellationToken.None);
+                subscription.Inbox.Post(message);
             }
         }
 
@@ -345,12 +348,12 @@ public sealed partial class InMemoryWorldBackplane(TimeProvider? time = null) : 
 
     private sealed class Subscription(Func<WorldBusMessage, Task> handler, InMemoryWorldBackplane owner) : IAsyncDisposable
     {
-        public Func<WorldBusMessage, Task> Handler { get; } = handler;
+        public WorldBusInbox Inbox { get; } = new(handler);
 
         public ValueTask DisposeAsync()
         {
             owner._subscribers.TryRemove(this, out _);
-            return ValueTask.CompletedTask;
+            return Inbox.DisposeAsync();
         }
     }
 }

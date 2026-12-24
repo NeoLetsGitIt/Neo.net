@@ -13,7 +13,7 @@ namespace Neo.World.Entry;
 /// <summary>
 /// 길드 (M9, docs/MMORPG_SERVER_DESIGN.md §10). 원본은 길드 저장소(<see cref="IWorldGuildStore"/> — DB), 서버는 자기 길드원이 있는 길드만 들고 있다.
 /// <list type="bullet">
-/// <item>바꾸기(만들기 · 수락 · 떠남 · 강퇴 · 등급 · 넘기기 · 해산)는 그 요청을 받은 서버가 저장소에 버전을 확인하며 쓰고(충돌하면 다시 읽고 다시), 모든 서버에 <c>GuildChanged</c> — 각 서버가 자기 길드원에게 <c>GuildState</c></item>
+/// <item>바꾸기(만들기 · 수락 · 떠남 · 강퇴 · 등급 · 넘기기 · 해산)는 그 요청을 받은 서버가 저장소에 버전을 확인하며 쓰고(충돌하면 다시 읽고 다시), 길드원이 있는 서버마다 <c>GuildChanged</c> — 각 서버가 자기 길드원에게 <c>GuildState</c></item>
 /// <item>초대는 이름으로: 이 서버에 없으면 모든 서버에 묻는다 (파티와 같다). 초대는 받은 사람의 서버 메모리에 <see cref="WorldGuildOptions.InviteLifetime"/> 동안 · 한 번만</item>
 /// <item>접속 상태: <c>GuildState</c> 를 보낼 때 월드 세션 잠금(계정 단위 — 잠금의 캐릭터가 그 길드원이면 접속)으로 정하고, 그 뒤로는 입장 · 로그아웃 때 <c>GuildPresence</c></item>
 /// <item>금고: 원장 소유자 <c>guild:{길드 ID}</c> — 넣기(캐릭터 → 길드) · 꺼내기(길드 → 캐릭터)는 원장 작업 하나(여러 소유자), 참조 ID 로 한 번만. 잔액이 정본이라 서버 여러 대가 동시에 꺼내도 0 아래로 가지 않는다</item>
@@ -25,7 +25,7 @@ public sealed partial class WorldEntryHost
     private const int GuildAttempts = 8;
     private static readonly JsonSerializerOptions GuildJson = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<string, WorldGuild> _guilds = new();
-    private readonly ConcurrentDictionary<string, long> _guildVersions = new();
+    private readonly WorldVersionMap _guildVersions;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _guildSends = new();
     private readonly ConcurrentDictionary<(string UserId, string GuildId), GuildInviteEntry> _guildInvites = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<(byte Code, string Name)>> _guildInviteAcks = new();
@@ -501,7 +501,7 @@ public sealed partial class WorldEntryHost
 
                 if (await _guildStore.DeleteAsync(guildId, current.Version).ConfigureAwait(false))
                 {
-                    await GuildChangedAsync(guildId, current.Version + 1, null, [.. current.Members.Select(m => m.CharacterId)], action).ConfigureAwait(false);
+                    await GuildChangedAsync(guildId, current.Version + 1, null, [.. current.Members.Select(m => m.CharacterId)], action, current.Members).ConfigureAwait(false);
                     _logger.LogInformation("길드 해산: {Guild} {Name}", guildId, current.Name);
                     return GuildResultCodes.Ok;
                 }
@@ -513,7 +513,7 @@ public sealed partial class WorldEntryHost
             next.Version = current.Version + 1;
             if (await _guildStore.WriteAsync(next, current.Version).ConfigureAwait(false) == GuildWriteResult.Ok)
             {
-                await GuildChangedAsync(guildId, next.Version, next, left, action).ConfigureAwait(false);
+                await GuildChangedAsync(guildId, next.Version, next, left, action, current.Members).ConfigureAwait(false);
                 return GuildResultCodes.Ok;
             }
 
@@ -584,7 +584,7 @@ public sealed partial class WorldEntryHost
         SendGuildResult(player, action, GuildResultCodes.Ok, guild.Name);
         var balance = await BankBalanceAsync(guildId).ConfigureAwait(false);
         DeliverGuildBank(guildId, balance, player.ChatName, delta);
-        await PublishGuildAsync(new WorldBusMessage { Kind = WorldBusMessageKind.GuildBank, ReplyTo = ServerId, GuildId = guildId, Amount = balance, Delta = delta, From = player.ChatName }).ConfigureAwait(false);
+        await PublishGuildAsync(new WorldBusMessage { Kind = WorldBusMessageKind.GuildBank, ReplyTo = ServerId, GuildId = guildId, Amount = balance, Delta = delta, From = player.ChatName }, guild.Members).ConfigureAwait(false);
     }
 
     private async Task<long> BankBalanceAsync(string guildId)
@@ -609,8 +609,8 @@ public sealed partial class WorldEntryHost
 
     // ── 바뀐 길드 알리기 ───────────────────────────────────────
 
-    /// <summary>이 서버에 먼저 반영하고 모든 서버에 알린다.</summary>
-    private async Task GuildChangedAsync(string guildId, long version, WorldGuild? guild, IReadOnlyList<string> left, byte action)
+    /// <summary>이 서버에 먼저 반영하고 길드원이 있는 서버에 알린다 (<paramref name="before"/> = 바뀌기 전 길드원 — 빠진 사람의 서버에도).</summary>
+    private async Task GuildChangedAsync(string guildId, long version, WorldGuild? guild, IReadOnlyList<string> left, byte action, IReadOnlyList<WorldGuildMember>? before = null)
     {
         ApplyGuildChange(guildId, version, guild, left, action);
         GuildChanged?.Invoke(guildId, action);
@@ -618,36 +618,51 @@ public sealed partial class WorldEntryHost
         {
             Kind = WorldBusMessageKind.GuildChanged, ReplyTo = ServerId, GuildId = guildId, Version = version, Action = action,
             Payload = guild is null ? "" : JsonSerializer.Serialize(guild, GuildJson), Users = left,
-        }).ConfigureAwait(false);
+        }, (guild?.Members ?? []).Concat(before ?? [])).ConfigureAwait(false);
     }
 
-    private async Task PublishGuildAsync(WorldBusMessage message)
+    /// <summary>이 길드원들 가운데 이 서버에 없는 사람이 있는 서버에 보낸다.</summary>
+    private Task PublishGuildAsync(WorldBusMessage message, IEnumerable<WorldGuildMember> members)
+        => _router.SendAsync(message.GuildId, members.Select(m => m.UserId).Where(u => !_players.ContainsKey(u)).Distinct().ToList(), message);
+
+    /// <summary>이 서버에 길드원이 더 없는 길드 기록(버전은 잠시 뒤에 — <see cref="WorldVersionMap"/>)과 시간이 지난 초대를 치운다.</summary>
+    private void SweepGuilds()
     {
-        try
+        lock (_guildGate)
         {
-            await _bus.PublishAsync(null, message).ConfigureAwait(false);
+            var local = _players.Values.Select(p => p.GuildId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            foreach (var guildId in _guildVersions.Sweep(local.Contains))
+            {
+                _guilds.TryRemove(guildId, out _);
+                _guildSends.TryRemove(guildId, out _);
+            }
         }
-        catch (Exception ex)
+
+        var now = _time.GetUtcNow();
+        foreach (var (key, invite) in _guildInvites)
         {
-            _logger.LogWarning(ex, "길드 메시지를 다른 서버에 보내지 못했다: {Kind} {Guild}", message.Kind, message.GuildId);
+            if (invite.Expires <= now)
+            {
+                _guildInvites.TryRemove(new KeyValuePair<(string, string), GuildInviteEntry>(key, invite));
+            }
         }
     }
 
     /// <summary>
     /// 이 서버의 길드원에게 반영한다: 남은 길드원은 길드 연결 · <c>GuildState</c>, 빠진 사람은 빈 <c>GuildState</c> (강퇴면 <c>GuildResult</c> 도).
-    /// 백플레인 메시지는 순서가 바뀔 수 있다 — 이미 본 버전 이하는 버린다.
+    /// 서로 다른 서버가 보낸 메시지는 순서가 바뀔 수 있다 — 이미 본 버전 이하는 버린다.
     /// </summary>
     private void ApplyGuildChange(string guildId, long version, WorldGuild? guild, IReadOnlyList<string> left, byte action)
     {
         List<WorldPlayer> recipients = [];
         lock (_guildGate)
         {
-            if (_guildVersions.TryGetValue(guildId, out var seen) && seen >= version)
+            if (_guildVersions.TryGet(guildId, out var seen) && seen >= version)
             {
                 return;
             }
 
-            _guildVersions[guildId] = version;
+            _guildVersions.Set(guildId, version);
             if (guild is not null)
             {
                 foreach (var player in LocalMembers(guild))
@@ -695,7 +710,7 @@ public sealed partial class WorldEntryHost
         await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!_guilds.TryGetValue(guildId, out var guild) || guild.Version != version || _guildVersions.GetValueOrDefault(guildId) != version)
+            if (!_guilds.TryGetValue(guildId, out var guild) || guild.Version != version || !_guildVersions.TryGet(guildId, out var seen) || seen != version)
             {
                 return;
             }
@@ -771,14 +786,22 @@ public sealed partial class WorldEntryHost
                     return;
                 }
 
-                if (!_guildVersions.TryGetValue(guildId, out var seen) || seen <= guild.Version)
+                version = guild.Version;
+                if (!_guildVersions.TryGet(guildId, out var seen) || seen <= version)
                 {
-                    _guildVersions[guildId] = guild.Version;
+                    _guildVersions.Set(guildId, version);
                     _guilds[guildId] = guild;
+                }
+                else if (_guilds.TryGetValue(guildId, out var latest) && latest.Member(player.CharacterId) is not null)
+                {
+                    version = seen;
+                }
+                else
+                {
+                    return; // 읽는 사이 해산했거나 빠졌다
                 }
 
                 player.GuildId = guildId;
-                version = _guildVersions[guildId];
             }
 
             await SendGuildStateAsync(guildId, version, [player]).ConfigureAwait(false);
@@ -797,7 +820,10 @@ public sealed partial class WorldEntryHost
     private async Task GuildPresenceAsync(WorldPlayer player, string guildId, bool online)
     {
         DeliverGuildPresence(guildId, player.CharacterId, online);
-        await PublishGuildAsync(new WorldBusMessage { Kind = WorldBusMessageKind.GuildPresence, ReplyTo = ServerId, GuildId = guildId, Payload = player.CharacterId, Code = online ? (byte)1 : (byte)0 }).ConfigureAwait(false);
+        if ((_guilds.TryGetValue(guildId, out var known) ? known : await _guildStore!.GetAsync(guildId).ConfigureAwait(false)) is { } guild)
+        {
+            await PublishGuildAsync(new WorldBusMessage { Kind = WorldBusMessageKind.GuildPresence, ReplyTo = ServerId, GuildId = guildId, Payload = player.CharacterId, Code = online ? (byte)1 : (byte)0 }, guild.Members).ConfigureAwait(false);
+        }
     }
 
     private void DeliverGuildPresence(string guildId, string characterId, bool online)
@@ -846,11 +872,7 @@ public sealed partial class WorldEntryHost
         }
 
         DeliverGuildChat(guild, speaker, text);
-        if (guild.Members.Any(m => LocalCharacter(m.CharacterId) is null))
-        {
-            _ = PublishGuildAsync(new WorldBusMessage { Kind = WorldBusMessageKind.GuildChat, ReplyTo = ServerId, GuildId = guildId, From = speaker, Text = text });
-        }
-
+        _ = PublishGuildAsync(new WorldBusMessage { Kind = WorldBusMessageKind.GuildChat, ReplyTo = ServerId, GuildId = guildId, From = speaker, Text = text }, guild.Members);
         return true;
     }
 
@@ -926,7 +948,7 @@ public sealed partial class WorldEntryHost
 
     // ── 도우미 ────────────────────────────────────────────────
 
-    /// <summary>이 사용자에게 <c>GuildResult</c> 알림 (이 서버에 없으면 모든 서버에).</summary>
+    /// <summary>이 사용자에게 <c>GuildResult</c> 알림 (이 서버에 없으면 있는 서버에).</summary>
     private async Task NotifyGuildAsync(string userId, byte action, byte code, string name)
     {
         if (_players.TryGetValue(userId, out var player))
@@ -935,7 +957,7 @@ public sealed partial class WorldEntryHost
             return;
         }
 
-        await PublishGuildAsync(new WorldBusMessage { Kind = WorldBusMessageKind.GuildNotice, ReplyTo = ServerId, UserId = userId, Action = action, Code = code, From = name }).ConfigureAwait(false);
+        await _router.SendAsync(userId, [userId], new WorldBusMessage { Kind = WorldBusMessageKind.GuildNotice, ReplyTo = ServerId, UserId = userId, Action = action, Code = code, From = name }).ConfigureAwait(false);
     }
 
     /// <summary>이 캐릭터의 길드 ID — 붙어 있으면 그것, 아니면 저장소에서.</summary>

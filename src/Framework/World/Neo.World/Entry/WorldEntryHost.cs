@@ -39,6 +39,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _acks = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _whispers = new();
     private readonly SemaphoreSlim[] _gates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+    private readonly WorldUserRouter _router;
     private readonly SemaphoreSlim _nudge = new(0, 1);
     private readonly Channel<(long SessionId, ZoneExit Exit, ushort Channel)> _transfers = Channel.CreateUnbounded<(long, ZoneExit, ushort)>(new UnboundedChannelOptions { SingleReader = true });
     private readonly CancellationTokenSource _stopping = new();
@@ -96,6 +97,9 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _zones.ExitReached += (_, sessionId, exit) => _transfers.Writer.TryWrite((sessionId, exit, 0));
         _zones.GoldPicked += OnGoldPicked;
         _zones.MonsterKilled += OnMonsterKilled;
+        _router = new WorldUserRouter(bus, sessions, ServerId, logger);
+        _partyVersions = new WorldVersionMap(time);
+        _guildVersions = new WorldVersionMap(time);
         InitializeBorders();
     }
 
@@ -665,7 +669,23 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         return null;
     }
 
-    private async Task OnBusMessageAsync(WorldBusMessage message)
+    /// <summary>
+    /// 서버 간 메시지 (온 차례대로 하나씩). 짧은 것은 그 자리에서 — 파티 · 길드 소식의 차례가 지켜진다.
+    /// 저장 · DB · 다른 서버의 답을 기다리는 것은 따로 돌린다 (그동안 답(Ack)을 못 받으면 서로 기다리다 시간 초과가 난다).
+    /// </summary>
+    private Task OnBusMessageAsync(WorldBusMessage message)
+    {
+        if (message.Kind is WorldBusMessageKind.Kick or WorldBusMessageKind.PartyInvite or WorldBusMessageKind.GuildInvite or WorldBusMessageKind.MailArrived
+            or WorldBusMessageKind.BorderOpen or WorldBusMessageKind.BorderHandOff)
+        {
+            _ = Task.Run(() => HandleBusMessageAsync(message));
+            return Task.CompletedTask;
+        }
+
+        return HandleBusMessageAsync(message);
+    }
+
+    private async Task HandleBusMessageAsync(WorldBusMessage message)
     {
         try
         {
@@ -951,6 +971,8 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 var now = _time.GetUtcNow();
                 await InstanceHousekeepingAsync(now).ConfigureAwait(false);
                 RetryNeighbors();
+                SweepParties();
+                SweepGuilds();
                 if (_persistence is not null && now - lastSave >= _persistence.Options.SaveInterval)
                 {
                     lastSave = now;
