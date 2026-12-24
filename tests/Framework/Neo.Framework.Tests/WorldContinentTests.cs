@@ -37,7 +37,8 @@ public sealed class WorldContinentTests
     {
         private readonly Dictionary<long, Zone> _sessions = [];
 
-        public Land(WorldOptions options)
+        /// <param name="remote">존마다 다른 서버라고 치고 이진 묶음(<c>BorderPacket</c>)으로 잇는다 — 넘어가기는 입장 서버의 일이라 <c>WorldEntryTests</c> 에서.</param>
+        public Land(WorldOptions options, bool remote = false)
         {
             Zones = [.. options.Zones.Select((z, i) => new Zone(new ZoneId(z.MapId, 1), z, options, seed: i + 1))];
             for (var i = 0; i < Zones.Length; i++)
@@ -53,9 +54,23 @@ public sealed class WorldContinentTests
             {
                 foreach (var b in Zones)
                 {
-                    if (a != b)
+                    if (a == b)
+                    {
+                        continue;
+                    }
+
+                    if (!remote)
                     {
                         Zone.Link(a, b);
+                    }
+                    else if (a.BorderOf(b.Id.MapId) is { } border)
+                    {
+                        border.Peer = new RemoteBorderPeer("s" + a.Id.MapId, "s" + b.Id.MapId, a.Id, b.Id.MapId, 20, packet =>
+                        {
+                            BorderPacket.Receive(packet.Memory.Span, id => Array.Find(Zones, z => z.Id == id));
+                            packet.Return();
+                            return true;
+                        });
                     }
                 }
             }
@@ -220,10 +235,12 @@ public sealed class WorldContinentTests
         Assert.Equal(22.3f, land.Zones[1].Store.X[b.Slot(land.Zones[1])], 0.01f); // 존 안은 맵 좌표
     }
 
-    [Fact]
-    public void Entities_across_the_border_are_visible_with_unique_ids()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Entities_across_the_border_are_visible_with_unique_ids(bool remote)
     {
-        var land = new Land(WithMonster(10));
+        var land = new Land(WithMonster(10), remote);
         var a = land.Join(120, 64);
         var b = land.Join(136, 64);
         land.Tick(6);
@@ -376,10 +393,12 @@ public sealed class WorldContinentTests
         Assert.Equal(128.6f, at.WorldX, 0.05f);
     }
 
-    [Fact]
-    public void Monster_across_the_border_can_be_killed_and_the_killer_zone_gives_the_reward()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Monster_across_the_border_can_be_killed_and_the_killer_zone_gives_the_reward(bool remote)
     {
-        var land = new Land(WithMonster(1));
+        var land = new Land(WithMonster(1), remote);
         var monster = Monster(land.Zones[1]);
         var rewards = new List<(ushort Map, long Session, uint Monster, long[] Shares)>();
         foreach (var zone in land.Zones)
@@ -413,7 +432,7 @@ public sealed class WorldContinentTests
 
         var reward = Assert.Single(rewards);
         Assert.Equal((1, hunter.Session.Id, monster), (reward.Map, reward.Session, reward.Monster));
-        Assert.Equal([hunter.Session.Id, mate.Session.Id], reward.Shares);
+        Assert.Equal(remote ? [hunter.Session.Id] : [hunter.Session.Id, mate.Session.Id], reward.Shares); // 다른 서버의 파티원과는 나누지 않는다
 
         land.Tick(3);
         events.AddRange(hunter.Read().OfType<CombatEvent>());
@@ -426,10 +445,12 @@ public sealed class WorldContinentTests
         Assert.True(land.Zones[0].Store.Hp[hunter.Slot(land.Zones[0])] < land.Zones[0].Store.MaxHp[hunter.Slot(land.Zones[0])]);
     }
 
-    [Fact]
-    public void Say_reaches_players_across_the_border_but_zone_chat_does_not()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Say_reaches_players_across_the_border_but_zone_chat_does_not(bool remote)
     {
-        var land = new Land(Options());
+        var land = new Land(Options(), remote);
         var a = land.Join(120, 64);
         var b = land.Join(136, 64);
         var far = land.Join(200, 64);
