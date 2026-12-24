@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using Microsoft.Extensions.Logging;
 using Neo.Utilities.Threading;
 
@@ -92,9 +93,12 @@ public sealed class CorrelationIdHandler : DelegatingHandler
 public interface ITokenProvider
 {
     ValueTask<string?> GetAccessTokenAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>서버가 401 로 거부한 토큰을 대신할 새 토큰. 갱신할 수 없으면 null (기본).</summary>
+    ValueTask<string?> RenewAccessTokenAsync(string rejectedToken, CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(null);
 }
 
-/// <summary>Authorization: Bearer 헤더를 붙인다.</summary>
+/// <summary>Authorization: Bearer 헤더를 붙인다. 401 이면 토큰을 갱신해 한 번 다시 보낸다 (다시 읽을 수 없는 스트림 본문은 제외).</summary>
 public sealed class BearerTokenHandler : DelegatingHandler
 {
     private readonly ITokenProvider _tokenProvider;
@@ -106,13 +110,22 @@ public sealed class BearerTokenHandler : DelegatingHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (request.Headers.Authorization is null)
-        {
-            var token = await _tokenProvider.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
-            if (!string.IsNullOrEmpty(token))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
+        if (request.Headers.Authorization is not null) return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
+        var token = await _tokenProvider.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(token)) return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.Unauthorized || !CanResend(request.Content)) return response;
+
+        var renewed = await _tokenProvider.RenewAccessTokenAsync(token, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(renewed)) return response;
+
+        response.Dispose();
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", renewed);
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
+
+    private static bool CanResend(HttpContent? content) => content is null or JsonContent or ByteArrayContent;
 }

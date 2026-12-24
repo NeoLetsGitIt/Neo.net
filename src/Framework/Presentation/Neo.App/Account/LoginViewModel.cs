@@ -124,8 +124,7 @@ public sealed class LoginViewModel : ViewModelBase
             return Result.Failure(result.Error);
         }
 
-        var token = result.Value;
-        _session.SignIn(token.AccessToken, token.ExpiresAtUtc, token.User.Id, token.User.DisplayName ?? token.User.Email);
+        _session.SignIn(result.Value.ToAuthTokens());
         await RememberEmailAsync(Email);
 
         Password = string.Empty;
@@ -166,16 +165,20 @@ public sealed class LoginViewModel : ViewModelBase
         if (!values.TryGetValue("access_token", out var accessToken))
             return Result.Failure(Error.Failure("app.social_invalid", NeoText.Get("neo.network.invalid_response")));
 
-        var expires = long.TryParse(values.GetValueOrDefault("expires_at"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var unix)
-            ? DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime
-            : DateTime.UtcNow.AddHours(1);
-
-        _session.SignIn(accessToken, expires, values.GetValueOrDefault("user_id"), values.GetValueOrDefault("name"));
+        var expires = UnixTime(values.GetValueOrDefault("expires_at")) ?? DateTime.UtcNow.AddHours(1);
+        _session.SignIn(new AuthTokens(accessToken, expires, values.GetValueOrDefault("user_id"), values.GetValueOrDefault("name"))
+        {
+            RefreshToken = values.GetValueOrDefault("refresh_token"),
+            RefreshExpiresAtUtc = UnixTime(values.GetValueOrDefault("refresh_expires_at")),
+        });
         if (values.GetValueOrDefault("email") is { Length: > 0 } email) await RememberEmailAsync(email);
 
         await _navigation.NavigateToAsync(_options.HomeRoute);
         return Result.Success();
     });
+
+    private static DateTime? UnixTime(string? value)
+        => long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unix) ? DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime : null;
 
     private async Task RememberEmailAsync(string email)
     {

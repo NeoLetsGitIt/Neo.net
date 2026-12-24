@@ -9,6 +9,7 @@ using Neo.App.Mvvm;
 using Neo.App.Session;
 using Neo.App.Settings;
 using Neo.Identity.Contracts;
+using Neo.Testing;
 
 namespace Neo.Identity.Tests;
 
@@ -174,7 +175,8 @@ public class TwoFactorAndMobileTests : IClassFixture<AccountFlowFactory>
     public async Task App_social_login_receives_jwt_and_can_call_api()
     {
         var email = $"mobile-{Guid.NewGuid():N}@neo.test";
-        var session = new AuthSession();
+        var clock = new FakeClock(DateTime.UtcNow);
+        var session = new AuthSession(new AccountTokenRefresher(() => new AccountApiClient(_factory.CreateDefaultClient(), NullLogger<AccountApiClient>.Instance)), clock);
         var navigation = new RecordingNavigation();
         var authenticator = new FakeWebAuthenticator(Browser(), email, Guid.NewGuid().ToString("N"));
 
@@ -197,6 +199,14 @@ public class TwoFactorAndMobileTests : IClassFixture<AccountFlowFactory>
         var api = _factory.CreateDefaultClient(new Neo.Network.Http.BearerTokenHandler(session));
         var me = await api.GetFromJsonAsync<UserDto>("/" + AccountRoutes.Me);
         Assert.Equal(email, me!.Email);
+
+        // 액세스 토큰이 만료되면 리프레시 토큰으로 이어서 쓴다
+        var firstToken = await session.GetAccessTokenAsync();
+        clock.Advance(TimeSpan.FromHours(2));
+        Assert.True(session.IsAuthenticated);
+        me = await api.GetFromJsonAsync<UserDto>("/" + AccountRoutes.Me);
+        Assert.Equal(email, me!.Email);
+        Assert.NotEqual(firstToken, await session.GetAccessTokenAsync());
     }
 
     [Fact]
