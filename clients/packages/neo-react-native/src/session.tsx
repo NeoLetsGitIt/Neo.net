@@ -1,4 +1,4 @@
-import { configureNeoClient } from "@neo/client";
+import { configureNeoClient, neoAccount } from "@neo/client";
 import { useQueryClient } from "@tanstack/react-query";
 import * as SecureStore from "expo-secure-store";
 import {
@@ -13,6 +13,7 @@ import {
 } from "react";
 import { Platform } from "react-native";
 import { parseStoredSession, type StoredSession } from "./session-core";
+import { TokenRefresher } from "./token-refresher";
 
 export interface NeoSession {
   /** 로그인 정보. 로그인하지 않았으면 null. */
@@ -61,8 +62,9 @@ const SessionContext = createContext<NeoSession | null>(null);
 /**
  * 앱의 JWT 로그인 상태 — MAUI 앱의 AuthSession 과 같은 역할.
  * - @neo/client 요청에 Authorization: Bearer 를 붙인다 (앱은 쿠키가 아니라 JWT 로 인증한다).
- * - 로그인 정보는 암호화 저장소에 두고, 앱을 다시 열면 만료 전까지 이어 쓴다.
- * - 서버가 401 을 돌려주면 로그아웃하고 캐시를 비운다 (이전 사용자의 데이터가 남지 않게).
+ * - 로그인 정보는 암호화 저장소에 두고, 앱을 다시 열면 이어 쓴다.
+ * - 토큰 만료가 가깝거나 서버가 401 을 돌려주면 리프레시 토큰으로 갱신한다 (서버 Neo:Jwt:RefreshTokenDays).
+ * - 갱신할 수 없으면 로그아웃하고 캐시를 비운다 (이전 사용자의 데이터가 남지 않게).
  * QueryClientProvider 안에 둔다.
  */
 export function NeoSessionProvider({
@@ -76,12 +78,19 @@ export function NeoSessionProvider({
   const current = useRef<StoredSession | null>(null);
   const store = useMemo(storage, []);
 
-  const signOut = useCallback(async () => {
+  const end = useCallback(async () => {
     current.current = null;
     setSession(null);
     await store.remove(storageKey);
     queryClient.clear();
   }, [queryClient, store, storageKey]);
+
+  const signOut = useCallback(async () => {
+    const refreshToken = current.current?.refreshToken;
+    // 서버에 닿지 못해도 이 기기에서는 로그아웃된다
+    if (refreshToken) void neoAccount.revokeToken(refreshToken).catch(() => {});
+    await end();
+  }, [end]);
 
   const signIn = useCallback(
     async (next: StoredSession) => {
@@ -94,12 +103,23 @@ export function NeoSessionProvider({
   );
 
   useEffect(() => {
+    const refresher = new TokenRefresher({
+      get: () => current.current,
+      replace: async (next) => {
+        current.current = next;
+        setSession(next);
+        await store.set(storageKey, JSON.stringify(next));
+      },
+      end,
+    });
     configureNeoClient({
       baseUrl: apiUrl,
       credentials: "omit",
-      getToken: () => current.current?.accessToken,
+      getToken: () => refresher.getToken(),
+      renewToken: (rejected) => refresher.renew(rejected),
       onUnauthorized: () => {
-        if (current.current) void signOut();
+        // 네트워크 문제로 갱신하지 못한 것이면 세션을 유지한다 — 다음 요청에서 다시 갱신한다
+        if (current.current && !(current.current.refreshToken && refresher.suspended)) void end();
       },
     });
     let cancelled = false;
@@ -118,7 +138,7 @@ export function NeoSessionProvider({
     return () => {
       cancelled = true;
     };
-  }, [apiUrl, signOut, store, storageKey]);
+  }, [apiUrl, end, store, storageKey]);
 
   const value = useMemo(
     () => ({ session, ready, apiUrl, signIn, signOut }),

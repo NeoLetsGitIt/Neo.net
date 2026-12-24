@@ -25,6 +25,11 @@ describe("session values", () => {
       "neotest://auth#access_token=jwt&expires_at=1900000000&user_id=u1&email=a%40neo.test&name=Neo",
     );
     expect(ok).toMatchObject({ accessToken: "jwt", expiresAt: 1_900_000_000_000, name: "Neo" });
+    expect(
+      sessionFromRedirect(
+        "neotest://auth#access_token=jwt&expires_at=1900000000&refresh_token=r%2B1&refresh_expires_at=1900000500",
+      ),
+    ).toMatchObject({ refreshToken: "r+1", refreshExpiresAt: 1_900_000_500_000 });
     expect(sessionFromRedirect("neotest://auth#error=access_denied")).toEqual({
       error: "access_denied",
     });
@@ -40,6 +45,14 @@ describe("session values", () => {
     });
     expect(
       parseStoredSession(JSON.stringify({ accessToken: "jwt", expiresAt: 500 }), now),
+    ).toBeNull();
+    // 액세스 토큰이 만료됐어도 리프레시 토큰이 살아 있으면 이어 쓴다
+    const refreshable = { accessToken: "jwt", expiresAt: 500, refreshToken: "r" };
+    expect(
+      parseStoredSession(JSON.stringify({ ...refreshable, refreshExpiresAt: 2_000 }), now),
+    ).toMatchObject({ refreshToken: "r", refreshExpiresAt: 2_000 });
+    expect(
+      parseStoredSession(JSON.stringify({ ...refreshable, refreshExpiresAt: 900 }), now),
     ).toBeNull();
     expect(parseStoredSession("{not json", now)).toBeNull();
     expect(parseStoredSession(null, now)).toBeNull();
