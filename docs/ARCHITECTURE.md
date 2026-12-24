@@ -363,6 +363,8 @@ EF 와 같은 연결 설정을 공유합니다. 추가 DB 는 이름으로 등�
 
 디스패처 파이프라인: `Logging → Validation → Handler` (+ OpenTelemetry 스팬). `IPipelineBehavior<,>` 로 권한·캐시·트랜잭션 등을 추가합니다.
 
+`CrudServiceBase.UpdateAsync` 는 `UpdateEntity` → `BeforeUpdateAsync` → 저장 순서입니다. 훅이 거절하거나 예외가 나면 바꾼 값은 버려집니다. 저장소를 직접 구현하면 `IRepository.GetForUpdateAsync`(수정용 조회) · `DiscardChangesAsync`(변경 버리기)도 함께 구현하세요 — 기본 구현은 아무것도 되돌리지 않습니다.
+
 ### 4.3 검증
 
 `ValidatorBase<T>` 로 작성하면 `AddNeoBusiness(assembly)` 가 자동 등록하고 CRUD 서비스·디스패처가 자동 실행합니다. **검증의 단일 기준은 서비스 계층**이며, 필드별 오류는 MVC(`AddErrors`), Blazor(`NeoServerValidator`), 앱(`ErrorMessage`)에 그대로 표시됩니다.
@@ -371,11 +373,13 @@ EF 와 같은 연결 설정을 공유합니다. 추가 DB 는 이름으로 등�
 
 | 종류 | 범위 | 처리 |
 |---|---|---|
-| 도메인 이벤트 `IDomainEvent` | 같은 서비스, 저장 직후 | `IDomainEventHandler<T>` |
+| 도메인 이벤트 `IDomainEvent` | 같은 서비스, 저장 직후 (트랜잭션 안이면 커밋한 뒤, 롤백하면 버림) | `IDomainEventHandler<T>` |
 | 통합 이벤트 `IIntegrationEvent` | 다른 서비스 | `IEventBus` → `IIntegrationEventHandler<T>` |
 
 Heroes 예: `HeroCreated`(도메인) → `PublishHeroRegistered` 처리기 → `HeroRegisteredIntegrationEvent`(통합, 이름 `heroes.hero-registered`) 발행.
 통합 이벤트 이름은 서비스 간 계약이므로 `[IntegrationEventName]` 으로 고정합니다.
+
+트랜잭션은 `InTransactionAsync` · `IUnitOfWork.BeginTransactionAsync` 로 엽니다. EF 의 `Database.BeginTransaction` 도 커밋 뒤에 발행되지만 처리기가 같은 DbContext 로 저장할 수 없고, `DbTransaction` 을 직접 커밋하면 발행되지 않습니다. 처리기는 커밋 뒤에 돌므로 처리기의 실패로 저장을 되돌릴 수 없습니다.
 
 ---
 
@@ -460,7 +464,7 @@ API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버�
 
 | 항목 | 동작 |
 |---|---|
-| 발급 | `POST api/account/token`(이메일·2단계 포함)과 앱 소셜 로그인이 `TokenResponse.RefreshToken` · `RefreshExpiresAtUtc` 를 함께 준다. `LoginRequest.DeviceName` 은 기기 이름으로 기록 |
+| 발급 | `POST api/account/token`(이메일·2단계 포함)과 앱 소셜 로그인이 `TokenResponse.RefreshToken` · `RefreshExpiresAtUtc` 를 함께 준다 (소셜 로그인은 앱 주소의 `#refresh_token` · `refresh_expires_at`). `LoginRequest.DeviceName` 은 기기 이름으로 기록 |
 | 저장 | `NeoRefreshTokens` 테이블 — 토큰 원문은 저장하지 않고 **SHA-256 해시**만. 같은 로그인에서 이어진 토큰은 `FamilyId` 로 묶는다 |
 | 회전 | `POST api/account/token/refresh` → 새 액세스 + 새 리프레시 토큰. 이전 토큰은 폐기(`rotated`)되고 `ReplacedByTokenId` 로 다음 토큰을 가리킨다 (조건부 UPDATE 로 원자적 — 동시에 두 번 와도 한 번만 성공). 회전은 두 단계다: 이전 토큰 폐기(다음 Id 기록) → 다음 토큰 저장 |
 | 재사용 감지 | 이미 회전된 토큰이 다시 오면 탈취로 보고 **그 로그인(family) 전체를 폐기** + 경고 로그. 원래 기기도 다음 갱신에서 끊긴다 |
@@ -982,6 +986,7 @@ builder.Services.AddNeoMaui();
 
 ViewModel 을 UI 프로젝트와 분리했기 때문에 **`Neo.Heroes.Tests` 가 실제 서버에 붙여 로그인 → 등록 → 수정 → 삭제를 UI 없이 검증**합니다.
 `IAuthSession` 이 `ITokenProvider` 를 구현하므로 로그인 후 API 호출에 토큰이 자동으로 붙습니다.
+액세스 토큰의 만료가 가깝거나 서버가 401 을 주면 리프레시 토큰(§5.2)으로 갱신하고(동시에 여러 요청이 와도 한 번), 서버가 거부하면 로그아웃 상태가 되며 `Changed` 를 알립니다. 세션은 메모리에만 있으므로 앱을 다시 켜면 다시 로그인합니다.
 
 실행: 서버(`Neo.Heroes.Web`, http://localhost:5190)를 먼저 띄우고 MAUI 앱을 실행합니다. Android 에뮬레이터는 `10.0.2.2` 로 PC 에 접속합니다.
 
@@ -1027,7 +1032,7 @@ C# DTO (Neo.Heroes.Contracts) ──► Swagger ──► clients/openapi/heroes
 | `@neo/heroes-api` | orval 생성 SDK + 앱 문구 카탈로그(`Neo.Heroes.App/Localization` — MAUI 앱과 같은 파일) |
 | `@neo/config-api` | 설정 API(`api/config/…`, Neo.Config) 의 orval 생성 SDK — 계약 `clients/openapi/neo-config.json` 은 `ConfigOpenApiContractTests` 가 만들고 검사한다 (서버 쪽은 엔티티 XML 에서 생성, docs/ENTITY_CODEGEN.md) |
 | `@neo/react` | React 기반 코드 — Blazor 의 `Neo.Blazor` 에 해당. 루트는 웹·Expo 공통(`NeoI18nProvider`, `useServerErrors`, `currentUserQueryOptions` …), `@neo/react/web` 은 웹 컴포넌트(`Field`, `Alert`, `Pager` …)와 로그인 화면 `NeoLoginPage` |
-| `@neo/react-native` | Expo 앱 공통 — `NeoSessionProvider`/`useNeoSession`(JWT 를 SecureStore 에, 401 이면 로그아웃), `useSocialLogin`(서버 `account/mobile-login/{공급자}` → 앱 주소로 복귀), `devServerApiUrl`, RN 컴포넌트(`Field`, `Button`, `Alert`, `Loading`, `Pager`), 로그인 화면 `NeoLoginForm`(비밀번호·2단계·가입·소셜)과 `colors`(= `tokens.css`) |
+| `@neo/react-native` | Expo 앱 공통 — `NeoSessionProvider`/`useNeoSession`(JWT · 리프레시 토큰을 SecureStore 에, 만료 전 · 401 뒤 자동 갱신, 거부되면 로그아웃), `useSocialLogin`(서버 `account/mobile-login/{공급자}` → 앱 주소로 복귀), `devServerApiUrl`, RN 컴포넌트(`Field`, `Button`, `Alert`, `Loading`, `Pager`), 로그인 화면 `NeoLoginForm`(비밀번호·2단계·가입·소셜)과 `colors`(= `tokens.css`) |
 | `@neo/ui` | 디자인 토큰(`tokens.css`) → Tailwind 테마(`bg-primary`, `rounded-neo` …), `Button` |
 | `@neo/game-client` | React 없는 게임 · 앱 SDK (Cocos Creator · 웹 게임 · Node 봇) — C# `Neo.Client` 와 같은 모양. §6.6 |
 
