@@ -117,7 +117,7 @@ jobs:
   apple:
     name: ${{ matrix.name }} → App Store Connect
     needs: version
-    # CI 의 "MAUI app (Apple)" 와 같다: 최신 워크로드(iOS 팩 27.3)는 Xcode 27.3 을 요구하고, Xcode 27 은 xcode-27 이미지에만 있다
+    # maui-apple.yml 과 같다: 최신 워크로드(iOS 팩 27.3)는 Xcode 27.3 을 요구하고, Xcode 27 은 xcode-27 이미지에만 있다
     runs-on: xcode-27
     environment: app-store
     strategy:

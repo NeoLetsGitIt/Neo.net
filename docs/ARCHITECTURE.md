@@ -1278,7 +1278,8 @@ docker compose up -d --build
 | (테스트 분리) | `tests/Framework` 의 프레임워크 테스트(`Neo.Framework.Tests`·`Neo.Identity.Tests`·`Neo.Integration.Tests`)는 샘플 서비스를 참조하지 않고, 서비스 테스트는 `tests/Services/Neo.<서비스>.Tests` 에 둔다. 프레임워크 동작은 `Neo.Identity.TestHost`(프레임워크만 쓰는 최소 앱)로, 서비스 동작은 서비스 테스트로 검증한다. `publish-framework.yml` 은 `Neo.Framework.slnf`(프레임워크 + 프레임워크 테스트)만 빌드·테스트하므로 샘플이 깨져도 프레임워크 배포는 막히지 않는다 |
 | Framework packages | `scripts/pack-framework.ps1` 로 NuGet·npm·템플릿 배포본을 만들고 `scripts/test-consumer.ps1` 로 임시 `neo-solution` 저장소에 서비스 2개(react+expo / blazor)를 만들어 경고=오류 빌드·테스트·TS 검사 — 올리지는 않음 (배포는 `publish-framework.yml`, `framework-v*` 태그) |
 | Docker & e2e | 두 이미지 빌드(Heroes 는 React 화면 빌드 단계 포함) → 전체 스택 기동 → `scripts/e2e-smoke.sh` (마이그레이션·시드, `/app` 화면, 가입→메일 도착→토큰→등록, 401, RabbitMQ 소비자, MariaDB) |
-| MAUI | windows-latest 에서 Windows·Android 빌드, `xcode-27` 러너에서 iOS(시뮬레이터)·Mac Catalyst 빌드 (서명 없음). macOS 는 `dotnet workload install maui` 전체 (TargetFrameworks 에 android 가 있어 restore 가 요구, 고정하지 않음), Xcode 27.3 (최신 워크로드의 iOS 팩 27.3 이 요구 — macos-latest 의 최신 안정 Xcode 는 26.6 이라 링커 MT0180, Xcode 27 은 xcode-27 이미지에만 있다). 러너를 못 받으면 GitHub 이 15분에 단계 0개로 취소한다 — 다시 돌리면 된다, iOS 시뮬레이터는 `-r iossimulator-x64` (런타임 팩 Mono.iossimulator-arm64 10.0.16 의 서명 문제, dotnet/runtime#139072) |
+| MAUI | windows-latest 에서 Windows·Android 빌드 |
+| MAUI Apple (`maui-apple.yml`) | **PR 에서는 돌지 않고 master 병합 뒤에** `xcode-27` 러너에서 iOS(시뮬레이터)·Mac Catalyst 빌드 (서명 없음). 병합 전에 확인하려면 `gh workflow run maui-apple.yml --ref <브랜치>`. macOS 는 `dotnet workload install maui` 전체 (TargetFrameworks 에 android 가 있어 restore 가 요구, 고정하지 않음), Xcode 27.3 (최신 워크로드의 iOS 팩 27.3 이 요구 — macos-latest 의 최신 안정 Xcode 는 26.6 이라 링커 MT0180, Xcode 27 은 xcode-27 이미지에만 있다). 러너를 못 받으면 GitHub 이 15분에 단계 0개로 취소하고, `maui-apple-retry.yml` 이 그 경우만 다시 돌린다 (처음 실행까지 최대 5번, 빌드 실패·직접 취소는 제외 — 판정은 `scripts/rerun-unassigned-runner.sh`). iOS 시뮬레이터는 `-r iossimulator-x64` (런타임 팩 Mono.iossimulator-arm64 10.0.16 의 서명 문제, dotnet/runtime#139072) |
 | Kubernetes manifests | `kubectl kustomize` 로 overlay 를 만들고 `kubeconform -strict` 로 스키마 검사 (Gateway API 등 CRD 포함) |
 
 ### 9.3 릴리스 · 배포 (`release.yml` + `deploy.yml` + `deploy/`)
@@ -1505,7 +1506,7 @@ Godot 4.7.2 .NET 헤드리스 시나리오(30항목)와 봇 1,000 부하 측정(
 
 **배포 파이프라인 (실행해 보지 않음)**: `release.yml`/`deploy.yml`/`deploy-k8s.yml`/`mobile-release.yml` 은 GitHub 저장소 설정(Environments, secrets/vars)과 대상 서버·클러스터·스토어 계정이 있어야 동작합니다. 처음에는 `workflow_dispatch` 로 staging(앱은 internal 트랙)에 수동 실행해 확인하세요. 쿠버네티스 매니페스트는 이 PC 에 kubectl 이 없어 CI 의 `Kubernetes manifests` 작업에서 처음 검증됩니다.
 
-**iOS/macOS**: CI 의 `MAUI app (Apple)` 작업이 Heroes · AdventureWorks · WideWorldImporters 의 iOS 시뮬레이터 · Mac Catalyst 앱 번들을 서명 없이 빌드한다 (§9.2 의 우회 포함). 시뮬레이터 실행은 2026-12-23 에 한 번 확인했다: `xcode-27` 러너의 iOS 27.2 시뮬레이터에서 Heroes · AdventureWorks 앱이 로그인 화면까지 뜨고, 다른 앱으로 갔다 돌아와도 유지된다 (`scripts/ios-sim-run.sh`, Mac 전용). iOS 27 시뮬레이터는 arm64 전용이라 실행하려면 `-r iossimulator-arm64` 로 빌드해야 한다 (x64 는 설치 거부). 서버에 붙는 로그인, Mac Catalyst 실행, 실제 기기 실행과 스토어 서명 빌드(`mobile-release.yml`)는 아직 확인하지 않았습니다.
+**iOS/macOS**: `maui-apple.yml` 워크플로가 master 병합 뒤 Heroes · AdventureWorks · WideWorldImporters 의 iOS 시뮬레이터 · Mac Catalyst 앱 번들을 서명 없이 빌드한다 (§9.2 의 우회 포함). 시뮬레이터 실행은 2026-12-23 에 한 번 확인했다: `xcode-27` 러너의 iOS 27.2 시뮬레이터에서 Heroes · AdventureWorks 앱이 로그인 화면까지 뜨고, 다른 앱으로 갔다 돌아와도 유지된다 (`scripts/ios-sim-run.sh`, Mac 전용). iOS 27 시뮬레이터는 arm64 전용이라 실행하려면 `-r iossimulator-arm64` 로 빌드해야 한다 (x64 는 설치 거부). 서버에 붙는 로그인, Mac Catalyst 실행, 실제 기기 실행과 스토어 서명 빌드(`mobile-release.yml`)는 아직 확인하지 않았습니다.
 
 **확인하지 않은 것**: 실제 Google/카카오/네이버 왕복 로그인(개발자 콘솔의 ClientId 필요 — 테스트는 Google 리디렉션 URL 생성과 콜백 이후 로직만 검증), MAUI 앱의 기기 실행과 Android 에뮬레이터 실행(Android `neoheroes://` 콜백 포함).
 
