@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import type { GameProps } from "../types";
-import { Btn, seatColor, useSpace } from "../ui";
+import { Btn, hasKeyboard, seatColor, useFrame, useSpace } from "../ui";
 
 interface View {
   tops: (number | null)[];
@@ -12,6 +12,7 @@ interface View {
   lastRight: boolean;
   lastCards: number;
   rings: number;
+  flipReadyAt: number;
 }
 
 /** 직접 그린 과일 넷: 딸기 · 바나나 · 자두 · 라임. */
@@ -82,8 +83,11 @@ function FruitCard({ card }: { card: number }) {
 }
 
 export function FruitBell({ view, you, players, act, over }: GameProps<View>) {
+  const now = useFrame(!over && view.turn === you);
   const alive = !over && !view.out[you];
   const mine = view.turn === you && alive;
+  // 앞 카드가 뒤집힌 직후에는 서버가 받지 않는다 — 그때까지 단추를 잠가 둔다
+  const ready = mine && now >= view.flipReadyAt;
   const ring = useCallback(() => void act({ type: "ring" }), [act]);
   useSpace(ring, alive);
 
@@ -122,7 +126,7 @@ export function FruitBell({ view, you, players, act, over }: GameProps<View>) {
         </p>
       )}
       <div className="bell-row">
-        <Btn disabled={!mine} onClick={() => void act({ type: "flip" })}>
+        <Btn disabled={!ready} onClick={() => void act({ type: "flip" })}>
           카드 뒤집기
         </Btn>
         <button
@@ -146,7 +150,7 @@ export function FruitBell({ view, you, players, act, over }: GameProps<View>) {
           ? ""
           : mine
             ? "내 차례: 카드를 뒤집으세요"
-            : "같은 과일이 정확히 5개면 종을 치세요 (스페이스바)"}
+            : `같은 과일이 정확히 5개면 종을 치세요${hasKeyboard ? " (스페이스바)" : ""}`}
       </p>
     </div>
   );

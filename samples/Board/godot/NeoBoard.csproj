@@ -1,0 +1,23 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <!--
+    네오 보드 전용 앱 (Godot 4 .NET): 웹 클라이언트와 같은 서버(Neo.Board.Server)에 붙는다. 게임에서는 NuGet Neo.Client · Neo.Client.Realtime 을
+    받지만, 샘플은 저장소의 프레임워크 소스를 바로 참조한다. net8.0 / net9.0 → SDK 의 netstandard2.1 판.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="'$(GodotTargetPlatform)' == 'android'">net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>NeoBoard</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 토큰 · 기기 자격 저장소는 clients/godot 애드온을 그대로 쓴다 -->
+    <Compile Include="..\..\..\clients\godot\addons\neo_client\FileTokenStore.cs" Link="neo_client\FileTokenStore.cs" />
+    <Compile Include="..\..\..\clients\godot\addons\neo_client\NeoGodot.cs" Link="neo_client\NeoGodot.cs" />
+    <Compile Include="..\..\..\clients\godot\addons\neo_client\FileDeviceCredentialStore.cs" Link="neo_client\FileDeviceCredentialStore.cs" />
+  </ItemGroup>
+</Project>

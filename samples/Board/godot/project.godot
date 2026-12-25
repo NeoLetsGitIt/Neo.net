@@ -1,0 +1,37 @@
+; 네오 보드 전용 앱 (Godot 4.7 .NET)
+
+config_version=5
+
+[application]
+
+config/name="네오 보드 라이브"
+config/version="1.0.0"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
+boot_splash/bg_color=Color(0.0902, 0.2471, 0.2078, 1)
+boot_splash/show_image=false
+config/icon="res://icon.svg"
+config/quit_on_go_back=false
+
+[display]
+
+window/size/viewport_width=720
+window/size/viewport_height=1280
+window/size/window_width_override=450
+window/size/window_height_override=800
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
+
+[dotnet]
+
+project/assembly_name="NeoBoard"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+limits/opengl/max_renderable_lights=2
+limits/opengl/max_lights_per_object=2
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.0902, 0.2471, 0.2078, 1)

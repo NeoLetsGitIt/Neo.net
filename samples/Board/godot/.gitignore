@@ -1,0 +1,8 @@
+.godot/
+bin/
+obj/
+*.csproj.user
+# 내보낸 앱 · 확인용 화면
+android/
+out/
+shots/

@@ -1,0 +1,119 @@
+// 에뮬레이터(또는 USB 로 이은 폰)에 깐 디버그 앱을 실제로 눌러 본다. CI(.github/workflows/board-apps.yml)가 부른다.
+//   서버 주소 묻기 → config.json 저장 → 로비 → 앱이 만든 방에 웹(Chrome)이 들어와 한 판 시작 → 파일을 고치면 그 주소로 붙는지
+// node smoke-android.mjs [서버 포트=5230] — adb 와 Chrome(CHROME) 이 필요하다. 화면은 shots/ 에 남는다
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { attach, openChrome, retry } from "../../../samples/Board/smoke/cdp.mjs";
+
+const port = process.argv[2] ?? "5230";
+const app = "com.neoletsgitit.neoboard";
+const file = `/sdcard/Android/data/${app}/files/config.json`;
+const server = `http://10.0.2.2:${port}`; // 에뮬레이터에서 본 이 PC
+const shots = join(import.meta.dirname, "shots");
+mkdirSync(shots, { recursive: true });
+
+const adb = (...args) => execFileSync("adb", args, { encoding: "utf8" }).trim();
+const shell = (...args) => adb("shell", ...args);
+const shot = (name) =>
+  writeFileSync(
+    join(shots, `${name}.png`),
+    execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 26 }),
+  );
+
+async function launch() {
+  shell("am", "force-stop", app);
+  shell("am", "start", "-W", "-n", `${app}/.MainActivity`);
+  const pid = await retry("앱 실행", () => shell("pidof", app));
+  adb("forward", "tcp:9333", `localabstract:webview_devtools_remote_${pid}`);
+  return attach(9333);
+}
+
+process.on("uncaughtException", (e) => {
+  console.error(e);
+  shot("failed");
+  console.error(
+    adb(
+      "logcat",
+      "-d",
+      "-t",
+      "400",
+      "chromium:V",
+      "Capacitor:V",
+      "Capacitor/Console:V",
+      "AndroidRuntime:E",
+      "*:S",
+    ),
+  );
+  process.exit(1);
+});
+
+const pass = (text) => console.log(`[PASS] ${text}`);
+
+let page = await launch();
+await page.until("document.querySelector(\"[aria-label='서버 주소']\")");
+if (JSON.parse(shell("cat", file)).server !== "")
+  throw new Error("처음 만든 config.json 이 이상합니다");
+shot("1-server");
+pass("처음 켜면 빈 config.json 을 만들고 서버 주소를 묻는다");
+
+await page.fill("[aria-label='서버 주소']", `10.0.2.2:${port}`);
+// 막 켜진 에뮬레이터는 네트워크가 늦게 붙는다 — 못 찾았다고 나오면 사람처럼 다시 누른다
+const handle = "document.querySelector(\"[aria-label='아이디']\")";
+for (let i = 0; i < 6; i++) {
+  await page.click("연결");
+  await page.until(`${handle} || document.querySelector("[role=alert]")`);
+  if ((await page.text()).includes("아이디")) break;
+  console.log("서버를 찾지 못해 다시 누른다");
+  await new Promise((done) => setTimeout(done, 5000));
+}
+await page.until(handle);
+if (JSON.parse(shell("cat", file)).server !== server)
+  throw new Error("주소가 config.json 에 없습니다");
+pass(`연결하면 config.json 에 저장한다: ${file}`);
+
+const run = Date.now().toString(36).slice(-5);
+await page.fill("[aria-label='아이디']", `${run}앱`);
+await page.click("시작하기");
+await page.until('document.querySelectorAll(".game-card").length === 10');
+shot("2-lobby");
+pass("로비에 게임 10종이 보인다");
+
+await page.click("빙글 비행기");
+await page.click("세션 만들기");
+await page.until('document.querySelector(".waiting")');
+
+const chrome = openChrome(`http://localhost:${port}/app/`, 9334);
+try {
+  const web = await attach(9334);
+  await web.until("document.querySelector(\"[aria-label='아이디']\")");
+  await web.fill("[aria-label='아이디']", `${run}웹`);
+  await web.click("시작하기");
+  await web.until(`document.body.innerText.includes("방장 ${run}앱")`);
+  await web.click("참여");
+  await web.until('document.querySelector(".waiting")');
+  shot("3-waiting");
+  await page.click("게임 시작");
+  await page.until('document.querySelector(".plane-board")');
+  await web.until('document.querySelector(".plane-board")');
+  await page.click("튕기기");
+  shot("4-game");
+  pass("앱이 만든 방에 웹이 들어와 함께 시작했다");
+  web.close();
+} finally {
+  chrome.kill();
+}
+
+page.close();
+const other = "http://10.0.2.2:1";
+const edited = join(mkdtempSync(join(tmpdir(), "neo-smoke-")), "config.json");
+writeFileSync(edited, JSON.stringify({ server: other }));
+adb("push", edited, file);
+page = await launch();
+await page.until('document.body.innerText.includes("서버에 연결하지 못했습니다")', 60);
+if (!(await page.text()).includes(other)) throw new Error("고친 주소를 쓰지 않았습니다");
+shot("5-edited");
+pass("기기의 config.json 을 고치면 그 주소로 붙는다");
+page.close();
+process.exit(0);

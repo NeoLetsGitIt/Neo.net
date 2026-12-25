@@ -1,0 +1,28 @@
+<!-- 앱 아이콘 원본. PNG 는 node icons.mjs 로 다시 만든다. 가운데 66% 안에 그려 둥글게 잘려도 남는다 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="네오 보드">
+  <defs>
+    <radialGradient id="felt" cx="50%" cy="20%" r="90%">
+      <stop offset="0" stop-color="#2f7561" />
+      <stop offset="1" stop-color="#143a30" />
+    </radialGradient>
+  </defs>
+  <rect id="back" width="512" height="512" fill="url(#felt)" />
+  <g id="front">
+    <g transform="rotate(-14 200 240)">
+      <rect x="126" y="128" width="150" height="212" rx="20" fill="#fbf6ea" />
+      <rect x="140" y="142" width="122" height="184" rx="12" fill="#c8553d" />
+      <path d="M201 186 L238 234 L201 282 L164 234 Z" fill="#fbf6ea" />
+    </g>
+    <g transform="rotate(9 312 296)">
+      <rect x="230" y="216" width="164" height="164" rx="34" fill="#0004" transform="translate(5 9)" />
+      <rect x="230" y="216" width="164" height="164" rx="34" fill="#fffdf6" />
+      <g fill="#173f35">
+        <circle cx="272" cy="258" r="16" />
+        <circle cx="352" cy="258" r="16" />
+        <circle cx="312" cy="298" r="16" fill="#f0b92f" />
+        <circle cx="272" cy="338" r="16" />
+        <circle cx="352" cy="338" r="16" />
+      </g>
+    </g>
+  </g>
+</svg>

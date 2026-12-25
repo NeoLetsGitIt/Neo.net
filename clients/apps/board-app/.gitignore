@@ -1,0 +1,5 @@
+www/
+*.apk
+# cap sync 가 만드는 연결 (맥에서)
+ios/App/CapApp-SPM/symlinks/
+shots/

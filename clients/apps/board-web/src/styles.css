@@ -1,4 +1,7 @@
 :root {
+  /* 노치 · 상태 막대 · 제스처 막대를 피한다 (Capacitor 는 옛 안드로이드 웹뷰를 위해 변수로도 준다) */
+  --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   --felt: #173f35;
   --felt-2: #1f5246;
   --paper: #fbf6ea;
@@ -100,7 +103,7 @@ select {
 main {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 12px 14px 40px;
+  padding: calc(12px + var(--top)) 14px calc(40px + var(--bottom));
 }
 .top {
   display: flex;
@@ -175,6 +178,22 @@ main {
 }
 .lobby .empty {
   color: #cfe0d8;
+}
+.foot {
+  margin-top: 22px;
+  color: #cfe0d8;
+  font-size: 13.5px;
+  text-align: center;
+}
+.link {
+  border: 0;
+  background: none;
+  color: var(--gold);
+  padding: 8px;
+  cursor: pointer;
+}
+.error {
+  color: #ffc9b8;
 }
 .rooms {
   display: grid;
@@ -341,7 +360,7 @@ form.row {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(24px + var(--bottom));
   transform: translateX(-50%);
   background: #1c2522;
   color: #fff;
@@ -360,13 +379,13 @@ form.row {
   background: #a52a2a;
   color: #fff;
   text-align: center;
-  padding: 6px;
+  padding: calc(6px + var(--top)) 6px 6px;
   z-index: 30;
 }
 .invites {
   position: fixed;
   right: 14px;
-  bottom: 14px;
+  bottom: calc(14px + var(--bottom));
   left: 14px;
   display: grid;
   gap: 8px;
@@ -512,7 +531,7 @@ form.row {
 }
 .floating {
   position: fixed;
-  bottom: 18px;
+  bottom: calc(18px + var(--bottom));
   left: 50%;
   transform: translateX(-50%);
 }
@@ -1371,7 +1390,7 @@ form.row {
 }
 @media (max-width: 560px) {
   main {
-    padding: 8px 8px 30px;
+    padding: calc(8px + var(--top)) 8px calc(30px + var(--bottom));
   }
   .games {
     grid-template-columns: 1fr 1fr;

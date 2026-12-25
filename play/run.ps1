@@ -1,7 +1,7 @@
 ﻿# 샘플 게임의 서버와 클라이언트를 한 번에 띄운다. 같은 폴더의 .cmd 파일(더블클릭)이 부른다 — 설명은 README.md.
 #   서버 빌드 → 서버 창(최소화) → 클라이언트 빌드 · 첫 import → 클라이언트 창 → 클라이언트가 모두 닫히면 서버도 정상 종료
 param(
-    [Parameter(Mandatory)][ValidateSet('wander3d', 'wander2d', 'chess', 'clicker', 'drop', 'board')][string]$Game,
+    [Parameter(Mandatory)][ValidateSet('wander3d', 'wander2d', 'chess', 'clicker', 'drop', 'board', 'boardlive')][string]$Game,
     [ValidateRange(1, 4)][int]$Players = 1
 )
 
@@ -17,6 +17,8 @@ $games = @{
     drop     = @{ Title = 'Neo Drop'; Server = 'samples\Drop\Neo.Drop.Server'; Client = $null; Port = 5095 }
     # Web: 띄우기 전에 빌드할 웹 클라이언트 (clients 의 npm 워크스페이스)
     board    = @{ Title = 'Neo Board'; Server = 'samples\Board\Neo.Board.Server'; Client = $null; Web = '@neo/board-web'; Port = 5230 }
+    # 같은 서버에 붙는 전용 앱 (게임 두 가지)
+    boardlive = @{ Title = 'Neo Board Live'; Server = 'samples\Board\Neo.Board.Server'; Client = 'samples\Board\godot'; Port = 5230; Width = 450 }
 }
 $g = $games[$Game]
 $serverDir = Join-Path $root $g.Server

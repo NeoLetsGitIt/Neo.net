@@ -103,6 +103,9 @@ export function useFrame(active: boolean): number {
   return now;
 }
 
+/** 폰 · 태블릿에는 스페이스바 안내를 하지 않는다. */
+export const hasKeyboard = !window.matchMedia("(pointer: coarse)").matches;
+
 /** 스페이스바로 하는 행동 (입력칸 · 버튼에 초점이 있을 때는 빼고). */
 export function useSpace(action: () => void, enabled: boolean) {
   useEffect(() => {
