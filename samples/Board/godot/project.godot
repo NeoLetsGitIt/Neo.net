@@ -31,5 +31,7 @@ project/assembly_name="NeoBoard"
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+limits/opengl/max_renderable_lights=2
+limits/opengl/max_lights_per_object=2
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.0902, 0.2471, 0.2078, 1)

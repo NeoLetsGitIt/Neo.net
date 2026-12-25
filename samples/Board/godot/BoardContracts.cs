@@ -71,6 +71,7 @@ public sealed record AppConfig(string? Server);
 [JsonSerializable(typeof(PlaneSpinState))]
 [JsonSerializable(typeof(FruitBellState))]
 [JsonSerializable(typeof(AppConfig))]
+[JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(long))]
 public sealed partial class BoardJsonContext : JsonSerializerContext

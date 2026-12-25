@@ -9,6 +9,7 @@ namespace NeoBoard;
 
 /// <summary>
 /// 확인용: 실제 화면의 단추를 눌러 게임마다 세션을 만들고, 다른 사람(samples/Board/smoke/web-player.mjs 의 웹)이 들어오면 시작해 끝까지 둔다.
+/// <c>--join=방장 아이디</c> 를 주면 만들지 않고 그 사람의 세션에 들어간다. <c>--players=3</c>: 셋이 모이면 시작.
 /// <c>-- --auto=plane-spin,fruit-bell --enter=서버주소(서버를 물으면 적을 것) --name=아이디 --https=https로 열어 볼 주소</c>. 화면은 설정 파일 폴더의 shots/ 에 남긴다.
 /// </summary>
 public static class Scenario
@@ -88,15 +89,26 @@ public static class Scenario
         {
             await Until("로비", () => Find(game) is not null);
             await ShotAsync(tree, "1-lobby");
-            await Press(game);
-            await ShotAsync(tree, $"2-create-{game}");
-            await Press("세션 만들기");
-            await Until("대기실", () => Main().Session!.Room is not null);
-            GD.Print($"[ROOM] {game}");
-            await Until("다른 사람", () => Find("게임 시작") is not null, 60);
-            await ShotAsync(tree, $"3-waiting-{game}");
-            await Press("게임 시작");
-            await Until("게임 화면", () => Main().Game is not null);
+            if (args.TryGetValue("--join", out var host))
+            {
+                await Until($"{host} 의 세션", () => Main().Session!.Rooms.Any(r => r.Host == host && r.Game == game && r.CanJoin), 90);
+                await Press("참여");
+                await Until("대기실", () => Main().Session!.Room is not null);
+            }
+            else
+            {
+                await Press(game);
+                await ShotAsync(tree, $"2-create-{game}");
+                await Press("세션 만들기");
+                await Until("대기실", () => Main().Session!.Room is not null);
+                GD.Print($"[ROOM] {game}");
+                var players = int.Parse(args.GetValueOrDefault("--players", "2"));
+                await Until("다른 사람", () => Main().Session!.Room?.Players.Count >= players && Find("게임 시작") is not null, 60);
+                await ShotAsync(tree, $"3-waiting-{game}");
+                await Press("게임 시작");
+            }
+
+            await Until("게임 화면", () => Main().Game is not null, 60);
 
             var started = Time.GetTicksMsec();
             var shots = 0;

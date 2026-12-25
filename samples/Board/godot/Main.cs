@@ -12,8 +12,17 @@ namespace NeoBoard;
 /// </summary>
 public partial class Main : Control
 {
-    private static readonly Dictionary<string, string> Args = OS.GetCmdlineUserArgs()
+    private static readonly Dictionary<string, string> Args = ReadArgs()
         .GroupBy(a => a.Split('=')[0]).ToDictionary(g => g.Key, g => g.Last().Contains('=') ? g.Last()[(g.Last().IndexOf('=') + 1)..] : "");
+
+    /// <summary>폰은 실행 인자를 줄 수 없어, 디버그 빌드에서는 설정 파일 폴더의 args.txt (한 줄에 하나) 도 읽는다.</summary>
+    private static IEnumerable<string> ReadArgs()
+    {
+        var file = BoardConfig.Folder.PathJoin("args.txt");
+        return OS.IsDebugBuild() && OS.HasFeature("mobile") && FileAccess.FileExists(file)
+            ? FileAccess.GetFileAsString(file).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : OS.GetCmdlineUserArgs();
+    }
 
     private readonly MarginContainer _safe = new();
     private readonly VBoxContainer _screen = new();

@@ -3,11 +3,12 @@
 import { attach, openChrome, sleep } from "./cdp.mjs";
 
 const [host, server = "http://localhost:5230"] = process.argv.slice(2);
-const chrome = openChrome(`${server}/app/`, 9335);
+const port = 20_000 + Math.floor(Math.random() * 20_000);
+const chrome = openChrome(`${server}/app/`, port);
 process.on("exit", () => chrome.kill());
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(0));
 
-const page = await attach(9335);
+const page = await attach(port);
 await page.until("document.querySelector(\"[aria-label='아이디']\")");
 await page.fill("[aria-label='아이디']", `웹${Date.now().toString(36).slice(-5)}`);
 await page.click("시작하기");

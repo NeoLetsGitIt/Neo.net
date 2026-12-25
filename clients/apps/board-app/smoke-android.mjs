@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attach, openChrome, retry, sleep } from "../../../samples/Board/smoke/cdp.mjs";
+import { attach, openChrome, retry } from "../../../samples/Board/smoke/cdp.mjs";
 
 const port = process.argv[2] ?? "5230";
 const app = "com.neoletsgitit.neoboard";

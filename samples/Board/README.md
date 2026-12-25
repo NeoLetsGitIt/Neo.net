@@ -38,6 +38,39 @@ powershell -ExecutionPolicy Bypass -File samples/Board/start.ps1 -Lan
 docker build -f samples/Board/Dockerfile -t neo-board-games .
 ```
 
+## 폰 앱
+
+세 가지 모두 같은 서버에 붙고, 같은 세션에서 함께 할 수 있다.
+
+| | 무엇 | 게임 | 받는 곳 |
+| --- | --- | --- | --- |
+| 설치하는 웹앱 | 브라우저에서 "앱으로 설치" (아이폰은 공유 → 홈 화면에 추가). 폰에서는 서버가 **https** 여야 한다 | 10종 | 서버 주소 `/app/` |
+| 포장 앱 (`clients/apps/board-app`) | 웹 화면을 Capacitor 로 감싼 Android · iOS 앱 | 10종 | GitHub Actions "Board apps" 의 `neo-board-android` |
+| 전용 앱 (`samples/Board/godot`) | Godot 으로 따로 만든 Android · Windows 앱. 3D 비행기, 소리, 진동 | 빙글 비행기 · 과일 종치기 | `neo-board-live-android` · `neo-board-live-windows` |
+
+### 서버 주소: config.json
+
+```json
+{ "server": "http://192.168.0.10:5230" }
+```
+
+앱은 기기의 파일을 먼저 읽고, 비었으면 앱에 담긴 기본값을, 그것도 비었으면 화면에서 묻는다. 화면에서 바꾸면 기기의 파일에 저장한다. 파일을 고쳤으면 앱을 껐다 켠다.
+
+| 앱 | 기기의 파일 | 앱에 담을 기본값 (빌드 전에 고친다) |
+| --- | --- | --- |
+| 포장 앱 | Android `Android/data/com.neoletsgitit.neoboard/files/config.json` · iOS 파일 앱의 "네오 보드" 폴더 | `clients/apps/board-app/config.json` |
+| 전용 앱 | Android `Android/data/com.neoletsgitit.neoboardlive/files/config.json` · Windows 실행 파일 옆 `config.json` | `samples/Board/godot/config.json` |
+
+요즘 안드로이드의 파일 앱은 `Android/data` 를 잘 보여 주지 않는다. PC 에 USB 로 이으면 보이고, 앱 안의 "서버 바꾸기" 로도 같은 파일이 바뀐다.
+
+### 빌드
+
+`.github/workflows/board-apps.yml` 이 앱을 빌드하고 에뮬레이터 · 시뮬레이터에서 실제 서버에 붙여 확인한다. APK 는 디버그 서명이라 폰에 바로 깔 수 있지만 스토어에는 올릴 수 없다. iOS 는 시뮬레이터용만 만든다 (기기에 넣으려면 Mac 과 Apple 계정이 필요하다).
+
+- 포장 앱: `clients/apps/board-app` 에서 `npm run sync` 뒤 `android` 를 Android Studio 로, `ios/App/App.xcodeproj` 를 Xcode 로 연다. 아이콘은 `clients/apps/board-web/icons.mjs` 가 만든다.
+- 전용 앱: PC 에서 바로 해 보려면 `play/Board Live.cmd`. 내보내기 설정은 `export_presets.cfg`.
+- 안드로이드 `targetSdk` 는 36 이다. 37 부터는 집 안 주소에 붙을 때 권한 창(ACCESS_LOCAL_NETWORK)이 필요하다.
+
 ## 세션
 
 - **만들기**: 게임 · 제목 · 참여 방식 · 최대 인원(게임의 최소~최대 안)을 고른다. 최소 인원이 모이면 방장이 시작한다.
@@ -51,8 +84,11 @@ docker build -f samples/Board/Dockerfile -t neo-board-games .
 ```
 samples/Board/
 ├─ Neo.Board.Games/     # 규칙만 (서버 · DB 를 모른다). 게임 하나가 파일 하나
-└─ Neo.Board.Server/    # ASP.NET Core: 세션(Room*), API 와 허브(BoardApi), 아이디(Profiles)
+├─ Neo.Board.Server/    # ASP.NET Core: 세션(Room*), API 와 허브(BoardApi), 아이디(Profiles)
+├─ godot/               # 전용 앱 (Godot 4 .NET)
+└─ smoke/               # 앱을 실제로 눌러 보는 확인 스크립트
 clients/apps/board-web  # React 화면. src/games/ 에 게임마다 하나
+clients/apps/board-app  # 그 화면을 감싼 Android · iOS 앱
 tests/Samples/Neo.Board.Tests
 ```
 

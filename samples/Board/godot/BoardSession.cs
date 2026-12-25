@@ -45,7 +45,7 @@ public sealed class BoardSession : IAsyncDisposable
             Notice?.Invoke(closed.Reason);
         });
         _hub.On<Invite>("board.invite", invite => Invited?.Invoke(invite));
-        _hub.On("board.lobby", () => _ = RefreshAsync());
+        _hub.On<System.Text.Json.JsonElement>("board.lobby", e => Ui.Run(RefreshAsync)); // 서버가 빈 객체 하나를 보낸다 — 인자 수가 맞아야 받는다
         _hub.Kicked += reason => Kicked?.Invoke();
         _hub.StateChanged += state =>
         {
