@@ -15,6 +15,11 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();
 
+// 저장소에 공개된 샘플 키로는 누구나 로그인 토큰을 만들 수 있다 — 서버에 올리는 이미지(Dockerfile)는 자기 키가 없으면 켜지지 않는다
+if (builder.Configuration.GetValue<bool>("Board:RequireOwnSigningKey")
+    && (builder.Configuration["Neo:Jwt:SigningKey"] is not { Length: >= 32 } key || key.StartsWith("sample-only", StringComparison.Ordinal)))
+    throw new InvalidOperationException("Neo__Jwt__SigningKey 환경 변수에 이 서버만의 서명 키(32자 이상 난수)를 넣으세요.");
+
 builder.Services.AddSingleton(TimeProvider.System);
 var database = builder.Configuration["Board:Database"] ?? "board.db";
 if (!Path.IsPathRooted(database)) database = Path.Combine(builder.Environment.ContentRootPath, database);
