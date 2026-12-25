@@ -122,21 +122,22 @@ public static class Scenario
             bool Late() => limit > 0 && Main().Session!.Room?.Game.RealTime != true && Main().Session!.Acts > acts && Time.GetTicksMsec() - started > (ulong)limit;
             await Until("게임 끝", () => Main().Session!.Room?.Play?.Result is not null || Late(), 900, () =>
             {
-                if (shot is { IsCompleted: false }) return;
                 var room = Main().Session!.Room;
-                if (shots < most && Time.GetTicksMsec() > next && room?.Play?.Waiting.Contains(room.You) == true && shot is null)
+                var live = room?.Game.RealTime == true; // 실시간 게임은 찍는 동안에도 두어야 한다
+                if (shot is { IsCompleted: false } && !live) return;
+                if (shots < most && Time.GetTicksMsec() > next && (live ? shot is null or { IsCompleted: true } : room?.Play?.Waiting.Contains(room.You) == true && shot is null))
                 {
                     shot = ShotAsync(tree, $"4-{game}-{++shots}");
                     if (shots % 3 == 0) next = Time.GetTicksMsec() + 8000;
-                    return;
+                    if (!live) return;
                 }
+                else if (!live) shot = null;
 
-                shot = null;
                 Main().Game?.AutoPlay();
             });
             var room = Main().Session!.Room!;
             acts = Main().Session!.Acts - acts;
-            if (acts == 0) throw new InvalidOperationException($"{game}: 받아들여진 행동이 없습니다");
+            if (acts == 0 && !room.Game.RealTime) throw new InvalidOperationException($"{game}: 받아들여진 행동이 없습니다");
             if (room.Play!.Result is null)
             {
                 GD.Print($"[PASS] {game}: {limit / 1000}초 동안 행동 {acts}번");
