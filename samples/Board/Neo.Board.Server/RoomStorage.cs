@@ -5,6 +5,9 @@ namespace Neo.Board.Server;
 /// <summary>세션 저장: 켤 때 되살리고, 바뀐 세션을 1초마다 모아 저장하고, 끌 때 마지막으로 저장한다.</summary>
 public sealed class RoomStorage(RoomManager rooms, IServiceScopeFactory scopes, TimeProvider clock, ILogger<RoomStorage> logger) : BackgroundService
 {
+    private readonly SemaphoreSlim _stopping = new(1, 1);
+    private bool _stopped;
+
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -38,7 +41,19 @@ public sealed class RoomStorage(RoomManager rooms, IServiceScopeFactory scopes, 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken);
-        await FlushAsync();
+
+        // 끄기는 두 곳에서 동시에 불릴 수 있다 (테스트 호스트와 app.Run). 먼저 온 쪽이 다 저장할 때까지 나머지를 세워,
+        // 저장하는 도중에 서비스가 치워지지 않게 한다
+        await _stopping.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_stopped) await FlushAsync();
+            _stopped = true;
+        }
+        finally
+        {
+            _stopping.Release();
+        }
     }
 
     private async Task FlushAsync()
