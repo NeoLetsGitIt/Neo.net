@@ -1,4 +1,5 @@
 import { type ComponentType, useEffect, useState } from "react";
+import { animals } from "./art";
 import { GameIcon } from "./GameIcon";
 import { BugChase } from "./games/BugChase";
 import { CastleRoads } from "./games/CastleRoads";
@@ -171,7 +172,10 @@ function ResultModal({ room, play, onHide }: { room: Room; play: Play; onHide: (
   return (
     <Modal title={won ? "이겼습니다!" : "게임이 끝났습니다"} onClose={onHide}>
       {won && <Confetti />}
-      <Art id={won ? "star" : "cloud"} className={`trophy ${won ? "bob" : ""}`} />
+      <Art
+        id={won ? "star" : `${animals[room.you % animals.length]}-sad`}
+        className={`trophy ${won ? "bob" : ""}`}
+      />
       <ol className="ranking">
         {order.map(({ p, seat, score }) => (
           <li key={p.userId} className={result.winners.includes(seat) ? "win" : ""}>
