@@ -164,6 +164,10 @@ jobs:
     name: Native app (Godot, Android + Windows)
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [swangle_indirect, host, vulkan]
     env:
       GODOT: 4.7.2
     steps:
@@ -216,6 +220,7 @@ jobs:
         working-directory: samples/Board/godot
         run: |
           mkdir -p ~/.android ~/.config/godot out/windows
+          if [ ${{ matrix.gpu }} = vulkan ]; then sed -i 's/rendering_method.mobile=.*/rendering_method.mobile="mobile"/' project.godot; fi
           [ -f ~/.android/live.keystore ] || keytool -genkeypair -keystore ~/.android/live.keystore -storepass android -keypass android \
             -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
           cat > ~/.config/godot/editor_settings-4.7.tres <<EOF
@@ -239,11 +244,11 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: neo-board-live-android
+          name: neo-board-live-android-${{ matrix.gpu }}
           path: samples/Board/godot/out/neo-board-live.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: neo-board-live-windows
+          name: neo-board-live-windows-${{ matrix.gpu }}
           path: samples/Board/godot/out/windows
 
       - name: Start server
@@ -259,6 +264,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
+      - if: matrix.gpu == 'host'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-utils
+          Xvfb :99 -screen 0 1280x1024x24 +extension GLX &
+          echo DISPLAY=:99 >> "$GITHUB_ENV"; sleep 2; DISPLAY=:99 glxinfo -B | head -20
+
       - name: 에뮬레이터에서 웹과 같은 세션으로 두 게임을 끝까지
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -267,12 +278,13 @@ jobs:
           arch: x86_64
           profile: pixel_7
           disable-animations: true
+          emulator-options: -no-window -gpu ${{ matrix.gpu == 'vulkan' && 'swiftshader_indirect' || matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
           script: bash samples/Board/smoke/godot-android.sh
 
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shots-native-android
+          name: shots-native-android-${{ matrix.gpu }}
           path: |
             samples/Board/godot/shots
             ${{ runner.temp }}/server.log

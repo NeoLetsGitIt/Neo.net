@@ -61,8 +61,9 @@ public partial class Main : Control
         GetViewport().SizeChanged += FitSafeArea;
         FitSafeArea();
 
-        if (Args.TryGetValue("--auto", out var auto)) Scenario.Start(GetTree(), auto, Args);
         _server = BoardConfig.Normalize(Args.GetValueOrDefault("--server")) ?? BoardConfig.Load();
+        GD.Print($"[CONFIG] {BoardConfig.Path} → {_server}");
+        if (Args.TryGetValue("--auto", out var auto)) Scenario.Start(GetTree(), auto, Args);
         if (_server is null) ServerScreen();
         else Ui.Run(ConnectAsync);
     }

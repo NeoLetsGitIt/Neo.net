@@ -93,7 +93,7 @@ public static class BoardConfig
         if (OS.HasFeature("android") && Engine.HasSingleton("AndroidRuntime"))
         {
             var context = Engine.GetSingleton("AndroidRuntime").Call("getApplicationContext").AsGodotObject();
-            var folder = context?.Call("getExternalFilesDir", default(Variant)).AsGodotObject()?.Call("getAbsolutePath").AsString();
+            var folder = context?.Call("getExternalFilesDir", "").AsGodotObject()?.Call("getAbsolutePath").AsString();
             if (!string.IsNullOrEmpty(folder)) return folder;
         }
 

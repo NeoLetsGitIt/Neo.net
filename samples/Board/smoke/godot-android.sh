@@ -12,6 +12,7 @@ adb install -r samples/Board/godot/out/neo-board-live.apk || exit 1
 node samples/Board/smoke/web-player.mjs $name > $shots/web.log 2>&1 &
 web=$!
 adb logcat -c
+adb shell settings put global hide_error_dialogs 1 # 느린 에뮬레이터의 다른 앱이 띄우는 창
 activity=$(adb shell cmd package resolve-activity --brief $app | tail -1 | tr -d '\r')
 # 한 번 켜서 설정 폴더를 만들게 한 뒤, 할 일을 args.txt 로 주고 다시 켠다
 adb shell am start -W -n "$activity"
@@ -24,7 +25,7 @@ adb push $shots/args.txt $files/args.txt
 adb shell am start -W -n "$activity"
 
 code=1
-for _ in $(seq 100); do
+for _ in $(seq 70); do
   sleep 5
   adb logcat -d > $shots/logcat.txt
   if grep -q '\[DONE\]' $shots/logcat.txt; then code=0; break; fi
