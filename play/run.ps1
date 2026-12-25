@@ -1,7 +1,7 @@
 ﻿# 샘플 게임의 서버와 클라이언트를 한 번에 띄운다. 같은 폴더의 .cmd 파일(더블클릭)이 부른다 — 설명은 README.md.
 #   서버 빌드 → 서버 창(최소화) → 클라이언트 빌드 · 첫 import → 클라이언트 창 → 클라이언트가 모두 닫히면 서버도 정상 종료
 param(
-    [Parameter(Mandatory)][ValidateSet('wander3d', 'wander2d', 'chess', 'clicker', 'drop')][string]$Game,
+    [Parameter(Mandatory)][ValidateSet('wander3d', 'wander2d', 'chess', 'clicker', 'drop', 'board')][string]$Game,
     [ValidateRange(1, 4)][int]$Players = 1
 )
 
@@ -15,6 +15,8 @@ $games = @{
     clicker  = @{ Title = 'Neo Clicker'; Server = 'samples\Clicker\Neo.Clicker.Server'; Client = 'samples\Clicker\godot'; Port = 5080; Width = 720 }
     # Drop 의 원래 포트 5090 은 Wander 와 겹친다
     drop     = @{ Title = 'Neo Drop'; Server = 'samples\Drop\Neo.Drop.Server'; Client = $null; Port = 5095 }
+    # Web: 띄우기 전에 빌드할 웹 클라이언트 (clients 의 npm 워크스페이스)
+    board    = @{ Title = 'Neo Board'; Server = 'samples\Board\Neo.Board.Server'; Client = $null; Web = '@neo/board-web'; Port = 5230 }
 }
 $g = $games[$Game]
 $serverDir = Join-Path $root $g.Server
@@ -35,6 +37,22 @@ function Find-Godot {
 function Build-Project([string]$path, [string]$hint) {
     & dotnet build $path -c Debug --nologo -v quiet '-clp:ErrorsOnly;NoSummary'
     if ($LASTEXITCODE -ne 0) { throw "빌드 실패: $path`n$hint" }
+}
+
+# 웹 클라이언트를 서버의 wwwroot\app 으로 빌드한다
+function Build-Web([string]$package) {
+    Push-Location (Join-Path $root 'clients')
+    try {
+        if (-not (Test-Path "node_modules\$package")) {
+            Write-Step '웹 패키지 설치 (처음 한 번)'
+            & npm.cmd ci --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw '웹 패키지 설치 실패 (clients 폴더의 npm ci)' }
+        }
+        $env:NEO_SPA_OUT = Join-Path $serverDir 'wwwroot\app'
+        & npm.cmd run build -w $package --silent -- --logLevel warn
+        if ($LASTEXITCODE -ne 0) { throw "웹 빌드 실패: $package" }
+    }
+    finally { Remove-Item Env:NEO_SPA_OUT -ErrorAction SilentlyContinue; Pop-Location }
 }
 
 # 앞 창이 준비 중에 강제로 닫혔으면(Abandoned) 차례는 이미 넘어와 있다
@@ -82,6 +100,9 @@ function Start-Game {
     $Host.UI.RawUI.WindowTitle = "$($g.Title) 실행"
     if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw '.NET SDK(dotnet)를 찾지 못했습니다.' }
     if ($g.Client) { $godot = Find-Godot }
+    elseif ($g.Web) {
+        if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) { throw "Node.js(npm)를 찾지 못했습니다. 'winget install OpenJS.NodeJS.LTS' 로 설치하세요." }
+    }
     elseif (-not (Test-Path (Join-Path $root 'samples\Drop\cocos\build\web-desktop\index.html'))) {
         throw 'Drop 웹 빌드(samples\Drop\cocos\build\web-desktop)가 없습니다. samples\Drop\README.md 의 "실행" 2 · 3 단계로 먼저 만들어 주세요.'
     }
@@ -107,6 +128,10 @@ function Start-Game {
     else {
         Write-Step '서버 빌드 (처음에는 몇 분 걸릴 수 있습니다)'
         Build-Project $serverDir "$serverName 가 다른 창(관리자 권한 포함)에서 떠 있으면 닫고 다시 실행하세요."
+        if ($g.Web) {
+            Write-Step '웹 빌드'
+            Build-Web $g.Web
+        }
         $dll = Get-ChildItem "$serverDir\bin\Debug\net*\$serverName.dll" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 
         $port = Get-FreePort $g.Port
@@ -131,7 +156,8 @@ function Start-Game {
         $url = "http://localhost:$port"
         if (-not $g.Client) {
             Write-Step "브라우저로 엽니다: $url"
-            Start-Process $url
+            if ($Players -eq 1) { Start-Process $url }
+            else { foreach ($i in 1..$Players) { Start-Process "$url/app/?profile=player$i"; Start-Sleep -Milliseconds 500 } } # 탭마다 다른 계정
             $gate.ReleaseMutex()
             if ($started) { [void](Read-Host "`n다 했으면 이 창에서 Enter 를 누르세요. 서버를 끕니다") }
             return

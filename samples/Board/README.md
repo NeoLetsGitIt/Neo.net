@@ -19,6 +19,8 @@
 
 ## 실행
 
+Windows 에서는 [`play/Board.cmd`](../../play/README.md) 를 더블클릭하면 된다 (`Board (4인).cmd` 는 서로 다른 계정의 탭 4개). 명령줄에서는:
+
 ```powershell
 # 웹을 빌드하고 서버를 켠다 → http://localhost:5230/app/
 powershell -ExecutionPolicy Bypass -File samples/Board/start.ps1
