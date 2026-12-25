@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { serverNow } from "../session";
 import type { GameProps } from "../types";
-import { seatColor, useFrame, useSpace } from "../ui";
+import { hasKeyboard, seatColor, useFrame, useSpace } from "../ui";
 
 interface View {
   coins: number[];
@@ -138,7 +138,7 @@ export function PlaneSpin({ view, you, players, act, over }: GameProps<View>) {
         onPointerDown={tap}
       >
         {alive ? "튕기기!" : over ? "끝" : "탈락"}
-        <small>스페이스바</small>
+        {hasKeyboard && <small>스페이스바</small>}
       </button>
     </div>
   );

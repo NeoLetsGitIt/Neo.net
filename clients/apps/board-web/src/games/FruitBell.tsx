@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import type { GameProps } from "../types";
-import { Btn, seatColor, useSpace } from "../ui";
+import { Btn, hasKeyboard, seatColor, useSpace } from "../ui";
 
 interface View {
   tops: (number | null)[];
@@ -146,7 +146,7 @@ export function FruitBell({ view, you, players, act, over }: GameProps<View>) {
           ? ""
           : mine
             ? "내 차례: 카드를 뒤집으세요"
-            : "같은 과일이 정확히 5개면 종을 치세요 (스페이스바)"}
+            : `같은 과일이 정확히 5개면 종을 치세요${hasKeyboard ? " (스페이스바)" : ""}`}
       </p>
     </div>
   );

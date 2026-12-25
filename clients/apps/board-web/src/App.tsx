@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Lobby } from "./Lobby";
 import { RoomScreen } from "./RoomScreen";
-import { dismissInvite, joinRoom, setHandle, useSession } from "./session";
+import { ServerForm } from "./ServerForm";
+import { isApp, serverUrl } from "./server";
+import { changeServer, dismissInvite, joinRoom, setHandle, useSession } from "./session";
 import { Btn } from "./ui";
 
 export function App() {
@@ -9,10 +11,24 @@ export function App() {
   return (
     <>
       {phase === "loading" && <div className="center">불러오는 중…</div>}
+      {phase === "server" && <ServerForm />}
       {phase === "failed" && (
         <div className="center">
-          <p>서버에 연결하지 못했습니다.</p>
+          <p>
+            서버에 연결하지 못했습니다.
+            {isApp && (
+              <>
+                <br />
+                {serverUrl}
+              </>
+            )}
+          </p>
           <Btn onClick={() => window.location.reload()}>다시 시도</Btn>
+          {isApp && (
+            <Btn kind="plain" onClick={changeServer}>
+              서버 주소 바꾸기
+            </Btn>
+          )}
         </div>
       )}
       {phase === "kicked" && (

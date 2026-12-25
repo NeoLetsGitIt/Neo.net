@@ -7,10 +7,11 @@ import {
 } from "@neo/game-client";
 import { NeoRealtimeConnection } from "@neo/game-client/realtime";
 import { useSyncExternalStore } from "react";
+import { isApp, serverUrl } from "./server";
 import type { GameInfo, Invite, Room, RoomMode, RoomSummary } from "./types";
 
 export interface SessionState {
-  phase: "loading" | "handle" | "ready" | "kicked" | "failed";
+  phase: "loading" | "server" | "handle" | "ready" | "kicked" | "failed";
   handle: string | null;
   games: GameInfo[];
   rooms: RoomSummary[];
@@ -22,12 +23,13 @@ export interface SessionState {
 
 // 한 브라우저에서 여러 명으로 시험할 때: ?profile=이름 마다 다른 계정
 const profile = new URLSearchParams(window.location.search).get("profile") ?? "";
-const suffix = profile ? `.${profile}` : "";
+// 앱은 서버 주소를 바꿀 수 있으니 계정도 서버마다 따로 둔다
+const suffix = `${profile ? `.${profile}` : ""}${isApp && serverUrl ? `.${new URL(serverUrl).host}` : ""}`;
 
 const neo = new NeoClient({
-  baseUrl: window.location.origin,
+  baseUrl: serverUrl ?? window.location.origin,
   language: "ko",
-  deviceName: "web",
+  deviceName: isApp ? "app" : "web",
   tokenStore: new StorageTokenStore(window.localStorage, `neo.board.tokens${suffix}`),
   deviceCredentialStore: new StorageDeviceCredentialStore(
     window.localStorage,
@@ -88,7 +90,15 @@ function receive(room: Room) {
   set({ room, invites: state.invites.filter((i) => i.id !== room.id) });
 }
 
+/** 앱: 서버 주소를 다시 적는 화면으로. */
+export const changeServer = () => set({ phase: "server" });
+
 export async function start() {
+  if (!serverUrl) {
+    set({ phase: "server" });
+    return;
+  }
+
   if (!(await neo.auth.restore()) && !(await neo.auth.loginAsGuest()).isSuccess) {
     set({ phase: "failed" });
     return;

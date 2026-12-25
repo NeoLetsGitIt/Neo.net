@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { GameIcon } from "./GameIcon";
+import { needsIosHint, useInstall } from "./install";
 import { rules } from "./rules";
-import { createRoom, joinRoom, setHandle, useSession } from "./session";
+import { isApp, serverUrl } from "./server";
+import { changeServer, createRoom, joinRoom, setHandle, useSession } from "./session";
 import type { GameInfo, RoomMode, RoomSummary } from "./types";
 import { Btn, Modal } from "./ui";
 
@@ -17,12 +19,14 @@ export function Lobby() {
   const [creating, setCreating] = useState<GameInfo | null>(null);
   const [asking, setAsking] = useState<RoomSummary | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const install = useInstall();
   const shown = rooms.filter((r) => !filter || r.game === filter);
 
   return (
     <main className="lobby">
       <header className="top">
         <h1>네오 보드게임</h1>
+        {install && <Btn onClick={install}>앱으로 설치</Btn>}
         <Btn kind="plain" onClick={() => setRenaming(true)}>
           {handle} ✎
         </Btn>
@@ -88,6 +92,18 @@ export function Lobby() {
           ))}
         </ul>
       </section>
+
+      {needsIosHint && (
+        <p className="foot">공유 단추 → “홈 화면에 추가”를 누르면 앱처럼 쓸 수 있습니다.</p>
+      )}
+      {isApp && (
+        <p className="foot">
+          서버 {serverUrl}{" "}
+          <button type="button" className="link" onClick={changeServer}>
+            바꾸기
+          </button>
+        </p>
+      )}
 
       {creating && <CreateForm game={creating} onClose={() => setCreating(null)} />}
       {asking && <PasswordForm room={asking} onClose={() => setAsking(null)} />}

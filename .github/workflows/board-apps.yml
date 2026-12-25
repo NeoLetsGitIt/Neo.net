@@ -1,0 +1,158 @@
+# 보드게임(samples/Board) 앱: 빌드한 뒤 가상 폰에서 실제 서버에 붙여 본다. 스토어 업로드는 하지 않는다.
+#   포장 앱(웹 화면, clients/apps/board-app): Android 디버그 APK + 에뮬레이터, iOS 시뮬레이터 (서명 없음)
+#   APK 는 실행 결과의 Artifacts 에서 받아 폰에 바로 깔 수 있다.
+name: Board apps
+
+on:
+  push:
+    paths:
+      - "samples/Board/**"
+      - "clients/apps/board-*/**"
+      - "clients/packages/game-client/**"
+      - ".github/workflows/board-apps.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: board-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  Logging__LogLevel__Microsoft.EntityFrameworkCore: Warning
+
+jobs:
+  android:
+    name: Packaged app (Android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: clients/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: 디버그 서명 키 유지 (새 APK 를 지우지 않고 덮어 깔 수 있게)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: board-debug-keystore
+
+      - run: npm ci
+        working-directory: clients
+
+      - name: Build APK
+        working-directory: clients/apps/board-app
+        run: |
+          npm run build:web
+          npx cap sync android
+          cd android && ./gradlew assembleDebug --console=plain
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/neo-board.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neo-board-android
+          path: ${{ runner.temp }}/neo-board.apk
+
+      - name: Start server
+        run: |
+          (cd clients && NEO_SPA_OUT="$GITHUB_WORKSPACE/samples/Board/Neo.Board.Server/wwwroot/app" npm run build -w @neo/board-web)
+          dotnet build samples/Board/Neo.Board.Server
+          cd samples/Board/Neo.Board.Server
+          nohup dotnet run --no-build --no-launch-profile --urls http://0.0.0.0:5230 > "$RUNNER_TEMP/server.log" 2>&1 &
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:5230/app/
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: 에뮬레이터에서 실행
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: adb install -r "$RUNNER_TEMP/neo-board.apk" && node clients/apps/board-app/smoke-android.mjs
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-packaged-android
+          path: |
+            clients/apps/board-app/shots
+            ${{ runner.temp }}/server.log
+
+  ios:
+    name: Packaged app (iOS simulator)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: clients/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - run: npm ci
+        working-directory: clients
+
+      - name: Build app
+        working-directory: clients/apps/board-app
+        run: |
+          npm run build:web
+          npx cap sync ios
+          git diff --exit-code -- ios || echo "::warning::cap sync 가 iOS 프로젝트를 바꿨습니다"
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -quiet build
+
+      - name: Start server
+        run: |
+          dotnet build samples/Board/Neo.Board.Server
+          cd samples/Board/Neo.Board.Server
+          env "Logging__LogLevel__Microsoft.AspNetCore.Hosting.Diagnostics=Information" \
+            nohup dotnet run --no-build --no-launch-profile --urls http://127.0.0.1:5230 > "$RUNNER_TEMP/server.log" 2>&1 &
+          curl -s --retry 40 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:5230/api/board/games
+
+      - name: 시뮬레이터에서 실행 — 기기의 config.json 으로 서버에 붙는지
+        run: |
+          app=com.neoletsgitit.neoboard
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          mkdir -p shots
+          xcrun simctl launch "$id" $app; sleep 25
+          xcrun simctl io "$id" screenshot shots/1-server.png
+          config="$(xcrun simctl get_app_container "$id" $app data)/Documents/config.json"
+          cat "$config"
+          echo '{ "server": "http://127.0.0.1:5230" }' > "$config"
+          xcrun simctl terminate "$id" $app; xcrun simctl launch "$id" $app; sleep 20
+          xcrun simctl io "$id" screenshot shots/2-connected.png
+          grep -E 'finished.*GET http://127.0.0.1:5230/api/board/games.* 200' "$RUNNER_TEMP/server.log"
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-packaged-ios
+          path: |
+            shots
+            ${{ runner.temp }}/server.log

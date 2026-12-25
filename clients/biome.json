@@ -13,6 +13,9 @@
       "!**/src/generated",
       "!**/*.g.ts",
       "!openapi",
+      "!apps/board-app/android",
+      "!apps/board-app/ios",
+      "!apps/board-app/www",
       "!**/*.css"
     ]
   },
