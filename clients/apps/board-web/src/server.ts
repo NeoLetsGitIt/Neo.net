@@ -77,10 +77,11 @@ export function normalizeServer(text: string): string | null {
 export async function checkServer(origin: string): Promise<boolean> {
   try {
     const response = await fetch(`${origin}/api/board/games`, {
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(10_000),
     });
     return response.status === 401;
-  } catch {
+  } catch (e) {
+    console.warn("서버 확인 실패", origin, String(e));
     return false;
   }
 }

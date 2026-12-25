@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- 상태 막대 · 제스처 막대 뒤 색 -->
+        <item name="android:windowBackground">@color/felt</item>
     </style>
 
 

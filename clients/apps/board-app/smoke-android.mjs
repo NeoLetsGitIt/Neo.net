@@ -1,10 +1,11 @@
 // 에뮬레이터(또는 USB 로 이은 폰)에 깐 디버그 앱을 실제로 눌러 본다. CI(.github/workflows/board-apps.yml)가 부른다.
 //   서버 주소 묻기 → config.json 저장 → 로비 → 앱이 만든 방에 웹(Chrome)이 들어와 한 판 시작 → 파일을 고치면 그 주소로 붙는지
 // node smoke-android.mjs [서버 포트=5230] — adb 와 Chrome(CHROME) 이 필요하다. 화면은 shots/ 에 남는다
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { attach, openChrome, retry, sleep } from "../../../samples/Board/smoke/cdp.mjs";
 
 const port = process.argv[2] ?? "5230";
 const app = "com.neoletsgitit.neoboard";
@@ -13,7 +14,6 @@ const server = `http://10.0.2.2:${port}`; // 에뮬레이터에서 본 이 PC
 const shots = join(import.meta.dirname, "shots");
 mkdirSync(shots, { recursive: true });
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const adb = (...args) => execFileSync("adb", args, { encoding: "utf8" }).trim();
 const shell = (...args) => adb("shell", ...args);
 const shot = (name) =>
@@ -22,65 +22,6 @@ const shot = (name) =>
     execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 26 }),
   );
 
-async function retry(what, action, seconds = 40) {
-  let last;
-  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(400)) {
-    try {
-      const value = await action();
-      if (value) return value;
-    } catch (e) {
-      last = e;
-    }
-  }
-  shot("failed");
-  throw new Error(`${what} — 시간 초과 ${last ?? ""}`);
-}
-
-/** 디버그 포트로 페이지 하나를 다룬다. */
-async function attach(devtools) {
-  const page = await retry("페이지", async () => {
-    const list = await (await fetch(`http://127.0.0.1:${devtools}/json`)).json();
-    return list.find((t) => t.type === "page" && t.url.startsWith("http"));
-  });
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = reject;
-  });
-  const waiting = new Map();
-  let id = 0;
-  socket.onmessage = ({ data }) => {
-    const message = JSON.parse(data);
-    waiting.get(message.id)?.(message.result);
-  };
-  const ev = (expression) =>
-    new Promise((resolve) => {
-      waiting.set(++id, (r) => resolve(r?.result?.value));
-      socket.send(
-        JSON.stringify({
-          id,
-          method: "Runtime.evaluate",
-          params: { expression, awaitPromise: true, returnByValue: true },
-        }),
-      );
-    });
-  return {
-    text: () => ev("document.body.innerText"),
-    until: (e, seconds) => retry(e, () => ev(`!!(${e})`), seconds),
-    click: (text) =>
-      retry(`"${text}" 단추`, () =>
-        ev(
-          `(()=>{const b=[...document.querySelectorAll("button")].find(b=>!b.disabled&&b.textContent.includes(${JSON.stringify(text)}));b?.click();return !!b})()`,
-        ),
-      ),
-    fill: (selector, value) =>
-      ev(
-        `(()=>{const i=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(i,${JSON.stringify(value)});i.dispatchEvent(new Event("input",{bubbles:true}))})()`,
-      ),
-    close: () => socket.close(),
-  };
-}
-
 async function launch() {
   shell("am", "force-stop", app);
   shell("am", "start", "-W", "-n", `${app}/.MainActivity`);
@@ -88,6 +29,25 @@ async function launch() {
   adb("forward", "tcp:9333", `localabstract:webview_devtools_remote_${pid}`);
   return attach(9333);
 }
+
+process.on("uncaughtException", (e) => {
+  console.error(e);
+  shot("failed");
+  console.error(
+    adb(
+      "logcat",
+      "-d",
+      "-t",
+      "400",
+      "chromium:V",
+      "Capacitor:V",
+      "Capacitor/Console:V",
+      "AndroidRuntime:E",
+      "*:S",
+    ),
+  );
+  process.exit(1);
+});
 
 const pass = (text) => console.log(`[PASS] ${text}`);
 
@@ -116,17 +76,7 @@ await page.click("빙글 비행기");
 await page.click("세션 만들기");
 await page.until('document.querySelector(".waiting")');
 
-const chrome = spawn(
-  process.env.CHROME ?? "google-chrome",
-  [
-    "--headless=new",
-    "--no-sandbox",
-    "--remote-debugging-port=9334",
-    `--user-data-dir=${mkdtempSync(join(tmpdir(), "neo-smoke-"))}`,
-    `http://localhost:${port}/app/`,
-  ],
-  { stdio: "ignore" },
-);
+const chrome = openChrome(`http://localhost:${port}/app/`, 9334);
 try {
   const web = await attach(9334);
   await web.until("document.querySelector(\"[aria-label='아이디']\")");
