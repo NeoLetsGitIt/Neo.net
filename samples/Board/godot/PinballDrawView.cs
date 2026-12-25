@@ -10,10 +10,12 @@ namespace NeoBoard;
 public partial class PinballDrawView : DrawView
 {
     private static readonly StyleBoxFlat Slot = Ui.Box(Ui.Lilac, 20, 0);
+    private static readonly StyleBoxFlat NewsBox = Ui.Box(Ui.Accent, 38, 0);
     private static readonly StyleBoxFlat GoalSlot = Ui.Box(Ui.Lilac, 20, 0, Ui.Gold, 5);
     private static readonly StyleBoxFlat Landed = Ui.Box(Colors.White, 20, 0, Ui.Edge, 3);
     private static readonly StyleBoxFlat HitSlot = Ui.Box(Ui.Sun, 20, 0, Ui.Gold, 5);
-    private static readonly StyleBoxFlat Rim = MakeRim();
+    private static readonly StyleBoxFlat Rim = MakeRim(new Color("ff9ccb"), 9);
+    private static readonly StyleBoxFlat SlowRim = MakeRim(Ui.Gold, 15);
 
     private PinballDrawState? _s;
     private Control? _slots;
@@ -22,6 +24,9 @@ public partial class PinballDrawView : DrawView
     private Button? _more;
     private float _camera;
     private int _landed;
+    private int _changes;
+    private Vector2[] _places = [];
+    private List<int> _ranks = [];
     private int _tick;
 
     protected override (List<string>, int, double) Head => (_s!.Entries, _s.Leader, _s.StartedAt);
@@ -31,9 +36,9 @@ public partial class PinballDrawView : DrawView
     /// <summary>공이 떨어지기 시작한 뒤의 시간 (밀리초). 세는 동안은 음수.</summary>
     private double Elapsed => Over ? double.MaxValue : Session.Now - _s!.DropAt;
 
-    private static StyleBoxFlat MakeRim()
+    private static StyleBoxFlat MakeRim(Color color, int width)
     {
-        var rim = Ui.Box(Colors.Transparent, 26, 0, new Color("ff9ccb"), 9);
+        var rim = Ui.Box(Colors.Transparent, 26, 0, color, width);
         rim.DrawCenter = false;
         return rim;
     }
@@ -87,7 +92,7 @@ public partial class PinballDrawView : DrawView
 
     protected override void Scene(VBoxContainer holder)
     {
-        (_camera, _tick) = (0, 0);
+        (_camera, _tick, _changes, _places) = (0, 0, 0, []);
         _landed = Over ? _s!.Order.Count : _s!.Arrivals.Count(a => a <= Elapsed);
         var goal = Ui.Text($"{(_s.First ? "먼저" : "늦게")} 들어온 {_s.Count}명: {_s.Prize}", 32, Ui.Bad, center: true);
         holder.AddChild(goal);
@@ -103,9 +108,9 @@ public partial class PinballDrawView : DrawView
         var t = Elapsed;
         var view = Canvas.Size.Y / Scaling;
         var most = Math.Max(0, _s.Height + 7 - view);
-        var want = Math.Clamp(Target(t) - view * 0.5f, 0, most);
+        var want = Math.Clamp(Target(t) - view * (_s.First ? 0.62f : 0.3f), 0, most);
         var before = _camera;
-        _camera = Over ? most : Mathf.Lerp(_camera, want, Math.Min(1, (float)delta * 4));
+        _camera = Over ? most : Mathf.Lerp(_camera, want, Math.Min(1, (float)delta * 7));
         var landed = _s.Arrivals.Count(a => a <= t);
         if (landed != _landed)
         {
@@ -114,10 +119,15 @@ public partial class PinballDrawView : DrawView
             else Sfx.Tap();
         }
 
+        var changes = _s.Changes.Count(c => c[0] <= t);
+        if (changes > _changes && !Over) Sfx.Turn();
+        _changes = changes;
+
         var tick = (int)Math.Ceiling(-Math.Min(0, t) / 1000);
         if (tick != _tick && tick > 0) Sfx.Tap();
         _tick = tick;
-        if (Over && Math.Abs(before - _camera) < 0.01f) return;
+        var settled = MoveSlots(t, (float)delta);
+        if (Over && settled && Math.Abs(before - _camera) < 0.01f) return;
         Canvas.QueueRedraw();
         _slots.QueueRedraw();
     }
@@ -132,6 +142,16 @@ public partial class PinballDrawView : DrawView
         var depths = Enumerable.Range(0, _s!.Entries.Count).Where(e => _s.Arrivals[e] > t).Select(e => At(e, t).Y).ToList();
         return depths.Count == 0 ? _s.Height : _s.First ? depths.Max() : depths.Min();
     }
+
+    /// <summary>지금 순위 (이름 번호). 들어온 공은 도착한 순서, 나머지는 내려간 깊이. 떨리지 않게 0.24초마다만 바뀐다.</summary>
+    private List<int> Standing(double t)
+    {
+        var at = Math.Floor(Math.Min(t, 1e9) / 240) * 240;
+        return Enumerable.Range(0, _s!.Entries.Count).OrderByDescending(e => _s.Arrivals[e] <= t ? 1e9 - _s.Arrivals[e] : At(e, at).Y).ToList();
+    }
+
+    /// <summary>느린 화면을 뺀 경주의 시각.</summary>
+    private double Raced(double t) => t - (Math.Clamp(t, _s!.Slow[0], _s.Slow[1]) - _s.Slow[0]) * (1 - _s.SlowRate);
 
     private Vector2 At(int entry, double t)
     {
@@ -169,18 +189,29 @@ public partial class PinballDrawView : DrawView
         {
             if (!Seen(p[1], p[2])) continue;
             var r = p[2] * 1.08f;
-            Canvas.DrawTextureRect(GameArt.Get(p[3] > 0 ? "mushroom" : "pin"), new Rect2(On(p[0] - r, p[1] - r), Vector2.One * r * 2 * scale), false);
+            Canvas.DrawTextureRect(GameArt.Get(p[3] switch { 1 => "mushroom", 2 => "honey", _ => "pin" }), new Rect2(On(p[0] - r, p[1] - r), Vector2.One * r * 2 * scale), false);
         }
 
         foreach (var m in s.Spinners)
         {
             if (!Seen(m[1], m[2])) continue;
-            var arm = Vector2.FromAngle((float)Mathf.DegToRad((Over ? 0 : Math.Max(0, t)) / 1000 * m[3])) * m[2] * scale;
+            var arm = Vector2.FromAngle((float)Mathf.DegToRad((Over ? 0 : Math.Max(0, Raced(t))) / 1000 * m[3])) * m[2] * scale;
             var hub = On(m[0], m[1]);
             Bar(Canvas, hub - arm, hub + arm, 2.2f * scale, new Color("7a5ad1"));
             Bar(Canvas, hub - arm, hub + arm, 0.8f * scale, new Color("b9a2f2"));
             Canvas.DrawCircle(hub, 2.4f * scale, Colors.White, antialiased: true);
             Canvas.DrawCircle(hub, 1.9f * scale, Ui.Gold, antialiased: true);
+        }
+
+        var opening = Mathf.DegToRad(85 * (float)Math.Clamp((t - s.DoorAt) / 250, 0, 1));
+        var half = (s.Door[1] - s.Door[0]) / 2 - 1;
+        foreach (var side in new[] { 0, 1 })
+        {
+            var hinge = On(s.Door[side], s.Door[2]);
+            if (!Seen(s.Door[2], half)) continue;
+            var end = hinge + new Vector2(side == 0 ? Mathf.Cos(opening) : -Mathf.Cos(opening), Mathf.Sin(opening)) * half * scale;
+            Bar(Canvas, hinge, end, 3 * scale, new Color("b3263f"));
+            Bar(Canvas, hinge, end, 1.6f * scale, new Color("ff6f86"));
         }
 
         for (var pass = 0; pass < 2; pass++)
@@ -189,36 +220,80 @@ public partial class PinballDrawView : DrawView
             {
                 var at = At(e, t);
                 if (s.Arrivals[e] <= t || !Seen(at.Y, 8)) continue;
+                var flying = s.Moments.Any(m => m[1] > 0 && m[0] == e && t >= m[2] && t < m[3] + 120);
+                if (pass == 0 && flying) Flame(On(at.X, at.Y - s.Ball), scale, t);
                 if (pass == 0) Ball(Canvas, e, On(at.X, at.Y), s.Ball * scale, e == MyEntry ? "happy" : "idle");
-                else Write(Canvas, NameOf(e), On(Math.Clamp(at.X, 9, 91), at.Y - s.Ball - 2.6f), 25, Ui.Seat(e).Darkened(0.15f), outline: Colors.White);
+                else Write(Canvas, NameOf(e), On(Math.Clamp(at.X, 9, 91), flying ? at.Y + s.Ball + 2.6f : at.Y - s.Ball - 2.6f), 25, Ui.Seat(e).Darkened(0.15f), outline: Colors.White);
             }
         }
 
         if (_tick > 0) Write(Canvas, _tick.ToString(), Canvas.Size / 2, 240, Ui.Accent, outline: Colors.White);
-        Canvas.DrawStyleBox(Rim, new Rect2(left, 0, s.Width * scale, Canvas.Size.Y));
+        var slow = !Over && t >= s.Slow[0] && t < s.Slow[1];
+        var change = Over ? null : s.Changes.LastOrDefault(c => c[0] <= t);
+        if (change is not null && t - change[0] < 1000) News($"{NameOf((int)change[1])} {(s.First ? "선두!" : "꼴찌!")}", (int)change[1], (float)(t - change[0]));
+        else if (slow) News("결정의 순간!", -1, 1000);
+        Canvas.DrawStyleBox(slow ? SlowRim : Rim, new Rect2(left, 0, s.Width * scale, Canvas.Size.Y));
+    }
+
+    /// <summary>위에 잠깐 뜨는 소식. entry 가 있으면 그 동물과 함께.</summary>
+    private void News(string text, int entry, float age)
+    {
+        const int size = 40;
+        var width = Ui.Font.GetStringSize(text, fontSize: size).X;
+        var icon = entry < 0 ? 0 : 66;
+        var box = new Vector2(width + icon + 56, 76);
+        var from = new Vector2((Canvas.Size.X - box.X) / 2, 22 - 60 * Math.Max(0, 1 - age / 160));
+        Canvas.DrawStyleBox(NewsBox, new Rect2(from, box));
+        if (entry >= 0) Canvas.DrawTextureRect(Ui.Animal(entry, _s!.First ? "happy" : "sad"), new Rect2(from + new Vector2(22, 8), Vector2.One * 60), false);
+        Write(Canvas, text, from + new Vector2(28 + icon + width / 2, box.Y / 2), size, Colors.White);
+    }
+
+    private void Flame(Vector2 at, float scale, double t)
+    {
+        var length = 14 + (float)(t % 90) / 20;
+        Canvas.DrawColoredPolygon(new[] { at + new Vector2(-3.2f, 1) * scale, at + new Vector2(-1.8f, -7) * scale, at + new Vector2(0, -length) * scale, at + new Vector2(1.8f, -7) * scale, at + new Vector2(3.2f, 1) * scale }, new Color("ff7a2f"));
+        Canvas.DrawColoredPolygon(new[] { at + new Vector2(-1.8f, 1) * scale, at + new Vector2(0, -9) * scale, at + new Vector2(1.8f, 1) * scale }, new Color("ffe14d"));
+    }
+
+    private const int SlotRow = 5;
+    private const int SlotHeight = 103;
+
+    private Vector2 Place(int rank)
+    {
+        var (cell, count) = (_slots!.Size.X / SlotRow, _s!.Entries.Count);
+        var inLine = Math.Min(SlotRow, count - rank / SlotRow * SlotRow);
+        return new Vector2(rank % SlotRow * cell + (_slots.Size.X - inLine * cell) / 2, rank / SlotRow * SlotHeight);
+    }
+
+    /// <summary>이름표를 지금 순위의 자리로 민다. 다 움직였으면 true.</summary>
+    private bool MoveSlots(double t, float delta)
+    {
+        _ranks = Standing(t);
+        if (_places.Length != _ranks.Count) _places = Enumerable.Range(0, _ranks.Count).Select(e => Place(_ranks.IndexOf(e))).ToArray();
+        var settled = true;
+        for (var rank = 0; rank < _ranks.Count; rank++)
+        {
+            var (e, to) = (_ranks[rank], Place(rank));
+            settled &= _places[e].DistanceTo(to) < 0.5f;
+            _places[e] = _places[e].Lerp(to, Math.Min(1, delta * 14));
+        }
+
+        return settled;
     }
 
     private void PaintSlots()
     {
         if (_s is not { } s || _slots is not { } slots) return;
-        const int row = 5;
-        var cell = new Vector2(slots.Size.X / row, 103);
-        for (var rank = 0; rank < s.Order.Count; rank++)
+        var size = new Vector2(slots.Size.X / SlotRow, SlotHeight);
+        for (var rank = _ranks.Count - 1; rank >= 0; rank--)
         {
-            var inLine = Math.Min(row, s.Order.Count - rank / row * row);
-            var from = new Vector2(rank % row * cell.X + (slots.Size.X - inLine * cell.X) / 2, rank / row * cell.Y);
-            var there = rank < _landed;
-            slots.DrawStyleBox(there ? Hit(rank) ? HitSlot : Landed : Hit(rank) ? GoalSlot : Slot, new Rect2(from + new Vector2(5, 2), cell - new Vector2(10, 7)));
-            var middle = from + cell / 2;
-            if (!there)
-            {
-                Write(slots, $"{rank + 1}", middle, 34, Ui.Soft);
-                continue;
-            }
-
-            var entry = s.Order[rank];
-            slots.DrawTextureRect(Ui.Animal(entry, Hit(rank) ? "happy" : "idle"), new Rect2(middle - new Vector2(28, 44), Vector2.One * 56), false);
-            Write(slots, NameOf(entry), middle + new Vector2(0, 28), 21, Ui.Ink, cell.X - 20);
+            var entry = _ranks[rank];
+            var there = Over || s.Arrivals[entry] <= Elapsed;
+            var (from, middle) = (_places[entry], _places[entry] + size / 2);
+            slots.DrawStyleBox(Hit(rank) ? there ? HitSlot : GoalSlot : there ? Landed : Slot, new Rect2(from + new Vector2(5, 2), size - new Vector2(10, 7)));
+            slots.DrawTextureRect(Ui.Animal(entry, there && Hit(rank) ? "happy" : "idle"), new Rect2(middle - new Vector2(28, 44), Vector2.One * 56), false);
+            Write(slots, $"{rank + 1}", from + new Vector2(26, 24), 24, Ui.Soft);
+            Write(slots, NameOf(entry), middle + new Vector2(0, 28), 21, Ui.Ink, size.X - 20);
         }
     }
 }

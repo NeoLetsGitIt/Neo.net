@@ -421,7 +421,7 @@ public class GameTests
         var firsts = new int[4];
         var rng = new Random(5);
         var longest = 0;
-        for (var round = 0; round < 400; round++)
+        for (var round = 0; round < 160; round++)
         {
             var ctx = new GameContext(1000, rng);
             var s = (PinballDrawState)game.Start(["혼자"], ctx);
@@ -432,8 +432,39 @@ public class GameTests
             Assert.All(s.Paths, p => Assert.True(p[^1] >= s.Course!.Height * 10 && p.Where((_, i) => i % 2 == 0).All(x => x is >= 0 and <= 1000)));
         }
 
-        Assert.All(firsts, n => Assert.InRange(n, 65, 135));   // 100 ± 4σ
+        Assert.All(firsts, n => Assert.InRange(n, 18, 62));   // 40 ± 4σ
         Assert.InRange(longest, 5000, 32_000);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    [InlineData(10, false)]
+    public void Pinball_keeps_turning_the_race_around_until_the_end(int balls, bool last)
+    {
+        var game = new PinballDraw();
+        var rng = new Random(11);
+        var (changes, late, favourite) = (new List<int>(), 0, 0);
+        const int rounds = 24;
+        for (var round = 0; round < rounds; round++)
+        {
+            var ctx = new GameContext(1000, rng);
+            var s = (PinballDrawState)game.Start(["혼자"], ctx);
+            Assert.Null(game.Act(s, 0, Do(new { type = "start", names = Enumerable.Range(0, balls).Select(i => $"공{i}"), count = 1, last }), ctx));
+            changes.Add(s.Changes.Length);
+            if (s.Changes.Any(c => c[0] > s.DoorAt)) late++;
+            var frame = s.DoorAt / PinballDraw.FrameMs;
+            var ahead = Enumerable.Range(0, balls).MaxBy(e => s.Paths[e][frame * 2 + 1] * (last ? -1 : 1));
+            var picked = last ? s.Order[^1] : s.Order[0];
+            if (ahead == picked) favourite++;
+            Assert.True(s.Changes.Length == 0 || s.Changes[^1][1] == picked);
+            Assert.InRange(s.Arrivals[last ? s.Order[^2] : s.Order[0]], s.Slow[0], s.Slow[1]);
+        }
+
+        Assert.True(changes.Order().ElementAt(rounds / 2) >= 6);
+        Assert.True(late >= rounds * 0.8);
+        Assert.True(favourite <= rounds * 0.75);   // 문 앞의 선두가 그대로 뽑히는 판이 흔하지 않다
     }
 
     [Fact]

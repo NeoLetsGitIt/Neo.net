@@ -31,3 +31,24 @@ export function travel(points: [number, number][], done: number): [number, numbe
   }
   return passed;
 }
+
+/** 느린 화면(slow: 시작과 끝, 밀리초)을 뺀 경주의 시각. */
+export function racedAt(t: number, slow: number[], rate: number): number {
+  const [from = 0, to = 0] = slow;
+  return t - (Math.min(Math.max(t, from), to) - from) * (1 - rate);
+}
+
+/** t 일 때의 순위 (목록 번호). 들어온 공은 도착한 순서, 나머지는 내려간 깊이. 떨리지 않게 0.24초마다만 바뀐다. */
+export function standing(
+  paths: number[][],
+  arrivals: number[],
+  t: number,
+  frameMs: number,
+): number[] {
+  const at = Math.floor(t / 240) * 240;
+  const depth = (e: number) => {
+    const arrival = arrivals[e] ?? 0;
+    return arrival <= t ? 1e9 - arrival : ballAt(paths[e] ?? [], at, frameMs)[1];
+  };
+  return paths.map((_, e) => e).sort((a, b) => depth(b) - depth(a) || a - b);
+}

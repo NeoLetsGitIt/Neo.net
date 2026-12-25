@@ -102,10 +102,14 @@ public sealed record CastleRoadsState(
 /// <summary>뽑기의 결과 한 줄.</summary>
 public sealed record DrawOutcome(int Entry, string Name, string Text, bool Hit);
 
-/// <summary>Pins: x · y · 반지름 · 버섯이면 1. Walls: x1 · y1 · x2 · y2. Spinners: x · y · 반 길이 · 1초에 도는 각도. Paths: FrameMs 마다의 x, y (0.1 단위). Arrivals 는 이름 순서.</summary>
+/// <summary>
+/// Pins: x · y · 반지름 · 종류(0 핀 · 1 버섯 · 2 꿀단지). Walls: x1 · y1 · x2 · y2. Spinners: x · y · 반 길이 · 1초에 도는 각도. Door: x1 · x2 · y.
+/// Slow: 느린 화면의 시작 · 끝. Moments: 이름 번호 · 로켓이면 1 · 시작 · 끝. Changes: 때 · 노리는 자리의 새 주인. Paths: FrameMs 마다의 x, y (0.1 단위). Arrivals 는 이름 순서.
+/// </summary>
 public sealed record PinballDrawState(
     List<string> Entries, int Leader, double StartedAt, bool First, int Count, string Prize, double DropAt, double FrameMs, float Width, float Height, float Ball,
-    List<List<float>> Pins, List<List<float>> Walls, List<List<float>> Spinners, List<List<int>> Paths, List<double> Arrivals, List<int> Order);
+    List<List<float>> Pins, List<List<float>> Walls, List<List<float>> Spinners, List<float> Door, double DoorAt, List<double> Slow, double SlowRate,
+    List<List<double>> Moments, List<List<double>> Changes, List<List<int>> Paths, List<double> Arrivals, List<int> Order);
 
 /// <summary>Path: 꺾이는 곳마다 세로줄 · 층.</summary>
 public sealed record LadderRide(int Entry, double At, List<List<int>> Path);

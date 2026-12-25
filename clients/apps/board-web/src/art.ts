@@ -678,6 +678,11 @@ art.follower = {
   };
 }
 
+art.honey = {
+  box: "0 0 100 100",
+  body: `<ellipse cx="50" cy="56" rx="45" ry="42" fill="#8a4a12"/><ellipse cx="50" cy="52" rx="45" ry="42" fill="#e58a2c"/><ellipse cx="50" cy="42" rx="40" ry="29" fill="#8a4a12"/><ellipse cx="50" cy="44" rx="35" ry="24" fill="#ffc53d"/><path d="M18 50 Q22 84 28 64 Q33 54 38 74 Q42 86 46 66" fill="#ffc53d"/><ellipse cx="38" cy="36" rx="11" ry="5" fill="#ffffff" fill-opacity="0.75"/>`,
+};
+
 // ───────── 로비의 게임 그림 ─────────
 
 const put = (
