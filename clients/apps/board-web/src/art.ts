@@ -660,6 +660,24 @@ art.follower = {
   body: `<ellipse cx="20" cy="39" rx="14" ry="4" fill="#4a3350" fill-opacity="0.3"/><path d="M20 15 Q35 20 34 37 Q20 43 6 37 Q5 20 20 15 Z" fill="{c}" stroke="#ffffff" stroke-width="2.5"/><circle cx="20" cy="13" r="11" fill="{l}" stroke="#ffffff" stroke-width="2.5"/>${face(20, 13, 0.52)}`,
 };
 
+// ───────── 뽑기 ─────────
+
+{
+  const [d, f] = shade("#fffdf2", "#ffd36e");
+  art.pin = {
+    box: "0 0 40 40",
+    body: `${d}<circle cx="20" cy="22" r="18" fill="#b9793a" fill-opacity="0.45"/><circle cx="20" cy="19" r="18" fill="${f}" stroke="#e39a34" stroke-width="3"/><ellipse cx="14" cy="12" rx="5" ry="3.4" fill="#ffffff" transform="rotate(-30 14 12)"/>`,
+  };
+}
+{
+  // 위에서 본 버섯 갓: 부딪히면 튀는 자리라 판정과 같은 동그라미로 그린다
+  const [d, f] = shade("#ff9fb4", "#ee3f66");
+  art.mushroom = {
+    box: "0 0 100 100",
+    body: `${d}<circle cx="50" cy="54" r="46" fill="#9c2446" fill-opacity="0.5"/><circle cx="50" cy="49" r="47" fill="${f}" stroke="#ffffff" stroke-width="4"/><g fill="#ffffff" fill-opacity="0.92"><circle cx="50" cy="15" r="8"/><circle cx="20" cy="31" r="7"/><circle cx="80" cy="31" r="7"/><circle cx="17" cy="66" r="6"/><circle cx="83" cy="66" r="6"/><circle cx="50" cy="86" r="7"/></g>${face(50, 48, 1.45, "happy")}`,
+  };
+}
+
 // ───────── 로비의 게임 그림 ─────────
 
 const put = (
@@ -754,6 +772,18 @@ icon(
   "#8fd98a",
   `<path d="M8 112 Q40 104 52 84" fill="none" stroke="#ffeec9" stroke-width="13" stroke-linecap="round"/><path d="M30 88 V38 h10 v8 h9 v-8 h12 v8 h9 v-8 h12 v8 h9 v42 q0 4 -4 4 H34 q-4 0 -4 -4 z" fill="#fff0d8"/><path d="M30 88 V38 h10 v8 h9 v-8 h12 v8 h9 v-8 h12 v8 h9 v42 q0 4 -4 4 H34 q-4 0 -4 -4 z" fill="none" stroke="#d99a63" stroke-width="3"/><path d="M61 38 V14 L82 21 L61 28" fill="#ff5d6e" stroke="#c93a4d" stroke-width="2.5" stroke-linejoin="round"/>${face(60, 65, 1.15, "happy")}${tree(101, 92, 10)}`,
 );
+icon(
+  "pinball-draw",
+  "#ffd9f0",
+  "#ff8cc0",
+  `${put("pin", 24, 56, 0.42)}${put("pin", 96, 56, 0.42)}${put("mushroom", 32, 88, 0.42)}${put("mushroom", 90, 90, 0.36)}<path d="M66 12 Q44 18 52 34" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 10"/><circle cx="61" cy="59" r="27" fill="#ffffff"/><circle cx="61" cy="59" r="24" fill="#ffe08a"/>${put("cat-happy", 61, 57, 0.46)}`,
+);
+icon(
+  "ladder-draw",
+  "#fff0b8",
+  "#ffbe5c",
+  `<g stroke="#a8652d" stroke-width="13" stroke-linecap="round"><path d="M34 24 V100 M86 24 V100 M34 44 H86 M34 84 H86"/></g><g stroke="#e8a45c" stroke-width="8" stroke-linecap="round"><path d="M34 23 V99 M86 23 V99 M34 43 H86 M34 83 H86"/></g>${put("chick-happy", 60, 58, 0.5)}${put("star", 96, 98, 0.32)}`,
+);
 
 export const drawings: Readonly<Record<string, Drawing>> = art;
 
@@ -770,6 +800,8 @@ export const themes: Record<string, [string, string]> = {
   "dice-casino": ["#b897fa", "#6b46c4"],
   "wild-shootout": ["#ffdf9c", "#f39a55"],
   "castle-roads": ["#c2edff", "#7dcfa0"],
+  "pinball-draw": ["#ffd3ec", "#f583bd"],
+  "ladder-draw": ["#ffeeb0", "#ffb552"],
 };
 
 const channel = (hex: string, at: number) => Number.parseInt(hex.slice(at, at + 2), 16);

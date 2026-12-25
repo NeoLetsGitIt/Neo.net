@@ -3,7 +3,7 @@ import { GameIcon } from "./GameIcon";
 import { needsIosHint, useInstall } from "./install";
 import { rules } from "./rules";
 import { isApp, serverUrl } from "./server";
-import { changeServer, createRoom, joinRoom, setHandle, useSession } from "./session";
+import { changeServer, createRoom, joinRoom, roomCommand, setHandle, useSession } from "./session";
 import { isMuted, setMuted } from "./sound";
 import type { GameInfo, RoomMode, RoomSummary } from "./types";
 import { Art, Btn, Modal } from "./ui";
@@ -230,6 +230,23 @@ function CreateForm({ game, onClose }: { game: GameInfo; onClose: () => void }) 
         <Btn submit disabled={mode === "password" && !password}>
           세션 만들기
         </Btn>
+        {game.minPlayers === 1 && (
+          <Btn
+            kind="plain"
+            onClick={() =>
+              void createRoom({
+                game: game.id,
+                title: "",
+                mode: "invite",
+                capacity: 1,
+                password: "",
+                invites: [],
+              }).then((ok) => ok && roomCommand("start"))
+            }
+          >
+            혼자 바로 하기
+          </Btn>
+        )}
       </form>
     </Modal>
   );

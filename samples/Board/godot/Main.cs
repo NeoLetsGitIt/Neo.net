@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Godot;
 
@@ -88,7 +89,7 @@ public partial class Main : Control
         if (_countdown is null) return;
         var deadline = _session?.Room?.Play is { Result: null, Deadline: { } at } ? at : 0;
         var left = Math.Ceiling((deadline - _session!.Now) / 1000);
-        var text = deadline > 0 && left >= 0 ? $"{left}초" : "";
+        var text = deadline > 0 && left is >= 0 and <= 120 ? $"{left}초" : "";
         if (text == _left) return;
         _left = _countdown.Text = text;
         _countdown.AddThemeColorOverride("font_color", left <= 5 ? Ui.Bad : Ui.Ink);
@@ -384,6 +385,14 @@ public partial class Main : Control
 
         box.Add(Ui.Button("세션 만들기", () => _session!.CreateAsync(new CreateRoom(game.Id, title.Text, mode, capacity, password.Text,
             invites.Text.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).ToList()))));
+        if (game.MinPlayers == 1)
+        {
+            box.Add(Ui.Button("혼자 바로 하기", async () =>
+            {
+                if (await _session!.CreateAsync(new CreateRoom(game.Id, null, "invite", 1, null, new List<string>()))) await _session.CommandAsync("start");
+            }, plain: true));
+        }
+
         box.Add(Ui.Text(game.Summary, 25, Ui.Soft));
         box.Add(Ui.Rules(game.Id));
     }
@@ -544,6 +553,12 @@ public partial class Main : Control
 
     private void ResultDialog(Room room, GameResult result)
     {
+        if (room.Play!.View.TryGetProperty("outcome", out var outcome))
+        {
+            DrawDialog(room, outcome.Deserialize(BoardJsonContext.Default.ListDrawOutcome)!);
+            return;
+        }
+
         var won = result.Winners.Contains(room.You);
         var box = Dialog(won ? "이겼습니다!" : "게임이 끝났습니다");
         _sfx.End(won);
@@ -562,6 +577,35 @@ public partial class Main : Control
         }
 
         if (room.IsHost) box.Add(Ui.Button("같은 사람들과 다시", () => _session!.CommandAsync("again")));
+        else box.Add(Ui.Text("방장이 다시 열면 대기실로 돌아갑니다.", 23, Ui.Ink));
+        box.Add(Ui.Button("나가기", () => _session!.CommandAsync("leave"), plain: true));
+    }
+
+    /// <summary>뽑기는 이기고 지는 자리가 아니라 뽑힌 이름을 보여 준다.</summary>
+    private void DrawDialog(Room room, List<DrawOutcome> outcome)
+    {
+        var box = Dialog("결과가 나왔습니다!");
+        _sfx.End(true);
+        _overlay.Add(new Confetti());
+        var many = outcome.Count > 6;
+        foreach (var one in outcome)
+        {
+            var line = box.Add(new PanelContainer());
+            line.AddThemeStyleboxOverride("panel", Ui.Box(one.Hit ? Ui.Sun : Colors.White, 26, many ? 8 : 14, one.Hit ? Ui.Gold : null, one.Hit ? 3 : 0));
+            var row = line.Add(new HBoxContainer());
+            row.Add(Ui.Avatar(one.Entry, one.Hit ? "happy" : "idle", many ? 52 : 64));
+            row.Add(Ui.Text(one.Name, 30));
+            row.Add(Ui.Text(one.Text, 30, one.Hit ? Ui.Accent : Ui.Soft, wrap: false));
+        }
+
+        if (room.IsHost)
+        {
+            // 대기실을 거치지 않고 바로 한 번 더
+            box.Add(Ui.Button("한 번 더 뽑기", async () =>
+            {
+                if (await _session!.CommandAsync("again")) await _session.CommandAsync("start");
+            }));
+        }
         else box.Add(Ui.Text("방장이 다시 열면 대기실로 돌아갑니다.", 23, Ui.Ink));
         box.Add(Ui.Button("나가기", () => _session!.CommandAsync("leave"), plain: true));
     }

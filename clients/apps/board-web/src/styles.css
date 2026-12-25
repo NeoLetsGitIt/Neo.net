@@ -2119,3 +2119,157 @@ form.row {
     animation: none !important;
   }
 }
+
+/* ── 뽑기 ── */
+.draw-setup {
+  max-width: 480px;
+  width: 100%;
+  margin: 0 auto;
+}
+.draw-setup ul {
+  display: grid;
+  gap: 9px;
+}
+.draw-setup li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.draw-setup li input {
+  min-width: 0;
+  flex: 1;
+}
+.draw-setup li .btn {
+  min-height: 40px;
+  padding: 4px 12px 6px;
+}
+.draw-setup > .btn[type="submit"] {
+  min-height: 60px;
+  font-size: 22px;
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  font-size: 19px;
+}
+.draw-wait {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 60px 10px;
+  text-align: center;
+}
+.draw-wait .avatar {
+  width: 96px;
+  height: 96px;
+}
+.draw-goal {
+  text-align: center;
+  font-size: 18px;
+}
+.draw-goal b {
+  color: #c4254a;
+}
+.draw-result b {
+  text-align: right;
+}
+.pinball-frame {
+  position: relative;
+  width: min(100%, 460px, 46dvh);
+  margin: 0 auto;
+}
+.pinball-board {
+  display: block;
+  width: 100%;
+  border-radius: 22px;
+  border: 5px solid #ff9ccb;
+  background: #fff4fa;
+}
+.pinball-name,
+.ladder-text {
+  text-anchor: middle;
+  font-family: "Jua", sans-serif;
+}
+.pinball-name {
+  font-size: 4px;
+  stroke: #ffffff;
+  stroke-width: 1px;
+  paint-order: stroke;
+}
+.pinball-count {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  font-size: 130px;
+  color: #ffffff;
+  -webkit-text-stroke: 14px #f2486b;
+  paint-order: stroke fill;
+  animation: count-in 0.9s ease-out;
+}
+@keyframes count-in {
+  from {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+  30% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.arrivals {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 7px;
+  max-width: 480px;
+  width: 100%;
+  margin: 0 auto;
+}
+.arrivals li {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  height: 66px;
+  border-radius: 16px;
+  background: var(--lilac);
+  color: var(--muted);
+  border: 3px solid transparent;
+  overflow: hidden;
+}
+.arrivals .goal {
+  border-color: var(--gold);
+}
+.arrivals .there {
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 13px;
+}
+.arrivals .hit {
+  background: var(--sun);
+}
+.arrivals span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arrivals .art {
+  width: 34px;
+  height: 34px;
+}
+.ladder-board {
+  display: block;
+  width: min(100%, 520px, 62dvh);
+  margin: 0 auto;
+  overflow: visible;
+}
+.ladder-go {
+  animation: ladder-hop 0.55s ease-in-out infinite alternate;
+}
+@keyframes ladder-hop {
+  to {
+    transform: translateY(-4px);
+  }
+}

@@ -5,8 +5,11 @@ import { BugChase } from "./games/BugChase";
 import { CastleRoads } from "./games/CastleRoads";
 import { ColorCards } from "./games/ColorCards";
 import { DiceCasino } from "./games/DiceCasino";
+import { type DrawOutcome, DrawResult } from "./games/DrawSetup";
 import { FruitBell } from "./games/FruitBell";
 import { GemMerchant } from "./games/GemMerchant";
+import { LadderDraw } from "./games/LadderDraw";
+import { PinballDraw } from "./games/PinballDraw";
 import { PlaneSpin } from "./games/PlaneSpin";
 import { SecretCode } from "./games/SecretCode";
 import { TileRummy } from "./games/TileRummy";
@@ -30,6 +33,8 @@ const screens: Record<string, ComponentType<GameProps<any>>> = {
   "dice-casino": DiceCasino,
   "wild-shootout": WildShootout,
   "castle-roads": CastleRoads,
+  "pinball-draw": PinballDraw,
+  "ladder-draw": LadderDraw,
 };
 
 export function RoomScreen({ room }: { room: Room }) {
@@ -40,7 +45,9 @@ export function RoomScreen({ room }: { room: Room }) {
   const Screen = screens[room.game.id];
   const mine = !!play && !play.result && play.waiting.includes(room.you) && !room.game.realTime;
   const over = !!play?.result;
-  const won = !!play?.result?.winners.includes(room.you);
+  // 뽑기는 이기고 지는 자리가 아니라 뽑힌 이름을 보여 준다
+  const outcome = (play?.view as { outcome?: DrawOutcome[] | null } | null)?.outcome;
+  const won = !!outcome || !!play?.result?.winners.includes(room.you);
   useEffect(() => {
     if (mine) sound("turn");
   }, [mine]);
@@ -85,9 +92,17 @@ export function RoomScreen({ room }: { room: Room }) {
         </>
       )}
 
-      {play?.result && hideResult !== room.seq && (
-        <ResultModal room={room} play={play} onHide={() => setHideResult(room.seq)} />
-      )}
+      {play?.result &&
+        hideResult !== room.seq &&
+        (outcome ? (
+          <Modal title="결과가 나왔습니다!" onClose={() => setHideResult(room.seq)}>
+            <Confetti />
+            <DrawResult outcome={outcome} />
+            <Again room={room} draw />
+          </Modal>
+        ) : (
+          <ResultModal room={room} play={play} onHide={() => setHideResult(room.seq)} />
+        ))}
       {play?.result && hideResult === room.seq && (
         <div className="floating">
           <Btn onClick={() => setHideResult(null)}>결과 보기</Btn>
@@ -121,7 +136,8 @@ export function RoomScreen({ room }: { room: Room }) {
 
 function TurnBar({ room, play }: { room: Room; play: Play }) {
   const mine = play.waiting.includes(room.you);
-  const winners = play.result?.winners;
+  // 뽑기는 이긴 자리가 없으니 우는 얼굴도 없다
+  const winners = room.game.minPlayers > 1 ? play.result?.winners : undefined;
   return (
     <div className={`turnbar ${mine && !room.game.realTime ? "mine" : ""}`}>
       <div className="seats">
@@ -188,17 +204,30 @@ function ResultModal({ room, play, onHide }: { room: Room; play: Play; onHide: (
           </li>
         ))}
       </ol>
-      <div className="row">
-        {room.players[room.you]?.userId === room.hostId ? (
-          <Btn onClick={() => void roomCommand("again")}>같은 사람들과 다시</Btn>
-        ) : (
-          <small>방장이 다시 열면 대기실로 돌아갑니다.</small>
-        )}
-        <Btn kind="plain" onClick={() => void roomCommand("leave")}>
-          나가기
-        </Btn>
-      </div>
+      <Again room={room} />
     </Modal>
+  );
+}
+
+function Again({ room, draw }: { room: Room; draw?: boolean }) {
+  return (
+    <div className="row">
+      {room.players[room.you]?.userId !== room.hostId ? (
+        <small>방장이 다시 열면 대기실로 돌아갑니다.</small>
+      ) : (
+        <Btn
+          onClick={() =>
+            // 뽑기는 대기실을 거치지 않고 바로 한 번 더
+            void roomCommand("again").then((ok) => ok && draw && roomCommand("start"))
+          }
+        >
+          {draw ? "한 번 더 뽑기" : "같은 사람들과 다시"}
+        </Btn>
+      )}
+      <Btn kind="plain" onClick={() => void roomCommand("leave")}>
+        나가기
+      </Btn>
+    </div>
   );
 }
 

@@ -123,6 +123,7 @@ export function Countdown({ deadline }: { deadline: number | null }) {
   }, [deadline]);
   if (!deadline) return null;
   const left = Math.max(0, Math.ceil((deadline - serverNow()) / 1000));
+  if (left > 120) return null; // 넉넉한 시간은 재촉하지 않는다
   return <span className={`countdown ${left <= 5 ? "hurry" : ""}`}>{left}초</span>;
 }
 

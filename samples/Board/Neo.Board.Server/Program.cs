@@ -8,7 +8,7 @@ using Neo.Infrastructure;
 using Neo.Realtime;
 using Neo.Web;
 
-// 보드게임 샘플 서버 — 로비(세션 만들기 · 목록 · 참여)와 게임 10종.
+// 보드게임 샘플 서버 — 로비(세션 만들기 · 목록 · 참여)와 게임 12종.
 //   로그인(Neo.Identity 게스트) · 로비(REST) · 게임 진행(허브, 서버가 규칙 판정 · 사람마다 볼 수 있는 것만 보냄) · 끊김과 재접속 · 서버 재시작 뒤 이어 하기
 Neo.Samples.ProcessSpeed.UseAllCores();
 var builder = WebApplication.CreateBuilder(args);

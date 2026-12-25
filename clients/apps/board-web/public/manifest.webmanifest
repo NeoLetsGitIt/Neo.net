@@ -2,7 +2,7 @@
   "id": "/app/",
   "name": "네오 보드게임",
   "short_name": "네오 보드",
-  "description": "친구와 함께 하는 보드게임 10종",
+  "description": "친구와 함께 하는 보드게임 10종과 뽑기 2종",
   "lang": "ko",
   "start_url": "/app/",
   "scope": "/app/",

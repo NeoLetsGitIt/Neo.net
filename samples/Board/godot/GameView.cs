@@ -22,6 +22,8 @@ public abstract partial class GameView : VBoxContainer
         ["dice-casino"] = () => new DiceCasinoView(),
         ["wild-shootout"] = () => new WildShootoutView(),
         ["castle-roads"] = () => new CastleRoadsView(),
+        ["pinball-draw"] = () => new PinballDrawView(),
+        ["ladder-draw"] = () => new LadderDrawView(),
     };
 
     /// <summary>이 앱에 화면이 있는 게임인지 (서버에 새 게임이 먼저 생길 수 있다).</summary>
