@@ -229,12 +229,13 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
           godot=$(ls ~/godot/Godot_v*.x86_64)
-          dotnet build -v q
+          dotnet build NeoBoard.csproj -v q
           "$godot" --headless --import
           "$godot" --headless --export-debug Android out/neo-board-live.apk
           "$godot" --headless --export-release Windows out/windows/NeoBoardLive.exe
           cp config.json out/windows/
           ls -la out out/windows
+          unzip -l out/neo-board-live.apk | grep -q NeoBoard.dll || { echo "::error::APK 에 .NET 어셈블리가 없습니다"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
