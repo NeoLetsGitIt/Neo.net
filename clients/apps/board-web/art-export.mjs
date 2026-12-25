@@ -19,7 +19,7 @@ const icon = (
   front,
   radius = 0,
 ) => `<!-- 앱 아이콘 원본. node art-export.mjs 가 만든다 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="네오 보드">
   <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient></defs>
   <rect id="back" width="512" height="512" rx="${radius}" fill="url(#sky)" />
   <g id="front">
