@@ -46,7 +46,6 @@ public partial class Main : Control
     public override void _Ready()
     {
         Theme = Ui.MakeTheme();
-        TextureFilter = TextureFilterEnum.LinearWithMipmaps;
         AddChild(_sky);
         AddChild(_sfx);
         Ui.Clicked += _sfx.Click;
@@ -534,6 +533,7 @@ public partial class Main : Control
         _countdown.Visible = room.Game.Id != "plane-spin"; // 비행기는 남은 시간이 없다
         var sheet = _screen.Add(new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill });
         sheet.AddThemeStyleboxOverride("panel", Ui.Sheet(36, 16));
+        _sky.Cover = sheet;
         var inside = sheet.Add(new VBoxContainer());
         inside.AddThemeConstantOverride("separation", 6);
         inside.Add(_countdown);

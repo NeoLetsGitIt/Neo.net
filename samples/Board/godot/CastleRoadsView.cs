@@ -56,7 +56,7 @@ public partial class CastleRoadsView : TableView
 
     protected override Control MakeBoard()
     {
-        _board = new Control { MouseFilter = MouseFilterEnum.Stop, ClipContents = true };
+        _board = new Control { TextureFilter = TextureFilterEnum.LinearWithMipmaps, MouseFilter = MouseFilterEnum.Stop, ClipContents = true };
         _board.Draw += Paint;
         _board.GuiInput += Handle;
         var zoom = _board.Add(new HBoxContainer());

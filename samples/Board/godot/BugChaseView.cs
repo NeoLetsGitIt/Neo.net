@@ -26,7 +26,7 @@ public partial class BugChaseView : TableView
 
     protected override Control MakeBoard()
     {
-        _board = new Control { MouseFilter = MouseFilterEnum.Stop };
+        _board = new Control { TextureFilter = TextureFilterEnum.LinearWithMipmaps, MouseFilter = MouseFilterEnum.Stop };
         _board.Draw += Paint;
         _board.GuiInput += e =>
         {

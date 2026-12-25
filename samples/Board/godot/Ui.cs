@@ -195,6 +195,7 @@ public static class Ui
     public static TextureRect Picture(Texture2D texture, float width, float height) => new()
     {
         Texture = texture,
+        TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps, // 그림에만: 화면 전체에 쓰면 느리다
         CustomMinimumSize = new Vector2(width, height),
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,

@@ -117,12 +117,14 @@ public static class Scenario
             var most = int.Parse(args.GetValueOrDefault("--shots", "6"));
             var next = Time.GetTicksMsec() + 1500;
             Task? shot = null;
+            var asked = false; // 내 차례가 한 번은 왔는지 — 상대가 건너뛰기만 내고 이길 수도 있다
             var acts = Main().Session!.Acts;
             var limit = int.Parse(args.GetValueOrDefault("--limit", "0")) * 1000;
             bool Late() => limit > 0 && Main().Session!.Room?.Game.RealTime != true && Main().Session!.Acts > acts && Time.GetTicksMsec() - started > (ulong)limit;
             await Until("게임 끝", () => Main().Session!.Room?.Play?.Result is not null || Late(), 900, () =>
             {
                 var room = Main().Session!.Room;
+                asked |= room?.Play is { } play && play.Waiting.Contains(room.You);
                 var live = room?.Game.RealTime == true; // 실시간 게임은 찍는 동안에도 두어야 한다
                 if (shot is { IsCompleted: false } && !live) return;
                 if (shots < most && Time.GetTicksMsec() > next && (live ? shot is null or { IsCompleted: true } : room?.Play?.Waiting.Contains(room.You) == true && shot is null))
@@ -137,7 +139,7 @@ public static class Scenario
             });
             var room = Main().Session!.Room!;
             acts = Main().Session!.Acts - acts;
-            if (acts == 0 && !room.Game.RealTime) throw new InvalidOperationException($"{game}: 받아들여진 행동이 없습니다");
+            if (acts == 0 && asked && !room.Game.RealTime) throw new InvalidOperationException($"{game}: 받아들여진 행동이 없습니다");
             if (room.Play!.Result is null)
             {
                 GD.Print($"[PASS] {game}: {limit / 1000}초 동안 행동 {acts}번 (초당 {Engine.GetFramesPerSecond()}장)");
