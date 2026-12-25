@@ -2219,35 +2219,75 @@ form.row {
     opacity: 1;
   }
 }
+.pinball-frame.slow .pinball-board {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 5px #ffe27a;
+}
+.pinball-news {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 92%;
+  padding: 5px 16px 6px;
+  border-radius: 999px;
+  background: #f2486b;
+  color: #ffffff;
+  font-size: 21px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  animation: news-in 0.22s ease-out;
+}
+.pinball-news .art {
+  width: 32px;
+  height: 32px;
+}
+@keyframes news-in {
+  from {
+    transform: translateX(-50%) scale(1.5);
+    opacity: 0;
+  }
+}
 .arrivals {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 7px;
+  position: relative;
   max-width: 480px;
   width: 100%;
   margin: 0 auto;
 }
 .arrivals li {
+  position: absolute;
   display: grid;
   justify-items: center;
   align-content: center;
+  width: calc(20% - 7px);
   height: 66px;
+  margin: 0 3.5px;
   border-radius: 16px;
   background: var(--lilac);
-  color: var(--muted);
+  color: var(--ink);
+  font-size: 13px;
   border: 3px solid transparent;
-  overflow: hidden;
+  transition:
+    left 0.22s ease-out,
+    top 0.22s ease-out;
+}
+.arrivals b {
+  position: absolute;
+  top: 2px;
+  left: 7px;
+  color: var(--muted);
 }
 .arrivals .goal {
   border-color: var(--gold);
 }
 .arrivals .there {
   background: #ffffff;
-  color: var(--ink);
-  font-size: 13px;
 }
 .arrivals .hit {
   background: var(--sun);
+  border-color: var(--gold);
 }
 .arrivals span {
   max-width: 100%;

@@ -4,7 +4,7 @@ import { sound } from "../sound";
 import type { GameProps } from "../types";
 import { Art, Btn, seatColor, useFrame } from "../ui";
 import { DrawSetup, type DrawView, DrawWait, type Line, line, useDraft } from "./DrawSetup";
-import { ballAt } from "./draw";
+import { ballAt, racedAt, standing } from "./draw";
 
 /** 자리 단위는 판 너비의 1/100. paths 는 frameMs 마다의 x, y (0.1 단위). */
 interface View extends DrawView {
@@ -16,11 +16,21 @@ interface View extends DrawView {
   width: number;
   height: number;
   ball: number;
-  /** x, y, 반지름, 1 이면 버섯. */
+  /** x, y, 반지름, 종류(0 핀 · 1 버섯 · 2 꿀단지). */
   pins: [number, number, number, number][];
   walls: [number, number, number, number][];
   /** x, y, 반 길이, 1초에 도는 각도. */
   spinners: [number, number, number, number][];
+  /** x1, x2, y. doorAt 에 열린다. */
+  door: [number, number, number];
+  doorAt: number;
+  /** 승부가 갈리는 순간의 느린 화면: 시작과 끝. */
+  slow: [number, number];
+  slowRate: number;
+  /** 목록 번호, 1 로켓 · 0 꿀단지, 시작과 끝. */
+  moments: [number, number, number, number][];
+  /** 노리는 자리(선두 또는 꼴찌)의 주인이 바뀐 때와 새 주인. */
+  changes: [number, number][];
   paths: number[][];
   arrivals: number[];
   order: number[];
@@ -28,6 +38,7 @@ interface View extends DrawView {
 
 /** 한 화면에 보이는 높이. */
 const windowHeight = 128;
+const pinArt = ["pin", "mushroom", "honey"];
 
 /** 화면이 따라갈 공: 아직 승부가 남은 자리(뽑히는 마지막 순위)의 앞쪽. */
 function cameraTarget(view: View, t: number) {
@@ -116,11 +127,14 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
   const t = over ? Number.MAX_SAFE_INTEGER : now - view.dropAt;
   const camera = useRef({ y: 0, at: now });
   const most = view.height + 6 - windowHeight;
-  const goal = Math.min(most, Math.max(0, cameraTarget(view, t) - windowHeight * 0.5));
+  const goal = Math.min(
+    most,
+    Math.max(0, cameraTarget(view, t) - windowHeight * (view.first ? 0.62 : 0.3)),
+  );
   const passed = Math.min(0.1, Math.max(0, (now - camera.current.at) / 1000));
   camera.current = over
     ? { y: most, at: now }
-    : { y: camera.current.y + (goal - camera.current.y) * Math.min(1, passed * 4), at: now };
+    : { y: camera.current.y + (goal - camera.current.y) * Math.min(1, passed * 7), at: now };
   const top = camera.current.y;
 
   const landed = view.order.filter((e) => (view.arrivals[e] ?? 0) <= t);
@@ -130,6 +144,14 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
   useEffect(() => {
     if (landed.length) sound(lastHit ? "ding" : "pop");
   }, [landed.length, lastHit]);
+  const ranks = standing(view.paths, view.arrivals, t, view.frameMs);
+  const change = view.changes.filter(([at]) => at <= t).at(-1);
+  const fresh = !over && change && t - change[0] < 1000 ? change : undefined;
+  useEffect(() => {
+    if (change && !over) sound("turn");
+  }, [change, over]);
+  const slow = !over && t >= view.slow[0] && t < view.slow[1];
+  const opening = Math.min(1, Math.max(0, (t - view.doorAt) / 250));
   const count = Math.ceil(-t / 1000);
   useEffect(() => {
     if (count > 0) sound("tap");
@@ -142,7 +164,7 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
       <p className="draw-goal">
         {view.first ? "먼저 들어온" : "늦게 들어온"} {view.count}명: <b>{view.prize}</b>
       </p>
-      <div className="pinball-frame">
+      <div className={`pinball-frame ${slow ? "slow" : ""}`}>
         <svg
           viewBox={`0 ${top} ${view.width} ${windowHeight}`}
           role="img"
@@ -174,7 +196,7 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
             .map(([x, y, r, big]) => (
               <Art
                 key={`${x}-${y}`}
-                id={big ? "mushroom" : "pin"}
+                id={pinArt[big] ?? "pin"}
                 x={x - r * 1.08}
                 y={y - r * 1.08}
                 size={r * 2.16}
@@ -185,7 +207,7 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
             .map(([x, y, r, turn]) => (
               <g
                 key={`${x}-${y}`}
-                transform={`translate(${x} ${y}) rotate(${((over ? 0 : Math.max(0, t)) / 1000) * turn})`}
+                transform={`translate(${x} ${y}) rotate(${((over ? 0 : Math.max(0, racedAt(t, view.slow, view.slowRate))) / 1000) * turn})`}
               >
                 <rect
                   x={-r - 1.1}
@@ -199,12 +221,45 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
                 <circle r="2" fill="#ffc02e" stroke="#ffffff" strokeWidth="0.6" />
               </g>
             ))}
+          {[
+            [view.door[0], 1],
+            [view.door[1], -1],
+          ].map(([x = 0, side = 1]) => (
+            <g
+              key={side}
+              transform={`translate(${x} ${view.door[2]}) rotate(${opening * 85 * side}) scale(${side} 1)`}
+              strokeLinecap="round"
+            >
+              <path
+                d={`M0 0H${(view.door[1] - view.door[0]) / 2 - 1}`}
+                stroke="#b3263f"
+                strokeWidth="3"
+              />
+              <path
+                d={`M0 -0.4H${(view.door[1] - view.door[0]) / 2 - 1}`}
+                stroke="#ff6f86"
+                strokeWidth="1.6"
+              />
+            </g>
+          ))}
           {view.entries.map((name, e) => {
             const [x, y] = ballAt(view.paths[e] ?? [], t, view.frameMs);
             if (!seen(y, 6) || landed.includes(e)) return null;
             const r = view.ball;
+            const flying = view.moments.some(
+              ([who, rocket, from, to]) => rocket && who === e && t >= from && t < to + 120,
+            );
             return (
               <g key={name}>
+                {flying && (
+                  <g transform={`translate(${x} ${y - r})`}>
+                    <path
+                      d={`M-3.2 1Q-3 -8 0 ${-15 - (now % 90) / 20}Q3 -8 3.2 1Z`}
+                      fill="#ff7a2f"
+                    />
+                    <path d="M-1.8 1Q-1.6 -5 0 -9Q1.6 -5 1.8 1Z" fill="#ffe14d" />
+                  </g>
+                )}
                 <circle
                   cx={x}
                   cy={y}
@@ -221,7 +276,7 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
                 />
                 <text
                   x={Math.min(92, Math.max(8, x))}
-                  y={y - r - 1}
+                  y={flying ? y + r + 4 : y - r - 1}
                   className="pinball-name"
                   fill={seatColor(e)}
                 >
@@ -236,23 +291,32 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
             {count}
           </div>
         )}
+        {fresh ? (
+          <p className="pinball-news" key={fresh[0]}>
+            <Art id={`${animals[fresh[1] % animals.length]}-${view.first ? "happy" : "sad"}`} />
+            {fresh[1] === mine ? "나" : view.entries[fresh[1]]} {view.first ? "선두!" : "꼴찌!"}
+          </p>
+        ) : (
+          slow && <p className="pinball-news">결정의 순간!</p>
+        )}
       </div>
-      <ol className="arrivals">
-        {view.order.map((e, rank) => {
+      <ol
+        className="arrivals"
+        style={{ height: `${Math.ceil(ranks.length / 5) * 73}px` }}
+        aria-label="지금 순위"
+      >
+        {view.entries.map((name, e) => {
+          const rank = ranks.indexOf(e);
           const there = landed.includes(e);
           return (
             <li
-              key={e}
-              className={`${there ? "there" : ""} ${there && hit(rank) ? "hit" : ""} ${hit(rank) ? "goal" : ""}`}
+              key={name}
+              className={`${there ? "there" : ""} ${hit(rank) ? (there ? "hit" : "goal") : ""}`}
+              style={{ left: `${(rank % 5) * 20}%`, top: `${Math.floor(rank / 5) * 73}px` }}
             >
-              {there ? (
-                <>
-                  <Art id={`${animals[e % animals.length]}-${hit(rank) ? "happy" : "idle"}`} />
-                  <span>{e === mine ? "나" : view.entries[e]}</span>
-                </>
-              ) : (
-                <b>{rank + 1}</b>
-              )}
+              <b>{rank + 1}</b>
+              <Art id={`${animals[e % animals.length]}-${there && hit(rank) ? "happy" : "idle"}`} />
+              <span>{e === mine ? "나" : name}</span>
             </li>
           );
         })}
