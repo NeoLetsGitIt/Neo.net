@@ -59,8 +59,16 @@ shot("1-server");
 pass("처음 켜면 빈 config.json 을 만들고 서버 주소를 묻는다");
 
 await page.fill("[aria-label='서버 주소']", `10.0.2.2:${port}`);
-await page.click("연결");
-await page.until("document.querySelector(\"[aria-label='아이디']\")");
+// 막 켜진 에뮬레이터는 네트워크가 늦게 붙는다 — 못 찾았다고 나오면 사람처럼 다시 누른다
+const handle = "document.querySelector(\"[aria-label='아이디']\")";
+for (let i = 0; i < 6; i++) {
+  await page.click("연결");
+  await page.until(`${handle} || document.querySelector("[role=alert]")`);
+  if ((await page.text()).includes("아이디")) break;
+  console.log("서버를 찾지 못해 다시 누른다");
+  await new Promise((done) => setTimeout(done, 5000));
+}
+await page.until(handle);
 if (JSON.parse(shell("cat", file)).server !== server)
   throw new Error("주소가 config.json 에 없습니다");
 pass(`연결하면 config.json 에 저장한다: ${file}`);
