@@ -29,6 +29,12 @@
     "enabled": true,
     "rules": { "preset": "recommended" }
   },
+  "overrides": [
+    {
+      "includes": ["apps/board-web/src/games/**"],
+      "linter": { "rules": { "suspicious": { "noArrayIndexKey": "off" } } }
+    }
+  ],
   "assist": {
     "actions": { "source": { "organizeImports": "on" } }
   }

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    보드게임 10종의 규칙 (순수 C#, 외부 의존 없음). 서버(Neo.Board.Server)가 판정에 쓰고, 테스트는 자동 진행으로 수백 판을 끝까지 둔다.
+    게임을 더하려면 BoardGame<TState> 를 상속하고 GameCatalog 에 한 줄 넣는다.
+  -->
+
+</Project>
