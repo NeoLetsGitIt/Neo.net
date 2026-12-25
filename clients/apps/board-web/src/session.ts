@@ -27,7 +27,8 @@ const profile = new URLSearchParams(window.location.search).get("profile") ?? ""
 const suffix = `${profile ? `.${profile}` : ""}${isApp && serverUrl ? `.${new URL(serverUrl).host}` : ""}`;
 
 const neo = new NeoClient({
-  baseUrl: serverUrl ?? window.location.origin,
+  // 주소를 아직 모르면 쓰이지 않는 값. iOS 앱의 출처(capacitor://)는 NeoClient 가 받지 않는다
+  baseUrl: serverUrl ?? "http://localhost",
   language: "ko",
   deviceName: isApp ? "app" : "web",
   tokenStore: new StorageTokenStore(window.localStorage, `neo.board.tokens${suffix}`),
