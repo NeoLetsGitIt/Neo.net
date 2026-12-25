@@ -159,7 +159,7 @@ partial class WorldPersistenceTests
         // 접속 상태: bo 가 끊겨 유예가 끝나면 퇴장 → pia 에게 GuildPresence(false), 다시 들어오면 (true) · GuildState
         q.Dispose();
         Assert.False((await p.WaitForAsync<GuildPresence>(g => g.Id == bo.CharacterId)).Online);
-        q = await EnterWorldAsync(gateway, "bo", bo.CharacterId);
+        q = await EnterWithBagAsync(gateway, "bo", bo.CharacterId);
         Assert.True((await p.WaitForAsync<GuildPresence>(g => g.Id == bo.CharacterId)).Online);
         var back = await q.WaitForAsync<GuildState>(HasMembers(2));
         Assert.Equal(20u, back.Bank);

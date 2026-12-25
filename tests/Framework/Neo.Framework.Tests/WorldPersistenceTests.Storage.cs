@@ -189,7 +189,7 @@ partial class WorldPersistenceTests
         Assert.Equal(StorageResultCodes.Busy, await StorageCodeAsync(a, StorageActions.Withdraw));
 
         // 붙잡힌 채 같은 계정이 다른 캐릭터로 다른 서버에 들어온다 → 앞 세션은 쫓겨난다. 놓아주면 앞 꺼내기는 반영된다
-        var b = await EnterWorldAsync(gateway, "acct", pib.CharacterId);
+        var b = await EnterWithBagAsync(gateway, "acct", pib.CharacterId);
         Assert.Equal(WorldKickReasons.Duplicate, (await a.WaitForAsync<Kicked>()).Reason);
         var hold = hook.Hold;
         hook.Hold = null;
