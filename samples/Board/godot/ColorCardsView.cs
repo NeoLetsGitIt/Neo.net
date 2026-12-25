@@ -7,7 +7,7 @@ namespace NeoBoard;
 /// <summary>컬러 원카드: 낼 수 있는 카드만 밝고, 만능 카드는 색을 묻는다.</summary>
 public partial class ColorCardsView : TableView
 {
-    private static readonly Dictionary<char, string> Hues = new() { ['r'] = "#d64545", ['y'] = "#d99a00", ['g'] = "#2e9e5b", ['b'] = "#2f6fd0", ['w'] = "#2a2f38" };
+    private static readonly Dictionary<char, string> Hues = new() { ['r'] = "f2495c", ['y'] = "f5b01c", ['g'] = "2fa862", ['b'] = "3d87f0", ['w'] = "5a4391" };
     private static readonly Dictionary<char, string> HueNames = new() { ['r'] = "빨강", ['y'] = "노랑", ['g'] = "초록", ['b'] = "파랑" };
 
     private ColorCardsState _s = null!;
@@ -27,18 +27,22 @@ public partial class ColorCardsView : TableView
     {
         People(i => $"{_s.Counts[i]}장" + (_s.Counts[i] != 1 ? "" : _s.Called[i] ? " 한 장!" : _s.Forgot == i ? " 외치지 않음" : ""));
 
-        var piles = Top.Add(new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
+        var middle = Top.Add(Panel(new Color(Hues[_s.Color[0]]).Lerp(Colors.White, 0.76f), 34, 18));
+        var piles = middle.Add(new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
         piles.AddThemeConstantOverride("separation", 26);
         var canDraw = Mine && _s.Drawn is null;
-        var deck = piles.Add(Face("draw", new Vector2(150, 225), new Color("2a2f38"), canDraw ? () => Ui.Run(() => Send("draw")) : null,
-            canDraw && _s.Playable.Count == 0 ? Ui.Gold : Ui.Soft, 18));
-        Fill(deck, Ui.Text($"뽑기\n{_s.Deck}", 30, center: true));
+        var deck = piles.Add(Face("draw", new Vector2(150, 225), Colors.Transparent, canDraw ? () => Ui.Run(() => Send("draw")) : null,
+            canDraw && _s.Playable.Count == 0 ? Ui.Accent : null, 28, 5));
+        Fill(deck, Ui.Picture(GameArt.Get("card-back", pixels: 460), 0, 0));
+        var left = Fill(deck, Ui.Text($"뽑기 {_s.Deck}", 25, Colors.White, center: true, wrap: false));
+        (left.AnchorTop, left.OffsetTop, left.OffsetBottom) = (1, -56, -18);
         var top = piles.Add(Face("top", new Vector2(150, 225), Colors.Transparent, null));
         Card(top, _s.Top);
         if (_dropped) Pop(top, 1.35f);
         var now = piles.Add(new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
-        now.Add(Panel(new Color(Hues[_s.Color[0]]), 14, 14)).Add(Ui.Text(HueNames[_s.Color[0]], 30, center: true, wrap: false));
-        now.Add(Ui.Picture(Ui.Svg("0 0 60 30", $"<path d='{(_s.Dir > 0 ? "M6 15 H50 M38 5 L51 15 L38 25" : "M54 15 H10 M22 5 L9 15 L22 25")}' fill='none' stroke='#cfe0d8' stroke-width='5'/>", 3), 90, 45));
+        now.Add(Panel(new Color(Hues[_s.Color[0]]), 30, 16, Colors.White, 5)).Add(Ui.Text(HueNames[_s.Color[0]], 30, Colors.White, center: true, wrap: false));
+        var way = now.Add(Panel(new Color("7a5ad1"), 24, 8)).Add(Ui.Picture(GameArt.Get("arrow"), 72, 50));
+        way.FlipH = _s.Dir < 0;
 
         // 손패: 많아지면 카드가 작아진다
         var size = _s.Hand.Count switch { <= 8 => new Vector2(138, 207), <= 15 => new Vector2(112, 168), _ => new Vector2(88, 132) };
@@ -50,7 +54,7 @@ public partial class ColorCardsView : TableView
             var ok = Mine && _s.Playable.Contains(card);
             var face = hand.Add(Face($"card-{card}", size, Colors.Transparent, ok ? () => Choose(card) : null));
             Card(face, card);
-            if (Mine && !ok) face.Modulate = new Color(1, 1, 1, 0.45f);
+            if (Mine && !ok) face.Modulate = new Color(0.82f, 0.78f, 0.84f);
             if (card == _s.Drawn) Pop(face);
         }
 
@@ -60,7 +64,7 @@ public partial class ColorCardsView : TableView
             var called = _s.Called[You];
             var call = actions.Add(Ui.Button(called ? "외쳤습니다" : "한 장!", () => Send("call"), size: 34));
             call.Disabled = called;
-            Ui.Paint(call, Ui.Gold, Ui.Ink);
+            Ui.Paint(call, Ui.Accent, Colors.White);
         }
 
         if (_s.Forgot >= 0 && _s.Forgot != You && !Over) actions.Add(Ui.Button($"{Who(_s.Forgot)} 잡기!", () => Send("catch"), size: 34));
@@ -87,9 +91,9 @@ public partial class ColorCardsView : TableView
         grid.AddThemeConstantOverride("v_separation", 14);
         foreach (var (hue, name) in HueNames)
         {
-            var pick = grid.Add(Face($"color-{hue}", new Vector2(0, 150), new Color(Hues[hue]), () => Ui.Run(() => Answer("play", ("card", card), ("color", hue.ToString()))), radius: 18));
+            var pick = grid.Add(Face($"color-{hue}", new Vector2(0, 150), new Color(Hues[hue]), () => Ui.Run(() => Answer("play", ("card", card), ("color", hue.ToString()))), radius: 34));
             pick.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            Fill(pick, Ui.Text(name, 34, center: true));
+            Fill(pick, Ui.Text(name, 38, Colors.White, center: true));
         }
     }
 
@@ -97,20 +101,19 @@ public partial class ColorCardsView : TableView
     private static void Card(Button face, string card)
     {
         var wild = card[0] == 'w';
-        var mark = card switch
-        {
-            _ when card == "w" => "<path d='M30 34 l3.4 7.2 7.8 1 -5.700 5.500 1.400 7.800 -6.900 -3.800 -6.900 3.800 1.400 -7.800 -5.700 -5.500 7.800 -1 z' fill='#fff'/>",
-            _ when card[1] == 'S' => "<circle cx='30' cy='45' r='13' fill='none' stroke='#fff' stroke-width='5'/><path d='M21 54 L39 36' stroke='#fff' stroke-width='5'/>",
-            _ when card[1] == 'R' => "<path d='M18 38 H40 M33 30 L41 38 L33 46 M42 53 H20 M27 45 L19 53 L27 61' fill='none' stroke='#fff' stroke-width='4.500'/>",
-            _ => "",
-        };
-        var art = $"<rect x='1' y='1' width='58' height='88' rx='9' fill='#fff' stroke='#00000033'/><rect x='5' y='5' width='50' height='80' rx='6' fill='{Hues[card[0]]}'/>"
-            + (wild
-                ? string.Concat("rybg".Select((c, i) => $"<path d='M0 0 V-22 A22 22 0 0 1 22 0 Z' fill='{Hues[c]}' transform='translate(30 45) rotate({i * 90})'/>")) + "<circle cx='30' cy='45' r='13' fill='#2a2f38'/>"
-                : "<path d='M8 62 Q30 36 52 28 V20 Q30 28 8 54 Z' fill='#ffffff' fill-opacity='0.18'/>") + mark;
-        Fill(face, Ui.Picture(Ui.Svg("0 0 60 90", art, 5), 0, 0));
-        if (mark.Length > 0) return;
+        var kind = card.Length > 1 ? card[1] : ' ';
         var width = face.CustomMinimumSize.X;
-        Fill(face, Ui.Text(card[1] == 'D' ? wild ? "+4" : "+2" : card[1..], (int)(width * (wild ? 0.27f : 0.5f)), Colors.White, center: true, wrap: false));
+        Fill(face, Ui.Picture(wild ? GameArt.Get(kind == 'D' ? "card-wild4" : "card-wild", pixels: 460) : GameArt.Get("card-base", new Color(Hues[card[0]]), 460), 0, 0));
+        if (!wild && kind is 'S' or 'R')
+        {
+            var mark = Fill(face, Ui.Picture(GameArt.Get(kind == 'S' ? "card-skip" : "card-turn"), 0, 0));
+            (mark.OffsetLeft, mark.OffsetRight) = (width * 0.2f, -width * 0.2f);
+        }
+
+        var label = kind is 'S' or 'R' or ' ' ? "" : kind == 'D' ? wild ? "+4" : "+2" : card[1..];
+        if (label.Length == 0) return;
+        var text = Fill(face, Ui.Text(label, (int)(width * (wild ? 0.32f : label.Length > 1 ? 0.48f : 0.62f)), Colors.White, center: true, wrap: false));
+        text.AddThemeConstantOverride("outline_size", (int)(width * 0.07f));
+        text.AddThemeColorOverride("font_outline_color", new Color(new Color(Hues[card[0]]).Darkened(0.35f), 0.7f));
     }
 }

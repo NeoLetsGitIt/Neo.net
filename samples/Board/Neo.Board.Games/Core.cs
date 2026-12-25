@@ -60,6 +60,10 @@ public readonly struct GameAction(JsonElement json)
 
     public int[] Ints(string name) => Find(name) is { ValueKind: JsonValueKind.Array } v ? Ints(v, name) : throw new BadActionException(name);
 
+    public string[] Texts(string name) => Find(name) is { ValueKind: JsonValueKind.Array } v
+        ? [.. v.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString()! : throw new BadActionException(name))]
+        : throw new BadActionException(name);
+
     public List<int[]> IntLists(string name) => Find(name) is { ValueKind: JsonValueKind.Array } v
         ? [.. v.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Array ? Ints(x, name) : throw new BadActionException(name))]
         : throw new BadActionException(name);
@@ -211,6 +215,7 @@ public static class GameCatalog
     [
         new TileRummy(), new FruitBell(), new GemMerchant(), new SecretCode(), new ColorCards(),
         new PlaneSpin(), new BugChase(), new DiceCasino(), new WildShootout(), new CastleRoads(),
+        new PinballDraw(), new LadderDraw(),
     ];
 
     public static IBoardGame? Find(string id) => All.FirstOrDefault(g => g.Info.Id == id);

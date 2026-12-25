@@ -9,45 +9,35 @@ namespace NeoBoard;
 /// <summary>성과 길: 빈칸을 누르면 타일이 놓여 보이고, 다시 누르면 돌아간다. 판은 밀고, 두 손가락(또는 휠)으로 키운다.</summary>
 public partial class CastleRoadsView : TableView
 {
-    private sealed record Art(int[][] Cities, int[][] Roads, int[] Fields, bool Shield = false, bool Monastery = false);
+    private sealed record Art(int[][] Cities, int[][] Roads, int[] Fields, bool Monastery);
 
     /// <summary>타일 자료. 변(북 0 · 동 1 · 남 2 · 서 3)과 특징 번호 순서(도시 → 길 → 들판 → 수도원)는 서버(CastleRoads.cs)와 같다. 들판은 말을 그릴 반쪽 변.</summary>
     private static readonly Dictionary<string, Art> Tiles = new()
     {
         ["A"] = Tile("", "2", "0", monastery: true),
         ["B"] = Tile("", "", "0", monastery: true),
-        ["C"] = Tile("0123", "", "", shield: true),
+        ["C"] = Tile("0123", "", ""),
         ["D"] = Tile("0", "13", "24"),
         ["E"] = Tile("0", "", "4"),
-        ["F"] = Tile("13", "", "04", shield: true),
+        ["F"] = Tile("13", "", "04"),
         ["G"] = Tile("02", "", "26"),
         ["H"] = Tile("1 3", "", "0"),
         ["I"] = Tile("0 1", "", "6"),
         ["J"] = Tile("0", "12", "63"),
         ["K"] = Tile("0", "23", "36"),
         ["L"] = Tile("0", "1 2 3", "236"),
-        ["M"] = Tile("03", "", "4", shield: true),
+        ["M"] = Tile("03", "", "4"),
         ["N"] = Tile("03", "", "4"),
-        ["O"] = Tile("03", "12", "23", shield: true),
+        ["O"] = Tile("03", "12", "23"),
         ["P"] = Tile("03", "12", "23"),
-        ["Q"] = Tile("013", "", "4", shield: true),
+        ["Q"] = Tile("013", "", "4"),
         ["R"] = Tile("013", "", "4"),
-        ["S"] = Tile("013", "2", "45", shield: true),
+        ["S"] = Tile("013", "2", "45"),
         ["T"] = Tile("013", "2", "45"),
         ["U"] = Tile("", "02", "26"),
         ["V"] = Tile("", "23", "51"),
         ["W"] = Tile("", "1 2 3", "036"),
         ["X"] = Tile("", "0 1 2 3", "1357"),
-    };
-
-    private static readonly Dictionary<string, string> Caps = new()
-    {
-        ["0"] = "M0 0 Q50 52 100 0 Z",
-        ["0123"] = "M0 0 H100 V100 H0 Z",
-        ["03"] = "M0 0 H100 Q88 88 0 100 Z",
-        ["13"] = "M0 0 Q50 34 100 0 V100 Q50 66 0 100 Z",
-        ["02"] = "M0 0 H100 Q66 50 100 100 H0 Q34 50 0 0 Z",
-        ["013"] = "M0 0 H100 V100 Q50 58 0 100 Z",
     };
 
     private static readonly Vector2[] Halves = { new(30, 10), new(70, 10), new(90, 31), new(90, 70), new(70, 90), new(30, 90), new(10, 70), new(10, 31) };
@@ -66,7 +56,7 @@ public partial class CastleRoadsView : TableView
 
     protected override Control MakeBoard()
     {
-        _board = new Control { MouseFilter = MouseFilterEnum.Stop, ClipContents = true };
+        _board = new Control { TextureFilter = TextureFilterEnum.LinearWithMipmaps, MouseFilter = MouseFilterEnum.Stop, ClipContents = true };
         _board.Draw += Paint;
         _board.GuiInput += Handle;
         var zoom = _board.Add(new HBoxContainer());
@@ -110,22 +100,24 @@ public partial class CastleRoadsView : TableView
         var row = Bottom.Add(new HBoxContainer { CustomMinimumSize = new Vector2(0, 132) });
         if (_s.Current is { } id)
         {
-            var tile = row.Add(Ui.Picture(TileArt(id), 124, 124));
+            var place = row.Add(new Control { CustomMinimumSize = new Vector2(124, 124) });
+            var tile = Fill(place, Ui.Picture(TileArt(id), 124, 124));
             tile.PivotOffset = new Vector2(62, 62);
             tile.Draw += () => tile.Rotation = Mathf.DegToRad((_ghost?.Rot ?? 0) * 90);
+            if (Tiles[id].Monastery) Fill(place, Ui.Picture(GameArt.Get("monastery"), 124, 124));
         }
 
         if (Mine)
         {
-            var place = _s.Current is not null;
-            var button = row.Add(place
+            var placing = _s.Current is not null;
+            var button = row.Add(placing
                 ? Ui.Button("여기에 놓기", () => Send("place", ("x", _ghost!.Value.X), ("y", _ghost.Value.Y), ("rot", _ghost.Value.Rot)), size: 34)
                 : Ui.Button("말 놓지 않기", () => Send("skip"), plain: true, size: 32));
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            button.Disabled = place && _ghost is null;
+            button.Disabled = placing && _ghost is null;
         }
 
-        Hint(!Mine ? WaitingFor() : _s.Current is null ? "말을 놓을 곳을 고르세요" : _ghost is null ? "노란 빈칸을 누르세요" : "다시 누르면 돌아갑니다");
+        Hint(!Mine ? WaitingFor() : _s.Current is null ? "말을 놓을 곳을 고르세요" : _ghost is null ? "하얀 빈칸을 누르세요" : "다시 누르면 돌아갑니다");
         _board.QueueRedraw();
     }
 
@@ -240,11 +232,14 @@ public partial class CastleRoadsView : TableView
     {
         if (_s is null || _tiles.Count == 0) return;
         var (scale, origin) = Layout();
-        _board.DrawRect(new Rect2(Vector2.Zero, _board.Size), new Color("12322a"));
+        _board.DrawRect(new Rect2(Vector2.Zero, _board.Size), new Color("bfe6f7"));
         void Put(string id, int x, int y, int rot, Color tint, float zoom = 1)
         {
             _board.DrawSetTransform(origin + new Vector2(x + 0.5f, y + 0.5f) * 100 * scale, rot * Mathf.Pi / 2, Vector2.One * scale * zoom);
             _board.DrawTextureRect(TileArt(id), new Rect2(-50, -50, 100, 100), false, tint);
+            if (!Tiles[id].Monastery) return;
+            _board.DrawSetTransform(origin + new Vector2(x + 0.5f, y + 0.5f) * 100 * scale, 0, Vector2.One * scale * zoom);
+            _board.DrawTextureRect(GameArt.Get("monastery"), new Rect2(-50, -50, 100, 100), false, tint);
         }
 
         for (var i = 0; i < _tiles.Count; i++)
@@ -253,7 +248,7 @@ public partial class CastleRoadsView : TableView
             var last = i == _tiles.Count - 1;
             var drop = last ? 1 + (float)Math.Max(0, 1 - (Session.Now - _placedAt) / 220) * 0.4f : 1;
             Put(id, x, y, rot, Colors.White, drop);
-            _board.DrawRect(new Rect2(-50, -50, 100, 100), last ? new Color("ffde59") : new Color(0, 0, 0, 0.25f), false, last ? 4 : 1);
+            _board.DrawRect(new Rect2(-50, -50, 100, 100), last ? new Color("ff9d1f") : new Color(Colors.White, 0.5f), false, last ? 4 : 1);
         }
 
         var pulse = 0.35f + (float)Math.Sin(Session.Now / 220) * 0.12f;
@@ -269,16 +264,14 @@ public partial class CastleRoadsView : TableView
                 }
 
                 _board.DrawSetTransform(origin + new Vector2(cell.X, cell.Y) * 100 * scale, 0, Vector2.One * scale);
-                _board.DrawStyleBox(Ui.Box(new Color(Ui.Gold, pulse), 10, 0, Ui.Gold, 3), new Rect2(8, 8, 84, 84));
+                _board.DrawStyleBox(Ui.Box(new Color(Colors.White, pulse + 0.2f), 18, 0, new Color("3d9be8"), 3), new Rect2(8, 8, 84, 84));
             }
         }
 
         foreach (var follower in _s.Followers)
         {
             _board.DrawSetTransform(origin + Place(follower[1], follower[2]) * scale, 0, Vector2.One * scale);
-            _board.DrawTextureRect(Ui.Svg("-16 -14 32 32",
-                $"<path d='M0 -11 a5 5 0 0 1 4 8 l8 4 -3 4 -4 -1 4 8 h-6 l-3 -5 -3 5 h-6 l4 -8 -4 1 -3 -4 8 -4 a5 5 0 0 1 4 -8 z' fill='#{Ui.Seat(follower[0]).ToHtml(false)}' stroke='#fff' stroke-width='2'/>", 6),
-                new Rect2(-16, -14, 32, 32), false);
+            _board.DrawTextureRect(GameArt.Get("follower", Ui.Seat(follower[0])), new Rect2(-15, -20, 30, 33), false);
         }
 
         if (Mine && _s.Current is null)
@@ -321,32 +314,12 @@ public partial class CastleRoadsView : TableView
 
     private static Vector2 Turn(Vector2 at, int times) => times == 0 ? at : Turn(new Vector2(100 - at.Y, at.X), times - 1);
 
-    private static Art Tile(string cities, string roads, string fields, bool shield = false, bool monastery = false)
+    private static Art Tile(string cities, string roads, string fields, bool monastery = false)
     {
         static int[][] Parts(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Select(c => c - '0').ToArray()).ToArray();
-        return new Art(Parts(cities), Parts(roads), fields.Select(c => c - '0').ToArray(), shield, monastery);
+        return new Art(Parts(cities), Parts(roads), fields.Select(c => c - '0').ToArray(), monastery);
     }
 
-    /// <summary>도시(붉은 지붕) · 길 · 수도원을 변 자료에서 그린다 (돌리지 않은 모양).</summary>
-    private static Texture2D TileArt(string id)
-    {
-        var art = Tiles[id];
-        var svg = "<rect width='100' height='100' fill='#8fbf69'/><path d='M14 58 q3 -7 6 0 M74 66 q3 -7 6 0 M58 82 q3 -7 6 0' stroke='#76a652' stroke-width='2' fill='none'/>";
-        foreach (var road in art.Roads)
-        {
-            var path = road.Length == 1 ? "M50 0 V50" : road[1] - road[0] == 2 ? "M50 0 V100" : "M50 0 Q50 50 100 50";
-            svg += $"<g transform='rotate({road[0] * 90} 50 50)' fill='none'><path d='{path}' stroke='#6b6250' stroke-width='13'/><path d='{path}' stroke='#f5eeda' stroke-width='9'/></g>";
-        }
-
-        if (art.Roads.Length > 2) svg += "<circle cx='50' cy='50' r='10' fill='#b5744a' stroke='#6b4327' stroke-width='2'/>";
-        foreach (var city in art.Cities)
-        {
-            svg += $"<g transform='rotate({(city.Length == 1 ? city[0] * 90 : 0)} 50 50)'><path d='{Caps[city.Length == 1 ? "0" : string.Concat(city)]}' fill='#cf9160' stroke='#7a4a2a' stroke-width='4' stroke-linejoin='round'/>"
-                + "<path d='M38 14 l5 -6 5 6 v6 h-10 z M54 13 l5 -6 5 6 v6 h-10 z' fill='#a94f3b' stroke='#7a4a2a'/></g>";
-        }
-
-        if (art.Shield) svg += "<path d='M12 12 h16 v10 q0 8 -8 11 q-8 -3 -8 -11 z' fill='#2f6fd0' stroke='#fff' stroke-width='2'/>";
-        if (art.Monastery) svg += "<g stroke='#6b4327' stroke-width='2'><path d='M32 66 V46 L50 32 L68 46 V66 Z' fill='#efe3c6'/><path d='M28 47 L50 29 L72 47' fill='none' stroke='#a94f3b' stroke-width='6'/><path d='M50 26 V14 M45 19 H55' stroke-width='3'/></g>";
-        return Ui.Svg("0 0 100 100", svg, 2.5f);
-    }
+    /// <summary>타일 그림 (돌리지 않은 모양). 수도원은 돌려도 바로 서 있게 따로 얹는다.</summary>
+    private static Texture2D TileArt(string id) => GameArt.Get("castle-" + id, pixels: 320);
 }

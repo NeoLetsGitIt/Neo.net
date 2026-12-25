@@ -1,4 +1,4 @@
-# Neo Board — 샘플 보드게임 10종
+# Neo Board — 샘플 보드게임 10종과 뽑기 2종
 
 접속한 사람이 게임을 골라 세션을 만들고, 다른 사람이 목록에서 골라 들어와 함께 두는 서버 · 웹 게임이다. 판정은 모두 서버가 한다.
 
@@ -14,8 +14,12 @@
 | 주사위 카지노 | 2~5 | 주사위를 카지노에 걸어 지폐를 차지한다. 동수면 둘 다 빈손 |
 | 황야의 결투 | 4~7 | 정체를 숨기고 싸우는 카드 게임 |
 | 성과 길 | 2~5 | 타일을 이어 도시 · 길 · 수도원을 완성한다 |
+| 핀볼 제비뽑기 | 1~10 | (뽑기) 이름마다 공 하나가 핀 사이로 떨어진다. 먼저 또는 늦게 들어온 공이 뽑힌다 |
+| 사다리 타기 | 1~10 | (뽑기) 이름과 결과를 적고 사다리를 타고 내려간다 |
 
 자세한 규칙은 게임 안의 "규칙" 에 있다.
+
+뽑기 두 가지는 혼자서도 할 수 있다: 이름을 여럿 적고 폰 한 대로 뽑는다. 결과는 서버가 정해 모든 화면이 같고, 모두의 확률이 같다. 핀볼은 공의 움직임을 서버가 끝까지 계산한 뒤 어느 공이 누구 것인지를 따로 제비로 정하고(출발 자리의 유불리가 없다), 사다리는 아래 결과의 자리를 고르게 섞는다.
 
 ## 실행
 
@@ -44,9 +48,9 @@ docker build -f samples/Board/Dockerfile -t neo-board-games .
 
 | | 무엇 | 게임 | 받는 곳 |
 | --- | --- | --- | --- |
-| 설치하는 웹앱 | 브라우저에서 "앱으로 설치" (아이폰은 공유 → 홈 화면에 추가). 폰에서는 서버가 **https** 여야 한다 | 10종 | 서버 주소 `/app/` |
-| 포장 앱 (`clients/apps/board-app`) | 웹 화면을 Capacitor 로 감싼 Android · iOS 앱 | 10종 | GitHub Actions "Board apps" 의 `neo-board-android` |
-| 전용 앱 (`samples/Board/godot`) | Godot 으로 따로 만든 Android · Windows 앱. 3D 비행기, 소리, 진동 | 10종 | `neo-board-live-android` · `neo-board-live-windows` |
+| 설치하는 웹앱 | 브라우저에서 "앱으로 설치" (아이폰은 공유 → 홈 화면에 추가). 폰에서는 서버가 **https** 여야 한다 | 12종 | 서버 주소 `/app/` |
+| 포장 앱 (`clients/apps/board-app`) | 웹 화면을 Capacitor 로 감싼 Android · iOS 앱 | 12종 | GitHub Actions "Board apps" 의 `neo-board-android` |
+| 전용 앱 (`samples/Board/godot`) | Godot 으로 따로 만든 Android · Windows 앱. 3D 비행기, 소리, 진동 | 12종 | `neo-board-live-android` · `neo-board-live-windows` |
 
 ### 서버 주소: config.json
 
@@ -67,7 +71,7 @@ docker build -f samples/Board/Dockerfile -t neo-board-games .
 
 `.github/workflows/board-apps.yml` 이 앱을 빌드하고 에뮬레이터 · 시뮬레이터에서 실제 서버에 붙여 확인한다. APK 는 디버그 서명이라 폰에 바로 깔 수 있지만 스토어에는 올릴 수 없다. iOS 는 시뮬레이터용만 만든다 (기기에 넣으려면 Mac 과 Apple 계정이 필요하다).
 
-- 포장 앱: `clients/apps/board-app` 에서 `npm run sync` 뒤 `android` 를 Android Studio 로, `ios/App/App.xcodeproj` 를 Xcode 로 연다. 아이콘은 `clients/apps/board-web/icons.mjs` 가 만든다.
+- 포장 앱: `clients/apps/board-app` 에서 `npm run sync` 뒤 `android` 를 Android Studio 로, `ios/App/App.xcodeproj` 를 Xcode 로 연다. 아이콘은 `clients/apps/board-web` 에서 `node art-export.mjs`, `node icons.mjs` 로 만든다.
 - 전용 앱: PC 에서 바로 해 보려면 `play/Board Live.cmd`. 내보내기 설정은 `export_presets.cfg`.
 - 안드로이드 `targetSdk` 는 36 이다. 37 부터는 집 안 주소에 붙을 때 권한 창(ACCESS_LOCAL_NETWORK)이 필요하다.
 
@@ -92,7 +96,8 @@ clients/apps/board-app  # 그 화면을 감싼 Android · iOS 앱
 tests/Samples/Neo.Board.Tests
 ```
 
-- 게임 추가: `BoardGame<TState>` 를 상속해 `Setup` · `Play` · `Auto` · `Turn` · `Show` 를 쓰고 `GameCatalog` 에 넣은 뒤, 화면을 `src/games/` 에 만들고 규칙 글을 `src/rules.ts` 에 넣는다. 전용 앱에는 `godot/` 에 `TableView` 를 상속한 화면을 만들어 `GameView.Views` 에, 그림과 규칙 글은 `GameArt.cs` 에 넣는다.
+- 게임 추가: `BoardGame<TState>` 를 상속해 `Setup` · `Play` · `Auto` · `Turn` · `Show` 를 쓰고 `GameCatalog` 에 넣은 뒤, 화면을 `src/games/` 에 만들고 규칙 글을 `src/rules.ts` 에 넣는다. 전용 앱에는 `godot/` 에 `TableView` 를 상속한 화면을 만들어 `GameView.Views` 에, 규칙 글은 `GameArt.cs` 에 넣는다.
+- 그림: 웹과 전용 앱이 `clients/apps/board-web/src/art.ts` 의 SVG 를 함께 쓴다 (모두 직접 그린 것). 고친 뒤 `node art-export.mjs` 를 돌리면 전용 앱의 `godot/art.json` 과 앱 아이콘 원본이 바뀐다. 글꼴은 주아(SIL OFL 1.1, 라이선스는 글꼴 옆 `OFL-Jua.txt`).
 - 숨은 정보(남의 손패 등)는 `Show` 가 사람마다 다르게 만들어 보낸다. 웹에 오지 않으니 개발자 도구로도 볼 수 없다.
 - 표시 이름은 설정 `Board:Names:<게임 id>` 로 바꿀 수 있다.
 

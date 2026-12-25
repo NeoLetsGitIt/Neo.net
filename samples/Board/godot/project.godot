@@ -6,9 +6,10 @@ config_version=5
 
 config/name="네오 보드 라이브"
 config/version="1.0.0"
+run/low_processor_mode=true
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
-boot_splash/bg_color=Color(0.0902, 0.2471, 0.2078, 1)
+boot_splash/bg_color=Color(0.5608, 0.8627, 1, 1)
 boot_splash/show_image=false
 config/icon="res://icon.svg"
 config/quit_on_go_back=false
@@ -34,4 +35,4 @@ renderer/rendering_method.mobile="gl_compatibility"
 limits/opengl/max_renderable_lights=2
 limits/opengl/max_lights_per_object=2
 textures/vram_compression/import_etc2_astc=true
-environment/defaults/default_clear_color=Color(0.0902, 0.2471, 0.2078, 1)
+environment/defaults/default_clear_color=Color(0.5608, 0.8627, 1, 1)

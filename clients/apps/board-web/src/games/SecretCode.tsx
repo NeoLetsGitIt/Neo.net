@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { GameProps } from "../types";
-import { Btn, Modal, seatColor } from "../ui";
+import { Art, Avatar, Btn, Modal } from "../ui";
 
 interface TileView {
   black: boolean;
@@ -45,10 +45,11 @@ export function SecretCode({ view, you, players, waiting, act, over }: GameProps
 
   const row = (seat: number) => (
     <div key={players[seat]?.userId} className={`code-row ${view.turn === seat ? "now" : ""}`}>
-      <b style={{ color: seatColor(seat) }}>
-        {players[seat]?.name}
+      <span className="who">
+        <Avatar seat={seat} mood={view.lastGuess?.[0] === seat ? "happy" : "idle"} />
+        <b>{seat === you ? "나" : players[seat]?.name}</b>
         {(view.looseCounts[seat] ?? 0) > 0 ? " (조커 놓는 중)" : ""}
-      </b>
+      </span>
       <div className="code-tiles">
         {seat === you && placing && <Gap index={0} act={act} />}
         {view.rows[seat]?.map((t, index) => {
@@ -67,7 +68,8 @@ export function SecretCode({ view, you, players, waiting, act, over }: GameProps
                 onClick={pick}
                 className={`code-tile ${t.black ? "black" : "white"} ${t.open ? "open" : ""} ${t.fresh ? "fresh" : ""} ${pick ? "ok" : ""} ${guessed ? "guessed" : ""}`}
               >
-                {face(t.number)}
+                <Art id={`code-${t.black ? "black" : "white"}${t.open ? "-open" : ""}`} />
+                <span>{face(t.number)}</span>
               </button>
               {seat === you && placing && <Gap index={index + 1} act={act} />}
             </span>
@@ -87,6 +89,7 @@ export function SecretCode({ view, you, players, waiting, act, over }: GameProps
           disabled={!mine || view.phase !== "draw" || !view.poolBlack}
           onClick={() => void act({ type: "draw", black: true })}
         >
+          <Art id="code-black" />
           검은 타일<small>{view.poolBlack}</small>
         </button>
         <button
@@ -95,7 +98,7 @@ export function SecretCode({ view, you, players, waiting, act, over }: GameProps
           disabled={!mine || view.phase !== "draw" || !view.poolWhite}
           onClick={() => void act({ type: "draw", black: false })}
         >
-          흰 타일<small>{view.poolWhite}</small>
+          <Art id="code-white" />흰 타일<small>{view.poolWhite}</small>
         </button>
         {mine && view.phase === "more" && (
           <Btn onClick={() => void act({ type: "stop" })}>여기서 멈추기</Btn>

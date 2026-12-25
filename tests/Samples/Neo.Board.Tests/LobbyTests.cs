@@ -118,7 +118,7 @@ public class LobbyTests
 
         // 게임 목록과 설정으로 바꾼 이름
         var games = (await a.Neo.GetAsync<List<GameInfo>>(BoardRoutes.Games)).Value;
-        Assert.Equal(10, games.Count);
+        Assert.Equal(GameCatalog.All.Count, games.Count);
         Assert.Equal("바꾼 이름", games.Single(g => g.Id == "color-cards").Name);
 
         // 인원은 게임의 최소–최대 안에서만

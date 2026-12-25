@@ -1,23 +1,44 @@
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using Godot;
 
 namespace NeoBoard;
 
-/// <summary>게임마다 직접 그린 작은 그림(72×72 SVG 조각)과 규칙 요약. 글자는 Godot 의 SVG 가 그리지 못해 선으로 그린다.</summary>
+/// <summary>그림과 규칙 요약. 그림 원본은 웹의 clients/apps/board-web/src/art.ts 이고, 그곳의 art-export.mjs 가 art.json 을 만든다.</summary>
 public static class GameArt
 {
-    public static readonly Dictionary<string, string> Icons = new()
+    private static readonly Dictionary<string, Texture2D> Textures = new();
+    private static readonly JsonElement Source = JsonDocument.Parse(FileAccess.GetFileAsString("res://art.json")).RootElement;
+
+    /// <summary>게임마다 다른 배경 (위 · 아래 색).</summary>
+    public static (Color Top, Color Bottom) Backdrop(string game)
     {
-        ["tile-rummy"] = Back("d9ead3") + "<rect x='10' y='22' width='24' height='34' rx='5' fill='#fffaf0' stroke='#c9b98f'/><rect x='38' y='16' width='24' height='34' rx='5' fill='#fffaf0' stroke='#c9b98f'/><path d='M16 31 H28 L20 48' fill='none' stroke='#d64545' stroke-width='4'/><path d='M50 24 a4.5 4.5 0 1 1 -0.1 0 Z M50 33 a5 5 0 1 1 -0.1 0 Z' fill='none' stroke='#2f7ed8' stroke-width='3.5'/>",
-        ["fruit-bell"] = Back("fde3cf") + "<path d='M16 48 a20 20 0 0 1 40 0 z' fill='#e8b73a'/><rect x='11' y='48' width='50' height='7' rx='3.5' fill='#7a5a18'/><circle cx='36' cy='25' r='5' fill='#7a5a18'/><path d='M54 18 l7 -5 M58 27 l8 -1' stroke='#d64545' stroke-width='3'/>",
-        ["gem-merchant"] = Back("dfe3f7") + "<g stroke='#fff' stroke-width='1.5' stroke-linejoin='round'><path d='M18 28 L28 16 H46 L56 28 L37 58 Z' fill='#3f6fd8'/><path d='M18 28 H56 M28 16 L32 28 L37 58 L42 28 L46 16' fill='none'/></g>",
-        ["secret-code"] = Back("e4e4e4") + "<rect x='11' y='18' width='24' height='38' rx='4' fill='#23272e'/><rect x='38' y='18' width='24' height='38' rx='4' fill='#fff' stroke='#99aaaa'/><path d='M18 32 a5 5 0 1 1 7 5 q-2 1 -2 4' fill='none' stroke='#fff' stroke-width='3'/><circle cx='23' cy='46' r='2' fill='#fff'/><path d='M52 47 V28 L44 41 H56' fill='none' stroke='#23272e' stroke-width='3'/>",
-        ["color-cards"] = Back("f6e1ea") + "<g stroke='#fff' stroke-width='2.5'><rect x='14' y='18' width='22' height='36' rx='5' fill='#e0a100' transform='rotate(-16 25 36)'/><rect x='38' y='18' width='22' height='36' rx='5' fill='#d64545' transform='rotate(16 49 36)'/><rect x='26' y='15' width='22' height='36' rx='5' fill='#2e9e5b'/></g>",
-        ["plane-spin"] = Back("d5ecf7") + "<circle cx='36' cy='38' r='22' fill='none' stroke='#8bb9cf' stroke-width='3' stroke-dasharray='5 5'/><g transform='rotate(-18 40 20)'><rect x='22' y='15' width='34' height='11' rx='5.5' fill='#d64545'/><rect x='35' y='6' width='9' height='29' rx='4' fill='#f08a5d'/><rect x='20' y='11' width='6' height='17' rx='3' fill='#f08a5d'/></g>",
-        ["bug-chase"] = Back("efe6d2") + "<path d='M22 26 l-9 -5 M20 37 h-10 M22 48 l-9 6 M50 26 l9 -5 M52 37 h10 M50 48 l9 6' stroke='#5a3a1e' stroke-width='3'/><ellipse cx='36' cy='38' rx='15' ry='20' fill='#8a5a2b'/><circle cx='36' cy='17' r='8' fill='#5a3a1e'/><path d='M36 24 V57' stroke='#5a3a1e' stroke-width='2'/>",
-        ["dice-casino"] = Back("f7e7c0") + "<rect x='14' y='20' width='32' height='32' rx='7' fill='#d64545' transform='rotate(-10 30 36)'/><circle cx='22' cy='29' r='3.4' fill='#fff'/><circle cx='30' cy='36' r='3.4' fill='#fff'/><circle cx='38' cy='43' r='3.4' fill='#fff'/><rect x='42' y='34' width='20' height='20' rx='5' fill='#2f7ed8'/><circle cx='52' cy='44' r='3' fill='#fff'/>",
-        ["wild-shootout"] = Back("f3d9b8") + "<ellipse cx='36' cy='44' rx='27' ry='7' fill='#6d4320'/><path d='M20 43 q2 -24 10 -22 q6 4 12 0 q8 -2 10 22 z' fill='#8f5a2c'/><path d='M20 39 q16 6 32 0' stroke='#d64545' stroke-width='4' fill='none'/>",
-        ["castle-roads"] = Back("cfe3bd") + "<path d='M8 60 q22 -4 28 -16' stroke='#f7f3e6' stroke-width='7' fill='none'/><path d='M22 44 V20 h6 v5 h5 v-5 h7 v5 h5 v-5 h6 v24 z' fill='#b5744a'/><path d='M32 44 v-8 a4.5 4.5 0 0 1 9 0 v8 z' fill='#5a3a1e'/>",
-    };
+        var themes = Source.GetProperty("themes");
+        var pair = themes.TryGetProperty(game, out var found) ? found : themes.GetProperty("lobby");
+        return (new Color(pair[0].GetString()!), new Color(pair[1].GetString()!));
+    }
+
+    /// <summary>SVG → 그림. 같은 것은 한 번만 만든다. 색을 주면 {c} · {l} · {d} (그 색, 밝은 색, 어두운 색) 자리에 넣는다.</summary>
+    public static Texture2D Get(string id, Color? color = null, float pixels = 256)
+    {
+        var key = color is { } k ? id + k.ToHtml(false) : id;
+        if (Textures.TryGetValue(key, out var made)) return made;
+        var drawing = Source.GetProperty("drawings").GetProperty(id);
+        var box = drawing.GetProperty("box").GetString()!;
+        var body = drawing.GetProperty("body").GetString()!;
+        if (color is { } c)
+        {
+            body = body.Replace("{c}", "#" + c.ToHtml(false)).Replace("{l}", "#" + c.Lerp(Colors.White, 0.35f).ToHtml(false)).Replace("{d}", "#" + c.Lerp(new Color("1e1e1e"), 0.3f).ToHtml(false));
+        }
+
+        var size = box.Split(' ').Skip(2).Select(int.Parse).ToArray();
+        var image = new Image();
+        image.LoadSvgFromString($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{box}\" width=\"{size[0]}\" height=\"{size[1]}\">{body}</svg>", pixels / size.Max());
+        image.FixAlphaEdges(); // 가장자리에 검은 테가 끼지 않게
+        image.GenerateMipmaps(); // 작게 그려도 거칠지 않게
+        return Textures[key] = ImageTexture.CreateFromImage(image);
+    }
 
     public static readonly Dictionary<string, string[]> Rules = new()
     {
@@ -95,7 +116,17 @@ public static class GameArt
             "들판에 놓은 말은 끝까지 남아, 들판에 닿은 완성 도시마다 3점을 줍니다.",
             "끝나면 미완성 도시, 길, 수도원은 타일마다 1점입니다. 말이 가장 많은 사람이 점수를 얻습니다.",
         },
+        ["pinball-draw"] = new[]
+        {
+            "맨 앞사람이 이름(2~10개), 뽑을 수, 상품이나 벌칙을 적고 시작합니다. 혼자서도 여러 이름을 적어 할 수 있습니다.",
+            "이름마다 공 하나가 핀 사이로 떨어집니다. 정한 대로 먼저 또는 늦게 들어온 공이 뽑힙니다.",
+            "코스는 매번 바뀌고, 어느 공이 누구 것인지는 서버가 제비로 정해 모두의 확률이 같습니다.",
+        },
+        ["ladder-draw"] = new[]
+        {
+            "맨 앞사람이 이름(2~10개)과 결과를 같은 수만큼 적고 시작합니다. 결과가 놓이는 자리는 서버가 고르게 섞습니다.",
+            "내 동물을 누르면 출발합니다. 적어 넣은 이름은 준비한 사람이 출발시키고, ‘모두 출발’도 할 수 있습니다.",
+            "첫 사람이 출발하면 구름이 걷히고 사다리가 보입니다. 누구에게나 모든 결과의 확률이 같습니다.",
+        },
     };
-
-    private static string Back(string color) => $"<rect width='72' height='72' rx='14' fill='#{color}'/>";
 }

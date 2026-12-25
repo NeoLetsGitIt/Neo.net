@@ -9,7 +9,7 @@ namespace NeoBoard;
 /// <summary>숫자 타일 러미: 타일을 고르고 놓을 곳을 누른다. 내려놓기 전까지는 이 화면에서만 옮긴다. 최종 판정은 서버(TileRummy.cs).</summary>
 public partial class TileRummyView : TableView
 {
-    private static readonly Color[] Inks = { new("d64545"), new("2563c9"), new("23272e"), new("d98200") };
+    private static readonly Color[] Inks = { new("e8344e"), new("2f72dc"), new("4a3350"), new("e07b00") };
 
     private readonly HashSet<int> _picked = new();
     private TileRummyState _s = null!;
@@ -44,12 +44,13 @@ public partial class TileRummyView : TableView
         Top.Add(Ui.Text($"더미 {_s.Pool}장", 22, Ui.Soft, center: true));
 
         var placed = _sets.SelectMany(s => s).ToHashSet();
-        var table = Middle.Add(Flow(12));
-        table.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var mat = Middle.Add(Panel(new Color("d9f5e4"), 28, 14, new Color("c0ead2"), 3));
+        mat.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var table = mat.Add(Flow(12));
         for (var i = 0; i < _sets.Count; i++)
         {
             var (index, set) = (i, _sets[i]);
-            var panel = table.Add(Panel(Ui.FeltLight, 12, 10, Arrange(set) is null ? new Color("ff8f78") : Ui.FeltLight, 3));
+            var panel = table.Add(Panel(Arrange(set) is null ? new Color("ffc4cd") : Colors.White, 20, 8, Arrange(set) is null ? Ui.Accent : Colors.White, 3));
             var row = panel.Add(new HBoxContainer());
             row.AddThemeConstantOverride("separation", 4);
             var small = set.Count > 9 ? new Vector2(46, 68) : new Vector2(56, 78);
@@ -58,12 +59,19 @@ public partial class TileRummyView : TableView
         }
 
         if (Mine && _picked.Count > 0) table.Add(Drop("new-set", "새 세트로", () => Move(_sets.Count)));
-        else if (_sets.Count == 0) table.Add(Ui.Text("아직 바닥에 타일이 없습니다", 25, Ui.Soft, wrap: false));
+        else if (_sets.Count == 0)
+        {
+            var empty = table.Add(new VBoxContainer());
+            empty.Add(Ui.Picture(GameArt.Get("penguin-sleep"), 0, 130));
+            empty.Add(Ui.Text("아직 바닥에 타일이 없습니다", 25, new Color("33694c"), wrap: false));
+        }
 
         var hand = Sorted(_s.Hand.Where(t => !placed.Contains(t)));
         var added = _s.Hand.Count - hand.Count;
         var opening = _sets.Where(s => !s.Any(_original.Contains)).Sum(s => Arrange(s)?.Value ?? 0);
-        var rack = Bottom.Add(Flow(6));
+        var wood = Bottom.Add(new PanelContainer());
+        wood.AddThemeStyleboxOverride("panel", Ui.Lift(Ui.Box(new Color("ecb06d"), 26, 12, new Color("f7cc98"), 4), new Color("a9682c"), 8));
+        var rack = wood.Add(Flow(5));
         foreach (var tile in hand) rack.Add(Tile(tile, hand.Count > 27 ? new Vector2(56, 74) : new Vector2(66, 88)));
 
         var actions = Bottom.Add(Flow(10));
@@ -98,6 +106,12 @@ public partial class TileRummyView : TableView
         if (_picked.Count > 0)
         {
             Press("new-set");
+            return;
+        }
+
+        if (_sets.Any(s => Arrange(s) is null))
+        {
+            Press("처음으로"); // 느린 기기에서 누르기 하나가 빠졌다
             return;
         }
 
@@ -182,8 +196,8 @@ public partial class TileRummyView : TableView
 
     private Button Drop(string id, string text, Action pressed)
     {
-        var drop = Face(id, new Vector2(id == "new-set" ? 170 : 96, 78), new Color(Ui.Gold, 0.3f), pressed, Ui.Gold, 10, 3);
-        Fill(drop, Ui.Text(text, 23, center: true, wrap: false));
+        var drop = Face(id, new Vector2(id == "new-set" ? 170 : 96, 78), Colors.White, pressed, Ui.Accent, 18, 4);
+        Fill(drop, Ui.Text(text, 24, Ui.Bad, center: true, wrap: false));
         return drop;
     }
 
@@ -191,14 +205,15 @@ public partial class TileRummyView : TableView
     {
         var picked = _picked.Contains(tile);
         var added = !_original.Contains(tile) && !_s.Hand.Except(_sets.SelectMany(s => s)).Contains(tile);
-        var face = Face($"tile-{tile}.", size, new Color(picked ? "ffe9a8" : "fffaf0"), Mine ? () =>
+        var face = Face($"tile-{tile}.", size, Colors.Transparent, Mine ? () =>
         {
             if (!_picked.Remove(tile)) _picked.Add(tile);
             Redraw();
         }
-        : null, picked ? Ui.Accent : added ? Ui.Gold : _s.Fresh.Contains(tile) ? new Color("6fc3f7") : new Color("c9b98f"), 9, picked || added || _s.Fresh.Contains(tile) ? 4 : 2);
-        if (Joker(tile)) Fill(face, Ui.Picture(Ui.Svg("0 0 40 40", "<path d='M20 5 l4.600 9.700 10.600 1.400 -7.800 7.400 1.900 10.500 -9.300 -5.100 -9.300 5.100 1.900 -10.500 -7.800 -7.400 10.600 -1.400 z' fill='#a03fb5'/>", 4), 0, 0), 6);
-        else Fill(face, Ui.Text(Number(tile).ToString(), (int)(size.X * 0.6f), Inks[Hue(tile)], center: true, wrap: false));
+        : null, picked ? Ui.Accent : added ? new Color("3d9be8") : _s.Fresh.Contains(tile) ? Ui.Gold : null, 16, 4);
+        Fill(face, Ui.Picture(Joker(tile) ? GameArt.Get("rummy-joker") : GameArt.Get("rummy-tile", Inks[Hue(tile)]), 0, 0), picked ? 0 : 1);
+        if (picked) face.Modulate = new Color("fff0b8");
+        if (!Joker(tile)) Fill(face, Ui.Text(Number(tile).ToString(), (int)(size.X * 0.6f), Inks[Hue(tile)], center: true, wrap: false)).OffsetBottom = -size.Y * 0.2f;
         return face;
     }
 

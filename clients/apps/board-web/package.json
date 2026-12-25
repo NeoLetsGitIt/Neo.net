@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/jua": "^5.3.1",
     "@microsoft/signalr": "^11.0.0",
     "@neo/game-client": "*",
     "react": "19.3.0",

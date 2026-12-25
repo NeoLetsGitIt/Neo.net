@@ -1,5 +1,5 @@
 import type { GameProps } from "../types";
-import { Btn, Die, seatColor } from "../ui";
+import { Art, Avatar, Btn, Die, seatColor } from "../ui";
 
 interface View {
   round: number;
@@ -15,16 +15,18 @@ interface View {
 
 const billColors = [
   "",
-  "#8aa399",
-  "#7d9bbd",
-  "#a18bc0",
-  "#c48f8f",
-  "#c7a15a",
-  "#6fae7c",
-  "#5f9fb5",
-  "#b57fb0",
-  "#d08a4e",
+  "#5b9c87",
+  "#4d86c9",
+  "#8f68cc",
+  "#d9606f",
+  "#c98a18",
+  "#3a9c58",
+  "#23929c",
+  "#c2559f",
+  "#db6a24",
 ];
+/** 카지노마다 다른 문지기. */
+const keepers = ["chick", "bear", "pig", "frog", "penguin", "rabbit"];
 
 export function DiceCasino({ view, you, players, act, over }: GameProps<View>) {
   const mine = view.turn === you && !over;
@@ -32,12 +34,14 @@ export function DiceCasino({ view, you, players, act, over }: GameProps<View>) {
   return (
     <div className="game dice-casino">
       <div className="status-line">
-        <b>
+        <b className="plain-chip">
           {view.round} / {view.rounds} 라운드
         </b>
         {players.map((p, i) => (
-          <span key={p.userId} style={{ color: seatColor(i) }}>
-            {p.name} <b>{view.money[i]}만</b> <small>🎲{view.left[i]}</small>
+          <span key={p.userId} className={view.turn === i && !over ? "now" : ""}>
+            <Avatar seat={i} />
+            <b>{view.money[i]}만</b>
+            <small>주사위 {view.left[i]}</small>
           </span>
         ))}
       </div>
@@ -54,8 +58,10 @@ export function DiceCasino({ view, you, players, act, over }: GameProps<View>) {
               onClick={() => void act({ type: "place", value: c + 1 })}
               aria-label={`${c + 1}번 카지노`}
             >
+              <Art id={`awning-${c + 1}`} className="awning" />
               <div className="casino-sign">
-                <Die value={c + 1} size={30} />
+                <Die value={c + 1} size={36} />
+                <Art id={`${keepers[c]}-${can ? "happy" : "idle"}`} className="keeper" />
               </div>
               <div className="bills">
                 {bills.map((b, i) => (
@@ -68,7 +74,7 @@ export function DiceCasino({ view, you, players, act, over }: GameProps<View>) {
                 {(view.dice[c] ?? []).map((n, seat) =>
                   n > 0 ? (
                     <span key={players[seat]?.userId} className="bet">
-                      <Die value={c + 1} color={seatColor(seat)} size={20} />×{n}
+                      <Die value={c + 1} color={seatColor(seat)} size={22} />×{n}
                     </span>
                   ) : null,
                 )}
@@ -82,7 +88,7 @@ export function DiceCasino({ view, you, players, act, over }: GameProps<View>) {
         {view.rolled ? (
           <div className="rolled" key={view.rolled.join("") + view.turn}>
             {view.rolled.map((d, i) => (
-              <Die key={`${d}-${i}`} value={d} color={seatColor(view.turn)} size={44} />
+              <Die key={`${d}-${i}`} value={d} color={seatColor(view.turn)} size={50} />
             ))}
           </div>
         ) : null}

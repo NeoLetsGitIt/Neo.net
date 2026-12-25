@@ -2,8 +2,8 @@
   "appId": "com.neoletsgitit.neoboard",
   "appName": "네오 보드",
   "webDir": "www",
-  "backgroundColor": "#173f35",
+  "backgroundColor": "#8fdcff",
   "server": { "androidScheme": "http" },
-  "plugins": { "SystemBars": { "style": "DARK" } },
+  "plugins": { "SystemBars": { "style": "LIGHT" } },
   "ios": { "contentInset": "never" }
 }

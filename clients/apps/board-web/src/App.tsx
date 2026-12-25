@@ -1,19 +1,27 @@
 import { useState } from "react";
+import { Backdrop } from "./Backdrop";
 import { Lobby } from "./Lobby";
 import { RoomScreen } from "./RoomScreen";
 import { ServerForm } from "./ServerForm";
 import { isApp, serverUrl } from "./server";
 import { changeServer, dismissInvite, joinRoom, setHandle, useSession } from "./session";
-import { Btn } from "./ui";
+import { Art, Btn } from "./ui";
 
 export function App() {
   const { phase, room, toast, online, invites } = useSession();
   return (
     <>
-      {phase === "loading" && <div className="center">불러오는 중…</div>}
+      <Backdrop game={phase === "ready" ? room?.game.id : undefined} />
+      {phase === "loading" && (
+        <div className="center">
+          <Art id="star" className="hero bob" />
+          불러오는 중…
+        </div>
+      )}
       {phase === "server" && <ServerForm />}
       {phase === "failed" && (
         <div className="center">
+          <Art id="rabbit-sad" className="hero" />
           <p>
             서버에 연결하지 못했습니다.
             {isApp && (
@@ -33,6 +41,7 @@ export function App() {
       )}
       {phase === "kicked" && (
         <div className="center">
+          <Art id="koala-sleep" className="hero" />
           <p>다른 창이나 기기에서 같은 계정으로 접속했습니다.</p>
           <Btn onClick={() => window.location.reload()}>여기서 계속하기</Btn>
         </div>
@@ -64,6 +73,17 @@ export function App() {
   );
 }
 
+/** 첫 화면에서 손님을 맞는 동물들. */
+function Friends() {
+  return (
+    <div className="friends" aria-hidden="true">
+      <Art id="penguin-idle" />
+      <Art id="cat-happy" />
+      <Art id="rabbit-idle" />
+    </div>
+  );
+}
+
 function HandleForm() {
   const [value, setValue] = useState("");
   return (
@@ -74,6 +94,7 @@ function HandleForm() {
         void setHandle(value);
       }}
     >
+      <Friends />
       <h1>네오 보드게임</h1>
       <p>
         게임에서 쓸 아이디를 정하세요.

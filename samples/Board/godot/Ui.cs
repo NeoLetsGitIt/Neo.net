@@ -8,16 +8,27 @@ namespace NeoBoard;
 /// <summary>색 · 테마 · 자주 쓰는 위젯. 웹 클라이언트와 같은 색을 쓴다.</summary>
 public static class Ui
 {
-    public static readonly Color Felt = new("173f35");
-    public static readonly Color FeltLight = new("23604f");
-    public static readonly Color Paper = new("fbf6ea");
-    public static readonly Color Ink = new("2b2a26");
-    public static readonly Color Accent = new("c8553d");
-    public static readonly Color Gold = new("f0b92f");
-    public static readonly Color Soft = new("cfe0d8");
+    public static readonly Color Paper = new("fffaf3");
+    public static readonly Color Lilac = new("f3e9fb");
+    public static readonly Color Sun = new("fff1c2");
+    public static readonly Color Ink = new("4a3350");
+    public static readonly Color Soft = new("7d6486");
+    public static readonly Color Edge = new("d5c0e0");
+    public static readonly Color Gold = new("ffb92e");
+    public static readonly Color Accent = new("f2486b");
+    public static readonly Color Go = new("33ad60");
+    public static readonly Color Good = new("1f8a4c");
+    public static readonly Color Bad = new("c4254a");
 
-    private static readonly Color[] Seats = { new("d64545"), new("2f7ed8"), new("e0a100"), new("2e9e5b"), new("8e55c9"), new("e06b1f") };
-    private static readonly Dictionary<string, Texture2D> Textures = new();
+    private static readonly Color[] Seats =
+    {
+        new("f2495c"), new("3d87f0"), new("f0a000"), new("2fa862"), new("9a62e6"), new("f57a28"), new("1ea3a8"), new("e34f91"), new("8a9a26"), new("6f7a96"),
+    };
+
+    private static readonly string[] Animals = { "cat", "penguin", "chick", "frog", "rabbit", "fox", "koala", "pig", "bear", "panda" };
+
+    /// <summary>어느 단추든 눌렀을 때 (효과음).</summary>
+    public static event Action? Clicked;
 
     public static Color Seat(int seat) => Seats[seat % Seats.Length];
 
@@ -39,15 +50,40 @@ public static class Ui
         BorderWidthBottom = width,
     };
 
+    /// <summary>두툼해 보이게 아래쪽에 단단한 면을 붙인다.</summary>
+    public static StyleBoxFlat Lift(StyleBoxFlat box, Color edge, int height = 6)
+    {
+        box.ShadowColor = edge;
+        box.ShadowSize = 1;
+        box.ShadowOffset = new Vector2(0, height);
+        box.CornerDetail = 10;
+        return box;
+    }
+
+    /// <summary>종이 판: 흰 테두리와 아래쪽 면.</summary>
+    public static StyleBoxFlat Sheet(int radius = 30, int pad = 18) => Lift(Box(Paper, radius, pad, Colors.White, 5), Edge, 8);
+
+    /// <summary>둥근 글꼴 주아 (OFL, fonts/OFL-Jua.txt). 없는 글자는 기본 글꼴로.</summary>
+    public static readonly Font Font = LoadFont();
+
+    private static Font LoadFont()
+    {
+        var latin = GD.Load<FontFile>("res://fonts/Jua-latin.woff2");
+        latin.Fallbacks = new Godot.Collections.Array<Font> { GD.Load<FontFile>("res://fonts/Jua-korean.woff2"), ThemeDB.FallbackFont };
+        return latin;
+    }
+
     public static Theme MakeTheme()
     {
-        var theme = new Theme { DefaultFontSize = 28 };
-        theme.SetColor("font_color", "Label", Paper);
-        theme.SetStylebox("normal", "LineEdit", Box(Colors.White, 14, 20, new Color("b9b09a"), 2));
-        theme.SetStylebox("focus", "LineEdit", Box(Colors.Transparent, 14, 20, Accent, 3));
+        var theme = new Theme { DefaultFontSize = 28, DefaultFont = Font };
+        theme.SetColor("font_color", "Label", Ink);
+        theme.SetStylebox("normal", "LineEdit", Box(Colors.White, 20, 20, new Color("ecdff0"), 3));
+        theme.SetStylebox("focus", "LineEdit", Box(Colors.Transparent, 20, 20, Accent, 4));
         theme.SetColor("font_color", "LineEdit", Ink);
         theme.SetColor("caret_color", "LineEdit", Ink);
-        theme.SetColor("font_placeholder_color", "LineEdit", new Color("8b8574"));
+        theme.SetColor("font_placeholder_color", "LineEdit", new Color("9d88a5"));
+        theme.SetStylebox("scroll", "VScrollBar", Box(new Color(Colors.White, 0.35f), 5, 5));
+        foreach (var name in new[] { "grabber", "grabber_highlight", "grabber_pressed" }) theme.SetStylebox(name, "VScrollBar", Box(new Color(Edge.Darkened(0.12f), 0.9f), 5, 5));
         theme.SetConstant("separation", "VBoxContainer", 16);
         theme.SetConstant("separation", "HBoxContainer", 14);
         return theme;
@@ -71,8 +107,9 @@ public static class Ui
     public static Button Button(string text, Action pressed, bool plain = false, int size = 28)
     {
         var button = new Button { Text = text, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 76) };
-        Paint(button, plain ? FeltLight : Accent, Paper);
+        Paint(button, plain ? Colors.White : Go, plain ? Ink : Colors.White);
         button.AddThemeFontSizeOverride("font_size", size);
+        button.Pressed += () => Clicked?.Invoke();
         button.Pressed += pressed;
         return button;
     }
@@ -97,12 +134,23 @@ public static class Ui
 
     public static void Paint(Button button, Color color, Color text)
     {
-        button.AddThemeStyleboxOverride("normal", Box(color));
-        button.AddThemeStyleboxOverride("hover", Box(color.Lightened(0.08f)));
-        button.AddThemeStyleboxOverride("pressed", Box(color.Darkened(0.2f)));
-        button.AddThemeStyleboxOverride("disabled", Box(new Color(color.Lerp(new Color("7d8a83"), 0.7f), 0.6f)));
+        Style(button, color, 22, 20);
         foreach (var name in new[] { "font_color", "font_hover_color", "font_pressed_color" }) button.AddThemeColorOverride(name, text);
-        button.AddThemeColorOverride("font_disabled_color", new Color(text, 0.55f));
+        button.AddThemeColorOverride("font_disabled_color", new Color("8d7a95"));
+    }
+
+    /// <summary>두툼한 단추 모양: 누르면 내려앉는다.</summary>
+    public static void Style(Button button, Color color, int radius, int pad, Color? border = null, int width = 0, bool gray = true)
+    {
+        // 흰 단추는 색이 어두워지는 대신 연보라 면을 붙인다
+        var face = border ?? color;
+        var edge = face.Luminance > 0.8f ? Edge : face.Darkened(0.3f);
+        button.AddThemeStyleboxOverride("normal", Lift(Box(color, radius, pad, border, width), edge));
+        button.AddThemeStyleboxOverride("hover", Lift(Box(color.Lightened(0.08f), radius, pad, border, width), edge));
+        button.AddThemeStyleboxOverride("disabled", gray ? Lift(Box(new Color("e6dcea"), radius, pad), new Color("cfc0d6")) : Lift(Box(color, radius, pad, border, width), edge));
+        var pressed = Box(color.Darkened(0.06f), radius, pad, border, width);
+        (pressed.ExpandMarginTop, pressed.ExpandMarginBottom) = (-5, 5);
+        button.AddThemeStyleboxOverride("pressed", pressed);
     }
 
     public static LineEdit Input(string placeholder, string text = "", int max = 0) => new()
@@ -131,21 +179,23 @@ public static class Ui
 
     public static Label Rules(string gameId) => Text("• " + string.Join("\n• ", GameArt.Rules[gameId]), 25, Ink);
 
-    /// <summary>SVG 글 → 그림. 같은 것은 한 번만 만든다.</summary>
-    public static Texture2D Svg(string viewBox, string body, float scale)
-    {
-        if (Textures.TryGetValue(body, out var made)) return made;
-        var size = viewBox.Split(' ');
-        var image = new Image();
-        image.LoadSvgFromString($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{viewBox}\" width=\"{size[2]}\" height=\"{size[3]}\">{body}</svg>", scale);
-        return Textures[body] = ImageTexture.CreateFromImage(image);
-    }
+    public static Texture2D GameIcon(string id) => GameArt.Get("icon-" + id);
 
-    public static Texture2D GameIcon(string id) => Svg("0 0 72 72", GameArt.Icons[id], 3);
+    /// <summary>자리마다 정해진 동물 얼굴. 기분: idle · happy · sad · sleep.</summary>
+    public static Texture2D Animal(int seat, string mood = "idle") => GameArt.Get($"{Animals[seat % Animals.Length]}-{mood}");
+
+    public static PanelContainer Avatar(int seat, string mood = "idle", int size = 52)
+    {
+        var frame = new PanelContainer { CustomMinimumSize = new Vector2(size, size), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+        frame.AddThemeStyleboxOverride("panel", Box(Seat(seat).Lerp(Colors.White, 0.7f), size / 2, 3, Seat(seat), 4));
+        frame.AddChild(Picture(Animal(seat, mood), 0, 0));
+        return frame;
+    }
 
     public static TextureRect Picture(Texture2D texture, float width, float height) => new()
     {
         Texture = texture,
+        TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps, // 그림에만: 화면 전체에 쓰면 느리다
         CustomMinimumSize = new Vector2(width, height),
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,

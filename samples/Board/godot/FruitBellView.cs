@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -7,13 +8,7 @@ namespace NeoBoard;
 /// <summary>과일 종치기: 카드는 뒤집히며 나오고, 종은 누르는 순간(손을 뗄 때가 아니라) 보낸다.</summary>
 public partial class FruitBellView : GameView
 {
-    private static readonly string[] Fruits =
-    {
-        "<path d='M0 9 C-11 2 -9 -8 0 -6 C9 -8 11 2 0 9 Z' fill='#d93a45'/><path d='M-5 -7 L0 -4 L5 -7 L2 -10 L0 -8 L-2 -10 Z' fill='#3f9b4b'/><path d='M-3 -1 v1 M3 -1 v1 M0 3 v1' stroke='#ffe08a' stroke-width='1.3'/>",
-        "<path d='M-9 -5 C-7 6 3 10 10 3 C5 4 -2 2 -5 -7 Z' fill='#f2c230' stroke='#b88a10' stroke-width='0.8'/><path d='M-9 -5 L-7.5 -9 L-5 -7 Z' fill='#7a5a18'/>",
-        "<circle r='8' cy='1' fill='#7446b0'/><path d='M0 -6 C2 -2 2 4 0 8' stroke='#55308a' stroke-width='1.2' fill='none'/><path d='M0 -7 C2 -12 7 -11 8 -9 C5 -7 2 -6 0 -7 Z' fill='#3f9b4b'/>",
-        "<circle r='8.5' fill='#5fae3a'/><circle r='6.5' fill='#d9f0b4'/><path d='M0 -6 V6 M-5.5 -3 L5.5 3 M-5.5 3 L5.5 -3' stroke='#5fae3a' stroke-width='1.3'/>",
-    };
+    private static readonly Color[] Backs = { new("ffe3e6"), new("fff4c2"), new("ece0ff"), new("e6f7c8") };
 
     private static readonly (int X, int Y)[][] Spots =
     {
@@ -24,7 +19,7 @@ public partial class FruitBellView : GameView
         new[] { (17, 22), (43, 22), (30, 45), (17, 68), (43, 68) },
     };
 
-    private readonly List<(PanelContainer Panel, TextureRect Card, Label Count)> _seats = new();
+    private readonly List<(PanelContainer Panel, Control Card, Label Count, TextureRect Face)> _seats = new();
     private Label _message = null!;
     private Button _flip = null!;
     private Button _bell = null!;
@@ -49,9 +44,8 @@ public partial class FruitBellView : GameView
         _flip = row.Add(Ui.Button("카드 뒤집기", () => Ui.Run(() => Session.ActAsync("flip")), size: 32));
         _flip.CustomMinimumSize = new Vector2(250, 250);
         _bell = row.Add(new Button { SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 250), TooltipText = "종" });
-        Ui.Paint(_bell, Ui.FeltLight, Ui.Paper);
-        _bellPicture = _bell.Add(Ui.Picture(Ui.Svg("0 0 100 80",
-            "<path d='M12 62 a38 38 0 0 1 76 0 z' fill='#f0b92f' stroke='#a87b12' stroke-width='2'/><path d='M24 56 a28 28 0 0 1 18 -24' stroke='#ffffff' stroke-opacity='0.6' stroke-width='5' fill='none'/><rect x='6' y='62' width='88' height='11' rx='5' fill='#7a5a18'/><circle cx='50' cy='20' r='7' fill='#7a5a18'/>", 5), 0, 0));
+        Ui.Style(_bell, new Color("ffecc4"), 120, 20, new Color("ffdc9c"), 6, gray: false);
+        _bellPicture = _bell.Add(Ui.Picture(GameArt.Get("bell-happy", pixels: 420), 0, 0));
         _bellPicture.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, LayoutPresetMode.Minsize, 14);
         _bell.ButtonDown += Ring;
     }
@@ -69,13 +63,14 @@ public partial class FruitBellView : GameView
 
         for (var i = 0; i < _seats.Count; i++)
         {
-            var (panel, card, count) = _seats[i];
+            var (panel, card, count, face) = _seats[i];
             var now = next.Turn == i && play.Result is null;
-            panel.AddThemeStyleboxOverride("panel", Ui.Box(Ui.FeltLight, 16, 14, now ? Ui.Gold : Ui.FeltLight, 4));
+            panel.AddThemeStyleboxOverride("panel", Ui.Box(now ? Ui.Sun : Ui.Lilac, 30, 12, now ? Ui.Gold : Ui.Lilac, 4));
             panel.Modulate = new Color(1, 1, 1, next.Out[i] ? 0.45f : 1);
+            face.Texture = Ui.Animal(i, next.Out[i] ? "sleep" : next.LastRinger == i ? next.LastRight ? "happy" : "sad" : "idle");
             count.Text = (next.Out[i] ? "탈락" : $"더미 {next.Decks[i]}장") + $" · 앞 {next.Piles[i]}장";
             if (before is not null && before.Tops[i] == next.Tops[i] && before.Piles[i] == next.Piles[i]) continue;
-            card.Texture = next.Tops[i] is { } top ? Card(top) : null;
+            Card(card, next.Tops[i]);
             if (next.Tops[i] is null || before is null) continue;
             card.PivotOffset = card.Size / 2;
             card.Scale = new Vector2(0.05f, 1.08f);
@@ -87,8 +82,9 @@ public partial class FruitBellView : GameView
         {
             Sfx.Bell(next.LastRight, next.LastRinger == room.You);
             Shake();
+            _bellPicture.Texture = GameArt.Get(next.LastRight ? "bell-happy" : "bell-idle", pixels: 420);
             _message.Text = $"{room.Players[next.LastRinger].Name}: " + (next.LastRight ? $"정답! {next.LastCards}장 획득" : $"땡! 벌칙 {next.LastCards}장");
-            _message.AddThemeColorOverride("font_color", next.LastRight ? Ui.Gold : new Color("ffb39e"));
+            _message.AddThemeColorOverride("font_color", next.LastRight ? Ui.Good : Ui.Bad);
         }
         else if (before is null || before.Turn != next.Turn)
         {
@@ -144,15 +140,38 @@ public partial class FruitBellView : GameView
             var panel = _grid.Add(new PanelContainer { CustomMinimumSize = new Vector2(many ? 212 : 300, 0) });
             var box = panel.Add(new VBoxContainer());
             box.AddThemeConstantOverride("separation", 6);
-            var name = box.Add(Ui.Text(room.Players[i].Name + (i == room.You ? " (나)" : ""), 24, Ui.Seat(i).Lightened(0.45f), center: true, wrap: false));
+            var head = box.Add(new HBoxContainer());
+            head.AddThemeConstantOverride("separation", 8);
+            var avatar = head.Add(Ui.Avatar(i, size: 46));
+            var name = head.Add(Ui.Text(i == room.You ? "나" : room.Players[i].Name, 24, wrap: false));
             name.ClipText = true;
-            var picture = box.Add(Ui.Picture(null!, card.X, card.Y));
+            name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            var picture = box.Add(new Control { CustomMinimumSize = card, SizeFlagsHorizontal = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore });
             var count = box.Add(Ui.Text("", 20, Ui.Soft, center: true, wrap: false));
-            _seats.Add((panel, picture, count));
+            _seats.Add((panel, picture, count, avatar.GetChild<TextureRect>(0)));
         }
     }
 
-    private static Texture2D Card(int card) => Ui.Svg("0 0 60 90",
-        "<rect x='1' y='1' width='58' height='88' rx='8' fill='#fffdf6' stroke='#00000033'/>"
-        + string.Concat(Spots[card % 10 - 1].Select(s => $"<g transform='translate({s.X} {s.Y}) scale(1.15)'>{Fruits[card / 10]}</g>")), 5);
+    /// <summary>카드 한 장: 과일마다 다른 바탕색에 얼굴 있는 과일을 개수만큼.</summary>
+    private static void Card(Control place, int? card)
+    {
+        place.Clear();
+        var sheet = place.Add(new Panel { MouseFilter = MouseFilterEnum.Ignore });
+        sheet.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (card is not { } value)
+        {
+            sheet.AddThemeStyleboxOverride("panel", Ui.Box(new Color(Colors.White, 0.45f), 24, 0, Ui.Edge, 3));
+            return;
+        }
+
+        sheet.AddThemeStyleboxOverride("panel", Ui.Lift(Ui.Box(Backs[value / 10], 24, 0, Colors.White, 7), new Color("e8cfae")));
+        var spots = Spots[value % 10 - 1];
+        var unit = place.CustomMinimumSize / new Vector2(60, 90);
+        var size = (spots.Length switch { 1 => 44, < 4 => 28, _ => 25 }) * Math.Min(unit.X, unit.Y);
+        foreach (var (x, y) in spots)
+        {
+            var fruit = sheet.Add(Ui.Picture(GameArt.Get($"fruit-{value / 10}"), size, size));
+            (fruit.Position, fruit.Size) = (new Vector2(x, y) * unit - Vector2.One * size / 2, Vector2.One * size);
+        }
+    }
 }

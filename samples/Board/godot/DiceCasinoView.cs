@@ -10,8 +10,8 @@ public partial class DiceCasinoView : TableView
 {
     private const double RollSeconds = 0.6;
 
-    private static readonly string[] BillColors = { "", "#5f7d71", "#5b7da3", "#83699f", "#a86a6a", "#a37d32", "#4a8d58", "#3f8199", "#94598f", "#b06a2c" };
-    private static readonly Color Bright = new("fbf6ea");
+    private static readonly string[] BillColors = { "", "5b9c87", "4d86c9", "8f68cc", "d9606f", "c98a18", "3a9c58", "23929c", "c2559f", "db6a24" };
+    private static readonly string[] Keepers = { "chick", "bear", "pig", "frog", "penguin", "rabbit" };
 
     private readonly List<TextureRect> _rolling = new();
     private DiceCasinoState _s = null!;
@@ -33,28 +33,36 @@ public partial class DiceCasinoView : TableView
 
     protected override void Build()
     {
-        Top.Add(Ui.Text($"{_s.Round} / {_s.Rounds} 라운드", 26, Ui.Gold, center: true));
+        Top.Add(Ui.Text($"{_s.Round} / {_s.Rounds} 라운드", 28, Ui.Bad, center: true));
         People(i => $"{_s.Money[i]}만 · 주사위 {_s.Left[i]}");
 
+        Middle.Add(new Control { CustomMinimumSize = new Vector2(0, 2) }); // 첫 줄 차양이 잘리지 않게
         var grid = Middle.Add(new GridContainer { Columns = 2, SizeFlagsVertical = SizeFlags.ExpandFill });
         grid.AddThemeConstantOverride("h_separation", 12);
-        grid.AddThemeConstantOverride("v_separation", 12);
+        grid.AddThemeConstantOverride("v_separation", 18);
         for (var c = 0; c < 6; c++)
         {
             var value = c + 1;
             var can = Mine && _s.Rolled?.Contains(value) == true;
-            var casino = grid.Add(Face($"casino-{value}", new Vector2(0, 170), can ? new Color("2f7a64") : Ui.FeltLight,
-                can ? () => Ui.Run(() => Send("place", ("value", value))) : null, can ? Ui.Gold : null, 16));
+            var casino = grid.Add(Face($"casino-{value}", new Vector2(0, 176), can ? Ui.Sun : Colors.White,
+                can ? () => Ui.Run(() => Send("place", ("value", value))) : null, can ? Ui.Gold : null, 26, 6));
             casino.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             casino.SizeFlagsVertical = SizeFlags.ExpandFill;
+            var awning = Fill(casino, Ui.Picture(GameArt.Get($"awning-{value}", pixels: 640), 0, 0));
+            awning.StretchMode = TextureRect.StretchModeEnum.Scale;
+            (awning.AnchorBottom, awning.OffsetLeft, awning.OffsetRight, awning.OffsetTop, awning.OffsetBottom) = (0, -4, 4, -8, 38);
             var row = Fill(casino, new HBoxContainer(), 10);
-            row.Add(Ui.Picture(Die(value, "#fbf6ea", "#2b2a26"), 58, 58));
+            row.OffsetTop = 40;
+            var sign = row.Add(new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
+            sign.AddThemeConstantOverride("separation", -4);
+            sign.Add(Ui.Picture(GameArt.Get($"{Keepers[c]}-{(can ? "happy" : "idle")}"), 64, 58));
+            sign.Add(Ui.Picture(GameArt.Get($"die-{value}-white"), 56, 56));
             var box = row.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center });
             box.AddThemeConstantOverride("separation", 8);
             var bills = box.Add(Flow(6));
             foreach (var bill in _s.Casinos[c])
             {
-                bills.Add(Panel(new Color(BillColors[Math.Clamp(bill, 1, 9)]), 6, 10)).Add(Ui.Text($"{bill}만", 22, Bright, wrap: false));
+                bills.Add(Panel(new Color(BillColors[Math.Clamp(bill, 1, 9)]), 14, 10, new Color(Colors.White, 0.6f), 3)).Add(Ui.Text($"{bill}만", 23, Colors.White, wrap: false));
             }
 
             var bets = box.Add(Flow(8));
@@ -63,7 +71,7 @@ public partial class DiceCasinoView : TableView
                 if (_s.Dice[c][seat] == 0) continue;
                 var bet = bets.Add(new HBoxContainer());
                 bet.AddThemeConstantOverride("separation", 4);
-                bet.Add(Ui.Picture(Die(value, Hex(seat), "#ffffff"), 36, 36));
+                bet.Add(Ui.Picture(Die(value, seat), 40, 40));
                 bet.Add(Ui.Text($"×{_s.Dice[c][seat]}", 24, wrap: false));
             }
 
@@ -80,8 +88,8 @@ public partial class DiceCasinoView : TableView
         dice.CustomMinimumSize = new Vector2(0, 76);
         foreach (var value in _s.Rolled ?? new List<int>())
         {
-            var die = dice.Add(Ui.Picture(Die(value, Hex(_s.Turn), "#ffffff"), 72, 72));
-            die.PivotOffset = new Vector2(36, 36);
+            var die = dice.Add(Ui.Picture(Die(value, _s.Turn), 76, 76));
+            die.PivotOffset = new Vector2(38, 38);
             _rolling.Add(die);
         }
 
@@ -97,7 +105,7 @@ public partial class DiceCasinoView : TableView
         for (var i = 0; i < _rolling.Count && i < _s.Rolled.Count; i++)
         {
             if (rolling && Random.Shared.NextDouble() > delta * 14) continue;
-            _rolling[i].Texture = Die(rolling ? Random.Shared.Next(1, 7) : _s.Rolled[i], Hex(_s.Turn), "#ffffff");
+            _rolling[i].Texture = Die(rolling ? Random.Shared.Next(1, 7) : _s.Rolled[i], _s.Turn);
             _rolling[i].Rotation = rolling ? (float)Random.Shared.NextDouble() * 1.2f - 0.6f : 0;
         }
 
@@ -109,20 +117,5 @@ public partial class DiceCasinoView : TableView
         if (!Press("주사위")) Press("casino-");
     }
 
-    private static string Hex(int seat) => "#" + Ui.Seat(seat).ToHtml(false);
-
-    private static Texture2D Die(int value, string color, string pip)
-    {
-        var spots = value switch
-        {
-            1 => new[] { (20, 20) },
-            2 => new[] { (12, 12), (28, 28) },
-            3 => new[] { (11, 11), (20, 20), (29, 29) },
-            4 => new[] { (12, 12), (28, 12), (12, 28), (28, 28) },
-            5 => new[] { (11, 11), (29, 11), (20, 20), (11, 29), (29, 29) },
-            _ => new[] { (12, 10), (12, 20), (12, 30), (28, 10), (28, 20), (28, 30) },
-        };
-        return Ui.Svg("0 0 40 40", $"<rect x='1' y='1' width='38' height='38' rx='8' fill='{color}' stroke='#00000055'/>"
-            + string.Concat(spots.Select(s => $"<circle cx='{s.Item1}' cy='{s.Item2}' r='3.8' fill='{pip}'/>")), 4);
-    }
+    private static Texture2D Die(int value, int seat) => GameArt.Get($"die-{value}", Ui.Seat(seat));
 }

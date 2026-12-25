@@ -47,7 +47,7 @@ public class GameTests
                 }
             }
 
-            Assert.NotEmpty(s.Result.Winners);
+            if (s is not LuckyDrawState) Assert.NotEmpty(s.Result.Winners);   // 뽑기는 이기고 지는 자리가 없을 수 있다
             Assert.Equal(players, s.Result.Scores.Length);
             Assert.Null(game.NextTick(s));
             for (var seat = 0; seat < players; seat++) JsonSerializer.Serialize(game.View(s, seat));
@@ -410,5 +410,88 @@ public class GameTests
         var wrong = Array.FindIndex(s.Pieces, p => p.Kind == 1);
         Assert.NotNull(game.Act(s, s.Turn, Do(new { type = "rotate", piece = wrong }), new GameContext(10, rng)));
         Assert.Null(game.Act(s, s.Turn, Do(new { type = "rotate", piece = Array.FindIndex(s.Pieces, p => p.Kind == 0) }), new GameContext(10, rng)));
+    }
+
+    // ── 뽑기 ──
+
+    [Fact]
+    public void Pinball_gives_every_name_the_same_chance_and_shows_the_same_run_to_everyone()
+    {
+        var game = new PinballDraw();
+        var firsts = new int[4];
+        var rng = new Random(5);
+        var longest = 0;
+        for (var round = 0; round < 400; round++)
+        {
+            var ctx = new GameContext(1000, rng);
+            var s = (PinballDrawState)game.Start(["혼자"], ctx);
+            Assert.Null(game.Act(s, 0, Do(new { type = "start", names = new[] { "가", "나", "다", "라" }, count = 1, last = false, prize = "커피 사기" }), ctx));
+            firsts[s.Order[0]]++;
+            longest = Math.Max(longest, s.Arrivals.Max());
+            Assert.Equal(s.Order, Enumerable.Range(0, 4).OrderBy(i => s.Arrivals[i]));
+            Assert.All(s.Paths, p => Assert.True(p[^1] >= s.Course!.Height * 10 && p.Where((_, i) => i % 2 == 0).All(x => x is >= 0 and <= 1000)));
+        }
+
+        Assert.All(firsts, n => Assert.InRange(n, 65, 135));   // 100 ± 4σ
+        Assert.InRange(longest, 5000, 32_000);
+    }
+
+    [Fact]
+    public void Pinball_can_pick_the_last_balls_and_announces_only_when_they_have_landed()
+    {
+        var game = new PinballDraw();
+        var ctx = new GameContext(1000, new Random(2));
+        var s = (PinballDrawState)game.Start(Names(3), ctx);
+        Assert.Contains("준비하고", game.Act(s, 1, Do(new { type = "start", names = Names(3), count = 1 }), ctx));
+        Assert.Contains("두 번", game.Act(s, 0, Do(new { type = "start", names = new[] { "가", "가" }, count = 1 }), ctx));
+        Assert.Contains("뽑을 수", game.Act(s, 0, Do(new { type = "start", names = Names(3), count = 3 }), ctx));
+        Assert.Null(game.Act(s, 0, Do(new { type = "start", names = Names(3), count = 2, last = true }), ctx));
+        var end = game.NextTick(s)!.Value;
+        Assert.True(end > 1000 + PinballDraw.CountdownMs + s.Arrivals.Max());
+        game.Tick(s, ctx with { Now = end - 1 });
+        Assert.Null(s.Result);
+        game.Tick(s, ctx with { Now = end });
+        Assert.Equal(s.Order[1..].Order(), s.Result!.Winners);
+    }
+
+    [Fact]
+    public void Ladder_matches_names_and_prizes_one_to_one_with_equal_chances()
+    {
+        var game = new LadderDraw();
+        var rng = new Random(7);
+        var hits = new int[4];
+        for (var round = 0; round < 2000; round++)
+        {
+            var ctx = new GameContext(1000, rng);
+            var s = (LadderDrawState)game.Start(["혼자"], ctx);
+            Assert.Null(game.Act(s, 0, Do(new { type = "start", names = new[] { "가", "나", "다", "라" }, prizes = new[] { "청소", "a", "b", "c" } }), ctx));
+            var ends = Enumerable.Range(0, 4).Select(e => LadderDraw.Path(s.Rungs, e)[^1][0]).ToList();
+            Assert.Equal([0, 1, 2, 3], ends.Order());
+            Assert.Equal(["a", "b", "c", "청소"], s.Prizes.Order(StringComparer.Ordinal));
+            Assert.All(s.Rungs, a => Assert.DoesNotContain(s.Rungs, b => a[0] == b[0] && b[1] == a[1] + 1));
+            hits[ends.FindIndex(c => s.Prizes[c] == "청소")]++;
+        }
+
+        Assert.All(hits, n => Assert.InRange(n, 420, 580));   // 500 ± 4σ
+    }
+
+    [Fact]
+    public void Ladder_riders_start_themselves_and_the_rungs_stay_hidden_until_then()
+    {
+        var game = new LadderDraw();
+        var ctx = new GameContext(1000, new Random(3));
+        var s = (LadderDrawState)game.Start(Names(3), ctx);
+        Assert.Null(game.Act(s, 0, Do(new { type = "start", names = Names(3), prizes = new[] { "당첨", "", "꽝" } }), ctx));
+        Assert.Contains("\"rungs\":null", JsonSerializer.Serialize(game.View(s, 1)));
+        Assert.Equal([0, 1, 2], game.Waiting(s));
+        Assert.NotNull(game.Act(s, 1, Do(new { type = "go", entry = 2 }), ctx));
+        Assert.NotNull(game.Act(s, 1, Do(new { type = "go" }), ctx));
+        Assert.Null(game.Act(s, 1, Do(new { type = "go", entry = 1 }), ctx));
+        Assert.NotNull(game.Act(s, 1, Do(new { type = "go", entry = 1 }), ctx));
+        Assert.Equal([0, 2], game.Waiting(s));
+        Assert.Null(game.Act(s, 0, Do(new { type = "go" }), ctx));
+        Assert.Empty(game.Waiting(s));
+        game.Tick(s, ctx with { Now = game.NextTick(s)!.Value });
+        Assert.NotNull(s.Result);
     }
 }

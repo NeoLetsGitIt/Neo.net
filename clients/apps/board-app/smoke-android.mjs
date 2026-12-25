@@ -76,9 +76,9 @@ pass(`연결하면 config.json 에 저장한다: ${file}`);
 const run = Date.now().toString(36).slice(-5);
 await page.fill("[aria-label='아이디']", `${run}앱`);
 await page.click("시작하기");
-await page.until('document.querySelectorAll(".game-card").length === 10');
+await page.until('document.querySelectorAll(".game-card").length === 12');
 shot("2-lobby");
-pass("로비에 게임 10종이 보인다");
+pass("로비에 게임 12종이 보인다");
 
 await page.click("빙글 비행기");
 await page.click("세션 만들기");

@@ -22,6 +22,8 @@ public abstract partial class GameView : VBoxContainer
         ["dice-casino"] = () => new DiceCasinoView(),
         ["wild-shootout"] = () => new WildShootoutView(),
         ["castle-roads"] = () => new CastleRoadsView(),
+        ["pinball-draw"] = () => new PinballDrawView(),
+        ["ladder-draw"] = () => new LadderDrawView(),
     };
 
     /// <summary>이 앱에 화면이 있는 게임인지 (서버에 새 게임이 먼저 생길 수 있다).</summary>
@@ -202,17 +204,37 @@ public abstract partial class TableView : GameView
         for (var i = 0; i < Room.Players.Count; i++)
         {
             var now = !Over && Play.Waiting.Contains(i);
-            var chip = row.Add(Panel(Ui.FeltLight, 10, 12, now ? Ui.Gold : Ui.FeltLight, 3));
+            var chip = row.Add(Panel(now ? Ui.Sun : Ui.Lilac, 34, 8, now ? Ui.Gold : Ui.Lilac, 3));
             var box = chip.Add(new HBoxContainer());
             box.AddThemeConstantOverride("separation", 8);
-            box.Add(Ui.Text(Who(i) + (i == You ? " (나)" : ""), 22, Ui.Seat(i).Lightened(0.45f), wrap: false));
-            box.Add(Ui.Text(about(i), 22, wrap: false));
+            var winners = Play.Result?.Winners;
+            var avatar = box.Add(Ui.Avatar(i, winners is null ? Room.Players[i].Away ? "sleep" : "idle" : winners.Contains(i) ? "happy" : "sad", 50));
+            if (now) Hop(avatar);
+            var text = box.Add(new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
+            text.AddThemeConstantOverride("separation", -4);
+            text.Add(Ui.Text(i == You ? "나" : Who(i), 20, Ui.Soft, wrap: false));
+            text.Add(Ui.Text(about(i) + " ", 22, wrap: false));
+        }
+    }
+
+    /// <summary>차례인 사람의 얼굴이 통통 뛴다.</summary>
+    protected static void Hop(Control face)
+    {
+        var inner = face.GetChild<Control>(0);
+        face.TreeEntered += Start;
+        if (face.IsInsideTree()) Start();
+        void Start()
+        {
+            var tween = inner.CreateTween().SetLoops(4); // 계속 뛰면 화면을 쉬지 않고 다시 그려 배터리를 쓴다
+            tween.TweenProperty(inner, "scale", new Vector2(1.12f, 0.94f), 0.28).SetTrans(Tween.TransitionType.Sine);
+            tween.TweenProperty(inner, "scale", new Vector2(0.98f, 1.1f), 0.28).SetTrans(Tween.TransitionType.Sine);
+            tween.TweenProperty(inner, "scale", Vector2.One, 0.2);
         }
     }
 
     protected Label Hint(string text, bool alert = false)
     {
-        var hint = Bottom.Add(Ui.Text(text, 25, alert ? new Color("ffb39e") : Ui.Soft, center: true));
+        var hint = Bottom.Add(Ui.Text(text, 25, alert ? Ui.Bad : Ui.Soft, center: true));
         hint.CustomMinimumSize = new Vector2(0, 40);
         return hint;
     }
@@ -237,8 +259,8 @@ public abstract partial class TableView : GameView
     {
         var face = new Button { CustomMinimumSize = size, FocusMode = FocusModeEnum.None, Disabled = pressed is null, MouseFilter = MouseFilterEnum.Pass };
         face.SetMeta("id", id);
-        foreach (var name in new[] { "normal", "hover", "disabled" }) face.AddThemeStyleboxOverride(name, Ui.Box(color, radius, 4, border, border is null ? 0 : width));
-        face.AddThemeStyleboxOverride("pressed", Ui.Box(color.Darkened(0.2f), radius, 4, border, border is null ? 0 : width));
+        if (color.A > 0) Ui.Style(face, color, radius, 4, border, border is null ? 0 : width, gray: false);
+        else foreach (var name in new[] { "normal", "hover", "disabled", "pressed" }) face.AddThemeStyleboxOverride(name, Ui.Box(color, radius, 4, border, border is null ? 0 : width));
         if (pressed is not null) face.Pressed += pressed;
         return face;
     }
