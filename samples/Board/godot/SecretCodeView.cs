@@ -87,7 +87,7 @@ public partial class SecretCodeView : TableView
             var hit = _s.LastGuess is { } g && g[1] == seat && g[2] == index;
             var face = tiles.Add(Face(mine ? $"own-{index}" : $"tile-{seat}-{index}", new Vector2(width, 104), new Color(tile.Black ? "23272e" : "fdfdf8"), pick,
                 pick is not null ? Ui.Gold : hit ? Ui.Accent : tile.Fresh ? new Color("6fc3f7") : new Color("99aaaa"), 10, pick is not null || hit || tile.Fresh ? 4 : 1));
-            var text = tile.Number is not { } n ? "?" : n < 0 ? "–" : n.ToString();
+            var text = tile.Number is not { } n ? "?" : n < 0 ? "-" : n.ToString();
             Fill(face, Ui.Text(text, 42, tile.Black ? Ui.Paper : Ui.Ink, center: true, wrap: false));
             if (tile.Open)
             {

@@ -198,7 +198,7 @@ public partial class GemMerchantView : TableView
         {
             _back[c] = _back[c] < _s.Gems[You][c] && _back.Sum() < over ? _back[c] + 1 : 0;
             Redraw();
-        }, "−");
+        }, "-");
         Bottom.Add(Ui.Button("돌려놓기", () => Send("return", ("gems", Array(_back))))).Disabled = _back.Sum() != over;
     }
 

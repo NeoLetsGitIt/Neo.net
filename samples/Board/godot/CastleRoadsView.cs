@@ -70,8 +70,8 @@ public partial class CastleRoadsView : TableView
         _board.Draw += Paint;
         _board.GuiInput += Handle;
         var zoom = _board.Add(new HBoxContainer());
-        zoom.AddChild(Ui.Button("＋", () => Zoom(1.3f), plain: true, size: 26));
-        zoom.AddChild(Ui.Button("－", () => Zoom(1 / 1.3f), plain: true, size: 26));
+        zoom.AddChild(Ui.Button("+", () => Zoom(1.3f), plain: true, size: 26));
+        zoom.AddChild(Ui.Button("-", () => Zoom(1 / 1.3f), plain: true, size: 26));
         zoom.AddChild(Ui.Button("전체", () =>
         {
             _zoom = 1;
