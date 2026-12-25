@@ -32,6 +32,12 @@ powershell -ExecutionPolicy Bypass -File samples/Board/start.ps1 -Lan
 .NET SDK 와 Node 22 이상이 필요하다. 혼자 여러 명으로 시험하려면 탭마다 `http://localhost:5230/app/?profile=a`, `?profile=b` 처럼 다른 이름으로 연다 (이름마다 다른 게스트 계정).
 화면을 고칠 때는 서버를 켜 두고 `clients` 에서 `npm run dev -w @neo/board-web` (http://localhost:5176/app/).
 
+서버에 올릴 이미지는 저장소 루트에서 만든다 (x64 · ARM). 공개된 샘플 서명 키로는 켜지지 않으므로 `Neo__Jwt__SigningKey` 를 주고, HTTPS 프록시 뒤에 둔다.
+
+```powershell
+docker build -f samples/Board/Dockerfile -t neo-board-games .
+```
+
 ## 세션
 
 - **만들기**: 게임 · 제목 · 참여 방식 · 최대 인원(게임의 최소~최대 안)을 고른다. 최소 인원이 모이면 방장이 시작한다.
