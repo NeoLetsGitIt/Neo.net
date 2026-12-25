@@ -601,6 +601,14 @@ partial class WorldPersistenceTests : WorldEntryScenarios
         return client;
     }
 
+    /// <summary>들어와서 가방을 받을 때까지 기다린다 (빈 가방도 한 번 온다). 그 전에 골드 · 아이템을 쓰는 요청은 Loading 으로 거절된다.</summary>
+    private async Task<EntryClient> EnterWithBagAsync(ServiceProvider gateway, string userId, string characterId)
+    {
+        var client = await EnterWorldAsync(gateway, userId, characterId);
+        await client.WaitForAsync<Inventory>();
+        return client;
+    }
+
     private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
     {
         Assert.Equal(status, response.StatusCode);
