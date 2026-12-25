@@ -67,7 +67,7 @@ docker build -f samples/Board/Dockerfile -t neo-board-games .
 
 `.github/workflows/board-apps.yml` 이 앱을 빌드하고 에뮬레이터 · 시뮬레이터에서 실제 서버에 붙여 확인한다. APK 는 디버그 서명이라 폰에 바로 깔 수 있지만 스토어에는 올릴 수 없다. iOS 는 시뮬레이터용만 만든다 (기기에 넣으려면 Mac 과 Apple 계정이 필요하다).
 
-- 포장 앱: `clients/apps/board-app` 에서 `npm run sync` 뒤 `android` 를 Android Studio 로, `ios/App/App.xcodeproj` 를 Xcode 로 연다. 아이콘은 `clients/apps/board-web/icons.mjs` 가 만든다.
+- 포장 앱: `clients/apps/board-app` 에서 `npm run sync` 뒤 `android` 를 Android Studio 로, `ios/App/App.xcodeproj` 를 Xcode 로 연다. 아이콘은 `clients/apps/board-web` 에서 `node art-export.mjs`, `node icons.mjs` 로 만든다.
 - 전용 앱: PC 에서 바로 해 보려면 `play/Board Live.cmd`. 내보내기 설정은 `export_presets.cfg`.
 - 안드로이드 `targetSdk` 는 36 이다. 37 부터는 집 안 주소에 붙을 때 권한 창(ACCESS_LOCAL_NETWORK)이 필요하다.
 
@@ -92,7 +92,8 @@ clients/apps/board-app  # 그 화면을 감싼 Android · iOS 앱
 tests/Samples/Neo.Board.Tests
 ```
 
-- 게임 추가: `BoardGame<TState>` 를 상속해 `Setup` · `Play` · `Auto` · `Turn` · `Show` 를 쓰고 `GameCatalog` 에 넣은 뒤, 화면을 `src/games/` 에 만들고 규칙 글을 `src/rules.ts` 에 넣는다. 전용 앱에는 `godot/` 에 `TableView` 를 상속한 화면을 만들어 `GameView.Views` 에, 그림과 규칙 글은 `GameArt.cs` 에 넣는다.
+- 게임 추가: `BoardGame<TState>` 를 상속해 `Setup` · `Play` · `Auto` · `Turn` · `Show` 를 쓰고 `GameCatalog` 에 넣은 뒤, 화면을 `src/games/` 에 만들고 규칙 글을 `src/rules.ts` 에 넣는다. 전용 앱에는 `godot/` 에 `TableView` 를 상속한 화면을 만들어 `GameView.Views` 에, 규칙 글은 `GameArt.cs` 에 넣는다.
+- 그림: 웹과 전용 앱이 `clients/apps/board-web/src/art.ts` 의 SVG 를 함께 쓴다 (모두 직접 그린 것). 고친 뒤 `node art-export.mjs` 를 돌리면 전용 앱의 `godot/art.json` 과 앱 아이콘 원본이 바뀐다. 글꼴은 주아(SIL OFL 1.1, 라이선스는 글꼴 옆 `OFL-Jua.txt`).
 - 숨은 정보(남의 손패 등)는 `Show` 가 사람마다 다르게 만들어 보낸다. 웹에 오지 않으니 개발자 도구로도 볼 수 없다.
 - 표시 이름은 설정 `Board:Names:<게임 id>` 로 바꿀 수 있다.
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { GameProps } from "../types";
-import { Btn, Modal, press, seatColor } from "../ui";
+import { Art, Avatar, Btn, Modal, press } from "../ui";
 
 interface CardView {
   id: number;
@@ -40,32 +40,16 @@ interface View {
   discard: CardView | null;
 }
 
-const roles: Record<string, [string, string]> = {
-  Sheriff: ["⭐ 보안관", "#c48a00"],
-  Deputy: ["🛡 부관", "#2f7ed8"],
-  Outlaw: ["🐍 무법자", "#b23a3a"],
-  Renegade: ["🎭 배신자", "#7446b0"],
+const roles: Record<string, string> = {
+  Sheriff: "보안관",
+  Deputy: "부관",
+  Outlaw: "무법자",
+  Renegade: "배신자",
 };
 
-const art: Record<string, string> = {
-  fire: "💥",
-  missed: "💨",
-  beer: "🍺",
-  saloon: "🥂",
-  stage: "🐴",
-  bank: "💰",
-  store: "🛒",
-  steal: "🧤",
-  drop: "🕳️",
-  duel: "⚔️",
-  raid: "🏹",
-  gatling: "🌪️",
-  barrel: "🛢️",
-  mustang: "🐎",
-  scope: "🔭",
-  jail: "⛓️",
-  dynamite: "🧨",
-};
+const CardArt = ({ kind }: { kind: string }) => (
+  <Art id={`west-${kind.startsWith("gun") ? "gun" : kind}`} />
+);
 
 const effects: Record<string, string> = {
   fire: "사거리 안의 한 사람을 쏩니다. 한 차례에 한 번.",
@@ -100,7 +84,7 @@ function Face({ card }: { card: CardView }) {
   const gear = /^(gun|barrel|mustang|scope|jail|dynamite)/.test(card.kind);
   return (
     <span className={`west-card ${gear ? "gear" : ""}`} title={effects[card.kind]}>
-      <i>{art[card.kind] ?? "🔫"}</i>
+      <CardArt kind={card.kind} />
       <b>{card.name}</b>
       <small style={{ color: red ? "#c0392b" : "#333" }}>
         {suits[card.suit]}
@@ -204,16 +188,21 @@ export function WildShootout({ view, you, players, waiting, act, over }: GamePro
               className={`gunman ${waiting.includes(i) && !over ? "now" : ""} ${g.alive ? "" : "dead"} ${can ? "ok" : ""}`}
             >
               <div className="gunman-head">
-                <b style={{ color: seatColor(i) }}>
-                  {players[i]?.name}
-                  {i === you ? " (나)" : ""}
-                </b>
-                <span style={{ color: role?.[1] ?? "#777" }}>{role?.[0] ?? "정체 불명"}</span>
+                <span className="cowboy">
+                  <Avatar seat={i} mood={!g.alive ? "sleep" : g.hp <= 1 ? "sad" : "idle"} />
+                  <Art id="hat" className="hat" />
+                </span>
+                <b>{i === you ? "나" : players[i]?.name}</b>
+                <span className="role">
+                  {g.role && <Art id={`role-${g.role}`} />}
+                  {role ?? "정체 불명"}
+                </span>
               </div>
               <small title={g.character.ability}>{g.character.name}</small>
               <div className="life">
-                {"❤️".repeat(Math.max(0, g.hp))}
-                {"🤍".repeat(Math.max(0, g.maxHp - g.hp))}
+                {Array.from({ length: g.maxHp }, (_, k) => (
+                  <Art key={k} id={k < g.hp ? "heart" : "heart-empty"} />
+                ))}
               </div>
               <small>
                 손패 {g.hand} · 사거리 {g.range}
@@ -223,7 +212,8 @@ export function WildShootout({ view, you, players, waiting, act, over }: GamePro
               <div className="gear-row">
                 {g.table.map((c) => (
                   <span key={c.id} title={effects[c.kind]} className="gear-chip">
-                    {art[c.kind] ?? "🔫"} {c.name}
+                    <CardArt kind={c.kind} />
+                    {c.name}
                   </span>
                 ))}
               </div>

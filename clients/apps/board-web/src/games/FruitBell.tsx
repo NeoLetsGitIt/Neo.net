@@ -1,6 +1,7 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
+import { sound } from "../sound";
 import type { GameProps } from "../types";
-import { Btn, hasKeyboard, seatColor, useFrame, useSpace } from "../ui";
+import { Art, Avatar, Btn, hasKeyboard, useFrame, useSpace } from "../ui";
 
 interface View {
   tops: (number | null)[];
@@ -14,34 +15,6 @@ interface View {
   rings: number;
   flipReadyAt: number;
 }
-
-/** 직접 그린 과일 넷: 딸기 · 바나나 · 자두 · 라임. */
-const fruits = [
-  <g key="strawberry">
-    <path d="M0 9 C-11 2 -9 -8 0 -6 C9 -8 11 2 0 9 Z" fill="#d93a45" />
-    <path d="M-5 -7 L0 -4 L5 -7 L2 -10 L0 -8 L-2 -10 Z" fill="#3f9b4b" />
-    <path d="M-3 -1 v1 M3 -1 v1 M0 3 v1" stroke="#ffe08a" strokeWidth="1.3" />
-  </g>,
-  <g key="banana">
-    <path
-      d="M-9 -5 C-7 6 3 10 10 3 C5 4 -2 2 -5 -7 Z"
-      fill="#f2c230"
-      stroke="#b88a10"
-      strokeWidth="0.8"
-    />
-    <path d="M-9 -5 L-7.500 -9 L-5 -7 Z" fill="#7a5a18" />
-  </g>,
-  <g key="plum">
-    <circle r="8" cy="1" fill="#7446b0" />
-    <path d="M0 -6 C2 -2 2 4 0 8" stroke="#55308a" strokeWidth="1.2" fill="none" />
-    <path d="M0 -7 C2 -12 7 -11 8 -9 C5 -7 2 -6 0 -7 Z" fill="#3f9b4b" />
-  </g>,
-  <g key="lime">
-    <circle r="8.500" fill="#5fae3a" />
-    <circle r="6.500" fill="#d9f0b4" />
-    <path d="M0 -6 V6 M-5.500 -3 L5.500 3 M-5.500 3 L5.500 -3" stroke="#5fae3a" strokeWidth="1.3" />
-  </g>,
-];
 
 const spots: Record<number, [number, number][]> = {
   1: [[30, 45]],
@@ -69,14 +42,24 @@ const spots: Record<number, [number, number][]> = {
   ],
 };
 
+/** 과일마다 다른 카드 바탕색. */
+const backs = ["#ffe3e6", "#fff4c2", "#ece0ff", "#e6f7c8"];
+
 function FruitCard({ card }: { card: number }) {
+  const size = card % 10 === 1 ? 44 : card % 10 < 4 ? 28 : 25;
   return (
     <svg className="fruit-card" viewBox="0 0 60 90" aria-hidden="true">
-      <rect x="1" y="1" width="58" height="88" rx="8" fill="#fffdf6" stroke="#0003" />
+      <rect y="3" width="60" height="87" rx="11" fill="#e8cfae" />
+      <rect width="60" height="87" rx="11" fill="#fffdf6" />
+      <rect x="3" y="3" width="54" height="81" rx="8.5" fill={backs[Math.floor(card / 10)]} />
       {spots[card % 10]?.map(([x, y]) => (
-        <g key={`${x}-${y}`} transform={`translate(${x} ${y}) scale(1.150)`}>
-          {fruits[Math.floor(card / 10)]}
-        </g>
+        <Art
+          key={`${x}-${y}`}
+          id={`fruit-${Math.floor(card / 10)}`}
+          x={x - size / 2}
+          y={y - 1.5 - size / 2}
+          size={size}
+        />
       ))}
     </svg>
   );
@@ -90,6 +73,13 @@ export function FruitBell({ view, you, players, act, over }: GameProps<View>) {
   const ready = mine && now >= view.flipReadyAt;
   const ring = useCallback(() => void act({ type: "ring" }), [act]);
   useSpace(ring, alive);
+  const rung = view.lastRinger >= 0;
+  useEffect(() => {
+    if (!rung || !view.rings) return;
+    sound("ding");
+    const later = setTimeout(() => sound(view.lastRight ? "good" : "bad"), 260);
+    return () => clearTimeout(later);
+  }, [rung, view.rings, view.lastRight]);
 
   return (
     <div className="game fruit-bell">
@@ -101,10 +91,21 @@ export function FruitBell({ view, you, players, act, over }: GameProps<View>) {
               key={p.userId}
               className={`fruit-seat ${view.turn === i && !over ? "now" : ""} ${view.out[i] ? "out" : ""}`}
             >
-              <b style={{ color: seatColor(i) }}>
-                {p.name}
-                {i === you ? " (나)" : ""}
-              </b>
+              <span className="who">
+                <Avatar
+                  seat={i}
+                  mood={
+                    view.out[i]
+                      ? "sleep"
+                      : view.lastRinger === i
+                        ? view.lastRight
+                          ? "happy"
+                          : "sad"
+                        : "idle"
+                  }
+                />
+                <b>{i === you ? "나" : p.name}</b>
+              </span>
               {typeof top === "number" ? (
                 <div key={`${top}-${view.piles[i]}`} className="flip-in">
                   <FruitCard card={top} />
@@ -136,12 +137,11 @@ export function FruitBell({ view, you, players, act, over }: GameProps<View>) {
           onPointerDown={ring}
           aria-label="종 치기"
         >
-          <svg viewBox="0 0 100 80" aria-hidden="true">
-            <path d="M12 62 a38 38 0 0 1 76 0 z" fill="#f0b92f" stroke="#a87b12" strokeWidth="2" />
-            <path d="M24 56 a28 28 0 0 1 18 -24" stroke="#fff9" strokeWidth="5" fill="none" />
-            <rect x="6" y="62" width="88" height="11" rx="5" fill="#7a5a18" />
-            <circle cx="50" cy="20" r="7" fill="#7a5a18" />
-          </svg>
+          <Art
+            key={view.rings}
+            id={view.lastRight || !view.rings ? "bell-happy" : "bell-idle"}
+            className={view.rings ? "rung" : ""}
+          />
           종!
         </button>
       </div>

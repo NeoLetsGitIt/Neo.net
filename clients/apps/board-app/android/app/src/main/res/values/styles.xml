@@ -14,12 +14,12 @@
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
         <!-- 상태 막대 · 제스처 막대 뒤 색 -->
-        <item name="android:windowBackground">@color/felt</item>
+        <item name="android:windowBackground">@color/sky</item>
     </style>
 
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/felt</item>
+        <item name="windowSplashScreenBackground">@color/sky</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
         <item name="android:background">@drawable/splash</item>

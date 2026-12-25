@@ -16,17 +16,41 @@ public partial class Sfx : Node
         (Math.Sin(2 * Math.PI * 1320 * t) + 0.6 * Math.Sin(2 * Math.PI * 2790 * t) + 0.3 * Math.Sin(2 * Math.PI * 4210 * t)) / 1.9 * Math.Exp(-4.5 * t));
     private static readonly AudioStreamWav WrongSound = Tone(0.35, t => Math.Sign(Math.Sin(2 * Math.PI * 130 * t)) * 0.35 * Math.Exp(-5 * t));
 
+    private static readonly AudioStreamWav ClickSound = Tone(0.07, t => Math.Sin(2 * Math.PI * (520 + 2600 * t) * t) * Math.Exp(-40 * t) * 0.5);
+    private static readonly AudioStreamWav WinSound = Tune(0.12, 523, 659, 784, 1047, 1319);
+    private static readonly AudioStreamWav EndSound = Tune(0.18, 659, 587, 523);
     private static readonly AudioStreamWav TapSound = Tone(0.09, t => Math.Sin(2 * Math.PI * 240 * t) * Math.Exp(-45 * t));
     private static readonly AudioStreamWav TurnSound = Tone(0.35, t => Math.Sin(2 * Math.PI * (t < 0.12 ? 660 : 880) * t) * Math.Exp(-7 * (t < 0.12 ? t : t - 0.12)) * 0.5);
     private static readonly AudioStreamWav CoinSound = Tone(0.4, t => (Math.Sin(2 * Math.PI * 1760 * t) + 0.5 * Math.Sin(2 * Math.PI * 2640 * t)) * 0.5 * Math.Exp(-9 * t));
     private static readonly AudioStreamWav ShotSound = Tone(0.35, t => (Random.Shared.NextDouble() * 2 - 1) * Math.Exp(-16 * t));
     private static readonly AudioStreamWav DiceSound = Tone(0.55, t => (Random.Shared.NextDouble() * 2 - 1) * Math.Exp(-60 * (t % 0.09)) * (0.7 - t));
 
+    private const string MuteFile = "user://muted";
+
+    /// <summary>소리를 껐는지 (진동은 그대로). 기기에 남는다.</summary>
+    public bool Muted
+    {
+        get => _player.VolumeDb < -70;
+        set
+        {
+            _player.VolumeDb = value ? -80 : 0;
+            if (value) FileAccess.Open(MuteFile, FileAccess.ModeFlags.Write)?.Dispose();
+            else if (FileAccess.FileExists(MuteFile)) DirAccess.RemoveAbsolute(MuteFile);
+        }
+    }
+
     public override void _Ready()
     {
+        if (FileAccess.FileExists(MuteFile)) _player.VolumeDb = -80;
         AddChild(_player);
         _player.Play();
     }
+
+    /// <summary>단추를 눌렀다.</summary>
+    public void Click() => Play(ClickSound, 0);
+
+    /// <summary>판이 끝났다.</summary>
+    public void End(bool won) => Play(won ? WinSound : EndSound, won ? 150 : 0);
 
     public void Hit(bool mine) => Play(HitSound, mine ? 40 : 0);
 
@@ -59,6 +83,14 @@ public partial class Sfx : Node
         if (_player.GetStreamPlayback() is AudioStreamPlaybackPolyphonic playback) playback.PlayStream(sound);
         if (vibrate > 0) Input.VibrateHandheld(vibrate);
     }
+
+    /// <summary>음을 차례로 겹쳐 울린다.</summary>
+    private static AudioStreamWav Tune(double step, params double[] notes) => Tone(step * notes.Length + 0.5, t =>
+    {
+        var sum = 0.0;
+        for (var i = 0; i < notes.Length && t >= i * step; i++) sum += Math.Sin(2 * Math.PI * notes[i] * t) * Math.Exp(-6 * (t - i * step));
+        return sum * 0.35;
+    });
 
     private static AudioStreamWav Tone(double seconds, Func<double, double> wave)
     {

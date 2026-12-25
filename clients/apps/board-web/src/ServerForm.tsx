@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { checkServer, normalizeServer, saveServer, serverUrl } from "./server";
-import { Btn } from "./ui";
+import { Art, Btn } from "./ui";
 
 /** 앱을 처음 켰을 때: 붙을 서버 주소. */
 export function ServerForm() {
@@ -29,6 +29,7 @@ export function ServerForm() {
         void submit();
       }}
     >
+      <Art id="penguin-idle" className="hero" />
       <h1>네오 보드게임</h1>
       <p>접속할 서버 주소를 적으세요.</p>
       <input

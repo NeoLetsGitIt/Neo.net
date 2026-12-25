@@ -9,13 +9,7 @@ namespace NeoBoard;
 /// <summary>황야의 결투: 카드를 고르면 노릴 수 있는 사람이 빛난다. 총격을 받으면 아래에서 바로 대답한다.</summary>
 public partial class WildShootoutView : TableView
 {
-    private static readonly Dictionary<string, (string Name, Color Color)> Roles = new()
-    {
-        ["Sheriff"] = ("보안관", new Color("ffd35c")),
-        ["Deputy"] = ("부관", new Color("8cc4ff")),
-        ["Outlaw"] = ("무법자", new Color("ff9d8a")),
-        ["Renegade"] = ("배신자", new Color("d0a8f5")),
-    };
+    private static readonly Dictionary<string, string> Roles = new() { ["Sheriff"] = "보안관", ["Deputy"] = "부관", ["Outlaw"] = "무법자", ["Renegade"] = "배신자" };
 
     private static readonly Dictionary<string, string> Effects = new()
     {
@@ -41,40 +35,6 @@ public partial class WildShootoutView : TableView
         ["gun3"] = "사거리 3.",
         ["gun4"] = "사거리 4.",
         ["gun5"] = "사거리 5.",
-    };
-
-    private const string GunArt = "<path d='M6 16 H34 V22 H22 L19 34 H10 L13 22 H6 Z' fill='#5b6472' stroke='#2b2a26' stroke-width='1.500'/><path d='M22 22 q1 6 -4 5' fill='none' stroke='#2b2a26' stroke-width='1.500'/>";
-
-    /// <summary>카드 그림 (40×40).</summary>
-    private static readonly Dictionary<string, string> Arts = new()
-    {
-        ["fire"] = "<path d='M20 3 L24 13 L35 8 L29 18 L38 23 L27 25 L30 36 L20 28 L10 36 L13 25 L2 23 L11 18 L5 8 L16 13 Z' fill='#e4572e'/><circle cx='20' cy='20' r='6' fill='#ffd35c'/>",
-        ["missed"] = "<path d='M4 13 H24 a5 5 0 1 0 -5 -5 M4 21 H32 a5 5 0 1 1 -5 5 M4 29 H18 a4 4 0 1 1 -4 4' fill='none' stroke='#5a8fb0' stroke-width='3.500' stroke-linecap='round'/>",
-        ["beer"] = "<rect x='8' y='13' width='18' height='22' rx='3' fill='#e8a72c' stroke='#7a5a18' stroke-width='2'/><path d='M26 18 h5 a3 3 0 0 1 3 3 v5 a3 3 0 0 1 -3 3 h-5' fill='none' stroke='#7a5a18' stroke-width='3'/><path d='M7 14 a5 5 0 0 1 5 -7 a6 6 0 0 1 10 0 a4 4 0 0 1 5 7 z' fill='#fff' stroke='#7a5a18'/>",
-        ["saloon"] = "<path d='M4 8 H18 L11 20 Z M22 8 H36 L29 20 Z' fill='#c56bb0' stroke='#5b2f52' stroke-width='1.500'/><path d='M11 20 V32 M6 33 H16 M29 20 V32 M24 33 H34' stroke='#5b2f52' stroke-width='2.500'/>",
-        ["stage"] = "<path d='M7 10 H33 V25 H7 Z' fill='#a9652f' stroke='#4a2c12' stroke-width='2'/><rect x='14' y='13' width='12' height='7' fill='#ffe9b0'/><circle cx='12' cy='29' r='6' fill='none' stroke='#4a2c12' stroke-width='3'/><circle cx='28' cy='29' r='6' fill='none' stroke='#4a2c12' stroke-width='3'/>",
-        ["bank"] = "<path d='M14 12 Q4 22 8 32 Q20 38 32 32 Q36 22 26 12 Z' fill='#cfa863' stroke='#6b4a1c' stroke-width='2'/><path d='M13 6 L17 11 H23 L27 6 L20 8 Z' fill='#cfa863' stroke='#6b4a1c' stroke-width='1.500'/><circle cx='20' cy='24' r='6' fill='#f0b92f' stroke='#8a6200' stroke-width='1.500'/>",
-        ["store"] = "<path d='M6 16 H34 V34 H6 Z' fill='#e9d8ae' stroke='#6b4327' stroke-width='2'/><path d='M4 8 H36 L38 17 H2 Z' fill='#d64545' stroke='#6b4327' stroke-width='1.500'/><path d='M12 8 L10 17 H17 L18 8 Z M25 8 L26 17 H33 L31 8 Z' fill='#fff'/><rect x='16' y='22' width='8' height='12' fill='#8a5a3a'/>",
-        ["steal"] = "<path d='M10 34 V20 L6 14 l4 -2 4 5 V6 h4 v9 V4 h4 v11 V6 h4 v10 l1 -6 h4 l-2 14 v10 Z' fill='#7a8c55' stroke='#3c4a22' stroke-width='1.500' stroke-linejoin='round'/>",
-        ["drop"] = "<ellipse cx='20' cy='31' rx='15' ry='5' fill='#2b2a26'/><rect x='13' y='4' width='13' height='18' rx='2' fill='#fff' stroke='#6d7780' stroke-width='1.500' transform='rotate(14 20 12)'/><path d='M20 20 V28 M16 25 L20 29 L24 25' fill='none' stroke='#d64545' stroke-width='3'/>",
-        ["duel"] = "<path d='M6 6 L28 28 M34 6 L12 28' stroke='#8b97a3' stroke-width='4'/><path d='M22 32 L32 22 M8 22 L18 32' stroke='#7a4a2a' stroke-width='4'/><path d='M28 28 L34 34 M12 28 L6 34' stroke='#7a4a2a' stroke-width='5'/>",
-        ["raid"] = "<path d='M12 4 Q34 20 12 36' fill='none' stroke='#8a5a2b' stroke-width='3.500'/><path d='M12 4 V36' stroke='#6d7780' stroke-width='1.500'/><path d='M4 20 H32' stroke='#4a2c12' stroke-width='2.500'/><path d='M29 14 L38 20 L29 26 Z' fill='#d64545'/>",
-        ["gatling"] = "<path d='M4 11 H26 M4 16 H26 M4 21 H26' stroke='#5b6472' stroke-width='3.500'/><rect x='24' y='8' width='11' height='16' rx='2' fill='#8a5a3a' stroke='#4a2c12' stroke-width='1.500'/><circle cx='24' cy='30' r='7' fill='none' stroke='#4a2c12' stroke-width='3'/><path d='M24 23 V37 M17 30 H31' stroke='#4a2c12' stroke-width='1.500'/>",
-        ["barrel"] = "<path d='M11 5 H29 Q36 20 29 35 H11 Q4 20 11 5 Z' fill='#a9652f' stroke='#4a2c12' stroke-width='2'/><path d='M8 13 H32 M8 27 H32' stroke='#5b6472' stroke-width='3'/><path d='M20 5 V35' stroke='#4a2c12'/>",
-        ["mustang"] = "<path d='M12 36 V24 L6 22 L5 16 L16 8 L18 3 L22 8 Q34 13 33 36 Z' fill='#9a5f35' stroke='#4a2c12' stroke-width='2'/><path d='M22 8 Q36 12 35 32' fill='none' stroke='#2b2a26' stroke-width='4'/><circle cx='16' cy='15' r='1.800' fill='#2b2a26'/>",
-        ["scope"] = "<path d='M4 24 L26 12 L31 21 L9 32 Z' fill='#b8862b' stroke='#4a2c12' stroke-width='2'/><path d='M26 9 L34 5 L39 15 L32 20 Z' fill='#6d7780' stroke='#2b2a26' stroke-width='1.500'/>",
-        ["jail"] = "<rect x='5' y='5' width='30' height='30' fill='#4a5058'/><path d='M11 5 V35 M17 5 V35 M23 5 V35 M29 5 V35 M5 12 H35 M5 28 H35' stroke='#b9c2ca' stroke-width='2.500'/>",
-        ["dynamite"] = "<g transform='rotate(12 20 24)'><rect x='8' y='14' width='7' height='21' rx='2' fill='#d64545'/><rect x='16.500' y='14' width='7' height='21' rx='2' fill='#c13535'/><rect x='25' y='14' width='7' height='21' rx='2' fill='#d64545'/><rect x='7' y='22' width='26' height='4' fill='#2b2a26'/></g><path d='M23 14 Q24 6 31 7' fill='none' stroke='#2b2a26' stroke-width='2'/><circle cx='33' cy='7' r='4' fill='#ffb02e'/>",
-    };
-
-    private static readonly string[] Suits = { "H", "D", "S", "C" };
-
-    private static readonly string[] SuitArts =
-    {
-        "<path d='M10 18 C-2 10 2 1 10 5 C18 1 22 10 10 18 Z' fill='#c0392b'/>",
-        "<path d='M10 1 L18 10 L10 19 L2 10 Z' fill='#c0392b'/>",
-        "<path d='M10 1 C22 10 17 17 11 14 L13 19 H7 L9 14 C3 17 -2 10 10 1 Z' fill='#2b2a26'/>",
-        "<path d='M10 2 a4 4 0 0 1 3 7 a4 4 0 1 1 -2 5 L13 19 H7 L9 14 a4 4 0 1 1 -2 -5 a4 4 0 0 1 3 -7 Z' fill='#2b2a26'/>",
     };
 
     private static readonly Dictionary<string, string> Asks = new()
@@ -241,22 +201,28 @@ public partial class WildShootoutView : TableView
         var g = _s.Players[seat];
         var can = CanHit(seat);
         var now = !Over && Play.Waiting.Contains(seat);
-        var face = Face($"target-{seat}", new Vector2(0, 208), can ? new Color("8a3f2f") : Ui.FeltLight, can ? () => Hit(seat) : null, can ? new Color("ff9d8a") : now ? Ui.Gold : null, 14);
+        var face = Face($"target-{seat}", new Vector2(0, 216), can ? new Color("ffdbe1") : now ? Ui.Sun : Colors.White, can ? () => Hit(seat) : null, can ? Ui.Accent : now ? Ui.Gold : null, 28, 5);
         face.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         if (!g.Alive) face.Modulate = new Color(1, 1, 1, 0.45f);
         var box = Fill(face, new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center }, 10);
         box.AddThemeConstantOverride("separation", 3);
         var head = box.Add(new HBoxContainer());
-        var name = head.Add(Ui.Text(Who(seat) + (seat == You ? " (나)" : ""), 23, Ui.Seat(seat).Lightened(0.45f), wrap: false));
-        name.ClipText = true;
-        name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var role = g.Role is null ? ("정체 불명", Ui.Soft) : Roles[g.Role];
-        head.Add(Ui.Text(g.Alive ? role.Item1 : $"{role.Item1} · 쓰러짐", 21, role.Item2, wrap: false));
+        var avatar = head.Add(Ui.Avatar(seat, !g.Alive ? "sleep" : g.Hp <= 1 ? "sad" : "idle", 60));
+        var hat = Ui.Picture(GameArt.Get("hat"), 64, 36);
+        hat.TopLevel = false;
+        avatar.Add(new Control { MouseFilter = MouseFilterEnum.Ignore }).Add(hat).Position = new Vector2(-6, -18);
+        var title = head.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center });
+        title.AddThemeConstantOverride("separation", -2);
+        title.Add(Ui.Text(seat == You ? "나" : Who(seat), 23, wrap: false)).ClipText = true;
+        var part = title.Add(new HBoxContainer());
+        part.AddThemeConstantOverride("separation", 4);
+        if (g.Role is not null) part.Add(Ui.Picture(GameArt.Get($"role-{g.Role}"), 26, 26));
+        part.Add(Ui.Text((g.Role is null ? "정체 불명" : Roles[g.Role]) + (g.Alive ? "" : " · 쓰러짐"), 20, Ui.Soft, wrap: false));
         var life = box.Add(new HBoxContainer());
         life.AddThemeConstantOverride("separation", 2);
         for (var i = 0; i < g.MaxHp; i++)
         {
-            life.Add(Ui.Picture(Ui.Svg("0 0 20 20", $"<path d='M10 18 C-2 10 2 1 10 5 C18 1 22 10 10 18 Z' fill='{(i < g.Hp ? "#ff5d5d" : "none")}' stroke='#ffb3a8' stroke-width='1.500'/>", 4), 28, 28));
+            life.Add(Ui.Picture(GameArt.Get(i < g.Hp ? "heart" : "heart-empty"), 28, 28));
         }
 
         life.Add(Ui.Text($"  손패 {g.Hand}", 20, wrap: false));
@@ -266,7 +232,7 @@ public partial class WildShootoutView : TableView
         {
             var gear = box.Add(new HBoxContainer());
             gear.AddThemeConstantOverride("separation", 4);
-            foreach (var card in g.Table) gear.Add(Ui.Picture(Picture(card.Kind, true), 34, 34));
+            foreach (var card in g.Table) gear.Add(Ui.Picture(Picture(card.Kind), 34, 34));
             var names = gear.Add(Ui.Text(string.Join(", ", g.Table.Select(c => c.Name)), 17, wrap: false));
             names.ClipText = true;
             names.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -316,23 +282,22 @@ public partial class WildShootoutView : TableView
         Redraw();
     }
 
-    private static Texture2D Picture(string kind, bool plate = false) =>
-        Ui.Svg("0 0 40 40", (plate ? "<rect width='40' height='40' rx='7' fill='#f3e6c8'/>" : "") + Arts.GetValueOrDefault(kind, GunArt), 4);
+    private static Texture2D Picture(string kind) => GameArt.Get("west-" + (kind.StartsWith("gun", StringComparison.Ordinal) ? "gun" : kind));
 
     private Button Card(string id, string kind, string name, string suit, int rank, Action? pressed, bool usable, bool picked)
     {
         var many = _s.Hand.Count > 6;
         var size = many ? new Vector2(88, 128) : new Vector2(104, 148);
         var gear = !Effects.ContainsKey(kind) || kind.StartsWith("gun", StringComparison.Ordinal) || kind is "barrel" or "mustang" or "scope" or "jail" or "dynamite";
-        var face = Face(id, size, new Color(picked ? "ffe9a8" : gear ? "d9e4ee" : "f8edd3"), pressed, picked ? Ui.Accent : usable ? Ui.Gold : new Color("9a8a68"), 10, picked || usable ? 5 : 2);
-        if (Mine && !usable && !picked) face.Modulate = new Color(1, 1, 1, 0.6f);
+        var face = Face(id, size, picked ? new Color("ffe08a") : new Color(gear ? "d8ebff" : "ffebcf"), pressed, picked ? Ui.Accent : usable ? Ui.Gold : Colors.White, 20, 5);
+        if (Mine && !usable && !picked) face.Modulate = new Color(0.85f, 0.81f, 0.87f);
         var box = Fill(face, new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center }, 7);
         box.AddThemeConstantOverride("separation", 2);
         box.Add(Ui.Picture(Picture(kind), 0, many ? 50 : 62));
         box.Add(Ui.Text(name, name.Length > 4 ? 15 : many ? 18 : 21, Ui.Ink, center: true, wrap: false));
         var foot = box.Add(new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
         foot.AddThemeConstantOverride("separation", 3);
-        foot.Add(Ui.Picture(Ui.Svg("0 0 20 20", SuitArts[System.Array.IndexOf(Suits, suit)], 4), 17, 17));
+        foot.Add(Ui.Picture(GameArt.Get("suit-" + suit), 18, 18));
         foot.Add(Ui.Text(rank switch { 11 => "J", 12 => "Q", 13 => "K", 14 => "A", _ => rank.ToString() }, 18, Ui.Ink, wrap: false));
         Quiet(face);
         return face;

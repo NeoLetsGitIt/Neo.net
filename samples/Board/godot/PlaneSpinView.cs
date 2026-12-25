@@ -18,6 +18,7 @@ public partial class PlaneSpinView : GameView
     private readonly Node3D _plane = new();
     private readonly List<Node3D> _paddles = new();
     private readonly List<List<Node3D>> _coins = new();
+    private readonly List<Sprite3D> _faces = new();
     private MeshInstance3D _arm = null!;
     private MeshInstance3D _shadow = null!;
     private Node3D _propeller = null!;
@@ -32,7 +33,9 @@ public partial class PlaneSpinView : GameView
     public override void _Ready()
     {
         SizeFlagsVertical = SizeFlags.ExpandFill;
-        var frame = this.Add(new SubViewportContainer { Stretch = true, SizeFlagsVertical = SizeFlags.ExpandFill });
+        var sky = this.Add(new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill });
+        sky.AddThemeStyleboxOverride("panel", Ui.Box(new Color("d9f3ff"), 28, 0));
+        var frame = sky.Add(new SubViewportContainer { Stretch = true, SizeFlagsVertical = SizeFlags.ExpandFill });
         frame.GuiInput += e =>
         {
             if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Tap();
@@ -52,30 +55,34 @@ public partial class PlaneSpinView : GameView
             },
         });
 
-        Disc(4.1f, -0.3f, 0.3f, "9fd0e6");
-        Disc(3.35f, 0f, 0.02f, "e9f6fb");
-        Disc(2.65f, 0f, 0.05f, "8ccf7e");
-        Disc(0.75f, 0f, 0.14f, "6cb25e");
-        Disc(0.2f, 0f, Top, "e6d3a8", 0.28f);
-        Disc(0.02f, Top, 0.35f, "b5744a", 0.32f);
-        _arm = Mesh(_world, new BoxMesh { Size = new Vector3(0.05f, 0.05f, 1) }, "5b6472");
+        Disc(4.1f, -0.3f, 0.3f, "8fdcff");
+        Disc(3.35f, 0f, 0.02f, "dff6ff");
+        Disc(2.65f, 0f, 0.05f, "8edb72");
+        Disc(0.75f, 0f, 0.14f, "b4ec92");
+        Disc(0.2f, 0f, Top, "fff3dc", 0.28f);
+        Disc(0.02f, Top, 0.35f, "ff7a6b", 0.42f);
+        _arm = Mesh(_world, new BoxMesh { Size = new Vector3(0.05f, 0.05f, 1) }, "ffffff");
         _shadow = Mesh(_world, new CylinderMesh { TopRadius = 0.36f, BottomRadius = 0.36f, Height = 0.01f }, "00000055");
 
         _world.AddChild(_plane);
-        Mesh(_plane, new CapsuleMesh { Radius = 0.16f, Height = 0.95f }, "d64545").RotationDegrees = new Vector3(90, 0, 0);
-        Mesh(_plane, new BoxMesh { Size = new Vector3(1.15f, 0.05f, 0.27f) }, "f08a5d").Position = new Vector3(0, 0.03f, -0.08f);
-        Mesh(_plane, new BoxMesh { Size = new Vector3(0.48f, 0.04f, 0.17f) }, "f08a5d").Position = new Vector3(0, 0.05f, 0.4f);
-        Mesh(_plane, new BoxMesh { Size = new Vector3(0.04f, 0.26f, 0.18f) }, "f08a5d").Position = new Vector3(0, 0.18f, 0.4f);
-        Mesh(_plane, new SphereMesh { Radius = 0.11f, Height = 0.22f }, "ffffff").Position = new Vector3(0, 0.13f, -0.2f);
+        Mesh(_plane, new CapsuleMesh { Radius = 0.16f, Height = 0.95f }, "f2495c").RotationDegrees = new Vector3(90, 0, 0);
+        Mesh(_plane, new BoxMesh { Size = new Vector3(1.15f, 0.05f, 0.27f) }, "ffc933").Position = new Vector3(0, 0.03f, -0.08f);
+        Mesh(_plane, new BoxMesh { Size = new Vector3(0.48f, 0.04f, 0.17f) }, "ffc933").Position = new Vector3(0, 0.05f, 0.4f);
+        Mesh(_plane, new BoxMesh { Size = new Vector3(0.04f, 0.26f, 0.18f) }, "ffc933").Position = new Vector3(0, 0.18f, 0.4f);
+        foreach (var side in new[] { -1, 1 })
+        {
+            Mesh(_plane, new SphereMesh { Radius = 0.1f, Height = 0.2f }, "ffffff").Position = new Vector3(side * 0.09f, 0.14f, -0.25f);
+            Mesh(_plane, new SphereMesh { Radius = 0.055f, Height = 0.11f }, "4a3350").Position = new Vector3(side * 0.09f, 0.21f, -0.29f);
+        }
         _propeller = _plane.Add(new Node3D { Position = new Vector3(0, 0, -0.5f) });
-        Mesh(_propeller, new BoxMesh { Size = new Vector3(0.6f, 0.07f, 0.03f) }, "444444");
+        Mesh(_propeller, new BoxMesh { Size = new Vector3(0.6f, 0.07f, 0.03f) }, "ffffff");
 
         _hint = this.Add(Ui.Text("비행기가 내 채 앞에 오면 튕기세요", 26, Ui.Soft, center: true));
         _hint.CustomMinimumSize = new Vector2(0, 72);
-        _tap = this.Add(new Button { Text = "튕기기!", CustomMinimumSize = new Vector2(0, 190), FocusMode = FocusModeEnum.None });
+        _tap = this.Add(new Button { Text = "튕기기!", CustomMinimumSize = new Vector2(0, 180), FocusMode = FocusModeEnum.None });
         _tap.AddThemeFontSizeOverride("font_size", 52);
         _tap.ButtonDown += Tap;
-        Ui.Paint(_tap, Ui.Gold, Ui.Ink);
+        Ui.Paint(_tap, Ui.Accent, Colors.White);
     }
 
     public override void Show(Room room, Play play)
@@ -129,6 +136,7 @@ public partial class PlaneSpinView : GameView
             var up = now - tapped < 170 ? 1f : 0f;
             var paddle = _paddles[seat];
             paddle.Position = paddle.Position.Lerp(new Vector3(0, up * 0.4f, 0), Math.Min(1, (float)delta * 28));
+            _faces[seat].Texture = Ui.Animal(seat, s.Coins[seat] <= 0 ? "sleep" : now - tapped < 500 ? "happy" : "idle");
             paddle.Scale = Vector3.One * (1 - paddle.Position.Y * 0.32f);
         }
 
@@ -189,7 +197,8 @@ public partial class PlaneSpinView : GameView
 
             var name = _world.Add(new Label3D
             {
-                Text = room.Players[seat].Name + (seat == room.You ? " (나)" : ""),
+                Text = seat == room.You ? "나" : room.Players[seat].Name,
+                Font = Ui.Font,
                 Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
                 NoDepthTest = true,
                 FontSize = 52,
@@ -198,11 +207,14 @@ public partial class PlaneSpinView : GameView
                 Modulate = Colors.White,
                 OutlineModulate = Ui.Seat(seat).Darkened(0.35f),
             });
-            name.Position = Point(center, 1.75f, 0.3f);
+            name.Position = Point(center, 1.75f, 0.12f) + new Vector3(0, 0, 0.42f);
+            var face = _world.Add(new Sprite3D { Texture = Ui.Animal(seat), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, PixelSize = 0.0042f, NoDepthTest = true, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps });
+            face.Position = Point(center, 1.75f, 0.45f) - new Vector3(0, 0, 0.2f);
+            _faces.Add(face);
 
             _coins.Add(Enumerable.Range(0, state.Coins[seat]).Select(k =>
             {
-                var coin = Mesh(_world, new CylinderMesh { TopRadius = 0.18f, BottomRadius = 0.18f, Height = 0.09f }, "f4c238");
+                var coin = Mesh(_world, new CylinderMesh { TopRadius = 0.18f, BottomRadius = 0.18f, Height = 0.09f }, "ffc02e");
                 coin.Position = Point(center + state.CoinOffset + k * 7.5, R + 0.62f, 0.06f);
                 return (Node3D)coin;
             }).ToList());

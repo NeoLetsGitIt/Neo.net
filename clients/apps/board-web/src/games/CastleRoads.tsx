@@ -1,6 +1,6 @@
 import { type PointerEvent, useRef, useState } from "react";
 import type { GameProps } from "../types";
-import { Btn, press, seatColor } from "../ui";
+import { Art, Avatar, Btn, press, seatColor } from "../ui";
 import { anchor, tiles } from "./castleTiles";
 
 interface View {
@@ -15,93 +15,14 @@ interface View {
   turn: number;
 }
 
-const caps: Record<string, string> = {
-  "0": "M0 0 Q50 52 100 0 Z",
-  "0,1,2,3": "M0 0 H100 V100 H0 Z",
-  "0,3": "M0 0 H100 Q88 88 0 100 Z",
-  "1,3": "M0 0 Q50 34 100 0 V100 Q50 66 0 100 Z",
-  "0,2": "M0 0 H100 Q66 50 100 100 H0 Q34 50 0 0 Z",
-  "0,1,3": "M0 0 H100 V100 Q50 58 0 100 Z",
-};
-
-/** 도시(붉은 지붕) · 길 · 수도원을 변 자료에서 그린다. */
-export function TileArtwork({ id, rot }: { id: string; rot: number }) {
-  const t = tiles[id];
-  if (!t) return null;
-  const junction = t.roads.length > 2;
-  return (
+const TileArtwork = ({ id, rot }: { id: string; rot: number }) => (
+  <>
     <g transform={`rotate(${rot * 90} 50 50)`}>
-      <rect width="100" height="100" fill="#8fbf69" />
-      <path
-        d="M14 58 q3 -7 6 0 M74 66 q3 -7 6 0 M58 82 q3 -7 6 0"
-        stroke="#76a652"
-        strokeWidth="2"
-        fill="none"
-      />
-      {t.roads.map((road) => {
-        const [a = 0, b] = road;
-        const path =
-          b === undefined ? "M50 0 V50" : b - a === 2 ? "M50 0 V100" : "M50 0 Q50 50 100 50";
-        return (
-          <g key={road.join()} transform={`rotate(${a * 90} 50 50)`} fill="none">
-            <path d={path} stroke="#6b6250" strokeWidth="13" />
-            <path d={path} stroke="#f5eeda" strokeWidth="9" />
-          </g>
-        );
-      })}
-      {junction && (
-        <circle cx="50" cy="50" r="10" fill="#b5744a" stroke="#6b4327" strokeWidth="2" />
-      )}
-      {t.cities.map((city) => (
-        <g
-          key={city.join()}
-          transform={city.length === 1 ? `rotate(${(city[0] ?? 0) * 90} 50 50)` : undefined}
-        >
-          <path
-            d={caps[city.length === 1 ? "0" : city.join()]}
-            fill="#cf9160"
-            stroke="#7a4a2a"
-            strokeWidth="4"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M38 14 l5 -6 5 6 v6 h-10 z M54 13 l5 -6 5 6 v6 h-10 z"
-            fill="#a94f3b"
-            stroke="#7a4a2a"
-          />
-        </g>
-      ))}
-      {t.shield && (
-        <path
-          d="M12 12 h16 v10 q0 8 -8 11 q-8 -3 -8 -11 z"
-          fill="#2f6fd0"
-          stroke="#fff"
-          strokeWidth="2"
-        />
-      )}
-      {t.monastery && (
-        <g stroke="#6b4327" strokeWidth="2">
-          <path d="M32 66 V46 L50 32 L68 46 V66 Z" fill="#efe3c6" />
-          <path d="M28 47 L50 29 L72 47" fill="none" stroke="#a94f3b" strokeWidth="6" />
-          <path d="M50 26 V14 M45 19 H55" stroke="#6b4327" strokeWidth="3" />
-        </g>
-      )}
+      <Art id={`castle-${id}`} size={100} />
     </g>
-  );
-}
-
-function Follower({ x, y, color }: { x: number; y: number; color: string }) {
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <path
-        d="M0 -11 a5 5 0 0 1 4 8 l8 4 -3 4 -4 -1 4 8 h-6 l-3 -5 -3 5 h-6 l4 -8 -4 1 -3 -4 8 -4 a5 5 0 0 1 4 -8 z"
-        fill={color}
-        stroke="#fff"
-        strokeWidth="2"
-      />
-    </g>
-  );
-}
+    {tiles[id]?.monastery && <Art id="monastery" size={100} />}
+  </>
+);
 
 export function CastleRoads({ view, you, players, act, over }: GameProps<View>) {
   const [ghost, setGhost] = useState<[number, number, number] | null>(null);
@@ -154,11 +75,12 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
       <div className="status-line">
         {players.map((p, i) => (
           <span key={p.userId} className={view.turn === i && !over ? "now" : ""}>
-            <b style={{ color: seatColor(i) }}>{p.name}</b> {view.scores[i]}점{" "}
+            <Avatar seat={i} />
+            <b>{view.scores[i]}점</b>
             <small>말 {view.left[i]}</small>
           </span>
         ))}
-        <span>남은 타일 {view.deck}</span>
+        <span className="plain-chip">남은 타일 {view.deck}</span>
       </div>
 
       <div className="castle-board">
@@ -177,7 +99,7 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
                 width="100"
                 height="100"
                 fill="none"
-                stroke={i === view.board.length - 1 ? "#ffde59" : "#0003"}
+                stroke={i === view.board.length - 1 ? "#ff9d1f" : "#ffffff80"}
                 strokeWidth={i === view.board.length - 1 ? 4 : 1}
               />
             </g>
@@ -196,7 +118,7 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
                     <TileArtwork id={view.current} rot={valid[2]} />
                   </g>
                 ) : (
-                  <rect x="6" y="6" width="88" height="88" rx="10" className="castle-spot" />
+                  <rect x="6" y="6" width="88" height="88" rx="18" className="castle-spot" />
                 )}
               </g>
             );
@@ -206,10 +128,12 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
             if (!b) return null;
             const [ax, ay] = anchor(b[0], feature, b[3]);
             return (
-              <Follower
+              <Art
                 key={`${tile}-${feature}`}
-                x={b[1] * 100 + ax}
-                y={b[2] * 100 + ay}
+                id="follower"
+                x={b[1] * 100 + ax - 15}
+                y={b[2] * 100 + ay - 19}
+                size={30}
                 color={seatColor(seat)}
               />
             );

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
+import { sound } from "../sound";
 import type { GameProps } from "../types";
-import { Btn, Modal, press, seatColor } from "../ui";
+import { Art, Avatar, Btn, Modal, press } from "../ui";
 
 interface View {
   hand: string[];
@@ -17,49 +18,43 @@ interface View {
 }
 
 const colors: Record<string, string> = {
-  r: "#d64545",
-  y: "#e8b012",
-  g: "#2e9e5b",
-  b: "#2f6fd0",
-  w: "#2a2f38",
+  r: "#f2495c",
+  y: "#f5b01c",
+  g: "#2fa862",
+  b: "#3d87f0",
+  w: "#5a4391",
 };
 const colorNames: Record<string, string> = { r: "빨강", y: "노랑", g: "초록", b: "파랑" };
-const symbols: Record<string, string> = { S: "⊘", R: "⇄", D: "+2" };
 
-function Card({ card, tint, small }: { card: string; tint?: string; small?: boolean }) {
-  const wild = card[0] === "w";
-  const label = wild ? (card === "wD" ? "+4" : "★") : (symbols[card[1] ?? ""] ?? card[1]);
+function Card({ card }: { card: string }) {
+  const kind = card[1] ?? "";
+  const mark = kind === "S" ? "card-skip" : kind === "R" ? "card-turn" : null;
+  const label = card === "wD" ? "+4" : card[0] === "w" || mark ? "" : kind === "D" ? "+2" : kind;
+  const base = card[0] === "w" ? (card === "wD" ? "card-wild4" : "card-wild") : "card-base";
   return (
-    <svg className={`color-card ${small ? "small" : ""}`} viewBox="0 0 60 90" aria-hidden="true">
-      <rect x="1" y="1" width="58" height="88" rx="9" fill="#fff" stroke="#0002" />
-      <rect x="5" y="5" width="50" height="80" rx="6" fill={colors[tint ?? card[0] ?? "w"]} />
-      {wild && (
-        <g transform="translate(30 45)">
-          {["r", "y", "b", "g"].map((c, i) => (
-            <path
-              key={c}
-              d="M0 0 V-22 A22 22 0 0 1 22 0 Z"
-              fill={colors[c]}
-              transform={`rotate(${i * 90})`}
-            />
-          ))}
-          <circle r="13" fill="#2a2f38" />
-        </g>
+    <svg className="color-card" viewBox="0 0 80 120" aria-hidden="true">
+      <Art id={base} color={colors[card[0] ?? "w"]} />
+      {mark && (
+        <>
+          <Art id={mark} x={18} y={36} size={44} />
+          <Art id={mark} x={8} y={8} size={16} />
+        </>
       )}
-      {!wild && <path d="M8 62 Q30 36 52 28 V20 Q30 28 8 54 Z" fill="#ffffff2e" />}
-      <text
-        x="30"
-        y={wild ? 51 : 57}
-        fontSize={wild ? 17 : 34}
-        fontWeight="800"
-        textAnchor="middle"
-        fill="#fff"
-      >
-        {label}
-      </text>
-      <text x="12" y="20" fontSize="12" fontWeight="700" textAnchor="middle" fill="#fff">
-        {label}
-      </text>
+      <g fill="#fff" textAnchor="middle" fontWeight="900">
+        <text
+          x="40"
+          y={card === "wD" ? 66 : 74}
+          fontSize={label.length > 1 ? (card === "wD" ? 25 : 38) : 48}
+          stroke="#4a335055"
+          strokeWidth="4"
+          paintOrder="stroke"
+        >
+          {label}
+        </text>
+        <text x="17" y="24" fontSize="15">
+          {label}
+        </text>
+      </g>
     </svg>
   );
 }
@@ -67,6 +62,8 @@ function Card({ card, tint, small }: { card: string; tint?: string; small?: bool
 export function ColorCards({ view, you, players, act, over }: GameProps<View>) {
   const [wild, setWild] = useState<string | null>(null);
   const mine = view.turn === you && !over;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 바닥 카드가 바뀔 때마다 낸 소리
+  useEffect(() => sound("pop"), [view.top]);
   const play = (card: string) =>
     card[0] === "w" ? setWild(card) : void act({ type: "play", card });
 
@@ -76,8 +73,16 @@ export function ColorCards({ view, you, players, act, over }: GameProps<View>) {
         {players.map((p, i) =>
           i === you ? null : (
             <div key={p.userId} className={`opponent ${view.turn === i && !over ? "now" : ""}`}>
-              <b style={{ color: seatColor(i) }}>{p.name}</b>
-              <span className="count">{view.counts[i]}장</span>
+              <span className="who">
+                <Avatar seat={i} mood={view.counts[i] === 1 ? "happy" : "idle"} />
+                <b>{p.name}</b>
+              </span>
+              <span className="fan">
+                {Array.from({ length: Math.min(view.counts[i] ?? 0, 7) }, (_, k) => (
+                  <Art key={k} id="card-back" />
+                ))}
+                <b>{view.counts[i]}</b>
+              </span>
               {view.counts[i] === 1 && (
                 <em>{view.called[i] ? "한 장!" : view.forgot === i ? "외치지 않음" : ""}</em>
               )}
@@ -86,15 +91,15 @@ export function ColorCards({ view, you, players, act, over }: GameProps<View>) {
         )}
       </div>
 
-      <div className="piles">
+      <div className="piles" style={{ "--now": colors[view.color] } as CSSProperties}>
         <button
           type="button"
           className="deck-back"
           disabled={!mine || view.drawn !== null}
           onClick={() => void act({ type: "draw" })}
         >
-          뽑기
-          <small>{view.deck}</small>
+          <Art id="card-back" />
+          <span>뽑기 {view.deck}</span>
         </button>
         <div className="top-card" key={view.top}>
           <Card card={view.top} />
@@ -102,7 +107,7 @@ export function ColorCards({ view, you, players, act, over }: GameProps<View>) {
         <div className="current-color">
           <i style={{ background: colors[view.color] }} />
           {colorNames[view.color]}
-          <span className="direction">{view.dir > 0 ? "→" : "←"}</span>
+          <Art id="arrow" className={`direction ${view.dir > 0 ? "" : "back"}`} />
         </div>
       </div>
 

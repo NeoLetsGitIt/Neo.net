@@ -9,9 +9,10 @@ namespace NeoBoard;
 /// <summary>보석 상인: 보석을 눌러 모으고, 카드를 누르면 크게 보며 사거나 예약한다.</summary>
 public partial class GemMerchantView : TableView
 {
-    private static readonly string[] Hues = { "#d3ebf7", "#2f6fd0", "#2e9e5b", "#d64545", "#3a3f4a", "#e0a100" };
+    private static readonly Color[] Hues = { new("e3f5ff"), new("b9d6ff"), new("b3efc7"), new("ffc0ca"), new("c9c3de") };
+    private static readonly string[] Guests = { "rabbit", "bear", "cat", "panda", "fox", "koala", "penguin", "pig", "frog", "chick" };
     private static readonly string[] Names = { "다이아", "사파이어", "에메랄드", "루비", "오닉스", "황금" };
-    private static readonly Color[] Tiers = { new("4c8b57"), new("b8862b"), new("3f64a8") };
+    private static readonly Color[] Tiers = { new("3fae6b"), new("ef9a1f"), new("8a5fe0") };
 
     private readonly List<int> _picked = new();
     private GemMerchantState _s = null!;
@@ -43,13 +44,14 @@ public partial class GemMerchantView : TableView
         var nobles = Top.Add(Flow(8));
         foreach (var noble in _s.Nobles)
         {
-            var row = nobles.Add(Panel(new Color("6b4a7d"), 10, 10)).Add(new HBoxContainer());
+            var row = nobles.Add(Panel(new Color("e9d8ff"), 26, 8)).Add(new HBoxContainer());
             row.AddThemeConstantOverride("separation", 6);
-            row.Add(Ui.Text("3점", 22, Ui.Gold, wrap: false));
+            row.Add(Ui.Picture(GameArt.Get(Guests[noble.Id % Guests.Length] + "-happy"), 46, 46));
+            row.Add(Ui.Text("3점", 23, new Color("7a4fc4"), wrap: false));
             for (var c = 0; c < noble.Need.Count; c++) if (noble.Need[c] > 0) row.Add(Count(c, noble.Need[c], 22));
         }
 
-        if (_s.LastRound) Top.Add(Ui.Text("마지막 라운드", 24, new Color("ffb39e"), center: true));
+        if (_s.LastRound) Top.Add(Ui.Text("마지막 라운드", 24, Ui.Bad, center: true));
 
         for (var tier = 2; tier >= 0; tier--)
         {
@@ -57,8 +59,8 @@ public partial class GemMerchantView : TableView
             var row = Middle.Add(new HBoxContainer());
             row.AddThemeConstantOverride("separation", 8);
             var can = MyTurn && _s.Reserved[You].Count < 3 && _s.Decks[tier] > 0;
-            var deck = row.Add(Face($"deck-{tier}", new Vector2(72, 158), Tiers[tier].Darkened(0.35f), can ? () => ReserveDeck(level) : null, Tiers[tier], 12, 3));
-            Fill(deck, Ui.Text($"{tier + 1}단계\n{_s.Decks[tier]}장", 19, center: true, wrap: false));
+            var deck = row.Add(Face($"deck-{tier}", new Vector2(72, 158), Tiers[tier], can ? () => ReserveDeck(level) : null, new Color(Colors.White, 0.6f), 22, 4));
+            Fill(deck, Ui.Text($"{tier + 1}단계\n{_s.Decks[tier]}장", 20, Colors.White, center: true, wrap: false));
             foreach (var card in _s.Market[tier])
             {
                 if (card is null)
@@ -128,13 +130,13 @@ public partial class GemMerchantView : TableView
         {
             var c = i;
             var mark = marked(c);
-            var token = row.Add(Face($"{id}-{c}", new Vector2(0, 112), Ui.FeltLight, can(c) ? () => pressed(c) : null, mark > 0 ? Ui.Gold : null, 16));
+            var token = row.Add(Face($"{id}-{c}", new Vector2(0, 112), mark > 0 ? Ui.Sun : Colors.White, can(c) ? () => pressed(c) : null, mark > 0 ? Ui.Gold : null, 28));
             token.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             if (counts[c] == 0) token.Modulate = new Color(1, 1, 1, 0.5f);
             var box = Fill(token, new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center }, 4);
             box.AddThemeConstantOverride("separation", 0);
-            box.Add(Ui.Picture(Gem(c), 0, 56));
-            box.Add(Ui.Text(mark > 0 ? $"{counts[c]} ({sign}{mark})" : counts[c].ToString(), 24, mark > 0 ? Ui.Gold : Ui.Paper, center: true, wrap: false));
+            box.Add(Ui.Picture(Gem(c), 0, 62));
+            box.Add(Ui.Text(mark > 0 ? $"{counts[c]} ({sign}{mark})" : counts[c].ToString(), 24, mark > 0 ? Ui.Bad : Ui.Ink, center: true, wrap: false));
             Quiet(token);
         }
     }
@@ -142,12 +144,14 @@ public partial class GemMerchantView : TableView
     private void Merchant(int seat)
     {
         var now = !Over && _s.Turn == seat;
-        var box = Middle.Add(Panel(Ui.FeltLight, 12, 12, now ? Ui.Gold : Ui.FeltLight, 3)).Add(new VBoxContainer());
+        var box = Middle.Add(Panel(now ? Ui.Sun : Ui.Lilac, 26, 14, now ? Ui.Gold : Ui.Lilac, 3)).Add(new VBoxContainer());
         box.AddThemeConstantOverride("separation", 6);
         var head = box.Add(new HBoxContainer());
-        head.Add(Ui.Text(Who(seat) + (seat == You ? " (나)" : ""), 24, Ui.Seat(seat).Lightened(0.45f)));
+        var avatar = head.Add(Ui.Avatar(seat, size: 48));
+        if (now) Hop(avatar);
+        head.Add(Ui.Text(seat == You ? "나" : Who(seat), 25));
         head.Add(Ui.Text($"카드 {_s.CardCounts[seat]}" + (_s.NobleCounts[seat] > 0 ? $" · 귀족 {_s.NobleCounts[seat]}" : ""), 21, Ui.Soft, wrap: false));
-        head.Add(Ui.Text($"{_s.Scores[seat]}점", 28, Ui.Gold, wrap: false));
+        head.Add(Ui.Text($"{_s.Scores[seat]}점", 30, Ui.Bad, wrap: false));
         var gems = box.Add(new HBoxContainer());
         for (var c = 0; c < 6; c++)
         {
@@ -162,7 +166,7 @@ public partial class GemMerchantView : TableView
         reserved.Add(Ui.Text("예약", 20, Ui.Soft, wrap: false));
         foreach (var card in _s.Reserved[seat])
         {
-            if (card.Hidden) Fill(reserved.Add(Face("hidden", new Vector2(140, 130), Tiers[card.Tier].Darkened(0.35f), null, Tiers[card.Tier], 12, 3)), Ui.Text("?", 40, center: true));
+            if (card.Hidden) Fill(reserved.Add(Face("hidden", new Vector2(140, 130), Tiers[card.Tier], null, new Color(Colors.White, 0.6f), 22, 4)), Ui.Text("?", 44, Colors.White, center: true));
             else reserved.Add(Card(card, new Vector2(140, 130), seat == You ? () => Detail(card) : null));
         }
     }
@@ -193,7 +197,7 @@ public partial class GemMerchantView : TableView
     private void Return()
     {
         var over = _s.Gems[You].Sum() - 10;
-        Bottom.Add(Ui.Text($"내 토큰 {over}개를 돌려놓으세요", 27, Ui.Gold, center: true));
+        Bottom.Add(Ui.Text($"내 토큰 {over}개를 돌려놓으세요", 27, Ui.Bad, center: true));
         Tokens(Bottom, "back", _s.Gems[You], c => _back[c], c => _s.Gems[You][c] > 0, c =>
         {
             _back[c] = _back[c] < _s.Gems[You][c] && _back.Sum() < over ? _back[c] + 1 : 0;
@@ -205,12 +209,12 @@ public partial class GemMerchantView : TableView
     private Button Card(GemCard card, Vector2 size, Action? pressed)
     {
         var can = MyTurn && _s.Buyable.Contains(card.Id);
-        var face = Face($"gem-card-{card.Id}", size, new Color(Hues[card.Bonus]).Lerp(Ui.Paper, 0.78f), pressed, can ? Ui.Gold : Tiers[card.Tier], 12, can ? 6 : 3);
+        var face = Face($"gem-card-{card.Id}", size, Hues[card.Bonus], pressed, can ? Ui.Gold : Colors.White, 24, can ? 7 : 5);
         var box = Fill(face, new VBoxContainer(), 8);
         box.AddThemeConstantOverride("separation", 2);
         var head = box.Add(new HBoxContainer());
-        head.Add(Ui.Text(card.Points > 0 ? card.Points.ToString() : "", (int)(size.Y * 0.24f), Ui.Ink));
-        head.Add(Ui.Picture(Gem(card.Bonus), size.Y * 0.27f, size.Y * 0.27f));
+        head.Add(Ui.Text(card.Points > 0 ? card.Points.ToString() : "", (int)(size.Y * 0.27f), Ui.Ink));
+        head.Add(Ui.Picture(Gem(card.Bonus), size.Y * 0.34f, size.Y * 0.34f));
         box.Add(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
         var costs = box.Add(new GridContainer { Columns = 2 });
         costs.AddThemeConstantOverride("h_separation", 6);
@@ -229,7 +233,5 @@ public partial class GemMerchantView : TableView
         return box;
     }
 
-    private static Texture2D Gem(int c) => Ui.Svg("0 0 24 24", c == 5
-        ? $"<circle cx='12' cy='12' r='9.500' fill='{Hues[5]}' stroke='#8a6200' stroke-width='1.500'/><circle cx='12' cy='12' r='6' fill='none' stroke='#8a6200'/>"
-        : $"<path d='M6 4 H18 L22 10 L12 22 L2 10 Z' fill='{Hues[c]}' stroke='{(c == 0 ? "#4f6f82" : "#00000066")}'/><path d='M2 10 H22 M6 4 L9 10 L12 22 L15 10 L18 4' fill='none' stroke='{(c == 0 ? "#4f6f82" : "#ffffff")}' stroke-opacity='0.6'/>", 6);
+    private static Texture2D Gem(int c) => GameArt.Get($"gem-{c}");
 }

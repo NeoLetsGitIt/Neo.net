@@ -28,6 +28,7 @@ public partial class Main : Control
     private readonly VBoxContainer _screen = new();
     private readonly Control _overlay = new() { MouseFilter = MouseFilterEnum.Ignore };
     private readonly Sfx _sfx = new();
+    private readonly Sky _sky = new();
     private Label _toast = null!;
     private Label _offline = null!;
     private Label? _countdown;
@@ -44,13 +45,15 @@ public partial class Main : Control
     public override void _Ready()
     {
         Theme = Ui.MakeTheme();
-        this.Add(new ColorRect { Color = Ui.Felt, MouseFilter = MouseFilterEnum.Ignore }).SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps;
+        AddChild(_sky);
         AddChild(_sfx);
+        Ui.Clicked += _sfx.Click;
         this.Add(_safe).SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _safe.AddChild(_screen);
         this.Add(_overlay).SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _toast = this.Add(Ui.Text("", 27, Ui.Ink, center: true));
-        _toast.AddThemeStyleboxOverride("normal", Ui.Box(Ui.Paper));
+        _toast = this.Add(Ui.Text("", 27, Colors.White, center: true));
+        _toast.AddThemeStyleboxOverride("normal", Ui.Box(Ui.Ink, 34));
         _toast.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide, LayoutPresetMode.Minsize, 40);
         _toast.GrowVertical = GrowDirection.Begin;
         _toast.Visible = false;
@@ -70,6 +73,7 @@ public partial class Main : Control
 
     public override void _ExitTree()
     {
+        Ui.Clicked -= _sfx.Click;
         if (_session is { } session) Ui.Run(async () => await session.DisposeAsync());
     }
 
@@ -85,6 +89,7 @@ public partial class Main : Control
         var deadline = _session?.Room?.Play is { Result: null, Deadline: { } at } ? at : 0;
         var left = Math.Ceiling((deadline - _session!.Now) / 1000);
         _countdown.Text = deadline > 0 && left >= 0 ? $"{left}초" : "";
+        _countdown.AddThemeColorOverride("font_color", left <= 5 ? Ui.Bad : Ui.Ink);
     }
 
     /// <summary>안드로이드 뒤로 가기: 열린 창을 닫고, 세션이면 나가기, 로비면 앱을 끝낸다.</summary>
@@ -107,8 +112,9 @@ public partial class Main : Control
         Margin("bottom", window.Y - safe.End.Y);
     }
 
-    private void NewScreen(string? shown = null)
+    private void NewScreen(string? shown = null, string? game = null)
     {
+        _sky.Paint(game);
         _screen.Clear();
         _overlay.Clear();
         _rooms = null;
@@ -131,16 +137,18 @@ public partial class Main : Control
     private VBoxContainer Dialog(string title)
     {
         _overlay.Clear();
-        var shade = _overlay.Add(new ColorRect { Color = new Color(0, 0, 0, 0.55f) });
+        var shade = _overlay.Add(new ColorRect { Color = new Color("3a2550a6") });
         shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var panel = shade.Add(new PanelContainer());
-        panel.AddThemeStyleboxOverride("panel", Ui.Box(Ui.Paper, 26, 34));
+        panel.AddThemeStyleboxOverride("panel", Ui.Sheet(40, 30));
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide, LayoutPresetMode.Minsize, 30);
         panel.OffsetTop = _safe.GetThemeConstant("margin_top") + 60;
+        panel.PivotOffset = new Vector2(GetViewportRect().Size.X / 2 - 30, 200);
+        panel.CreateTween().TweenProperty(panel, "scale", Vector2.One, 0.2).From(Vector2.One * 0.85f).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
         var box = panel.Add(new VBoxContainer());
         var head = box.Add(new HBoxContainer());
         head.Add(Ui.Text(title, 34, Ui.Ink));
-        head.Add(Ui.Button("✕", _overlay.Clear, plain: true));
+        head.Add(Ui.Button("×", _overlay.Clear, plain: true));
         return box;
     }
 
@@ -149,12 +157,11 @@ public partial class Main : Control
     private void ServerScreen()
     {
         NewScreen();
-        _screen.Add(new Control { CustomMinimumSize = new Vector2(0, 90) });
-        _screen.Add(Ui.Text("네오 보드 라이브", 50, center: true));
-        _screen.Add(Ui.Text("접속할 서버 주소를 적으세요.", center: true));
-        var address = _screen.Add(Ui.Input("예: 192.168.0.10:5230", _server?.GetLeftPart(UriPartial.Authority) ?? ""));
+        var page = Welcome();
+        page.Add(Ui.Text("접속할 서버 주소를 적으세요.", center: true));
+        var address = page.Add(Ui.Input("예: 192.168.0.10:5230", _server?.GetLeftPart(UriPartial.Authority) ?? ""));
         address.VirtualKeyboardType = LineEdit.VirtualKeyboardTypeEnum.Url;
-        var error = Ui.Text("", 25, new Color("ffb39e"), center: true);
+        var error = Ui.Text("", 25, Ui.Bad, center: true);
         async Task Connect()
         {
             error.Text = "";
@@ -164,11 +171,25 @@ public partial class Main : Control
             else GetTree().ReloadCurrentScene(); // 처음부터 새 주소로
         }
 
-        _screen.Add(Ui.Button("연결", Connect));
+        page.Add(Ui.Button("연결", Connect));
         address.TextSubmitted += _ => Ui.Run(Connect);
-        if (_session is not null) _screen.Add(Ui.Button("취소", () => _ = GetTree().ReloadCurrentScene(), plain: true));
-        _screen.Add(error);
-        _screen.Add(Ui.Text($"이 주소는 설정 파일에 저장됩니다.\n{BoardConfig.Path}", 20, Ui.Soft, center: true));
+        if (_session is not null) page.Add(Ui.Button("취소", () => _ = GetTree().ReloadCurrentScene(), plain: true));
+        page.Add(error);
+        page.Add(Ui.Text($"이 주소는 설정 파일에 저장됩니다.\n{BoardConfig.Path}", 20, Ui.Soft, center: true));
+    }
+
+    /// <summary>동물들이 맞아 주는 첫 화면의 종이 판.</summary>
+    private VBoxContainer Welcome()
+    {
+        _screen.Add(new Control { CustomMinimumSize = new Vector2(0, 60) });
+        var friends = _screen.Add(new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
+        friends.AddThemeConstantOverride("separation", 0);
+        foreach (var (name, size) in new[] { ("penguin-idle", 160), ("cat-happy", 210), ("rabbit-idle", 160) }) friends.Add(Ui.Picture(GameArt.Get(name, pixels: 420), size, 210));
+        var sheet = _screen.Add(new PanelContainer());
+        sheet.AddThemeStyleboxOverride("panel", Ui.Sheet(44, 34));
+        var page = sheet.Add(new VBoxContainer());
+        page.Add(Ui.Text("네오 보드 라이브", 54, center: true));
+        return page;
     }
 
     private async Task ConnectAsync()
@@ -193,7 +214,8 @@ public partial class Main : Control
     private void MessageScreen(string text)
     {
         NewScreen();
-        _screen.Add(new Control { CustomMinimumSize = new Vector2(0, 160) });
+        _screen.Add(new Control { CustomMinimumSize = new Vector2(0, 100) });
+        _screen.Add(Ui.Picture(GameArt.Get("rabbit-sad", pixels: 420), 0, 230));
         _screen.Add(Ui.Text(text, center: true));
         _screen.Add(Ui.Button("다시 시도", () => _ = GetTree().ReloadCurrentScene()));
         _screen.Add(Ui.Button("서버 주소 바꾸기", ServerScreen, plain: true));
@@ -202,17 +224,16 @@ public partial class Main : Control
     private void HandleScreen()
     {
         NewScreen();
-        _screen.Add(new Control { CustomMinimumSize = new Vector2(0, 90) });
-        _screen.Add(Ui.Text("네오 보드 라이브", 50, center: true));
-        _screen.Add(Ui.Text("다른 사람에게 보일 아이디를 정하세요.\n초대를 받을 때도 씁니다.", center: true));
-        var name = _screen.Add(Ui.Input("아이디 (2~12자)", max: 12));
+        var page = Welcome();
+        page.Add(Ui.Text("다른 사람에게 보일 아이디를 정하세요.\n초대를 받을 때도 씁니다.", center: true));
+        var name = page.Add(Ui.Input("아이디 (2~12자)", max: 12));
         async Task Save()
         {
             if (await _session!.SetHandleAsync(name.Text)) await EnterAsync();
         }
 
         name.TextSubmitted += _ => Ui.Run(Save);
-        _screen.Add(Ui.Button("시작하기", Save));
+        page.Add(Ui.Button("시작하기", Save));
     }
 
     private async Task EnterAsync()
@@ -228,8 +249,22 @@ public partial class Main : Control
     {
         NewScreen("lobby");
         var top = _screen.Add(new HBoxContainer());
-        top.Add(Ui.Text("네오 보드 라이브", 38));
-        top.Add(Ui.Button($"{_session!.Handle} ✎", () =>
+        top.Add(Ui.Picture(GameArt.Get("cat-happy"), 84, 84));
+        var title = top.Add(Ui.Text("네오 보드 라이브", 40, Colors.White, wrap: false));
+        title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        title.AddThemeConstantOverride("outline_size", 14);
+        title.AddThemeColorOverride("font_outline_color", Ui.Ink);
+        Button sound = null!;
+        sound = top.Add(Ui.Button("", () =>
+        {
+            _sfx.Muted = !_sfx.Muted;
+            sound.Icon = Speaker();
+        }, plain: true));
+        sound.Icon = Speaker();
+        sound.ExpandIcon = true;
+        sound.CustomMinimumSize = new Vector2(84, 76);
+        Texture2D Speaker() => GameArt.Get(_sfx.Muted ? "sound-off" : "sound-on");
+        top.Add(Ui.Button(_session!.Handle!, () =>
         {
             var box = Dialog("아이디 바꾸기");
             var name = box.Add(Ui.Input("아이디 (2~12자)", _session.Handle!, 12));
@@ -241,32 +276,32 @@ public partial class Main : Control
 
         var scroll = _screen.Add(new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled });
         var list = scroll.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        list.Add(Ui.Text("게임을 골라 세션 만들기", 28, Ui.Gold));
+        list.Add(Ui.Text("게임을 골라 세션 만들기", 30));
         var games = list.Add(new GridContainer { Columns = 2 });
-        games.AddThemeConstantOverride("h_separation", 12);
-        games.AddThemeConstantOverride("v_separation", 12);
+        games.AddThemeConstantOverride("h_separation", 16);
+        games.AddThemeConstantOverride("v_separation", 22);
         foreach (var game in _session.Games)
         {
             var card = games.Add(Ui.Button("", () => CreateDialog(game)));
             card.Name = game.Id;
             card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            card.CustomMinimumSize = new Vector2(0, 112);
+            card.CustomMinimumSize = new Vector2(0, 268);
             card.MouseFilter = MouseFilterEnum.Pass; // 카드 위에서도 화면을 밀 수 있게
-            Ui.Paint(card, Ui.Paper, Ui.Ink);
-            var box = card.Add(new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore });
+            Ui.Style(card, Ui.Paper, 36, 14, Colors.White, 5);
+            var box = card.Add(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center });
+            box.AddThemeConstantOverride("separation", 4);
             box.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, LayoutPresetMode.Minsize, 12);
-            box.Add(Ui.Picture(Ui.GameIcon(game.Id), 84, 84));
-            var text = box.Add(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center });
-            text.AddThemeConstantOverride("separation", 2);
-            text.Add(Ui.Text(game.Name, 26, Ui.Ink)).MouseFilter = MouseFilterEnum.Ignore;
-            text.Add(Ui.Text($"{game.MinPlayers}~{game.MaxPlayers}명" + (game.RealTime ? " · 실시간" : ""), 20, Ui.Accent)).MouseFilter = MouseFilterEnum.Ignore;
+            box.Add(Ui.Picture(Ui.GameIcon(game.Id), 160, 160));
+            box.Add(Ui.Text(game.Name, 30, center: true)).MouseFilter = MouseFilterEnum.Ignore;
+            box.Add(Ui.Text($"{game.MinPlayers}~{game.MaxPlayers}명" + (game.RealTime ? " · 실시간" : ""), 21, Ui.Soft, center: true)).MouseFilter = MouseFilterEnum.Ignore;
         }
 
-        list.Add(Ui.Text("세션 목록", 28, Ui.Gold));
+        list.Add(Ui.Text("세션 목록", 30));
         _rooms = list.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        list.Add(new Control { CustomMinimumSize = new Vector2(0, 10) });
 
         var foot = _screen.Add(new HBoxContainer());
-        foot.Add(Ui.Text($"서버 {_server!.GetLeftPart(UriPartial.Authority)}", 20, Ui.Soft));
+        foot.Add(Ui.Text($"서버 {_server!.GetLeftPart(UriPartial.Authority)}", 20));
         foot.Add(Ui.Button("바꾸기", ServerScreen, plain: true, size: 22));
         ShowRooms();
         Ui.Run(_session.RefreshAsync);
@@ -276,16 +311,16 @@ public partial class Main : Control
     {
         if (_rooms is null) return;
         _rooms.Clear();
-        if (_session!.Rooms.Count == 0) _rooms.Add(Ui.Text("열린 세션이 없습니다. 위에서 게임을 골라 첫 세션을 만들어 보세요.", 24, Ui.Soft, center: true));
+        if (_session!.Rooms.Count == 0) _rooms.Add(Ui.Text("열린 세션이 없습니다. 위에서 게임을 골라 첫 세션을 만들어 보세요.", 24, null, center: true));
         foreach (var room in _session.Rooms)
         {
             var panel = _rooms.Add(new PanelContainer { Name = room.Id });
-            panel.AddThemeStyleboxOverride("panel", Ui.Box(Ui.FeltLight, 16, 16));
+            panel.AddThemeStyleboxOverride("panel", Ui.Sheet(28, 16));
             var row = panel.Add(new HBoxContainer());
             row.Add(Ui.Picture(Ui.GameIcon(room.Game), 76, 76));
             var text = row.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill });
             text.AddThemeConstantOverride("separation", 2);
-            text.Add(Ui.Text(room.Title, 27));
+            text.Add(Ui.Text(room.Title, 28));
             var mode = room.Mode switch { "password" => "비밀번호", "invite" => room.Invited ? "초대 받음" : "초대", _ => "공개" };
             text.Add(Ui.Text($"{mode} · 방장 {room.Host} · {room.Count}/{room.Capacity}명", 21, Ui.Soft));
             if (!room.CanJoin) row.Add(Ui.Text(room.Reason ?? "", 20, Ui.Soft)).HorizontalAlignment = HorizontalAlignment.Right;
@@ -304,6 +339,7 @@ public partial class Main : Control
     private void CreateDialog(GameInfo game)
     {
         var box = Dialog($"{game.Name} 세션 만들기");
+        box.Add(Ui.Picture(Ui.GameIcon(game.Id), 0, 130));
         var title = box.Add(Ui.Input("제목 (비워 두면 자동)", max: 30));
         var mode = "public";
         var capacity = Math.Clamp(4, game.MinPlayers, game.MaxPlayers);
@@ -317,7 +353,7 @@ public partial class Main : Control
             mode = next;
             password.Visible = mode == "password";
             invites.Visible = mode == "invite";
-            foreach (var (key, button) in buttons) Ui.Paint(button, key == mode ? Ui.Accent : new Color("d9d0ba"), key == mode ? Ui.Paper : Ui.Ink);
+            foreach (var (key, button) in buttons) Ui.Paint(button, key == mode ? Ui.Accent : Colors.White, key == mode ? Colors.White : Ui.Ink);
         }
 
         foreach (var (key, text) in new[] { ("public", "아무나"), ("password", "비밀번호"), ("invite", "아이디 초대") })
@@ -345,7 +381,7 @@ public partial class Main : Control
 
         box.Add(Ui.Button("세션 만들기", () => _session!.CreateAsync(new CreateRoom(game.Id, title.Text, mode, capacity, password.Text,
             invites.Text.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).ToList()))));
-        box.Add(Ui.Text(game.Summary, 25, Ui.Accent));
+        box.Add(Ui.Text(game.Summary, 25, Ui.Soft));
         box.Add(Ui.Rules(game.Id));
     }
 
@@ -411,7 +447,7 @@ public partial class Main : Control
         var title = top.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         title.AddThemeConstantOverride("separation", 0);
         title.Add(Ui.Text(room.Title, 30));
-        title.Add(Ui.Text(room.Game.Name, 21, Ui.Soft));
+        title.Add(Ui.Text(room.Game.Name, 21));
         if (GameView.Has(room.Game.Id)) top.Add(Ui.Button("규칙", () => Dialog(room.Game.Name).Add(Ui.Rules(room.Game.Id)), plain: true, size: 24));
         top.Add(Ui.Button("나가기", AskLeave, plain: true, size: 24));
     }
@@ -435,7 +471,7 @@ public partial class Main : Control
         // 초대할 아이디를 적는 동안 다른 사람이 드나들어도 글이 남게
         var typing = _screen.FindChild("invite", owned: false) as LineEdit;
         var (text, focused) = (typing?.Text ?? "", typing?.HasFocus() ?? false);
-        NewScreen("waiting");
+        NewScreen("waiting", room.Game.Id);
         _resultShown = false;
         RoomHead(room);
         if (!supported)
@@ -444,23 +480,25 @@ public partial class Main : Control
             return;
         }
 
-        _screen.Add(Ui.Picture(Ui.GameIcon(room.Game.Id), 0, 170));
-        _screen.Add(Ui.Text(room.Game.Summary, 25, Ui.Soft, center: true));
+        _screen.Add(Ui.Picture(Ui.GameIcon(room.Game.Id), 0, 190));
+        _screen.Add(Ui.Text(room.Game.Summary, 26, center: true));
         for (var i = 0; i < room.Capacity; i++)
         {
             var player = i < room.Players.Count ? room.Players[i] : null;
             var panel = _screen.Add(new PanelContainer { CustomMinimumSize = new Vector2(0, 88) });
-            panel.AddThemeStyleboxOverride("panel", Ui.Box(player is null ? Ui.Felt : Ui.FeltLight, 14, 16, player is null ? Ui.FeltLight : Ui.Seat(i), 3));
+            panel.AddThemeStyleboxOverride("panel", player is null ? Ui.Box(new Color(Colors.White, 0.35f), 28, 16, new Color(Colors.White, 0.7f), 4) : Ui.Sheet(28, 14));
             var row = panel.Add(new HBoxContainer());
+            if (player is not null) row.Add(Ui.Avatar(i, player.Connected ? "happy" : "sleep", 64));
+            if (player is not null && player.UserId == room.HostId) row.Add(Ui.Picture(GameArt.Get("crown"), 42, 34));
             row.Add(Ui.Text(player is null ? "빈자리"
-                : player.Name + (i == room.You ? " (나)" : "") + (player.UserId == room.HostId ? " · 방장" : "") + (player.Connected ? "" : " · 연결 끊김"),
-                28, player is null ? Ui.Soft : Ui.Paper));
+                : player.Name + (i == room.You ? " (나)" : "") + (player.Connected ? "" : " · 연결 끊김"),
+                28, center: player is null));
             if (room.IsHost && player is not null && i != room.You) row.Add(Ui.Button("내보내기", () => _session!.CommandAsync("kick", player.Name), plain: true, size: 22));
         }
 
         if (room.Mode == "invite")
         {
-            _screen.Add(Ui.Text("초대한 사람: " + (room.Invited.Count > 0 ? string.Join(", ", room.Invited) : "없음"), 23, Ui.Soft));
+            _screen.Add(Ui.Text("초대한 사람: " + (room.Invited.Count > 0 ? string.Join(", ", room.Invited) : "없음"), 23));
             if (room.IsHost)
             {
                 var row = _screen.Add(new HBoxContainer());
@@ -485,24 +523,37 @@ public partial class Main : Control
 
     private void GameScreen(Room room, string key)
     {
-        NewScreen(key);
+        NewScreen(key, room.Game.Id);
         _resultShown = false;
         RoomHead(room);
-        _countdown = _screen.Add(Ui.Text("", 24, Ui.Gold, center: true));
+        _countdown = Ui.Text("", 26, center: true);
         _countdown.Visible = room.Game.Id != "plane-spin"; // 비행기는 남은 시간이 없다
+        var sheet = _screen.Add(new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill });
+        sheet.AddThemeStyleboxOverride("panel", Ui.Sheet(36, 16));
+        var inside = sheet.Add(new VBoxContainer());
+        inside.AddThemeConstantOverride("separation", 6);
+        inside.Add(_countdown);
         var game = GameView.Create(room.Game.Id);
         (game.Session, game.Sfx, game.OpenDialog, game.CloseDialog) = (_session!, _sfx, Dialog, _overlay.Clear);
-        Game = _screen.Add(game);
+        Game = inside.Add(game);
     }
 
     private void ResultDialog(Room room, GameResult result)
     {
-        var box = Dialog(result.Winners.Contains(room.You) ? "이겼습니다!" : "게임이 끝났습니다");
+        var won = result.Winners.Contains(room.You);
+        var box = Dialog(won ? "이겼습니다!" : "게임이 끝났습니다");
+        _sfx.End(won);
+        if (won) _overlay.Add(new Confetti());
+        box.Add(Ui.Picture(GameArt.Get(won ? "star" : "cloud"), 0, 150));
         foreach (var seat in Enumerable.Range(0, room.Players.Count).OrderByDescending(result.Winners.Contains).ThenByDescending(i => result.Scores[i]))
         {
-            var row = box.Add(new HBoxContainer());
-            row.Add(new ColorRect { Color = Ui.Seat(seat), CustomMinimumSize = new Vector2(14, 0) });
-            row.Add(Ui.Text(room.Players[seat].Name + (result.Winners.Contains(seat) ? " · 승리" : ""), 30, Ui.Ink));
+            var winner = result.Winners.Contains(seat);
+            var line = box.Add(new PanelContainer());
+            line.AddThemeStyleboxOverride("panel", Ui.Box(winner ? Ui.Sun : Colors.White, 26, 14, winner ? Ui.Gold : null, winner ? 3 : 0));
+            var row = line.Add(new HBoxContainer());
+            row.Add(Ui.Avatar(seat, winner ? "happy" : "sad", 64));
+            row.Add(Ui.Text(room.Players[seat].Name, 30));
+            if (winner) row.Add(Ui.Picture(GameArt.Get("crown"), 48, 38));
             row.Add(Ui.Text(result.Scores[seat].ToString(), 30, Ui.Accent, wrap: false));
         }
 

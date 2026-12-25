@@ -4,14 +4,33 @@ import { needsIosHint, useInstall } from "./install";
 import { rules } from "./rules";
 import { isApp, serverUrl } from "./server";
 import { changeServer, createRoom, joinRoom, setHandle, useSession } from "./session";
+import { isMuted, setMuted } from "./sound";
 import type { GameInfo, RoomMode, RoomSummary } from "./types";
-import { Btn, Modal } from "./ui";
+import { Art, Btn, Modal } from "./ui";
 
 const modeName: Record<RoomMode, string> = {
   public: "공개",
   password: "비밀번호",
   invite: "초대",
 };
+
+/** 소리 켜기 · 끄기. */
+export function SoundButton() {
+  const [off, setOff] = useState(isMuted);
+  return (
+    <Btn
+      kind="plain"
+      className="round"
+      label={off ? "소리 켜기" : "소리 끄기"}
+      onClick={() => {
+        setMuted(!off);
+        setOff(!off);
+      }}
+    >
+      <Art id={off ? "sound-off" : "sound-on"} size={20} />
+    </Btn>
+  );
+}
 
 export function Lobby() {
   const { games, rooms, handle } = useSession();
@@ -25,12 +44,18 @@ export function Lobby() {
   return (
     <main className="lobby">
       <header className="top">
+        <Art id="cat-happy" className="logo" />
         <h1>네오 보드게임</h1>
-        {install && <Btn onClick={install}>앱으로 설치</Btn>}
+        <SoundButton />
         <Btn kind="plain" onClick={() => setRenaming(true)}>
           {handle} ✎
         </Btn>
       </header>
+      {install && (
+        <Btn className="install" onClick={install}>
+          앱으로 설치
+        </Btn>
+      )}
 
       <section>
         <h2>게임을 골라 세션 만들기</h2>
@@ -65,7 +90,10 @@ export function Lobby() {
           </select>
         </div>
         {shown.length === 0 && (
-          <p className="empty">열린 세션이 없습니다. 위에서 게임을 골라 첫 세션을 만들어 보세요.</p>
+          <div className="empty">
+            <Art id="panda-sleep" />
+            <p>열린 세션이 없습니다. 위에서 게임을 골라 첫 세션을 만들어 보세요.</p>
+          </div>
         )}
         <ul className="rooms">
           {shown.map((r) => (
@@ -133,6 +161,7 @@ function CreateForm({ game, onClose }: { game: GameInfo; onClose: () => void }) 
 
   return (
     <Modal title={`${game.name} 세션 만들기`} onClose={onClose}>
+      <GameIcon id={game.id} />
       <form
         className="form"
         onSubmit={(e) => {

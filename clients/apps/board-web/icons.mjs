@@ -24,7 +24,7 @@ function draw(file, size, { radius = 0, front = false, splash = false } = {}) {
   const page = join(temp, "icon.html");
   writeFileSync(
     page,
-    `<style>*{margin:0}body{background:${splash ? "#173f35" : "transparent"};overflow:hidden}svg{display:block;width:${size}px;height:${size}px;border-radius:${radius}%}</style>${image}`,
+    `<style>*{margin:0}body{background:${splash ? "#8fdcff" : "transparent"};overflow:hidden}svg{display:block;width:${size}px;height:${size}px;border-radius:${radius}%}</style>${image}`,
   );
   execFileSync(
     chrome,

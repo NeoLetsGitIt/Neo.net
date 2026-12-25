@@ -1,4 +1,4 @@
-import { type ComponentType, useState } from "react";
+import { type ComponentType, useEffect, useState } from "react";
 import { GameIcon } from "./GameIcon";
 import { BugChase } from "./games/BugChase";
 import { CastleRoads } from "./games/CastleRoads";
@@ -10,10 +10,12 @@ import { PlaneSpin } from "./games/PlaneSpin";
 import { SecretCode } from "./games/SecretCode";
 import { TileRummy } from "./games/TileRummy";
 import { WildShootout } from "./games/WildShootout";
+import { SoundButton } from "./Lobby";
 import { rules } from "./rules";
 import { act, roomCommand } from "./session";
+import { sound } from "./sound";
 import type { GameProps, Play, Room } from "./types";
-import { Btn, Countdown, Modal, seatColor } from "./ui";
+import { Art, Avatar, Btn, Countdown, Modal, seatColor } from "./ui";
 
 // biome-ignore lint/suspicious/noExplicitAny: 게임마다 view 모양이 다르다 — 각 화면이 자기 모양을 안다
 const screens: Record<string, ComponentType<GameProps<any>>> = {
@@ -35,6 +37,15 @@ export function RoomScreen({ room }: { room: Room }) {
   const [hideResult, setHideResult] = useState<number | null>(null);
   const play = room.status === "waiting" ? null : room.play;
   const Screen = screens[room.game.id];
+  const mine = !!play && !play.result && play.waiting.includes(room.you) && !room.game.realTime;
+  const over = !!play?.result;
+  const won = !!play?.result?.winners.includes(room.you);
+  useEffect(() => {
+    if (mine) sound("turn");
+  }, [mine]);
+  useEffect(() => {
+    if (over) sound(won ? "win" : "end");
+  }, [over, won]);
   const leave = () => (room.status === "playing" ? setLeaving(true) : void roomCommand("leave"));
 
   return (
@@ -44,6 +55,7 @@ export function RoomScreen({ room }: { room: Room }) {
           <b>{room.title}</b>
           <small>{room.game.name}</small>
         </div>
+        <SoundButton />
         <Btn kind="plain" onClick={() => setShowRules(true)}>
           규칙
         </Btn>
@@ -108,6 +120,7 @@ export function RoomScreen({ room }: { room: Room }) {
 
 function TurnBar({ room, play }: { room: Room; play: Play }) {
   const mine = play.waiting.includes(room.you);
+  const winners = play.result?.winners;
   return (
     <div className={`turnbar ${mine && !room.game.realTime ? "mine" : ""}`}>
       <div className="seats">
@@ -117,9 +130,11 @@ function TurnBar({ room, play }: { room: Room; play: Play }) {
             className={`seat ${play.waiting.includes(i) ? "now" : ""} ${p.away ? "away" : ""}`}
             style={{ "--seat": seatColor(i) } as React.CSSProperties}
           >
-            {p.name}
-            {i === room.you ? " (나)" : ""}
-            {p.away ? " 💤" : ""}
+            <Avatar
+              seat={i}
+              mood={winners ? (winners.includes(i) ? "happy" : "sad") : p.away ? "sleep" : "idle"}
+            />
+            <b>{i === room.you ? "나" : p.name}</b>
           </span>
         ))}
       </div>
@@ -154,14 +169,16 @@ function ResultModal({ room, play, onHide }: { room: Room; play: Play; onHide: (
     );
   const won = result.winners.includes(room.you);
   return (
-    <Modal title={won ? "이겼습니다! 🎉" : "게임이 끝났습니다"} onClose={onHide}>
+    <Modal title={won ? "이겼습니다!" : "게임이 끝났습니다"} onClose={onHide}>
+      {won && <Confetti />}
+      <Art id={won ? "star" : "cloud"} className={`trophy ${won ? "bob" : ""}`} />
       <ol className="ranking">
         {order.map(({ p, seat, score }) => (
           <li key={p.userId} className={result.winners.includes(seat) ? "win" : ""}>
-            <i style={{ background: seatColor(seat) }} />
+            <Avatar seat={seat} mood={result.winners.includes(seat) ? "happy" : "sad"} />
             <span>
-              {result.winners.includes(seat) ? "👑 " : ""}
               {p.name}
+              {result.winners.includes(seat) && <Art id="crown" className="crown" />}
             </span>
             <b>{score}</b>
           </li>
@@ -181,6 +198,26 @@ function ResultModal({ room, play, onHide }: { room: Room; play: Play; onHide: (
   );
 }
 
+const paper = ["#ff5d7d", "#ffc02e", "#46bf72", "#4a94f7", "#b58cf2"];
+function Confetti() {
+  return (
+    <div className="confetti" aria-hidden="true">
+      {Array.from({ length: 36 }, (_, i) => (
+        <i
+          // biome-ignore lint/suspicious/noArrayIndexKey: 순서가 바뀌지 않는 장식이다
+          key={`piece-${i + 1}`}
+          style={{
+            left: `${(i * 37) % 100}%`,
+            background: paper[i % paper.length],
+            animationDelay: `${(i % 9) * 0.13}s`,
+            animationDuration: `${1.9 + (i % 5) * 0.25}s`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
 function WaitingRoom({ room }: { room: Room }) {
   const [invite, setInvite] = useState("");
   const host = room.players[room.you]?.userId === room.hostId;
@@ -194,10 +231,14 @@ function WaitingRoom({ room }: { room: Room }) {
           const p = room.players[i];
           return (
             <li key={p?.userId ?? `empty-${i}`} className={p ? "" : "vacant"}>
-              <i style={{ background: p ? seatColor(i) : "transparent" }} />
+              {p ? (
+                <Avatar seat={i} mood={p.connected ? "happy" : "sleep"} />
+              ) : (
+                <span className="avatar none">?</span>
+              )}
               <span>
                 {p ? p.name : "빈자리"}
-                {p?.userId === room.hostId ? " 👑" : ""}
+                {p?.userId === room.hostId && <Art id="crown" className="crown" />}
                 {p && !p.connected ? " (연결 끊김)" : ""}
               </span>
               {host && p && i !== room.you && (

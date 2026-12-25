@@ -1,28 +1,9 @@
-<!-- 앱 아이콘 원본. PNG 는 node icons.mjs 로 다시 만든다. 가운데 66% 안에 그려 둥글게 잘려도 남는다 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="네오 보드">
-  <defs>
-    <radialGradient id="felt" cx="50%" cy="20%" r="90%">
-      <stop offset="0" stop-color="#2f7561" />
-      <stop offset="1" stop-color="#143a30" />
-    </radialGradient>
-  </defs>
-  <rect id="back" width="512" height="512" fill="url(#felt)" />
+<!-- 앱 아이콘 원본. node art-export.mjs 가 만든다 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9ccb"/><stop offset="1" stop-color="#9a6bf2"/></linearGradient></defs>
+  <rect id="back" width="512" height="512" rx="0" fill="url(#sky)" />
   <g id="front">
-    <g transform="rotate(-14 200 240)">
-      <rect x="126" y="128" width="150" height="212" rx="20" fill="#fbf6ea" />
-      <rect x="140" y="142" width="122" height="184" rx="12" fill="#c8553d" />
-      <path d="M201 186 L238 234 L201 282 L164 234 Z" fill="#fbf6ea" />
-    </g>
-    <g transform="rotate(9 312 296)">
-      <rect x="230" y="216" width="164" height="164" rx="34" fill="#0004" transform="translate(5 9)" />
-      <rect x="230" y="216" width="164" height="164" rx="34" fill="#fffdf6" />
-      <g fill="#173f35">
-        <circle cx="272" cy="258" r="16" />
-        <circle cx="352" cy="258" r="16" />
-        <circle cx="312" cy="298" r="16" fill="#f0b92f" />
-        <circle cx="272" cy="338" r="16" />
-        <circle cx="352" cy="338" r="16" />
-      </g>
-    </g>
+    <g transform="translate(240 242) rotate(0) scale(3.2) translate(-50 -50)"><defs><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd9a0"/><stop offset="1" stop-color="#f7b563"/></linearGradient></defs><path d="M22 44 L20 12 Q21 8 25 11 L46 26 Z M78 44 L80 12 Q79 8 75 11 L54 26 Z" fill="#f7b563"/><path d="M26 32 L25 18 L37 27 Z M74 32 L75 18 L63 27 Z" fill="#ff9db0"/><ellipse cx="50" cy="56" rx="38" ry="33" fill="url(#g2)"/><path d="M50 23 v9 M41 25 l2 7 M59 25 l-2 7" stroke="#d98a35" stroke-width="4" stroke-linecap="round"/><path d="M12 58 h10 M13 67 l9 -3 M88 58 h-10 M87 67 l-9 -3" stroke="#d98a35" stroke-width="2" stroke-linecap="round"/><ellipse cx="36" cy="33" rx="9" ry="4" fill="#ffffff" fill-opacity="0.45" transform="rotate(-18 36 33)"/><g transform="translate(50 56) scale(1.45)"><ellipse cx="-16" cy="6" rx="4.6" ry="3" fill="#ff7f9c" fill-opacity="0.6"/><ellipse cx="16" cy="6" rx="4.6" ry="3" fill="#ff7f9c" fill-opacity="0.6"/><path d="M-13 1 Q-9 -6 -5 1 M5 1 Q9 -6 13 1" fill="none" stroke="#4a3350" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M-6 5 H6 Q5 14 0 14 Q-5 14 -6 5 Z" fill="#c23b52"/><path d="M-3 12 Q0 9 3 12 Q0 15 -3 12 Z" fill="#ff9db0"/></g></g>
+    <g transform="translate(350 356) rotate(12) scale(1.28) translate(-50 -50)"><rect x="4" y="8" width="92" height="90" rx="26" fill="#dccfe0"/><rect x="4" y="2" width="92" height="90" rx="26" fill="#fffdf8"/><path d="M16 22 Q20 11 34 10" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-opacity="0.7"/><circle cx="28" cy="25" r="9.5" fill="#5a4163"/><circle cx="72" cy="25" r="9.5" fill="#5a4163"/><circle cx="50" cy="47" r="9.5" fill="#5a4163"/><circle cx="28" cy="69" r="9.5" fill="#5a4163"/><circle cx="72" cy="69" r="9.5" fill="#5a4163"/></g>
   </g>
 </svg>

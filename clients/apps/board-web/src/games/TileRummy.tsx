@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { GameProps } from "../types";
-import { Btn, seatColor } from "../ui";
+import { Art, Avatar, Btn } from "../ui";
 import { arrange, isJoker, sortHand, tileColor, tileNumber } from "./rummy";
 
 interface View {
@@ -14,7 +14,7 @@ interface View {
   hands: number[][] | null;
 }
 
-const inks = ["#d64545", "#2563c9", "#23272e", "#d98200"];
+const inks = ["#e8344e", "#2f72dc", "#4a3350", "#e07b00"];
 
 export function TileRummy(props: GameProps<View>) {
   // 바닥 · 손패 · 차례가 바뀌면 옮기던 것을 버리고 새로 시작한다 (접속 알림 같은 다른 변화에는 그대로)
@@ -58,11 +58,13 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
       type="button"
       key={t}
       className={`num-tile ${picked.includes(t) ? "picked" : ""} ${view.fresh.includes(t) ? "fresh" : ""} ${placed.has(t) && !original.has(t) ? "added" : ""}`}
-      style={{ color: isJoker(t) ? "#a03fb5" : inks[tileColor(t)] }}
+      style={{ color: inks[tileColor(t)] }}
+      aria-label={isJoker(t) ? "조커" : undefined}
       disabled={!mine}
       onClick={() => toggle(t)}
     >
-      {isJoker(t) ? "★" : tileNumber(t)}
+      <Art id={isJoker(t) ? "rummy-joker" : "rummy-tile"} color={inks[tileColor(t)]} />
+      {!isJoker(t) && <span>{tileNumber(t)}</span>}
     </button>
   );
 
@@ -71,11 +73,12 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
       <div className="status-line">
         {players.map((p, i) => (
           <span key={p.userId} className={view.turn === i ? "now" : ""}>
-            <b style={{ color: seatColor(i) }}>{p.name}</b> {view.counts[i]}장
-            {view.opened[i] ? " ✓등록" : ""}
+            <Avatar seat={i} />
+            <b>{view.counts[i]}장</b>
+            {view.opened[i] && <small>등록</small>}
           </span>
         ))}
-        <span>더미 {view.pool}</span>
+        <span className="plain-chip">더미 {view.pool}</span>
       </div>
 
       <div className="rummy-table">
@@ -94,7 +97,12 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
             새 세트로
           </button>
         )}
-        {!sets.length && !picked.length && <p className="empty">아직 바닥에 타일이 없습니다</p>}
+        {!sets.length && !picked.length && (
+          <div className="empty">
+            <Art id="penguin-sleep" />
+            아직 바닥에 타일이 없습니다
+          </div>
+        )}
       </div>
 
       <div className="actions">

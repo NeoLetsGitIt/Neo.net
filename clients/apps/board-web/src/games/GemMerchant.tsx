@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { GameProps } from "../types";
-import { Btn, Modal, seatColor } from "../ui";
+import { Art, Avatar, Btn, Modal } from "../ui";
 
 interface Card {
   id: number;
@@ -30,48 +30,38 @@ interface View {
   lastRound: boolean;
 }
 
-const gemColors = ["#e9eef2", "#2f6fd0", "#2e9e5b", "#d64545", "#3a3f4a", "#e0a100"];
 const gemNames = ["다이아", "사파이어", "에메랄드", "루비", "오닉스", "황금"];
 
-function Gem({ color, size = 18 }: { color: number; size?: number }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      className="gem"
-      role="img"
-      aria-label={gemNames[color]}
-    >
-      {color === 5 ? (
-        <circle cx="12" cy="12" r="9" fill={gemColors[5]} stroke="#8a6200" strokeWidth="1.5" />
-      ) : (
-        <>
-          <path d="M6 4 H18 L22 10 L12 22 L2 10 Z" fill={gemColors[color]} stroke="#0005" />
-          <path
-            d="M2 10 H22 M6 4 L9 10 L12 22 L15 10 L18 4"
-            fill="none"
-            stroke="#fff8"
-            strokeWidth="1"
-          />
-        </>
-      )}
-    </svg>
-  );
-}
+const Gem = ({ color, size = 18 }: { color: number; size?: number }) => (
+  <Art id={`gem-${color}`} size={size} className="gem" label={gemNames[color]} />
+);
+
+/** 귀족마다 다른 동물. */
+const guests = [
+  "rabbit",
+  "bear",
+  "cat",
+  "panda",
+  "fox",
+  "koala",
+  "penguin",
+  "pig",
+  "frog",
+  "chick",
+];
 
 function CardFace({ card }: { card: Card }) {
   return (
     <span className={`gem-card tier${card.tier} bonus${card.bonus}`}>
       <span className="gem-card-head">
         <b>{card.points || ""}</b>
-        <Gem color={card.bonus} size={24} />
+        <Gem color={card.bonus} size={32} />
       </span>
       <span className="costs">
         {card.cost.map((n, c) =>
           n > 0 ? (
             <span key={gemNames[c]} className="cost">
-              <Gem color={c} size={15} />
+              <Gem color={c} size={17} />
               {n}
             </span>
           ) : null,
@@ -116,11 +106,12 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
       <div className="nobles">
         {view.nobles.map((n) => (
           <div className="noble" key={n.id}>
+            <Art id={`${guests[n.id % guests.length]}-happy`} />
             <b>3</b>
             {n.need.map((count, c) =>
               count ? (
                 <span key={gemNames[c]} className="cost">
-                  <Gem color={c} size={14} />
+                  <Gem color={c} size={18} />
                   {count}
                 </span>
               ) : null,
@@ -170,7 +161,7 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
             disabled={!free || c === 5 || n === 0}
             onClick={() => pick(c)}
           >
-            <Gem color={c} size={30} />
+            <Gem color={c} size={36} />
             <b>{n}</b>
             {picked.includes(c) && <em>+{picked.filter((x) => x === c).length}</em>}
           </button>
@@ -199,7 +190,10 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
         {players.map((p, i) => (
           <div key={p.userId} className={`merchant ${view.turn === i && !over ? "now" : ""}`}>
             <div className="merchant-head">
-              <b style={{ color: seatColor(i) }}>{p.name}</b>
+              <span className="who">
+                <Avatar seat={i} />
+                <b>{i === you ? "나" : p.name}</b>
+              </span>
               <strong>{view.scores[i]}점</strong>
               <small>
                 카드 {view.cardCounts[i]}
@@ -209,7 +203,7 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
             <div className="holdings">
               {gemNames.map((name, c) => (
                 <span key={name} className="holding">
-                  <Gem color={c} size={16} />
+                  <Gem color={c} size={19} />
                   {view.gems[i]?.[c]}
                   {c < 5 && <small>+{view.bonuses[i]?.[c]}</small>}
                 </span>
@@ -281,7 +275,7 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
                   )
                 }
               >
-                <Gem color={c} size={30} />
+                <Gem color={c} size={36} />
                 <b>{n - (back[c] ?? 0)}</b>
                 {back[c] ? <em>-{back[c]}</em> : null}
               </button>

@@ -28,7 +28,7 @@ public partial class SecretCodeView : TableView
         if (_s.LastGuess is { } g)
         {
             var right = g[4] == 1;
-            Middle.Add(Ui.Text($"{Who(g[0])}: {Who(g[1])}의 {g[2] + 1}번째는 {Number(g[3])}? {(right ? "정답!" : "틀렸습니다")}", 25, right ? Ui.Gold : new Color("ffb39e"), center: true));
+            Middle.Add(Ui.Text($"{Who(g[0])}: {Who(g[1])}의 {g[2] + 1}번째는 {Number(g[3])}? {(right ? "정답!" : "틀렸습니다")}", 25, right ? Ui.Good : Ui.Bad, center: true));
         }
 
         var drawing = Mine && _s.Phase == "draw";
@@ -36,11 +36,14 @@ public partial class SecretCodeView : TableView
         foreach (var (black, count) in new[] { (true, _s.PoolBlack), (false, _s.PoolWhite) })
         {
             var can = drawing && count > 0;
-            var pool = pools.Add(Face(black ? "pool-black" : "pool-white", new Vector2(0, 96), new Color(black ? "23272e" : "fdfdf8"),
-                can ? () => Ui.Run(() => Send("draw", ("black", black))) : null, can ? Ui.Gold : new Color("99aaaa"), 14, can ? 5 : 2));
+            var pool = pools.Add(Face(black ? "pool-black" : "pool-white", new Vector2(0, 104), can ? Ui.Sun : Colors.White,
+                can ? () => Ui.Run(() => Send("draw", ("black", black))) : null, can ? Ui.Gold : null, 28, 5));
             pool.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            Fill(pool, Ui.Text($"{(black ? "검은" : "흰")} 타일 {count}", 26, black ? Ui.Paper : Ui.Ink, center: true));
-            if (!drawing) pool.Modulate = new Color(1, 1, 1, 0.6f);
+            var inside = Fill(pool, new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
+            inside.Add(Ui.Picture(GameArt.Get(black ? "code-black" : "code-white"), 58, 84));
+            inside.Add(Ui.Text($"{(black ? "검은" : "흰")} 타일 {count}", 26, wrap: false));
+            Quiet(pool);
+            if (!drawing) pool.Modulate = new Color(1, 1, 1, 0.75f);
         }
 
         Row(Bottom, You);
@@ -69,11 +72,14 @@ public partial class SecretCodeView : TableView
     {
         var mine = seat == You;
         var now = !Over && Play.Waiting.Contains(seat);
-        var panel = parent.Add(Panel(Ui.FeltLight, 14, 12, now ? Ui.Gold : Ui.FeltLight, 3));
+        var panel = parent.Add(Panel(now ? Ui.Sun : Ui.Lilac, 28, 14, now ? Ui.Gold : Ui.Lilac, 3));
         var box = panel.Add(new VBoxContainer());
         box.AddThemeConstantOverride("separation", 8);
         var gone = _s.Rows[seat].All(t => t.Open) ? " · 탈락" : _s.LooseCounts[seat] > 0 ? " · 조커 놓는 중" : "";
-        box.Add(Ui.Text(Who(seat) + (mine ? " (나)" : "") + gone, 24, Ui.Seat(seat).Lightened(0.45f)));
+        var head = box.Add(new HBoxContainer());
+        var avatar = head.Add(Ui.Avatar(seat, gone == " · 탈락" ? "sleep" : _s.LastGuess is { } last && last[0] == seat ? last[4] == 1 ? "happy" : "sad" : "idle", 48));
+        if (now) Hop(avatar);
+        head.Add(Ui.Text((mine ? "나" : Who(seat)) + gone, 24));
         var tiles = box.Add(Flow(8));
         var width = _s.Rows[seat].Count switch { <= 8 => 72, 9 => 63, _ => 56 };
         var placing = mine && Mine && _s.Phase is "setup" or "place" && _s.Loose.Count > 0;
@@ -85,17 +91,12 @@ public partial class SecretCodeView : TableView
                 : mine ? _s.Phase == "penalty" ? () => Ui.Run(() => Send("reveal", ("index", index))) : null
                 : _s.Phase is "guess" or "more" ? () => Guess(seat, index) : null;
             var hit = _s.LastGuess is { } g && g[1] == seat && g[2] == index;
-            var face = tiles.Add(Face(mine ? $"own-{index}" : $"tile-{seat}-{index}", new Vector2(width, 104), new Color(tile.Black ? "23272e" : "fdfdf8"), pick,
-                pick is not null ? Ui.Gold : hit ? Ui.Accent : tile.Fresh ? new Color("6fc3f7") : new Color("99aaaa"), 10, pick is not null || hit || tile.Fresh ? 4 : 1));
+            var face = tiles.Add(Face(mine ? $"own-{index}" : $"tile-{seat}-{index}", new Vector2(width, 104), Colors.Transparent, pick,
+                pick is not null ? Ui.Gold : hit ? Ui.Accent : tile.Fresh ? new Color("3d9be8") : null, 18, 4));
+            Fill(face, Ui.Picture(GameArt.Get($"code-{(tile.Black ? "black" : "white")}{(tile.Open ? "-open" : "")}"), 0, 0), 3);
             var text = tile.Number is not { } n ? "?" : n < 0 ? "-" : n.ToString();
-            Fill(face, Ui.Text(text, 42, tile.Black ? Ui.Paper : Ui.Ink, center: true, wrap: false));
-            if (tile.Open)
-            {
-                // 공개된 타일은 눕혀 놓은 것처럼: 아래에 붉은 줄
-                var line = Fill(face, new ColorRect { Color = Ui.Accent });
-                line.AnchorTop = 1;
-                (line.OffsetLeft, line.OffsetRight, line.OffsetTop, line.OffsetBottom) = (10, -10, -16, -10);
-            }
+            Fill(face, Ui.Text(text, 40, tile.Black ? Colors.White : Ui.Ink, center: true, wrap: false)).OffsetTop = 38;
+            if (tile.Open) face.Modulate = new Color(1, 1, 1, 0.6f); // 공개된 타일은 흐리게
 
             if (_guessed && hit) Pop(face, 1.4f);
             if (placing) Gap(tiles, index + 1);
@@ -104,19 +105,19 @@ public partial class SecretCodeView : TableView
 
     private void Gap(HFlowContainer tiles, int index)
     {
-        var gap = tiles.Add(Face($"gap-{index}", new Vector2(44, 104), new Color(Ui.Gold, 0.35f), () => Ui.Run(() => Send("place", ("index", index))), Ui.Gold, 10, 2));
-        Fill(gap, Ui.Text("+", 34, center: true, wrap: false));
+        var gap = tiles.Add(Face($"gap-{index}", new Vector2(44, 104), Colors.White, () => Ui.Run(() => Send("place", ("index", index))), Ui.Accent, 16, 4));
+        Fill(gap, Ui.Text("+", 34, Ui.Accent, center: true, wrap: false));
     }
 
     private void Guess(int seat, int index)
     {
         var grid = Ask($"{Who(seat)}의 {index + 1}번째 타일은?").Add(new GridContainer { Columns = 4 });
         grid.AddThemeConstantOverride("h_separation", 12);
-        grid.AddThemeConstantOverride("v_separation", 12);
+        grid.AddThemeConstantOverride("v_separation", 16);
         for (var n = 0; n <= 12; n++)
         {
             var number = n == 12 ? -1 : n;
-            var pick = grid.Add(Face($"number-{number}", new Vector2(0, 104), Ui.FeltLight, () => Ui.Run(() => Answer("guess", ("seat", seat), ("index", index), ("number", number)))));
+            var pick = grid.Add(Face($"number-{number}", new Vector2(0, 104), Colors.White, () => Ui.Run(() => Answer("guess", ("seat", seat), ("index", index), ("number", number))), radius: 26));
             pick.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             Fill(pick, Ui.Text(Number(number), number < 0 ? 28 : 40, center: true, wrap: false));
         }

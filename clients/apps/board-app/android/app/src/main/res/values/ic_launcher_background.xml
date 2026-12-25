@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="felt">#173F35</color>
-    <color name="ic_launcher_background">#23604F</color>
+    <color name="sky">#8fdcff</color>
+    <color name="ic_launcher_background">#CC84DF</color>
 </resources>

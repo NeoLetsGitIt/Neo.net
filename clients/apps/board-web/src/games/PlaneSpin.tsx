@@ -1,7 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { animals } from "../art";
 import { serverNow } from "../session";
+import { sound } from "../sound";
 import type { GameProps } from "../types";
-import { hasKeyboard, seatColor, useFrame, useSpace } from "../ui";
+import { Art, hasKeyboard, seatColor, useFrame, useSpace } from "../ui";
 
 interface View {
   coins: number[];
@@ -42,6 +44,10 @@ export function PlaneSpin({ view, you, players, act, over }: GameProps<View>) {
     void act({ type: "tap", at });
   }, [act]);
   useSpace(tap, alive);
+  const hit = view.lastHit === you;
+  useEffect(() => {
+    if (view.events) sound(hit ? "good" : "pop");
+  }, [view.events, hit]);
 
   // 내 자리가 언제나 아래쪽(90도)에 오게 돌려 그린다
   const seatAngle = (seat: number) => (seat * 360) / players.length;
@@ -61,12 +67,13 @@ export function PlaneSpin({ view, you, players, act, over }: GameProps<View>) {
         role="img"
         aria-label="비행기 경기장"
       >
-        <circle r="160" fill="#bfe3f2" />
-        <circle r="92" fill="#8ccf7e" />
-        <circle r="26" fill="#6cb25e" />
-        <circle r={R} fill="none" stroke="#fff8" strokeWidth="26" />
-        <path d="M-9 0 L0 -26 L9 0 Z" fill="#b5744a" />
-        <rect x="-11" y="-2" width="22" height="16" fill="#e6d3a8" />
+        <circle r="164" fill="#ffffff" />
+        <circle r="158" fill="#9fe0ff" />
+        <circle r={R} fill="none" stroke="#ffffff99" strokeWidth="28" />
+        <circle r="93" cy="4" fill="#4f9f4c" />
+        <circle r="92" fill="#8edb72" />
+        <circle r="60" fill="#a8e88a" />
+        <Art id="hut" x={-31} y={-38} size={62} />
         {players.map((p, i) => {
           const center = seatAngle(i) + turn;
           const out = (view.coins[i] ?? 0) <= 0;
@@ -78,52 +85,53 @@ export function PlaneSpin({ view, you, players, act, over }: GameProps<View>) {
               <path
                 d={arc(center - view.reach, center + view.reach, up ? R - 6 : R + 14)}
                 stroke={seatColor(i)}
-                strokeWidth={up ? 15 : 9}
+                strokeWidth={up ? 18 : 12}
                 strokeLinecap="round"
                 fill="none"
               />
               <path
                 d={arc(center - 2.5, center + 2.5, up ? R - 6 : R + 14)}
                 stroke="#fff"
-                strokeWidth={up ? 15 : 9}
+                strokeWidth={up ? 18 : 12}
                 fill="none"
               />
               {Array.from({ length: view.coins[i] ?? 0 }, (_, k) => {
                 const [cx, cy] = point(center + view.coinOffset + k * 6, R + 24);
-                return (
-                  <circle
-                    key={`coin-${k}`}
-                    cx={cx}
-                    cy={cy}
-                    r="7"
-                    fill="#f4c238"
-                    stroke="#a87b12"
-                    strokeWidth="1.500"
-                  />
-                );
+                return <Art key={`coin-${k}`} id="coin" x={cx - 9} y={cy - 9} size={18} />;
               })}
+              <circle cx={nx} cy={ny} r="17" fill="#fff" stroke={seatColor(i)} strokeWidth="3" />
+              <Art
+                id={`${animals[i % animals.length]}-${out ? "sleep" : tapped && up ? "happy" : "idle"}`}
+                x={nx - 15}
+                y={ny - 15}
+                size={30}
+              />
               <text
                 x={nx}
-                y={ny}
+                y={ny + 27}
                 textAnchor="middle"
-                dominantBaseline="middle"
-                fontSize="11"
-                fontWeight="700"
-                fill="#1d3b2a"
+                fontSize="10"
+                fontWeight="800"
+                fill="#1d4a2a"
               >
-                {p.name}
+                {i === you ? "나" : p.name}
               </text>
             </g>
           );
         })}
-        <line x1="0" y1="-14" x2={px} y2={py} stroke="#5b6472" strokeWidth="2" />
+        <line
+          x1="0"
+          y1="-14"
+          x2={px}
+          y2={py}
+          stroke="#ffffff"
+          strokeWidth="3"
+          strokeDasharray="1 6"
+          strokeLinecap="round"
+        />
         <ellipse cx={point(angle, R)[0]} cy={point(angle, R)[1]} rx="13" ry="8" fill="#0003" />
         <g transform={`translate(${px} ${py}) rotate(${angle + 90}) scale(${1 + height * 0.7})`}>
-          <rect x="-16" y="-5" width="32" height="10" rx="5" fill="#d64545" />
-          <rect x="-3" y="-17" width="9" height="34" rx="4" fill="#f08a5d" />
-          <rect x="-17" y="-8" width="6" height="16" rx="3" fill="#f08a5d" />
-          <circle cx="7" cy="0" r="3.500" fill="#fff" />
-          <rect x="15" y="-9" width="2.500" height="18" rx="1" fill="#444" />
+          <Art id="plane" x={-28} y={-28} size={56} />
         </g>
       </svg>
       <p className="hint" key={view.events}>

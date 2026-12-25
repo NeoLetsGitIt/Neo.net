@@ -1,11 +1,9 @@
+<!-- 앱 아이콘 원본. node art-export.mjs 가 만든다 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="112" fill="#bfe3f2" />
-  <circle cx="256" cy="286" r="150" fill="#8ccf7e" stroke="#ffffff" stroke-width="26" />
-  <g transform="translate(270 196) rotate(-16)">
-    <rect x="-130" y="-38" width="250" height="76" rx="38" fill="#d64545" />
-    <rect x="-30" y="-130" width="70" height="260" rx="32" fill="#f08a5d" />
-    <rect x="-136" y="-60" width="46" height="120" rx="22" fill="#f08a5d" />
-    <circle cx="70" cy="0" r="24" fill="#ffffff" />
-    <rect x="118" y="-66" width="16" height="132" rx="8" fill="#444444" />
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5cc4ff"/><stop offset="1" stop-color="#c5f0ff"/></linearGradient></defs>
+  <rect id="back" width="512" height="512" rx="112" fill="url(#sky)" />
+  <g id="front">
+    <g transform="translate(240 300) rotate(0) scale(3.3) translate(-50 -50)"><defs><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd9a0"/><stop offset="1" stop-color="#f7b563"/></linearGradient></defs><path d="M22 44 L20 12 Q21 8 25 11 L46 26 Z M78 44 L80 12 Q79 8 75 11 L54 26 Z" fill="#f7b563"/><path d="M26 32 L25 18 L37 27 Z M74 32 L75 18 L63 27 Z" fill="#ff9db0"/><ellipse cx="50" cy="56" rx="38" ry="33" fill="url(#g2)"/><path d="M50 23 v9 M41 25 l2 7 M59 25 l-2 7" stroke="#d98a35" stroke-width="4" stroke-linecap="round"/><path d="M12 58 h10 M13 67 l9 -3 M88 58 h-10 M87 67 l-9 -3" stroke="#d98a35" stroke-width="2" stroke-linecap="round"/><ellipse cx="36" cy="33" rx="9" ry="4" fill="#ffffff" fill-opacity="0.45" transform="rotate(-18 36 33)"/><g transform="translate(50 56) scale(1.45)"><ellipse cx="-16" cy="6" rx="4.6" ry="3" fill="#ff7f9c" fill-opacity="0.6"/><ellipse cx="16" cy="6" rx="4.6" ry="3" fill="#ff7f9c" fill-opacity="0.6"/><path d="M-13 1 Q-9 -6 -5 1 M5 1 Q9 -6 13 1" fill="none" stroke="#4a3350" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M-6 5 H6 Q5 14 0 14 Q-5 14 -6 5 Z" fill="#c23b52"/><path d="M-3 12 Q0 9 3 12 Q0 15 -3 12 Z" fill="#ff9db0"/></g></g>
+    <g transform="translate(352 128) rotate(-10) scale(3.235294117647059) translate(0 0)"><defs><linearGradient id="g64" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8b7d"/><stop offset="1" stop-color="#e8394f"/></linearGradient></defs><path d="M-6 -4 L-12 -26 Q-8 -30 -2 -26 L10 -4 Z M-6 4 L-12 26 Q-8 30 -2 26 L10 4 Z" fill="#ffc933" stroke="#f0931f" stroke-width="2"/><path d="M-22 -3 L-31 -14 H-24 L-14 -4 Z M-22 3 L-31 14 H-24 L-14 4 Z" fill="#ffc933"/><rect x="-28" y="-9" width="52" height="18" rx="9" fill="url(#g64)"/><path d="M-19 -5 H4" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-opacity="0.6"/><circle cx="12" cy="-4" r="4" fill="#ffffff"/><circle cx="12" cy="4" r="4" fill="#ffffff"/><circle cx="13.5" cy="-4" r="2.1" fill="#4a3350"/><circle cx="13.5" cy="4" r="2.1" fill="#4a3350"/><ellipse cx="27" cy="0" rx="2.5" ry="13" fill="#ffffff" stroke="#c9bbd8"/><circle cx="25" cy="0" r="4" fill="#ffc933"/></g>
   </g>
 </svg>
