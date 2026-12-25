@@ -13,6 +13,11 @@ public partial class BugChaseView : TableView
     private static readonly string[] Tools = { "포크", "나이프", "숟가락", "아무 식기나" };
     private static readonly (int Col, int Row)[] Corners = { (0, 0), (7, 7), (7, 0), (0, 7) }; // 서버의 자리 순서와 같다
 
+    // 매 프레임 그리므로 모양은 한 번만 만든다
+    private static readonly StyleBoxFlat Frame = Ui.Lift(Ui.Box(new Color("eeb06c"), 24, 0), new Color("c98344"), 7);
+    private static readonly StyleBoxFlat Cloth = Ui.Box(new Color("fff6e4"), 14, 0);
+    private static readonly Color Check = new("ffe7c2");
+
     private readonly List<float> _angles = new();
     private Control _board = null!;
     private BugChaseState? _s;
@@ -95,11 +100,11 @@ public partial class BugChaseView : TableView
 
         At(Vector2.Zero);
         var side = Cell * 8;
-        _board.DrawStyleBox(Ui.Lift(Ui.Box(new Color("eeb06c"), 24, 0), new Color("c98344"), 7), new Rect2(-8, -8, side + 16, side + 14));
-        _board.DrawStyleBox(Ui.Box(new Color("fff6e4"), 14, 0), new Rect2(0, 0, side, side));
+        _board.DrawStyleBox(Frame, new Rect2(-8, -8, side + 16, side + 14));
+        _board.DrawStyleBox(Cloth, new Rect2(0, 0, side, side));
         for (var i = 0; i < 64; i++)
         {
-            if ((i / 8 + i) % 2 == 0) _board.DrawStyleBox(Ui.Box(new Color("ffe7c2"), 8, 0), new Rect2(i % 8 * Cell, i / 8 * Cell, Cell, Cell));
+            if ((i / 8 + i) % 2 == 0) _board.DrawRect(new Rect2(i % 8 * Cell, i / 8 * Cell, Cell, Cell), Check);
         }
 
         for (var i = 0; i < Corners.Length; i++)

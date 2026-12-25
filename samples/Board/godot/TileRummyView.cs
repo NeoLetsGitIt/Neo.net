@@ -109,6 +109,12 @@ public partial class TileRummyView : TableView
             return;
         }
 
+        if (_sets.Any(s => Arrange(s) is null))
+        {
+            Press("처음으로"); // 느린 기기에서 누르기 하나가 빠졌다
+            return;
+        }
+
         var free = _s.Hand.Except(_sets.SelectMany(s => s)).ToList();
         var sets = Finds(free);
         var worth = _sets.Where(s => !s.Any(_original.Contains)).Sum(s => Arrange(s)!.Value.Value);

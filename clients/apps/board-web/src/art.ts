@@ -556,6 +556,12 @@ for (const [suit, color, d] of [
 ])
   art[`suit-${suit}`] = { box: "0 0 20 20", body: `<path d="${d}" fill="${color}"/>` };
 
+// 게임 배경의 물방울무늬 (전용 앱이 이어 붙여 쓴다)
+art.dots = {
+  box: "0 0 128 128",
+  body: '<circle cx="32" cy="32" r="16" fill="#fff" fill-opacity="0.2"/><circle cx="96" cy="96" r="9" fill="#fff" fill-opacity="0.15"/>',
+};
+
 const badge = (name: string, color: string, dark: string, mark: string) => {
   art[`role-${name}`] = {
     box: "0 0 40 40",

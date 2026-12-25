@@ -4,16 +4,19 @@ using Godot;
 
 namespace NeoBoard;
 
-/// <summary>화면 뒤의 하늘: 로비는 구름과 언덕, 게임 안에서는 그 게임 색과 흐르는 물방울무늬.</summary>
+/// <summary>화면 뒤의 하늘: 로비는 구름과 언덕, 게임 안에서는 그 게임 색과 물방울무늬.</summary>
 public partial class Sky : Control
 {
-    private readonly GradientTexture2D _gradient = new() { Gradient = new Gradient(), FillFrom = Vector2.Zero, FillTo = Vector2.Down, Width = 8, Height = 256 };
+    private readonly Vector2[] _corners = new Vector2[4];
+    private readonly Color[] _colors = new Color[4];
     private string? _game;
     private double _time;
+    private double _drawn;
 
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
+        TextureRepeat = TextureRepeatEnum.Enabled;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         Paint(null);
     }
@@ -22,32 +25,26 @@ public partial class Sky : Control
     {
         _game = game;
         var (top, bottom) = GameArt.Backdrop(game ?? "lobby");
-        _gradient.Gradient.SetColor(0, top);
-        _gradient.Gradient.SetColor(1, bottom);
+        (_colors[0], _colors[1], _colors[2], _colors[3]) = (top, top, bottom, bottom);
+        QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
+        // 구름은 아주 느리니 초당 열두 번이면 된다. 게임 안의 배경은 멈춰 있어 판이 바뀔 때만 그린다
         _time += delta;
+        if (_game is not null || _time - _drawn < 0.08) return;
+        _drawn = _time;
         QueueRedraw();
     }
 
     public override void _Draw()
     {
-        DrawTextureRect(_gradient, new Rect2(Vector2.Zero, Size), false);
+        (_corners[1], _corners[2], _corners[3]) = (new Vector2(Size.X, 0), Size, new Vector2(0, Size.Y));
+        DrawPolygon(_corners, _colors);
         if (_game is not null)
         {
-            const float step = 96;
-            var shift = (float)(_time * 11 % step);
-            for (var x = -step + shift; x < Size.X + step; x += step)
-            {
-                for (var y = -step + shift; y < Size.Y + step; y += step)
-                {
-                    DrawCircle(new Vector2(x, y), 14, new Color(Colors.White, 0.2f));
-                    DrawCircle(new Vector2(x + step / 2, y + step / 2), 8, new Color(Colors.White, 0.15f));
-                }
-            }
-
+            DrawTextureRect(GameArt.Get("dots", pixels: 128), new Rect2(Vector2.Zero, Size), true);
             return;
         }
 
@@ -58,7 +55,7 @@ public partial class Sky : Control
         }
 
         var wide = Math.Max(Size.X, 1000);
-        DrawTextureRect(GameArt.Get("hills", pixels: 1600), new Rect2((Size.X - wide) / 2, Size.Y - wide / 4, wide, wide / 4), false);
+        DrawTextureRect(GameArt.Get("hills", pixels: 1024), new Rect2((Size.X - wide) / 2, Size.Y - wide / 4, wide, wide / 4), false);
     }
 }
 

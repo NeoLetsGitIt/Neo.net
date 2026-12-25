@@ -223,9 +223,10 @@ public abstract partial class TableView : GameView
         if (face.IsInsideTree()) Start();
         void Start()
         {
-            var tween = inner.CreateTween().SetLoops();
+            var tween = inner.CreateTween().SetLoops(4); // 계속 뛰면 화면을 쉬지 않고 다시 그려 배터리를 쓴다
             tween.TweenProperty(inner, "scale", new Vector2(1.12f, 0.94f), 0.28).SetTrans(Tween.TransitionType.Sine);
             tween.TweenProperty(inner, "scale", new Vector2(0.98f, 1.1f), 0.28).SetTrans(Tween.TransitionType.Sine);
+            tween.TweenProperty(inner, "scale", Vector2.One, 0.2);
         }
     }
 

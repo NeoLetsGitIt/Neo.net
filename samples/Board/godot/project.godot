@@ -6,6 +6,7 @@ config_version=5
 
 config/name="네오 보드 라이브"
 config/version="1.0.0"
+run/low_processor_mode=true
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
 boot_splash/bg_color=Color(0.5608, 0.8627, 1, 1)

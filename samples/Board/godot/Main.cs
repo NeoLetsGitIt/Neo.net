@@ -32,6 +32,7 @@ public partial class Main : Control
     private Label _toast = null!;
     private Label _offline = null!;
     private Label? _countdown;
+    private string _left = "";
     private Uri? _server;
     private BoardSession? _session;
     private VBoxContainer? _rooms;
@@ -88,7 +89,9 @@ public partial class Main : Control
         if (_countdown is null) return;
         var deadline = _session?.Room?.Play is { Result: null, Deadline: { } at } ? at : 0;
         var left = Math.Ceiling((deadline - _session!.Now) / 1000);
-        _countdown.Text = deadline > 0 && left >= 0 ? $"{left}초" : "";
+        var text = deadline > 0 && left >= 0 ? $"{left}초" : "";
+        if (text == _left) return;
+        _left = _countdown.Text = text;
         _countdown.AddThemeColorOverride("font_color", left <= 5 ? Ui.Bad : Ui.Ink);
     }
 
@@ -119,6 +122,7 @@ public partial class Main : Control
         _overlay.Clear();
         _rooms = null;
         _countdown = null;
+        _left = "";
         Game = null;
         _shown = shown;
     }
@@ -544,7 +548,7 @@ public partial class Main : Control
         var box = Dialog(won ? "이겼습니다!" : "게임이 끝났습니다");
         _sfx.End(won);
         if (won) _overlay.Add(new Confetti());
-        box.Add(Ui.Picture(GameArt.Get(won ? "star" : "cloud"), 0, 150));
+        box.Add(Ui.Picture(won ? GameArt.Get("star") : Ui.Animal(room.You, "sad"), 0, 150));
         foreach (var seat in Enumerable.Range(0, room.Players.Count).OrderByDescending(result.Winners.Contains).ThenByDescending(i => result.Scores[i]))
         {
             var winner = result.Winners.Contains(seat);
