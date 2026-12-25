@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    보드게임 샘플(samples/Board): 게임마다 빈자리 자동 진행으로 수십 판을 끝까지 두며 카드 · 타일 수가 맞는지 보고, 규칙의 까다로운 경우와
+    로비(공개 · 비밀번호 · 아이디 초대 · 정원 · 재접속 · 서버 재시작)를 클라이언트 SDK 로 확인한다.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\samples\Board\Neo.Board.Server\Neo.Board.Server.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+</Project>
