@@ -9,6 +9,7 @@ namespace NeoBoard;
 
 /// <summary>
 /// 확인용: 실제 화면의 단추를 눌러 게임마다 세션을 만들고, 다른 사람(samples/Board/smoke/web-player.mjs 의 웹)이 들어오면 시작해 끝까지 둔다.
+/// <c>--limit=60</c>: 그 시간(초)이 지나면 실시간이 아닌 게임은 끝나지 않았어도 나간다 (행동이 받아들여졌는지만 본다).
 /// <c>--join=방장 아이디</c> 를 주면 만들지 않고 그 사람의 세션에 들어간다. <c>--players=3</c>: 셋이 모이면 시작.
 /// <c>-- --auto=plane-spin,fruit-bell --enter=서버주소(서버를 물으면 적을 것) --name=아이디 --https=https로 열어 볼 주소</c>. 화면은 설정 파일 폴더의 shots/ 에 남긴다.
 /// </summary>
@@ -102,7 +103,7 @@ public static class Scenario
                 await Press("세션 만들기");
                 await Until("대기실", () => Main().Session!.Room is not null);
                 GD.Print($"[ROOM] {game}");
-                var players = int.Parse(args.GetValueOrDefault("--players", "2"));
+                var players = Math.Max(int.Parse(args.GetValueOrDefault("--players", "2")), Main().Session!.Room!.Game.MinPlayers);
                 await Until("다른 사람", () => Main().Session!.Room?.Players.Count >= players && Find("게임 시작") is not null, 60);
                 await ShotAsync(tree, $"3-waiting-{game}");
                 await Press("게임 시작");
@@ -111,15 +112,42 @@ public static class Scenario
             await Until("게임 화면", () => Main().Game is not null, 60);
 
             var started = Time.GetTicksMsec();
+            // 화면은 내 차례일 때 누르기 전에 찍는다: 세 장씩 이어서(고르기 전 · 고른 뒤 · 창), 그다음은 8초 뒤
             var shots = 0;
-            await Until("게임 끝", () => Main().Session!.Room?.Play?.Result is not null, 300, () =>
+            var most = int.Parse(args.GetValueOrDefault("--shots", "6"));
+            var next = Time.GetTicksMsec() + 1500;
+            Task? shot = null;
+            var acts = Main().Session!.Acts;
+            var limit = int.Parse(args.GetValueOrDefault("--limit", "0")) * 1000;
+            bool Late() => limit > 0 && Main().Session!.Room?.Game.RealTime != true && Main().Session!.Acts > acts && Time.GetTicksMsec() - started > (ulong)limit;
+            await Until("게임 끝", () => Main().Session!.Room?.Play?.Result is not null || Late(), 900, () =>
             {
+                if (shot is { IsCompleted: false }) return;
+                var room = Main().Session!.Room;
+                if (shots < most && Time.GetTicksMsec() > next && room?.Play?.Waiting.Contains(room.You) == true && shot is null)
+                {
+                    shot = ShotAsync(tree, $"4-{game}-{++shots}");
+                    if (shots % 3 == 0) next = Time.GetTicksMsec() + 8000;
+                    return;
+                }
+
+                shot = null;
                 Main().Game?.AutoPlay();
-                if (Time.GetTicksMsec() - started <= (ulong)(2500 + shots * 3000) || shots >= 4) return;
-                _ = ShotAsync(tree, $"4-{game}-{++shots}");
             });
             var room = Main().Session!.Room!;
-            GD.Print($"[PASS] {game}: {string.Join(", ", room.Players.Select((p, i) => $"{p.Name} {room.Play!.Result!.Scores[i]}점"))} ({(Time.GetTicksMsec() - started) / 1000}초)");
+            acts = Main().Session!.Acts - acts;
+            if (acts == 0) throw new InvalidOperationException($"{game}: 받아들여진 행동이 없습니다");
+            if (room.Play!.Result is null)
+            {
+                GD.Print($"[PASS] {game}: {limit / 1000}초 동안 행동 {acts}번");
+                await Until("누르기 끝", () => Main().Game?.Settled != false);
+                await Press("나가기");
+                await Until("나가기 창", () => Find("계속하기") is not null);
+                await Press("나가기");
+                continue;
+            }
+
+            GD.Print($"[PASS] {game}: {string.Join(", ", room.Players.Select((p, i) => $"{p.Name} {room.Play!.Result!.Scores[i]}점"))} (행동 {acts}번, {(Time.GetTicksMsec() - started) / 1000}초)");
             await tree.ToSignal(tree.CreateTimer(1), SceneTreeTimer.SignalName.Timeout);
             await ShotAsync(tree, $"5-{game}-result");
             await Press("나가기");

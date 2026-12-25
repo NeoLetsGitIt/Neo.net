@@ -10,7 +10,7 @@
 | `Clicker.cmd` · `Clicker (2인).cmd` | 서버 + 클라이언트 1개 · 2개 | http://localhost:5080 |
 | `Drop.cmd` | 서버 + 웹 브라우저 | http://localhost:5095 |
 | `Board.cmd` · `Board (4인).cmd` | 서버 + 웹 브라우저 탭 1개 · 서로 다른 계정의 탭 4개 | http://localhost:5230 |
-| `Board Live.cmd` · `Board Live (2인).cmd` | 같은 서버 + 전용 앱(Godot) 창 1개 · 2개 — 빙글 비행기, 과일 종치기 | http://localhost:5230 |
+| `Board Live.cmd` · `Board Live (2인).cmd` | 같은 서버 + 전용 앱(Godot) 창 1개 · 2개 — 같은 게임 열 가지 | http://localhost:5230 |
 
 - **끝내기**: 게임 창을 모두 닫으면 서버도 저장하고 꺼진다. Drop · Board 는 실행 창에서 Enter.
 - **서버 로그**: 작업 표시줄에 최소화된 서버 창.

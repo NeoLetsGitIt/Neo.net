@@ -46,7 +46,7 @@ public partial class FruitBellView : GameView
         _message.CustomMinimumSize = new Vector2(0, 84);
 
         var row = this.Add(new HBoxContainer());
-        _flip = row.Add(Ui.Button("카드 뒤집기", () => Ui.Run(() => Session.ActAsync(new GameAction("flip"))), size: 32));
+        _flip = row.Add(Ui.Button("카드 뒤집기", () => Ui.Run(() => Session.ActAsync("flip")), size: 32));
         _flip.CustomMinimumSize = new Vector2(250, 250);
         _bell = row.Add(new Button { SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 250), TooltipText = "종" });
         Ui.Paint(_bell, Ui.FeltLight, Ui.Paper);
@@ -124,7 +124,7 @@ public partial class FruitBellView : GameView
     {
         if (!_alive) return;
         Shake();
-        Ui.Run(() => Session.ActAsync(new GameAction("ring")));
+        Ui.Run(() => Session.ActAsync("ring"));
     }
 
     private void Shake()

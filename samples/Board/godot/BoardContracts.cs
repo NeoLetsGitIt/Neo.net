@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace NeoBoard;
@@ -39,8 +40,6 @@ public sealed record RoomClosed(string Id, string Reason);
 
 public sealed record Invite(string Id, string Title, string GameName, string From);
 
-public sealed record GameAction(string Type, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? At = null);
-
 public sealed record ActResult(string? Error);
 
 /// <summary>빙글 비행기. 각도는 도, 시각은 서버 밀리초: 지금 각도 = A0 + Speed × (지금 − T0).</summary>
@@ -51,6 +50,54 @@ public sealed record PlaneSpinState(
 /// <summary>과일 종치기. Tops 는 과일 × 10 + 개수.</summary>
 public sealed record FruitBellState(
     List<int?> Tops, List<int> Piles, List<int> Decks, List<bool> Out, int Turn, int LastRinger, bool LastRight, int LastCards, int Rings, double FlipReadyAt);
+
+public sealed record TileRummyState(
+    List<List<int>> Table, List<int> Hand, List<int> Counts, List<bool> Opened, int Pool, int Turn, List<int> Fresh);
+
+/// <summary>Cost 는 다섯 보석. 남이 더미에서 몰래 예약한 카드는 Hidden 이고 Tier 만 있다.</summary>
+public sealed record GemCard(int Id, int Tier, int Points, int Bonus, List<int>? Cost, bool Hidden);
+
+public sealed record GemNoble(int Id, List<int> Need);
+
+public sealed record GemMerchantState(
+    List<List<GemCard?>> Market, List<int> Decks, List<GemNoble> Nobles, List<int> Bank, List<List<int>> Gems, List<List<int>> Bonuses,
+    List<int> Scores, List<int> CardCounts, List<int> NobleCounts, List<List<GemCard>> Reserved, List<int> Buyable, bool CanPass, int Turn, bool Returning, bool LastRound);
+
+/// <summary>Number 는 모르면 null, 조커는 -1.</summary>
+public sealed record CodeTile(bool Black, bool Open, int? Number, bool Fresh);
+
+/// <summary>LastGuess: 맞힌 사람 · 상대 · 몇 번째 · 숫자 · 정답이면 1.</summary>
+public sealed record SecretCodeState(
+    List<List<CodeTile>> Rows, List<bool> Loose, List<int> LooseCounts, int PoolBlack, int PoolWhite, int Turn, string Phase, List<int>? LastGuess);
+
+/// <summary>카드는 색(r y g b, 만능 w) + 숫자나 기호(S 건너뛰기, R 방향, D 뽑기).</summary>
+public sealed record ColorCardsState(
+    List<string> Hand, List<string> Playable, List<int> Counts, string Top, string Color, int Deck, int Turn, int Dir, string? Drawn, List<bool> Called, int Forgot);
+
+/// <summary>Pieces: 행 · 열 · 종류 · 세로면 1. Bug: 행 · 열 · 온 행 · 온 열.</summary>
+public sealed record BugChaseState(
+    List<List<int>> Pieces, List<int> Bug, double MovedAt, double StepMs, List<int> Caught, int Goal, int Turn, int Die, int LastCatch, int LastPiece);
+
+/// <summary>Dice[카지노][자리]. Paid: 카지노 · 자리 · 금액.</summary>
+public sealed record DiceCasinoState(
+    int Round, int Rounds, int Turn, List<List<int>> Casinos, List<List<int>> Dice, List<int> Left, List<int>? Rolled, List<int> Money, List<List<int>> Paid);
+
+public sealed record WestCard(int Id, string Kind, string Name, string Suit, int Rank);
+
+public sealed record WestHandCard(int Id, string Kind, string Name, string Suit, int Rank, bool NeedsTarget, List<int> Targets, bool Playable, bool Answers);
+
+public sealed record WestCharacter(string Id, string Name, int Hp, string Ability);
+
+public sealed record Gunman(WestCharacter Character, int Hp, int MaxHp, bool Alive, string? Role, int Hand, List<WestCard> Table, int Distance, int Range);
+
+public sealed record WestAsk(string Kind, int Seat, int Source, int Need);
+
+public sealed record WildShootoutState(
+    List<Gunman> Players, List<WestHandCard> Hand, WestAsk? Ask, List<WestCard> Open, int Turn, string Phase, int Deck, WestCard? Discard);
+
+/// <summary>Board: 종류(글자) · x · y · 돌린 횟수. Followers: 자리 · 타일 번호 · 특징 번호. Placements: x · y · 돌린 횟수.</summary>
+public sealed record CastleRoadsState(
+    List<List<JsonElement>> Board, List<List<int>> Followers, string? Current, List<List<int>> Placements, List<int> Spots, List<int> Left, List<int> Scores, int Deck, int Turn);
 
 public sealed record AppConfig(string? Server);
 
@@ -66,7 +113,15 @@ public sealed record AppConfig(string? Server);
 [JsonSerializable(typeof(Room))]
 [JsonSerializable(typeof(RoomClosed))]
 [JsonSerializable(typeof(Invite))]
-[JsonSerializable(typeof(GameAction))]
+[JsonSerializable(typeof(JsonObject))]
+[JsonSerializable(typeof(TileRummyState))]
+[JsonSerializable(typeof(GemMerchantState))]
+[JsonSerializable(typeof(SecretCodeState))]
+[JsonSerializable(typeof(ColorCardsState))]
+[JsonSerializable(typeof(BugChaseState))]
+[JsonSerializable(typeof(DiceCasinoState))]
+[JsonSerializable(typeof(WildShootoutState))]
+[JsonSerializable(typeof(CastleRoadsState))]
 [JsonSerializable(typeof(ActResult))]
 [JsonSerializable(typeof(PlaneSpinState))]
 [JsonSerializable(typeof(FruitBellState))]

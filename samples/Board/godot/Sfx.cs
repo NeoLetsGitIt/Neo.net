@@ -16,6 +16,12 @@ public partial class Sfx : Node
         (Math.Sin(2 * Math.PI * 1320 * t) + 0.6 * Math.Sin(2 * Math.PI * 2790 * t) + 0.3 * Math.Sin(2 * Math.PI * 4210 * t)) / 1.9 * Math.Exp(-4.5 * t));
     private static readonly AudioStreamWav WrongSound = Tone(0.35, t => Math.Sign(Math.Sin(2 * Math.PI * 130 * t)) * 0.35 * Math.Exp(-5 * t));
 
+    private static readonly AudioStreamWav TapSound = Tone(0.09, t => Math.Sin(2 * Math.PI * 240 * t) * Math.Exp(-45 * t));
+    private static readonly AudioStreamWav TurnSound = Tone(0.35, t => Math.Sin(2 * Math.PI * (t < 0.12 ? 660 : 880) * t) * Math.Exp(-7 * (t < 0.12 ? t : t - 0.12)) * 0.5);
+    private static readonly AudioStreamWav CoinSound = Tone(0.4, t => (Math.Sin(2 * Math.PI * 1760 * t) + 0.5 * Math.Sin(2 * Math.PI * 2640 * t)) * 0.5 * Math.Exp(-9 * t));
+    private static readonly AudioStreamWav ShotSound = Tone(0.35, t => (Random.Shared.NextDouble() * 2 - 1) * Math.Exp(-16 * t));
+    private static readonly AudioStreamWav DiceSound = Tone(0.55, t => (Random.Shared.NextDouble() * 2 - 1) * Math.Exp(-60 * (t % 0.09)) * (0.7 - t));
+
     public override void _Ready()
     {
         AddChild(_player);
@@ -33,6 +39,20 @@ public partial class Sfx : Node
         Play(BellSound, mine ? 60 : 0);
         if (!right) Play(WrongSound, mine ? 250 : 0);
     }
+
+    /// <summary>카드 · 타일을 놓았다.</summary>
+    public void Tap() => Play(TapSound, 0);
+
+    /// <summary>내 차례가 왔다.</summary>
+    public void Turn() => Play(TurnSound, 35);
+
+    public void Coin() => Play(CoinSound, 0);
+
+    public void Shot(bool mine) => Play(ShotSound, mine ? 200 : 0);
+
+    public void Guess(bool right, bool mine) => Play(right ? TurnSound : WrongSound, mine ? 80 : 0);
+
+    public void Dice(bool mine) => Play(DiceSound, mine ? 60 : 0);
 
     private void Play(AudioStreamWav sound, int vibrate)
     {

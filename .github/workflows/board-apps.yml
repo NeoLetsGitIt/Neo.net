@@ -163,7 +163,7 @@ jobs:
   godot:
     name: Native app (Godot, Android + Windows)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       GODOT: 4.7.2
     steps:
@@ -259,7 +259,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
-      - name: 에뮬레이터에서 웹과 같은 세션으로 두 게임을 끝까지
+      - name: 에뮬레이터에서 웹과 같은 세션으로 열 게임을
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

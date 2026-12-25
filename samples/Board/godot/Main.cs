@@ -239,31 +239,34 @@ public partial class Main : Control
             }));
         }, plain: true, size: 24));
 
-        _screen.Add(Ui.Text("게임을 골라 세션 만들기", 28, Ui.Gold));
-        var games = _screen.Add(new HBoxContainer());
+        var scroll = _screen.Add(new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled });
+        var list = scroll.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        list.Add(Ui.Text("게임을 골라 세션 만들기", 28, Ui.Gold));
+        var games = list.Add(new GridContainer { Columns = 2 });
+        games.AddThemeConstantOverride("h_separation", 12);
+        games.AddThemeConstantOverride("v_separation", 12);
         foreach (var game in _session.Games)
         {
             var card = games.Add(Ui.Button("", () => CreateDialog(game)));
             card.Name = game.Id;
             card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            card.CustomMinimumSize = new Vector2(0, 330);
+            card.CustomMinimumSize = new Vector2(0, 112);
+            card.MouseFilter = MouseFilterEnum.Pass; // 카드 위에서도 화면을 밀 수 있게
             Ui.Paint(card, Ui.Paper, Ui.Ink);
-            var box = card.Add(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center });
-            box.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, LayoutPresetMode.Minsize, 16);
-            box.AddThemeConstantOverride("separation", 8);
-            box.Add(Ui.Picture(Ui.GameIcon(game.Id), 0, 120));
-            box.Add(Ui.Text(game.Name, 30, Ui.Ink, center: true));
-            box.Add(Ui.Text($"{game.MinPlayers}~{game.MaxPlayers}명 · 실시간", 21, Ui.Accent, center: true));
-            box.Add(Ui.Text(game.Summary, 20, Ui.Ink, center: true));
-            foreach (var label in box.GetChildren().OfType<Label>()) label.MouseFilter = MouseFilterEnum.Ignore;
+            var box = card.Add(new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore });
+            box.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, LayoutPresetMode.Minsize, 12);
+            box.Add(Ui.Picture(Ui.GameIcon(game.Id), 84, 84));
+            var text = box.Add(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center });
+            text.AddThemeConstantOverride("separation", 2);
+            text.Add(Ui.Text(game.Name, 26, Ui.Ink)).MouseFilter = MouseFilterEnum.Ignore;
+            text.Add(Ui.Text($"{game.MinPlayers}~{game.MaxPlayers}명" + (game.RealTime ? " · 실시간" : ""), 20, Ui.Accent)).MouseFilter = MouseFilterEnum.Ignore;
         }
 
-        _screen.Add(Ui.Text("세션 목록", 28, Ui.Gold));
-        var scroll = _screen.Add(new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled });
-        _rooms = scroll.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        list.Add(Ui.Text("세션 목록", 28, Ui.Gold));
+        _rooms = list.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         var foot = _screen.Add(new HBoxContainer());
-        foot.Add(Ui.Text($"서버 {_server!.GetLeftPart(UriPartial.Authority)}\n다른 게임 8종은 웹에서 할 수 있습니다.", 20, Ui.Soft));
+        foot.Add(Ui.Text($"서버 {_server!.GetLeftPart(UriPartial.Authority)}", 20, Ui.Soft));
         foot.Add(Ui.Button("바꾸기", ServerScreen, plain: true, size: 22));
         ShowRooms();
         Ui.Run(_session.RefreshAsync);
@@ -342,6 +345,7 @@ public partial class Main : Control
 
         box.Add(Ui.Button("세션 만들기", () => _session!.CreateAsync(new CreateRoom(game.Id, title.Text, mode, capacity, password.Text,
             invites.Text.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).ToList()))));
+        box.Add(Ui.Text(game.Summary, 25, Ui.Accent));
         box.Add(Ui.Rules(game.Id));
     }
 
@@ -375,7 +379,7 @@ public partial class Main : Control
             return;
         }
 
-        var supported = BoardSession.Supported.Contains(room.Game.Id);
+        var supported = GameView.Has(room.Game.Id);
         if (room.Status == "waiting" || room.Play is null || !supported)
         {
             WaitingScreen(room, supported);
@@ -408,7 +412,7 @@ public partial class Main : Control
         title.AddThemeConstantOverride("separation", 0);
         title.Add(Ui.Text(room.Title, 30));
         title.Add(Ui.Text(room.Game.Name, 21, Ui.Soft));
-        if (BoardSession.Supported.Contains(room.Game.Id)) top.Add(Ui.Button("규칙", () => Dialog(room.Game.Name).Add(Ui.Rules(room.Game.Id)), plain: true, size: 24));
+        if (GameView.Has(room.Game.Id)) top.Add(Ui.Button("규칙", () => Dialog(room.Game.Name).Add(Ui.Rules(room.Game.Id)), plain: true, size: 24));
         top.Add(Ui.Button("나가기", AskLeave, plain: true, size: 24));
     }
 
@@ -486,9 +490,9 @@ public partial class Main : Control
         RoomHead(room);
         _countdown = _screen.Add(Ui.Text("", 24, Ui.Gold, center: true));
         _countdown.Visible = room.Game.Id != "plane-spin"; // 비행기는 남은 시간이 없다
-        Game = _screen.Add<GameView>(room.Game.Id == "plane-spin"
-            ? new PlaneSpinView { Session = _session!, Sfx = _sfx }
-            : new FruitBellView { Session = _session!, Sfx = _sfx });
+        var game = GameView.Create(room.Game.Id);
+        (game.Session, game.Sfx, game.OpenDialog, game.CloseDialog) = (_session!, _sfx, Dialog, _overlay.Clear);
+        Game = _screen.Add(game);
     }
 
     private void ResultDialog(Room room, GameResult result)

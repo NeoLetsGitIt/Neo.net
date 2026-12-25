@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Neo.Client;
 using Neo.Client.Godot;
@@ -55,9 +56,6 @@ public sealed class BoardSession : IAsyncDisposable
         };
     }
 
-    /// <summary>이 앱에 화면이 있는 게임들.</summary>
-    public static readonly string[] Supported = { "plane-spin", "fruit-bell" };
-
     public string? Handle { get; private set; }
 
     public List<GameInfo> Games { get; private set; } = new();
@@ -67,6 +65,9 @@ public sealed class BoardSession : IAsyncDisposable
     public Room? Room { get; private set; }
 
     public bool Online { get; private set; }
+
+    /// <summary>서버가 받아들인 내 행동 수 (확인용).</summary>
+    public int Acts { get; private set; }
 
     /// <summary>서버 시각 (밀리초).</summary>
     public double Now => _clock.Elapsed.TotalMilliseconds + _offset;
@@ -104,7 +105,7 @@ public sealed class BoardSession : IAsyncDisposable
         var games = await _neo.GetAsync<List<GameInfo>>("api/board/games");
         if (games.IsFailure) return games.Error!.Message;
         Handle = me.Value.Handle;
-        Games = games.Value.Where(g => Supported.Contains(g.Id)).ToList();
+        Games = games.Value.Where(g => GameView.Has(g.Id)).ToList();
         return null;
     }
 
@@ -135,7 +136,7 @@ public sealed class BoardSession : IAsyncDisposable
     {
         var rooms = await _neo.GetAsync<List<RoomSummary>>("api/board/rooms");
         if (rooms.IsFailure) return;
-        Rooms = rooms.Value.Where(r => Supported.Contains(r.Game)).ToList();
+        Rooms = rooms.Value.Where(r => GameView.Has(r.Game)).ToList();
         RoomsChanged?.Invoke();
     }
 
@@ -159,18 +160,24 @@ public sealed class BoardSession : IAsyncDisposable
         return true;
     }
 
-    public async Task ActAsync(GameAction action)
+    /// <summary>행동 하나를 보낸다. 안 됐으면 까닭을 알리고 false.</summary>
+    public async Task<bool> ActAsync(string type, params (string Name, JsonNode? Value)[] fields)
     {
-        if (Room is not { } room) return;
+        if (Room is not { } room) return false;
+        var action = new JsonObject { ["type"] = type };
+        foreach (var (name, value) in fields) action[name] = value;
         try
         {
             var result = await _hub.InvokeAsync<ActResult>("Act", room.Id, action);
             if (result.Error is not null) Notice?.Invoke(result.Error);
+            if (result.Error is null) Acts++;
+            return result.Error is null;
         }
         catch (Exception e)
         {
             Godot.GD.Print($"행동을 보내지 못했습니다: {e.Message}");
             Notice?.Invoke("서버와 연결이 끊겼습니다. 다시 연결하는 중입니다.");
+            return false;
         }
     }
 

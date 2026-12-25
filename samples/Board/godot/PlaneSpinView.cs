@@ -153,7 +153,7 @@ public partial class PlaneSpinView : GameView
     {
         if (!_alive) return;
         _localTap = Session.Now;
-        Ui.Run(() => Session.ActAsync(new GameAction("tap", (long)Math.Round(_localTap))));
+        Ui.Run(() => Session.ActAsync("tap", ("at", (long)Math.Round(_localTap))));
     }
 
     private double Turn => 90 - 360.0 * _room!.You / _room.Players.Count;

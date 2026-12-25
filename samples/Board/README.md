@@ -46,7 +46,7 @@ docker build -f samples/Board/Dockerfile -t neo-board-games .
 | --- | --- | --- | --- |
 | 설치하는 웹앱 | 브라우저에서 "앱으로 설치" (아이폰은 공유 → 홈 화면에 추가). 폰에서는 서버가 **https** 여야 한다 | 10종 | 서버 주소 `/app/` |
 | 포장 앱 (`clients/apps/board-app`) | 웹 화면을 Capacitor 로 감싼 Android · iOS 앱 | 10종 | GitHub Actions "Board apps" 의 `neo-board-android` |
-| 전용 앱 (`samples/Board/godot`) | Godot 으로 따로 만든 Android · Windows 앱. 3D 비행기, 소리, 진동 | 빙글 비행기 · 과일 종치기 | `neo-board-live-android` · `neo-board-live-windows` |
+| 전용 앱 (`samples/Board/godot`) | Godot 으로 따로 만든 Android · Windows 앱. 3D 비행기, 소리, 진동 | 10종 | `neo-board-live-android` · `neo-board-live-windows` |
 
 ### 서버 주소: config.json
 
@@ -92,7 +92,7 @@ clients/apps/board-app  # 그 화면을 감싼 Android · iOS 앱
 tests/Samples/Neo.Board.Tests
 ```
 
-- 게임 추가: `BoardGame<TState>` 를 상속해 `Setup` · `Play` · `Auto` · `Turn` · `Show` 를 쓰고 `GameCatalog` 에 넣은 뒤, 화면을 `src/games/` 에 만들고 규칙 글을 `src/rules.ts` 에 넣는다.
+- 게임 추가: `BoardGame<TState>` 를 상속해 `Setup` · `Play` · `Auto` · `Turn` · `Show` 를 쓰고 `GameCatalog` 에 넣은 뒤, 화면을 `src/games/` 에 만들고 규칙 글을 `src/rules.ts` 에 넣는다. 전용 앱에는 `godot/` 에 `TableView` 를 상속한 화면을 만들어 `GameView.Views` 에, 그림과 규칙 글은 `GameArt.cs` 에 넣는다.
 - 숨은 정보(남의 손패 등)는 `Show` 가 사람마다 다르게 만들어 보낸다. 웹에 오지 않으니 개발자 도구로도 볼 수 없다.
 - 표시 이름은 설정 `Board:Names:<게임 id>` 로 바꿀 수 있다.
 
