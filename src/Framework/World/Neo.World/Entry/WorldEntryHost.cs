@@ -782,24 +782,45 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
     // ── 존 이동 ───────────────────────────────────────────────
 
+    /// <summary>
+    /// 이동을 온 차례대로 시작하되 끝나기를 기다리지 않는다 (한 번에 <see cref="WorldEntryOptions.MaxConcurrentTransfers"/> 까지).
+    /// 같은 사용자는 사용자 잠금이, 같은 인스턴스 주인은 <see cref="PlaceInstanceAsync"/> 의 잠금이 차례를 지킨다.
+    /// </summary>
     private async Task TransferLoopAsync(CancellationToken stopping)
     {
+        using var slots = new SemaphoreSlim(_options.MaxConcurrentTransfers);
         try
         {
             await foreach (var (sessionId, exit, channel) in _transfers.Reader.ReadAllAsync(stopping).ConfigureAwait(false))
             {
-                try
-                {
-                    await TransferAsync(sessionId, exit, channel).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "존 이동 실패 (세션 {Session} → 맵 {Map})", sessionId, exit.TargetMapId);
-                }
+                await slots.WaitAsync(stopping).ConfigureAwait(false);
+                _ = RunTransferAsync(slots, sessionId, exit, channel);
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
+        }
+
+        // 시작한 이동은 마치고 끝낸다 — 서버를 멈출 때 저장 · 잠금 넘기기가 중간에 끊기지 않게
+        for (var i = 0; i < _options.MaxConcurrentTransfers; i++)
+        {
+            await slots.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RunTransferAsync(SemaphoreSlim slots, long sessionId, ZoneExit exit, ushort channel)
+    {
+        try
+        {
+            await TransferAsync(sessionId, exit, channel).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "존 이동 실패 (세션 {Session} → 맵 {Map})", sessionId, exit.TargetMapId);
+        }
+        finally
+        {
+            slots.Release();
         }
     }
 
@@ -1118,5 +1139,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         }
     }
 
-    private SemaphoreSlim Gate(string userId) => _gates[(StringComparer.Ordinal.GetHashCode(userId) & int.MaxValue) % _gates.Length];
+    private SemaphoreSlim Gate(string userId) => Pick(_gates, userId);
+
+    private static SemaphoreSlim Pick(SemaphoreSlim[] gates, string key) => gates[(StringComparer.Ordinal.GetHashCode(key) & int.MaxValue) % gates.Length];
 }

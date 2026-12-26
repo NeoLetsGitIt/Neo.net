@@ -47,6 +47,12 @@ public sealed class WorldEntryOptions
     /// <summary>채널 정원 (배치 기준). 다 차면 가장 한가한 서버에 새 채널을 만든다. 존의 <c>MaxPlayers</c> 는 넘을 수 없는 상한.</summary>
     public int ChannelCapacity { get; set; } = 200;
 
+    /// <summary>
+    /// 존 이동을 한꺼번에 처리하는 수 (기본 32). 한 명의 저장 · 배치 응답이 늦어도 나머지는 기다리지 않는다.
+    /// 크게 하면 몰릴 때 빨라지지만 DB · Redis 에 한꺼번에 가는 요청도 는다. 1 이면 한 명씩.
+    /// </summary>
+    public int MaxConcurrentTransfers { get; set; } = 32;
+
     /// <summary>기본 캐릭터 해석기가 쓰는 시작 맵.</summary>
     public ushort DefaultMapId { get; set; } = 1;
 
@@ -65,6 +71,11 @@ public sealed class WorldEntryOptions
         if (ChannelCapacity < 1)
         {
             throw new InvalidOperationException("Neo:World:Entry:ChannelCapacity 는 1 이상이어야 합니다.");
+        }
+
+        if (MaxConcurrentTransfers < 1)
+        {
+            throw new InvalidOperationException("Neo:World:Entry:MaxConcurrentTransfers 는 1 이상이어야 합니다.");
         }
     }
 }
