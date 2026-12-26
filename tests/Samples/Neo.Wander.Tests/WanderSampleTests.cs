@@ -10,6 +10,7 @@ using Neo.Economy.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Neo.World.Protocol;
 using Neo.Wander.Server;
+using Neo.Tests.Shared;
 
 namespace Neo.Wander.Tests;
 
@@ -27,14 +28,14 @@ public sealed class WanderTestServer : IAsyncDisposable
     public static async Task<WanderTestServer> StartAsync(bool split = false, IDictionary<string, string?>? settings = null)
     {
         var server = new WanderTestServer();
-        var http = FreePort();
-        var tcp = FreePort();
-        var secondHttp = FreePort();
+        var http = FreePorts.Tcp();
+        var tcp = FreePorts.Tcp();
+        var secondHttp = FreePorts.Tcp();
         var values = new Dictionary<string, string?>
         {
             ["Wander:Database"] = server._database,
             ["Wander:SplitMaps"] = split ? "true" : "false",
-            ["Wander:SecondTcpPort"] = FreePort().ToString(),
+            ["Wander:SecondTcpPort"] = FreePorts.Tcp().ToString(),
             ["Wander:SecondHttpUrl"] = $"http://127.0.0.1:{secondHttp}",
             ["Neo:World:TcpPort"] = tcp.ToString(),
             ["Neo:World:Entry:PublicHost"] = "127.0.0.1",
@@ -83,13 +84,6 @@ public sealed class WanderTestServer : IAsyncDisposable
         {
             try { File.Delete(file); } catch (IOException) { }
         }
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 }
 

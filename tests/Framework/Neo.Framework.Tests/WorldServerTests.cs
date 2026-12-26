@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Neo.World;
 using Neo.World.Protocol;
+using Neo.Tests.Shared;
 
 namespace Neo.Framework.Tests;
 
@@ -311,7 +312,7 @@ public sealed class WorldServerTests
 
         try
         {
-            var (httpPort, tcpPort) = (WorldTestHost.FreePort(), WorldTestHost.FreePort());
+            var (httpPort, tcpPort) = (FreePorts.Tcp(), FreePorts.Tcp());
             var builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls($"http://127.0.0.1:{httpPort}");
@@ -505,8 +506,8 @@ public sealed class WorldServerTests
 
         public static async Task<WorldTestHost> StartAsync(Dictionary<string, string?>? settings = null, X509Certificate2? tls = null)
         {
-            var httpPort = FreePort();
-            var tcpPort = FreePort();
+            var httpPort = FreePorts.Tcp();
+            var tcpPort = FreePorts.Tcp();
             var builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -557,13 +558,6 @@ public sealed class WorldServerTests
         {
             await _app.StopAsync();
             await _app.DisposeAsync();
-        }
-
-        internal static int FreePort()
-        {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            return ((IPEndPoint)listener.LocalEndpoint).Port;
         }
     }
 

@@ -6,6 +6,7 @@ using Neo.World;
 using Neo.World.Protocol;
 using Neo.World.Zones;
 using Xunit.Abstractions;
+using Neo.Tests.Shared;
 
 namespace Neo.Client.Tests;
 
@@ -28,7 +29,7 @@ public sealed class WorldUdpClientTests(ITestOutputHelper output) : IAsyncDispos
 
     private async Task<LossyRelay> StartZoneAsync(string id, ushort[] maps, (ushort, ZoneExit)[]? exits = null)
     {
-        var port = FreeUdpPort();
+        var port = FreePorts.Udp();
         var relay = new LossyRelay(port);
         _relays.Add(relay);
         await _host.StartZoneAsync(id, maps, exits: exits, world: o =>
@@ -132,7 +133,7 @@ public sealed class WorldUdpClientTests(ITestOutputHelper output) : IAsyncDispos
     {
         async Task StartAsync(string id, ushort map)
         {
-            var port = FreeUdpPort();
+            var port = FreePorts.Udp();
             await _host.StartZoneAsync(id, [1, 2], world: o =>
             {
                 (o.Udp.Port, o.Udp.PublicPort) = (port, port);
@@ -376,13 +377,6 @@ public sealed class WorldUdpClientTests(ITestOutputHelper output) : IAsyncDispos
         Assert.Equal((1, 1f, 0), (movement.Corrections, movement.X, movement.Pending));
         movement.Acknowledge(movement.Predict(2, 0), 2, 0, corrected: false);
         Assert.Equal((2f, 0), (movement.ConfirmedX, movement.Pending));
-    }
-
-    private static int FreeUdpPort()
-    {
-        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-        socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-        return ((IPEndPoint)socket.LocalEndPoint!).Port;
     }
 
     /// <summary>클라이언트마다 소켓 하나로 서버에 잇는 UDP 중계기 — 양방향에 같은 손실을 준다.</summary>

@@ -16,6 +16,7 @@ using Neo.World.Characters;
 using Neo.World.Entry;
 using Neo.World.Protocol;
 using Neo.World.Zones;
+using Neo.Tests.Shared;
 
 namespace Neo.Client.Tests;
 
@@ -554,8 +555,8 @@ internal sealed class WorldTestHost : IAsyncDisposable
 
     public async Task StartZoneAsync(string serverId, ushort[] maps, TimeSpan? grace = null, (ushort Map, ZoneExit Exit)[]? exits = null, Action<ZoneDefinition>? configure = null, Action<WorldOptions>? world = null)
     {
-        var tcp = FreePort();
-        var http = FreePort();
+        var tcp = FreePorts.Tcp();
+        var http = FreePorts.Tcp();
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls($"http://127.0.0.1:{http}");
@@ -622,30 +623,6 @@ internal sealed class WorldTestHost : IAsyncDisposable
         {
             Assert.True(DateTime.UtcNow < until, "조건이 제때 맞지 않았습니다.");
             await Task.Delay(20);
-        }
-    }
-
-    private static int _lastPort = Random.Shared.Next(20_000, 30_000);
-
-    /// <summary>
-    /// 빈 포트. OS 가 고르게 하면(포트 0) 서버가 열기 전에 다른 테스트의 나가는 연결이 그 번호를 가져갈 수 있어,
-    /// 나가는 연결이 쓰지 않는 범위(Linux 32768 · Windows 49152 아래)에서 차례로 고른다.
-    /// </summary>
-    private static int FreePort()
-    {
-        while (true)
-        {
-            var port = Interlocked.Increment(ref _lastPort);
-            try
-            {
-                using var listener = new TcpListener(IPAddress.Loopback, port);
-                listener.Start();
-                return port;
-            }
-            catch (SocketException) when (port < 32_000)
-            {
-                // 쓰는 중 — 다음 번호로
-            }
         }
     }
 
