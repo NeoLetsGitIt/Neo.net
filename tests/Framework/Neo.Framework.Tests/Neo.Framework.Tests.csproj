@@ -23,4 +23,8 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\Shared\FreePorts.cs" Link="Shared\FreePorts.cs" />
+  </ItemGroup>
+
 </Project>

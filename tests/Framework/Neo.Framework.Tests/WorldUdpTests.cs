@@ -377,9 +377,7 @@ public sealed class WorldUdpTests
         for (ushort i = 201; i <= 300; i++)
         {
             Round(i);
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            w.Zone.RunTick();
-            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+            allocated += Allocations.OnFreshThread(w.Zone.RunTick); // 확인 · 입력 만들기는 할당하므로 틱만 새 스레드에서 (Allocations 설명 참고)
         }
 
         Assert.All(clients, c => Assert.True(c.Output.Sent > 200));

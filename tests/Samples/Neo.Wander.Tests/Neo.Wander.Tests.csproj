@@ -12,4 +12,8 @@
     <Compile Include="..\..\..\samples\World\godot3d\WanderMaps.cs" Link="Client3D\WanderMaps.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\Shared\FreePorts.cs" Link="Shared\FreePorts.cs" />
+  </ItemGroup>
+
 </Project>

@@ -14,6 +14,7 @@ using Neo.World;
 using Neo.World.Entry;
 using Neo.World.Protocol;
 using Neo.World.Zones;
+using Neo.Tests.Shared;
 
 namespace Neo.World.Tests;
 
@@ -387,7 +388,7 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
 
     protected async Task<WebApplication> StartServerAsync(string serverId, ushort[] maps, Action<WorldEntryOptions>? entry = null, (ushort Map, ZoneExit Exit)[]? exits = null, Action<WorldOptions>? options = null)
     {
-        var port = FreePort();
+        var port = FreePorts.Tcp();
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         builder.Logging.ClearProviders();
         if (Environment.GetEnvironmentVariable("NEO_TEST_LOG") is { Length: > 0 } logFile)
@@ -456,13 +457,6 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
             Assert.True(DateTime.UtcNow < until, "조건이 제때 맞지 않았습니다.");
             await Task.Delay(25);
         }
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private sealed class FileLog(string path, string name) : ILoggerProvider, ILogger

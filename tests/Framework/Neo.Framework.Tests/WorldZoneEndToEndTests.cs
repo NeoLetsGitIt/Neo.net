@@ -13,6 +13,7 @@ using Neo.World;
 using Neo.World.Chat;
 using Neo.World.Protocol;
 using Neo.World.Zones;
+using Neo.Tests.Shared;
 
 namespace Neo.Framework.Tests;
 
@@ -202,8 +203,8 @@ public sealed class WorldZoneEndToEndTests
 
         public static async Task<ZoneHost> StartAsync(bool allowDevTickets = true, Dictionary<string, string?>? settings = null, Action<WorldBuilder>? world = null)
         {
-            var httpPort = FreePort();
-            var tcpPort = FreePort();
+            var httpPort = FreePorts.Tcp();
+            var tcpPort = FreePorts.Tcp();
             var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
             builder.Logging.ClearProviders();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -247,13 +248,6 @@ public sealed class WorldZoneEndToEndTests
         {
             await _app.StopAsync();
             await _app.DisposeAsync();
-        }
-
-        private static int FreePort()
-        {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            return ((IPEndPoint)listener.LocalEndpoint).Port;
         }
     }
 

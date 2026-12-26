@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using Neo.Client.World;
 using Neo.World.Protocol;
 using Neo.World.Zones;
+using Neo.Tests.Shared;
 
 namespace Neo.Client.Tests;
 
@@ -53,7 +54,7 @@ public sealed class WorldTlsClientTests : IAsyncDisposable
     public async Task Enter_udp_and_transfer_run_over_tls()
     {
         var exit = new ZoneExit { X = 64.2f, Z = 60, Width = 4, Height = 8, TargetMapId = 2, TargetX = 10, TargetZ = 20 };
-        await StartTlsZoneAsync("zone-a", [1], [(1, exit)], FreeUdpPort());
+        await StartTlsZoneAsync("zone-a", [1], [(1, exit)], FreePorts.Udp());
         await StartTlsZoneAsync("zone-b", [2]);
         await _host.StartGatewayAsync();
 
@@ -180,13 +181,6 @@ public sealed class WorldTlsClientTests : IAsyncDisposable
     {
         Assert.Throws<ArgumentException>(() => new TcpWorldTransport(["not-a-fingerprint"]));
         new TcpWorldTransport([BitConverter.ToString(new byte[32])]).Dispose(); // AB-CD-…
-    }
-
-    private static int FreeUdpPort()
-    {
-        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-        socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-        return ((IPEndPoint)socket.LocalEndPoint!).Port;
     }
 
     /// <summary>서버가 TLS 라고 알려도 평문으로 말한다.</summary>

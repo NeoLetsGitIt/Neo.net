@@ -48,4 +48,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\Shared\FreePorts.cs" Link="Shared\FreePorts.cs" />
+  </ItemGroup>
+
 </Project>
