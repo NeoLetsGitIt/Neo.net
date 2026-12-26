@@ -137,6 +137,7 @@
   "neo.problem.upgrade_required": "업데이트 필요",
   "neo.problem.unprocessable": "처리할 수 없는 요청",
   "neo.error.rate_limited": "요청이 너무 많습니다. {0}초 뒤에 다시 시도해 주세요.",
+  "neo.error.wrong_password": "비밀번호가 맞지 않습니다.",
   "neo.error.update_required": "새 버전({0} 이상)으로 업데이트해야 계속할 수 있습니다.",
   "neo.error.client_version_required": "클라이언트 버전(X-Neo-Client-Version 헤더)을 보내야 합니다.",
   "neo.error.idempotency_key_required": "Idempotency-Key 헤더가 필요합니다 — 요청마다 새 키를 만들어 보내 주세요.",

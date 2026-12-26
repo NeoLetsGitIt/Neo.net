@@ -113,7 +113,7 @@ Neo.net/
 │
 ├─ clients/                       # ── TS 클라이언트 (npm 워크스페이스 + Turborepo + Biome) ── §6.4
 │  ├─ openapi/                     # 서비스별 API 계약(OpenAPI) — 서버 테스트가 만들고 검사한다
-│  ├─ packages/                    # @neo/world-protocol(월드 패킷 — neo-codegen protocol 생성), @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
+│  ├─ packages/                    # @neo/world-protocol(월드 패킷 — neo-codegen protocol 생성), @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/app(작은 앱의 사진 부품 · 서버 연결, §6.8), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
 │  │                               #   @neo/game-client(게임·앱 TS SDK, §6.6) · @neo/unity-webgl(Unity WebGL 실시간 브리지 JS)
 │  ├─ apps/                        # heroes-web(React, 서버 /app 에서 제공), heroes-mobile(Expo) …
 │  ├─ unity/com.neoletsgitit.client/ # Unity UPM 패키지: 메인 스레드 디스패처 · PlayerPrefs 토큰 저장소 · WebGL HTTP 처리기 · WebGL 실시간 (§6.5)
@@ -1105,6 +1105,7 @@ C# DTO (Neo.Heroes.Contracts) ──► Swagger ──► clients/openapi/heroes
 | `@neo/config-api` | 설정 API(`api/config/…`, Neo.Config) 의 orval 생성 SDK — 계약 `clients/openapi/neo-config.json` 은 `ConfigOpenApiContractTests` 가 만들고 검사한다 (서버 쪽은 엔티티 XML 에서 생성, docs/ENTITY_CODEGEN.md) |
 | `@neo/react` | React 기반 코드 — Blazor 의 `Neo.Blazor` 에 해당. 루트는 웹·Expo 공통(`NeoI18nProvider`, `useServerErrors`, `currentUserQueryOptions` …), `@neo/react/web` 은 웹 컴포넌트(`Field`, `Alert`, `Pager` …)와 로그인 화면 `NeoLoginPage` |
 | `@neo/react-native` | Expo 앱 공통 — `NeoSessionProvider`/`useNeoSession`(JWT · 리프레시 토큰을 SecureStore 에, 만료 전 · 401 뒤 자동 갱신, 거부되면 로그아웃), `useSocialLogin`(서버 `account/mobile-login/{공급자}` → 앱 주소로 복귀), `devServerApiUrl`, RN 컴포넌트(`Field`, `Button`, `Alert`, `Loading`, `Pager`), 로그인 화면 `NeoLoginForm`(비밀번호·2단계·가입·소셜)과 `colors`(= `tokens.css`) |
+| `@neo/app` | 작은 앱의 화면 부품(겹쳐 찍기 카메라, 전후 비교, 번호 핀, 타이머)과 서버 연결 · 이미지 공유(웹 · Capacitor 공용). §6.8 |
 | `@neo/ui` | 디자인 토큰(`tokens.css`) → Tailwind 테마(`bg-primary`, `rounded-neo` …), `Button` |
 | `@neo/game-client` | React 없는 게임 · 앱 SDK (Cocos Creator · 웹 게임 · Node 봇) — C# `Neo.Client` 와 같은 모양. §6.6 |
 
@@ -1325,6 +1326,42 @@ $env:NEO_UPDATE_THEMES="1"; dotnet test tests/Framework/Neo.Framework.Tests --fi
 **한 서비스에서만 쓰는 테마**는 그 웹 프로젝트의 `Themes/<이름>.json`(글꼴은 `Themes/Fonts/*.woff2`)에 두면 끝이다 (서버 시작 때 읽는다). 예: `samples/Board/Neo.Board.Server/Themes/toy.json`.
 
 다른 저장소의 서비스는 `NeoVersion` 과 npm 패키지를 올린 뒤, 위 "화면에 연결" 을 한 번 해 주면 된다.
+
+### 6.8 작은 앱 부품 (`AddNeoSharedPassword`, `@neo/app`)
+
+회원 없이 집이나 팀에서 함께 쓰는 작은 도구를 위한 것이다. 회원 · 권한이 필요하면 Neo.Identity 를 쓴다.
+
+**비밀번호 하나로 잠그기 (Neo.Web)**
+
+```csharp
+builder.AddNeoWeb();
+builder.AddNeoSharedPassword();                  // Neo:SharedPassword:Password — 환경 변수로 준다. 비어 있으면 아무도 못 들어온다
+app.UseNeoWeb();
+app.MapNeoSharedPassword();                      // POST /api/login { password, token }
+app.MapGet("/api/things", …).RequireAuthorization(SharedPassword.Policy);
+```
+
+- 웹은 쿠키(SameSite=Strict), 폰 앱은 `token: true` 로 받은 토큰(`accessToken`)을 쓴다. 정책 하나가 둘 다 받는다.
+- 비밀번호를 바꾸면 전에 들어온 기기는 모두 막힌다. 서버를 다시 켜도 로그인이 남게 하려면 `Neo:Web:DataProtectionKeysPath` 를 준다.
+- 틀리면 403 `wrong_password`, 한 주소에서 너무 자주 시도하면 429 `rate_limited` (`Attempts` 10번 / `WindowMinutes` 5분). `Days`(90) · `CookieName` 도 설정이다.
+- 폰 앱은 주소가 다르므로 `Neo:Web:CorsOrigins` 에 앱의 출처(Capacitor 의 `androidScheme: "http"` 면 `http://localhost`)를 넣는다.
+
+**`@neo/app` — 화면 부품** (문구는 `labels` 로 받는다. 모양은 `import "@neo/app/style.css"`, 색은 서버 테마)
+
+| 부품 | 하는 일 |
+|---|---|
+| `ShotCamera` | 페이지 안의 카메라. `ghost` 에 전에 찍은 사진을 주면 흐리게 겹쳐 같은 구도로 찍게 하고 그 비율로 자른다. 보안 주소(https · localhost · 앱)에서만 되므로 `canUseCamera()` 로 먼저 본다 |
+| `PhotoAlign` | 카메라 화면을 못 띄울 때, 이미 찍은 사진을 끌고 키워 전 사진에 맞춘다 |
+| `BeforeAfter` · `drawCompareCard` | 전후 비교 슬라이더, 공유용 9:16 이미지 |
+| `PhotoPins` · `StepTimer` | 사진 위 번호 핀(겹치면 벌린다), 한 단계의 남은 시간 |
+| `readPhoto` · `shrinkPhoto` · `fitWithin` | 사진을 줄여 JPEG 으로 (찍은 장소 같은 EXIF 는 빠진다) |
+| `useBackToClose` | 폰의 뒤로 가기로 겹쳐 뜬 화면만 닫는다 |
+
+**`@neo/app/native` — 웹과 Capacitor 앱에서 같은 코드** (peer: `@neo/client`, `@capacitor/core` · `filesystem` · `share`)
+
+- `connect()` 를 시작할 때 한 번 부르고, `login(비밀번호, 서버 주소)` 로 들어간다. 앱에서만 서버 주소와 토큰을 기기에 남긴다. `parseServer` 는 사용자가 적은 주소를 다듬는다.
+- `fetchImage` 는 로그인이 필요한 그림을, `shareImage` 는 폰의 공유 창을 맡는다.
+- Android 는 `targetSdkVersion` 37 부터 집 안 서버(192.168.…)에 붙을 때 실행 중 권한(`ACCESS_LOCAL_NETWORK`)이 필요하다. 그 창을 만들기 전에는 36 으로 둔다.
 
 ---
 
