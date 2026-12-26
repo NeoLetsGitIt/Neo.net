@@ -25,7 +25,7 @@ export const radius = theme.radius;
 export const buttonRadius = theme.buttonRadius;
 
 /** 상태 막대 글자색 (<StatusBar style={statusBarStyle} />) */
-export const statusBarStyle = theme.dark ? "light" : "dark";
+export const statusBarStyle: "light" | "dark" = theme.dark ? "light" : "dark";
 
 /** 위쪽 제목 막대와 화면 바탕 (<Stack screenOptions={screenOptions} />) */
 export const screenOptions = {
