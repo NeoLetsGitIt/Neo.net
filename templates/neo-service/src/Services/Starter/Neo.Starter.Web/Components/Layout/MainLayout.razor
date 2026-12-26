@@ -2,7 +2,7 @@
 @using System.Globalization
 @inject NavigationManager Navigation
 
-<nav class="navbar navbar-expand navbar-dark bg-dark mb-4">
+<nav class="navbar navbar-expand neo-navbar mb-4">
     <div class="container">
         <a class="navbar-brand" href="">Neo Starter</a>
         <ul class="navbar-nav me-auto">
@@ -16,22 +16,22 @@
         <div class="btn-group btn-group-sm me-3" role="group" aria-label="language">
             @foreach (var (code, label) in Languages)
             {
-                <a class="btn @(IsCurrent(code) ? "btn-light" : "btn-outline-light")" href="@($"culture/{code}?returnUrl={Uri.EscapeDataString(CurrentPath)}")">@label</a>
+                <a class="btn @(IsCurrent(code) ? "btn-primary" : "btn-outline-secondary")" href="@($"culture/{code}?returnUrl={Uri.EscapeDataString(CurrentPath)}")">@label</a>
             }
         </div>
 
         <AuthorizeView>
             <Authorized>
-                <span class="navbar-text text-light me-3">@context.User.Identity?.Name</span>
+                <span class="navbar-text me-3">@context.User.Identity?.Name</span>
                 <form action="account/logout" method="post" class="d-inline">
                     <AntiforgeryToken />
                     <input type="hidden" name="returnUrl" value="/" />
-                    <button type="submit" class="btn btn-sm btn-outline-light">@T["nav.logout"]</button>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">@T["nav.logout"]</button>
                 </form>
             </Authorized>
             <NotAuthorized>
-                <a class="btn btn-sm btn-outline-light me-2" href="account/login">@T["nav.login"]</a>
-                <a class="btn btn-sm btn-light" href="account/register">@T["nav.register"]</a>
+                <a class="btn btn-sm btn-outline-secondary me-2" href="account/login">@T["nav.login"]</a>
+                <a class="btn btn-sm btn-primary" href="account/register">@T["nav.register"]</a>
             </NotAuthorized>
         </AuthorizeView>
     </div>

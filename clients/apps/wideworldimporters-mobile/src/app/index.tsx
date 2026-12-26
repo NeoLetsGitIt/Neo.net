@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     justifyContent: "center",
   },
-  addText: { color: "#fff", fontWeight: "600" },
+  addText: { color: colors.onPrimary, fontWeight: "600" },
   chipBar: { flexGrow: 0 },
   chip: {
     borderWidth: 1,
@@ -208,7 +208,7 @@ const styles = StyleSheet.create({
   },
   chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { color: colors.text },
-  chipTextOn: { color: "#fff", fontWeight: "600" },
+  chipTextOn: { color: colors.onPrimary, fontWeight: "600" },
   status: { marginTop: 16 },
   row: {
     flexDirection: "row",

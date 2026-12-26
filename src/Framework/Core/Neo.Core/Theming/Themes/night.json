@@ -1,0 +1,51 @@
+{
+  "name": "night",
+  "label": "기본 밤",
+  "description": "어두운 청록 바탕의 블록 장난감 — 캐주얼 게임 (day 와 짝)",
+  "scheme": "dark",
+  "colors": {
+    "ground": "#0d2322",
+    "surface": "#17393a",
+    "surface-sunken": "#081817",
+    "ink": "#eaf7f4",
+    "ink-muted": "#a9c8c3",
+    "line": "#7fa39e",
+    "primary": "#43d3c6",
+    "primary-hover": "#6fe0d5",
+    "primary-edge": "#1c8c84",
+    "on-primary": "#06302e",
+    "accent": "#ffd255",
+    "accent-edge": "#b98912",
+    "on-accent": "#2b2100",
+    "coral": "#ff8f7d",
+    "on-coral": "#3a0d06",
+    "success": "#8cc4ff",
+    "danger": "#ffb0a5",
+    "danger-edge": "#c46558",
+    "on-danger": "#450a05",
+    "rarity-common": "#a3b9bb",
+    "rarity-rare": "#6fb0ff",
+    "rarity-epic": "#e48bf0",
+    "rarity-legendary": "#ffa94d",
+    "on-rarity": "#0d2322"
+  },
+  "radius": {
+    "sm": 8,
+    "md": 14,
+    "lg": 22,
+    "full": 999,
+    "button": 14
+  },
+  "edgeDepth": 4,
+  "shadow": "0 12px 32px rgba(0,0,0,0.55)",
+  "fonts": {
+    "display": [
+      "Jua",
+      "IBM Plex Sans KR"
+    ],
+    "displayWeight": 400,
+    "text": [
+      "IBM Plex Sans KR"
+    ]
+  }
+}

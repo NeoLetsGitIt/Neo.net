@@ -42,6 +42,12 @@ powershell -ExecutionPolicy Bypass -File samples/Board/start.ps1 -Lan
 docker build -f samples/Board/Dockerfile -t neo-board-games .
 ```
 
+## 화면 테마
+
+`Neo.Board.Server/appsettings.json` 의 `Neo:Theme:Name` 이 정한다. 기본은 `gallery` 이고,
+`play` · `studio` · `day` · `night` 나 이 게임의 처음 모습인 `toy`(하늘 배경, 두툼한 버튼)로 바꾸고 새로고침하면 배경 · 창 · 버튼 · 글자가 바뀐다 (게임 그림은 그대로).
+테마를 더하는 방법은 [ARCHITECTURE.md §6.7](../../docs/ARCHITECTURE.md). Godot 앱은 이 설정을 따르지 않는다.
+
 ## 폰 앱
 
 세 가지 모두 같은 서버에 붙고, 같은 세션에서 함께 할 수 있다.

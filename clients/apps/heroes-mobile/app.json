@@ -11,6 +11,9 @@
     "experiments": {
       "typedRoutes": true
     },
+    "extra": {
+      "neoTheme": "gallery"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.neo.heroes.expo"

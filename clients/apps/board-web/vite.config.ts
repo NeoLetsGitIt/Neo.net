@@ -12,7 +12,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5176,
-    proxy: { "/api": { target }, "/hubs": { target, ws: true } },
+    proxy: { "/api": { target }, "/neo": { target }, "/hubs": { target, ws: true } },
   },
   build: {
     // 서버에서 바로 내줄 때는 NEO_SPA_OUT 에 samples/Board/Neo.Board.Server/wwwroot/app 을 준다 (samples/Board/start.ps1)

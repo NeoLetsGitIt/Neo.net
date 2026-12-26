@@ -25,7 +25,7 @@
             <Label Text="{Binding ErrorMessage}" Style="{StaticResource Error}" IsVisible="{Binding HasError}" />
 
             <Button Text="{neo:T app.hero.save}" Command="{Binding SaveCommand}" />
-            <Button Text="{neo:T app.hero.delete}" Command="{Binding DeleteCommand}" BackgroundColor="{StaticResource Danger}" IsVisible="{Binding IsNew, Converter={StaticResource InvertBool}}" />
+            <Button Text="{neo:T app.hero.delete}" Command="{Binding DeleteCommand}" BackgroundColor="{StaticResource Danger}" TextColor="{StaticResource OnDanger}" IsVisible="{Binding IsNew, Converter={StaticResource InvertBool}}" />
             <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
         </VerticalStackLayout>
     </ScrollView>

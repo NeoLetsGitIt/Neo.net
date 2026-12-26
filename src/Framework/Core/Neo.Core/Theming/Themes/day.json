@@ -1,0 +1,51 @@
+{
+  "name": "day",
+  "label": "기본 낮",
+  "description": "밝고 가벼운 블록 장난감 — 캐주얼 게임 (night 와 짝)",
+  "scheme": "light",
+  "colors": {
+    "ground": "#e4f5f1",
+    "surface": "#ffffff",
+    "surface-sunken": "#cde8e2",
+    "ink": "#12312f",
+    "ink-muted": "#40605c",
+    "line": "#5f827d",
+    "primary": "#00797a",
+    "primary-edge": "#004f50",
+    "on-primary": "#ffffff",
+    "accent": "#ffc72e",
+    "accent-edge": "#c48800",
+    "on-accent": "#2b2100",
+    "coral": "#ff7a66",
+    "on-coral": "#3a0d06",
+    "success": "#1259a6",
+    "danger": "#b3261e",
+    "danger-edge": "#74130e",
+    "on-danger": "#ffffff",
+    "rarity-common": "#5c7376",
+    "rarity-rare": "#1f6fd0",
+    "rarity-epic": "#9a35a8",
+    "rarity-legendary": "#b35300",
+    "on-rarity": "#ffffff",
+    "warning": "#a84e00"
+  },
+  "radius": {
+    "sm": 8,
+    "md": 14,
+    "lg": 22,
+    "full": 999,
+    "button": 14
+  },
+  "edgeDepth": 4,
+  "shadow": "0 12px 32px rgba(18,49,47,0.22)",
+  "fonts": {
+    "display": [
+      "Jua",
+      "IBM Plex Sans KR"
+    ],
+    "displayWeight": 400,
+    "text": [
+      "IBM Plex Sans KR"
+    ]
+  }
+}

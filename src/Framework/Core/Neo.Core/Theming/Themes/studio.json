@@ -1,0 +1,50 @@
+{
+  "name": "studio",
+  "label": "스튜디오",
+  "description": "거의 검은 바탕에 흰색, 좁은 모서리, 고정폭 제목 — 전략, 리듬, SF, 도구형 앱",
+  "scheme": "dark",
+  "colors": {
+    "ground": "#121212",
+    "surface": "#1e1e1e",
+    "surface-sunken": "#070707",
+    "ink": "#ffffff",
+    "ink-muted": "#b4b4b4",
+    "line": "#858585",
+    "primary": "#ffffff",
+    "primary-edge": "#bdbdbd",
+    "on-primary": "#121212",
+    "accent": "#a8d4f5",
+    "accent-edge": "#7fb2d8",
+    "on-accent": "#0b1a26",
+    "coral": "#ff9682",
+    "on-coral": "#2b0a04",
+    "success": "#93ddb4",
+    "danger": "#ffb0a5",
+    "danger-edge": "#d98075",
+    "on-danger": "#3a0905",
+    "rarity-common": "#a8a8a8",
+    "rarity-rare": "#8fb8ff",
+    "rarity-epic": "#dba3f2",
+    "rarity-legendary": "#f0b070",
+    "on-rarity": "#121212"
+  },
+  "radius": {
+    "sm": 2,
+    "md": 4,
+    "lg": 4,
+    "full": 2,
+    "button": 4
+  },
+  "edgeDepth": 0,
+  "shadow": "0 0 0 1px #858585",
+  "fonts": {
+    "display": [
+      "Nanum Gothic Coding",
+      "IBM Plex Sans KR"
+    ],
+    "displayWeight": 700,
+    "text": [
+      "IBM Plex Sans KR"
+    ]
+  }
+}

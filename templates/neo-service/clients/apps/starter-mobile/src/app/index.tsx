@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     justifyContent: "center",
   },
-  addText: { color: "#fff", fontWeight: "600" },
+  addText: { color: colors.onPrimary, fontWeight: "600" },
   status: { marginTop: 16 },
   row: {
     paddingVertical: 12,

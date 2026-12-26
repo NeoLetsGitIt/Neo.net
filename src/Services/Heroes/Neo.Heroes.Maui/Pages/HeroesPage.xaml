@@ -25,7 +25,7 @@
                 </CollectionView.EmptyView>
                 <CollectionView.ItemTemplate>
                     <DataTemplate x:DataType="dto:HeroDto">
-                        <Border Padding="14" Margin="0,4" StrokeShape="RoundRectangle 8" Stroke="#DEE2E6">
+                        <Border Padding="14" Margin="0,4" StrokeShape="RoundRectangle 8">
                             <Border.GestureRecognizers>
                                 <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:HeroListViewModel}}, Path=OpenCommand, x:DataType=vm:HeroListViewModel}"
                                                       CommandParameter="{Binding .}" />

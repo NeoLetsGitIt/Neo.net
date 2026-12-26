@@ -20,6 +20,7 @@ using Neo.Infrastructure.Idempotency;
 using Neo.Web.Errors;
 using Neo.Web.Idempotency;
 using Neo.Web.RateLimiting;
+using Neo.Web.Theming;
 using Neo.Web.Versioning;
 using Neo.Web.Middleware;
 using Neo.Web.Security;
@@ -76,6 +77,9 @@ public static class NeoWebExtensions
             o.SupportedUICultures = cultures;
             o.ApplyCurrentCultureToResponseHeaders = true;
         });
+
+        // 화면 테마: "Neo:Theme:Name" (기본 gallery). 설정이 바뀌면 서버를 다시 켜지 않아도 다음 화면부터 바뀐다
+        services.AddNeoTheming(builder.Configuration);
 
         if (!string.IsNullOrWhiteSpace(options.DataProtectionKeysPath))
         {
@@ -182,6 +186,7 @@ public static class NeoWebExtensions
 
         app.MapHealthChecks(options.HealthCheckPath);
         app.MapNeoCultureSwitch(options.SupportedCultures);
+        app.MapNeoTheme();   // /neo/theme.css
         return app;
     }
 }

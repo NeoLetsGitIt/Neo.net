@@ -1,0 +1,173 @@
+/* Bootstrap 5.3 을 테마 변수(--neo-*, /neo/theme.css)에 맞춘다. 색을 직접 적지 않는다 — 테마가 바뀌면 함께 바뀐다. */
+:root {
+  --bs-body-bg: var(--neo-color-background);
+  --bs-body-color: var(--neo-color-text);
+  --bs-body-font-family: var(--neo-font-text);
+  --bs-heading-color: var(--neo-color-text);
+  --bs-emphasis-color: var(--neo-color-text);
+  --bs-secondary-color: var(--neo-color-muted);
+  --bs-tertiary-bg: var(--neo-color-surface);
+  --bs-secondary-bg: var(--neo-color-surface-sunken);
+  --bs-border-color: var(--neo-color-border);
+  --bs-border-color-translucent: var(--neo-color-border);
+  --bs-border-radius: var(--neo-radius-md);
+  --bs-border-radius-sm: var(--neo-radius-sm);
+  --bs-border-radius-lg: var(--neo-radius-lg);
+  --bs-border-radius-pill: var(--neo-radius-full);
+  --bs-form-invalid-color: var(--neo-color-danger);
+  --bs-form-invalid-border-color: var(--neo-color-danger);
+  --bs-form-valid-color: var(--neo-color-success);
+  --bs-form-valid-border-color: var(--neo-color-success);
+  --bs-code-color: var(--neo-color-text);
+}
+
+h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6, .navbar-brand {
+  font-family: var(--neo-font-display);
+  font-weight: var(--neo-font-display-weight);
+  font-synthesis: none;
+}
+
+a:not(.btn, .nav-link, .navbar-brand, .navbar-text, .page-link) { color: var(--neo-color-primary); }
+a:not(.btn, .nav-link, .navbar-brand, .navbar-text, .page-link):hover { color: var(--neo-color-primary-hover); }
+.text-muted, .text-secondary { color: var(--neo-color-muted) !important; }
+.text-danger { color: var(--neo-color-danger) !important; }
+.text-success { color: var(--neo-color-success) !important; }
+:focus-visible { outline: 3px solid var(--neo-color-text); outline-offset: 2px; }
+
+/* 위쪽 메뉴 */
+.navbar {
+  --bs-navbar-color: var(--neo-color-muted);
+  --bs-navbar-hover-color: var(--neo-color-text);
+  --bs-navbar-active-color: var(--neo-color-text);
+  --bs-navbar-brand-color: var(--neo-color-text);
+  --bs-navbar-brand-hover-color: var(--neo-color-text);
+}
+.neo-navbar { background: var(--neo-color-surface); border-bottom: 1px solid var(--neo-color-border); }
+
+/* 버튼 */
+.btn {
+  --bs-btn-border-radius: var(--neo-radius-button);
+  --bs-btn-font-family: var(--neo-font-display);
+  --bs-btn-font-weight: var(--neo-font-display-weight);
+  --bs-btn-focus-box-shadow: none;
+  font-synthesis: none;
+}
+.btn-sm, .btn-group-sm > .btn { --bs-btn-border-radius: min(var(--neo-radius-button), 1rem); }
+.btn-primary, .btn-danger {
+  box-shadow: inset 0 calc(-1 * var(--neo-edge-depth)) 0 var(--neo-btn-edge);
+  padding-bottom: calc(var(--bs-btn-padding-y) + var(--neo-edge-depth));
+}
+.btn-primary {
+  --neo-btn-edge: var(--neo-color-primary-edge);
+  --bs-btn-bg: var(--neo-color-primary);
+  --bs-btn-border-color: var(--neo-color-primary);
+  --bs-btn-color: var(--neo-color-on-primary);
+  --bs-btn-hover-bg: var(--neo-color-primary-hover);
+  --bs-btn-hover-border-color: var(--neo-color-primary-hover);
+  --bs-btn-hover-color: var(--neo-color-on-primary);
+  --bs-btn-active-bg: var(--neo-color-primary-hover);
+  --bs-btn-active-border-color: var(--neo-color-primary-hover);
+  --bs-btn-active-color: var(--neo-color-on-primary);
+}
+.btn-danger {
+  --neo-btn-edge: var(--neo-color-danger-edge);
+  --bs-btn-bg: var(--neo-color-danger);
+  --bs-btn-border-color: var(--neo-color-danger);
+  --bs-btn-color: var(--neo-color-on-danger);
+  --bs-btn-hover-bg: var(--neo-color-danger);
+  --bs-btn-hover-border-color: var(--neo-color-danger-edge);
+  --bs-btn-hover-color: var(--neo-color-on-danger);
+  --bs-btn-active-bg: var(--neo-color-danger);
+  --bs-btn-active-border-color: var(--neo-color-danger-edge);
+  --bs-btn-active-color: var(--neo-color-on-danger);
+}
+.btn-primary:disabled, .btn-danger:disabled {
+  --bs-btn-disabled-bg: var(--neo-color-surface-sunken);
+  --bs-btn-disabled-border-color: var(--neo-color-surface-sunken);
+  --bs-btn-disabled-color: var(--neo-color-muted);
+  --bs-btn-disabled-opacity: 1;
+  box-shadow: none;
+}
+.btn-secondary, .btn-light, .btn-outline-primary, .btn-outline-secondary, .btn-outline-dark, .btn-outline-light {
+  --bs-btn-bg: var(--neo-color-surface);
+  --bs-btn-border-color: var(--neo-color-border);
+  --bs-btn-color: var(--neo-color-text);
+  --bs-btn-hover-bg: var(--neo-color-surface-sunken);
+  --bs-btn-hover-border-color: var(--neo-color-border);
+  --bs-btn-hover-color: var(--neo-color-text);
+  --bs-btn-active-bg: var(--neo-color-surface-sunken);
+  --bs-btn-active-border-color: var(--neo-color-border);
+  --bs-btn-active-color: var(--neo-color-text);
+  --bs-btn-disabled-bg: var(--neo-color-surface);
+  --bs-btn-disabled-border-color: var(--neo-color-border);
+  --bs-btn-disabled-color: var(--neo-color-muted);
+}
+.btn-outline-danger {
+  --bs-btn-color: var(--neo-color-danger);
+  --bs-btn-border-color: var(--neo-color-danger);
+  --bs-btn-hover-bg: var(--neo-color-danger);
+  --bs-btn-hover-border-color: var(--neo-color-danger);
+  --bs-btn-hover-color: var(--neo-color-on-danger);
+  --bs-btn-active-bg: var(--neo-color-danger);
+  --bs-btn-active-border-color: var(--neo-color-danger);
+  --bs-btn-active-color: var(--neo-color-on-danger);
+}
+.btn-group > .btn.active { --bs-btn-active-bg: var(--neo-color-primary); --bs-btn-active-border-color: var(--neo-color-primary); --bs-btn-active-color: var(--neo-color-on-primary); }
+
+/* 입력 */
+.form-control, .form-select, .form-check-input, .input-group-text {
+  background-color: var(--neo-color-surface);
+  border-color: var(--neo-color-border);
+  color: var(--neo-color-text);
+}
+.form-control:focus, .form-select:focus {
+  background-color: var(--neo-color-surface);
+  border-color: var(--neo-color-primary);
+  color: var(--neo-color-text);
+  box-shadow: 0 0 0 1px var(--neo-color-primary);
+}
+.form-control::placeholder { color: var(--neo-color-muted); }
+.form-control:disabled, .form-control[readonly] { background-color: var(--neo-color-surface-sunken); }
+.form-check-input:checked { background-color: var(--neo-color-primary); border-color: var(--neo-color-primary); }
+
+/* 표 · 카드 · 알림 · 쪽 이동 */
+.table {
+  --bs-table-bg: var(--neo-color-surface);
+  --bs-table-color: var(--neo-color-text);
+  --bs-table-border-color: var(--neo-color-border);
+  --bs-table-hover-bg: var(--neo-color-surface-sunken);
+  --bs-table-hover-color: var(--neo-color-text);
+}
+.card, .list-group, .modal, .dropdown-menu {
+  --bs-card-bg: var(--neo-color-surface);
+  --bs-card-border-color: var(--neo-color-border);
+  --bs-list-group-bg: var(--neo-color-surface);
+  --bs-list-group-border-color: var(--neo-color-border);
+  --bs-modal-bg: var(--neo-color-surface);
+  --bs-dropdown-bg: var(--neo-color-surface);
+}
+.badge[class*="text-bg-"] {
+  background-color: var(--neo-color-surface-sunken) !important;
+  color: var(--neo-color-text) !important;
+  border-radius: var(--neo-radius-sm);
+}
+.alert { --bs-alert-bg: var(--neo-color-surface); --bs-alert-border-radius: var(--neo-radius-md); }
+.alert-danger { --bs-alert-color: var(--neo-color-danger); --bs-alert-border-color: var(--neo-color-danger); }
+.alert-success { --bs-alert-color: var(--neo-color-success); --bs-alert-border-color: var(--neo-color-success); }
+.alert-warning { --bs-alert-color: var(--neo-color-warning); --bs-alert-border-color: var(--neo-color-warning); }
+.alert-info, .alert-secondary { --bs-alert-color: var(--neo-color-text); --bs-alert-border-color: var(--neo-color-border); }
+.pagination {
+  --bs-pagination-bg: var(--neo-color-surface);
+  --bs-pagination-color: var(--neo-color-text);
+  --bs-pagination-border-color: var(--neo-color-border);
+  --bs-pagination-hover-bg: var(--neo-color-surface-sunken);
+  --bs-pagination-hover-color: var(--neo-color-text);
+  --bs-pagination-hover-border-color: var(--neo-color-border);
+  --bs-pagination-active-bg: var(--neo-color-primary);
+  --bs-pagination-active-border-color: var(--neo-color-primary);
+  --bs-pagination-active-color: var(--neo-color-on-primary);
+  --bs-pagination-disabled-bg: var(--neo-color-surface);
+  --bs-pagination-disabled-color: var(--neo-color-muted);
+  --bs-pagination-disabled-border-color: var(--neo-color-border);
+}
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
