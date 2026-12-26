@@ -20,6 +20,7 @@ public sealed partial class FrameworkStructureTests
         ["Identity"] = ["Core", "Data", "Integration", "Presentation", "Identity"],
         ["Config"] = ["Core", "Data", "Presentation", "Config"],
         ["Economy"] = ["Core", "Data", "Integration", "Presentation", "Economy"],
+        ["Ai"] = ["Core", "Data", "Integration", "Presentation", "Ai"],
         ["Testing"] = ["Core", "Data", "Business", "Testing"],
 
         // 존 서버 (MMORPG 월드) — 기능 모듈. 입장 · 원장 연결(M3 · M4)을 위해 Identity · Economy 까지 허용

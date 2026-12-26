@@ -182,7 +182,6 @@ function camelCase(key: string): string {
     .join(".");
 }
 
-// 회원 API (로그인 화면 등 프레임워크 화면이 쓴다)
 export {
   type AccountUser,
   accountRoutes,
@@ -194,3 +193,16 @@ export {
   TWO_FACTOR_REQUIRED,
   type TwoFactorCodeRequest,
 } from "./account";
+// 회원 API (로그인 화면 등 프레임워크 화면이 쓴다)
+export {
+  type AiModel,
+  type AiSettings,
+  aiRoutes,
+  browserOnDeviceAi,
+  type ExpoAiKitLike,
+  expoOnDeviceAi,
+  getAiSettings,
+  type OnDeviceAi,
+  type OnDeviceRequest,
+  parseAiJson,
+} from "./ai";

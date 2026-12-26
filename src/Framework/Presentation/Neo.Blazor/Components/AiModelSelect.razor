@@ -1,0 +1,31 @@
+@using Neo.Ai.Contracts
+@* AI 실행 버튼 옆의 모델 선택. 고른 모델은 한 번만 쓴다 — 실행할 때 Take() 로 꺼내면 기본 모델로 돌아간다.
+   (Blazor 코드는 서버에서 돌기 때문에 기기 안의 AI 는 쓰지 못한다. 그것은 React · Expo 화면에서) *@
+@if (Settings is { Models.Count: > 1 })
+{
+    <select class="form-select w-auto" aria-label="@NeoText.Get("neo.ui.ai_model")" disabled="@Disabled" @bind="_picked">
+        @foreach (var model in Settings.Models)
+        {
+            var isDefault = model.Name == Settings.Model;
+            <option @key="model.Name" value="@(isDefault ? string.Empty : model.Name)">@NeoText.Get(isDefault ? "neo.ui.ai_default" : "neo.ui.ai_once", model.Title)</option>
+        }
+    </select>
+}
+
+@code {
+    private string _picked = string.Empty;
+
+    /// <summary>서버의 IAiService.Settings.</summary>
+    [Parameter, EditorRequired] public AiSettingsDto? Settings { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>이번에 쓸 모델 (고르지 않았으면 null = 기본 모델). 꺼내면 기본으로 돌아간다. AiRequest.Model 에 넣는다.</summary>
+    public string? Take()
+    {
+        var picked = _picked;
+        _picked = string.Empty;
+        StateHasChanged();
+        return picked.Length == 0 ? null : picked;
+    }
+}

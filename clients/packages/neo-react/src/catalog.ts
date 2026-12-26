@@ -18,6 +18,10 @@ export const neoCatalogs: Catalogs = {
     "neo.ui.version_reloaded":
       "다른 곳에서 먼저 바뀌었습니다. 최신 내용을 불러왔으니 다시 시도해 주세요.",
     "neo.ui.language": "언어",
+    "neo.ui.ai_model": "AI 모델",
+    "neo.ui.ai_device": "기기 안에서 먼저 (무료)",
+    "neo.ui.ai_default": "{0} (기본)",
+    "neo.ui.ai_once": "{0} (이번 한 번만)",
     "neo.login.title": "로그인",
     "neo.login.subtitle": "웹과 같은 계정으로 로그인하세요.",
     "neo.login.email": "이메일",
@@ -48,6 +52,10 @@ export const neoCatalogs: Catalogs = {
     "neo.ui.version_reloaded":
       "Someone else changed this first. The latest data has been loaded; please try again.",
     "neo.ui.language": "Language",
+    "neo.ui.ai_model": "AI model",
+    "neo.ui.ai_device": "On this device first (free)",
+    "neo.ui.ai_default": "{0} (default)",
+    "neo.ui.ai_once": "{0} (this time only)",
     "neo.login.title": "Sign in",
     "neo.login.subtitle": "Use the same account as the website.",
     "neo.login.email": "Email",

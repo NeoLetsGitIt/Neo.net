@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net AI: 설정한 저가 모델을 기본으로 쓰고 고가 모델은 고른 한 번만 쓰는 Claude 호출, 한 달 요금 한도 · 하루 횟수 · 사용 기록</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Neo.Ai.Contracts\Neo.Ai.Contracts.csproj" />
+    <ProjectReference Include="..\..\Data\Neo.Data.EntityFramework\Neo.Data.EntityFramework.csproj" />
+    <ProjectReference Include="..\..\Presentation\Neo.Web\Neo.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Anthropic" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Neo.Framework.Tests" />
+  </ItemGroup>
+
+</Project>

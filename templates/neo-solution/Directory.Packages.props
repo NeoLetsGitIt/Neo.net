@@ -16,6 +16,8 @@
   <Import Project="build/Neo.Packages.props" />
 
   <ItemGroup Label="Neo.net">
+    <PackageVersion Include="Neo.Ai" Version="$(NeoVersion)" />
+    <PackageVersion Include="Neo.Ai.Contracts" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.App" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Blazor" Version="$(NeoVersion)" />
     <PackageVersion Include="Neo.Business" Version="$(NeoVersion)" />

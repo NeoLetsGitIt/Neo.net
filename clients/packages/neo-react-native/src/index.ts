@@ -3,6 +3,7 @@
  * 웹의 @neo/react/web 에 해당하고, 플랫폼 공통 부분(NeoI18nProvider, useServerErrors …)은 @neo/react 를 쓴다.
  * MAUI 앱의 Neo.App(AuthSession, 대화상자 …)과도 같은 자리다.
  */
+export { AiModelPicker, type AiModelPickerProps } from "./ai-model-picker";
 export { devServerApiUrl } from "./api-url";
 export {
   Alert,
