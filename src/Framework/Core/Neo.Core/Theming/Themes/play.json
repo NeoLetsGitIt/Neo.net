@@ -1,0 +1,50 @@
+{
+  "name": "play",
+  "label": "플레이",
+  "description": "흰 바탕, 선명한 파랑, 두툼한 알약 버튼, 통통한 제목 — 퍼즐, 파티 게임, 이벤트 화면",
+  "scheme": "light",
+  "colors": {
+    "ground": "#ffffff",
+    "surface": "#eff1f6",
+    "surface-sunken": "#dde1eb",
+    "ink": "#111111",
+    "ink-muted": "#4b4f5b",
+    "line": "#6c7280",
+    "primary": "#4352f2",
+    "primary-edge": "#2530ad",
+    "on-primary": "#ffffff",
+    "accent": "#ffd02e",
+    "accent-edge": "#c69900",
+    "on-accent": "#241c00",
+    "coral": "#ff6f43",
+    "on-coral": "#2b0d00",
+    "success": "#00675a",
+    "danger": "#bf1f1a",
+    "danger-edge": "#7c0f0c",
+    "on-danger": "#ffffff",
+    "rarity-common": "#5f6470",
+    "rarity-rare": "#0a7299",
+    "rarity-epic": "#a02fb5",
+    "rarity-legendary": "#b34a00",
+    "on-rarity": "#ffffff"
+  },
+  "radius": {
+    "sm": 10,
+    "md": 22,
+    "lg": 32,
+    "full": 999,
+    "button": 999
+  },
+  "edgeDepth": 6,
+  "shadow": "0 16px 40px rgba(17,17,17,0.2)",
+  "fonts": {
+    "display": [
+      "Bagel Fat One",
+      "Jua"
+    ],
+    "displayWeight": 400,
+    "text": [
+      "IBM Plex Sans KR"
+    ]
+  }
+}

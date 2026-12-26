@@ -1,17 +1,48 @@
 /*
- * Neo 디자인 토큰 — 색·모서리를 CSS 변수로 둔다. 웹 앱은 Tailwind 테마(@theme)로 이 값을 쓴다.
- * Blazor 화면(Bootstrap)과 맞추려면 같은 값을 --bs-primary 등에 넣는다 (docs/ARCHITECTURE.md §6.6).
+ * 기본 테마(gallery)의 디자인 토큰. 자동 생성 — 직접 고치지 않는다 (ThemeTests, 원본은 Neo.Core/Theming/Themes).
+ * 실행 중에는 서버의 /neo/theme.css (설정 Neo:Theme:Name) 가 이 값을 덮는다. :where 라 우선순위가 가장 낮다.
  */
-:root {
-  --neo-color-primary: #4f46e5;
-  --neo-color-primary-hover: #6366f1;
-  --neo-color-danger: #dc2626;
-  --neo-color-success: #16a34a;
-  --neo-color-warning: #d97706;
-  --neo-color-text: #18181b;
-  --neo-color-muted: #71717a;
-  --neo-color-border: #d4d4d8;
-  --neo-color-surface: #ffffff;
-  --neo-color-background: #fafafa;
-  --neo-radius: 0.5rem;
+:where(:root) {
+  color-scheme: light;
+  --neo-theme: gallery;
+  --neo-color-ground: #e0dfdf;
+  --neo-color-surface: #f0efef;
+  --neo-color-surface-sunken: #cfcece;
+  --neo-color-ink: #0d0d0d;
+  --neo-color-ink-muted: #343a38;
+  --neo-color-line: #646a68;
+  --neo-color-primary: #343a38;
+  --neo-color-primary-edge: #0d0d0d;
+  --neo-color-on-primary: #ffffff;
+  --neo-color-accent: #d6c288;
+  --neo-color-accent-edge: #b9a262;
+  --neo-color-on-accent: #0d0d0d;
+  --neo-color-coral: #cf7d64;
+  --neo-color-on-coral: #0d0d0d;
+  --neo-color-success: #1c4d70;
+  --neo-color-danger: #8f231c;
+  --neo-color-danger-edge: #5c120d;
+  --neo-color-on-danger: #ffffff;
+  --neo-color-rarity-common: #5b615f;
+  --neo-color-rarity-rare: #2c5c85;
+  --neo-color-rarity-epic: #6f3f78;
+  --neo-color-rarity-legendary: #85500f;
+  --neo-color-on-rarity: #ffffff;
+  --neo-color-background: #e0dfdf;
+  --neo-color-text: #0d0d0d;
+  --neo-color-muted: #343a38;
+  --neo-color-border: #646a68;
+  --neo-color-primary-hover: #0d0d0d;
+  --neo-color-warning: #85500f;
+  --neo-radius-sm: 0px;
+  --neo-radius-md: 0px;
+  --neo-radius-lg: 0px;
+  --neo-radius-full: 0px;
+  --neo-radius-button: 0px;
+  --neo-radius: 0px;
+  --neo-edge-depth: 0px;
+  --neo-shadow-float: 0 0 0 1px #0d0d0d;
+  --neo-font-display: "Gowun Batang", "IBM Plex Sans KR", system-ui, sans-serif;
+  --neo-font-display-weight: 700;
+  --neo-font-text: "IBM Plex Sans KR", system-ui, sans-serif;
 }

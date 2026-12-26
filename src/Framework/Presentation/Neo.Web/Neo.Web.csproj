@@ -19,4 +19,11 @@
     <PackageReference Include="Swashbuckle.AspNetCore" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 테마 글꼴 (모두 OFL, 같은 폴더의 OFL-*.txt). 파일 이름: {글꼴}-{latin|korean}-{굵기}-normal.woff2 -->
+    <EmbeddedResource Include="Theming\Fonts\*.woff2" LogicalName="Neo.Fonts.%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="Theming\bootstrap.css" LogicalName="Neo.Theming.bootstrap.css" />
+    <None Include="Theming\Fonts\OFL-*.txt" Pack="true" PackagePath="licenses\fonts" />
+  </ItemGroup>
+
 </Project>

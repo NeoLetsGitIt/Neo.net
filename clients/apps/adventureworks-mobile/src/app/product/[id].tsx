@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
   },
   chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { color: colors.text, fontSize: 13 },
-  chipTextOn: { color: "#fff", fontWeight: "600", fontSize: 13 },
+  chipTextOn: { color: colors.onPrimary, fontWeight: "600", fontSize: 13 },
   pair: { flexDirection: "row", gap: 12 },
   half: { flex: 1 },
   footnote: { fontSize: 12, color: colors.muted, lineHeight: 18 },

@@ -33,4 +33,13 @@ export {
   type TokenResponseLike,
 } from "./session-core";
 export { type SocialLoginResult, useSocialLogin } from "./social";
-export { colors, radius } from "./theme";
+export {
+  buttonRadius,
+  colors,
+  type NeoTheme,
+  radius,
+  resolveTheme,
+  screenOptions,
+  statusBarStyle,
+  theme,
+} from "./theme";

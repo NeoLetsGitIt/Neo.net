@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseStoredSession, sessionFromRedirect, sessionFromToken } from "./session-core";
-import { colors, radius } from "./theme";
+import { colors, radius, resolveTheme, theme } from "./theme";
 
 describe("session values", () => {
   it("builds a session from the token response", () => {
@@ -60,20 +60,25 @@ describe("session values", () => {
 });
 
 describe("theme", () => {
-  it("uses the same values as the web design tokens (@neo/ui tokens.css)", () => {
+  it("uses the default theme of the web design tokens (@neo/ui tokens.css)", () => {
     const css = readFileSync(resolve(process.cwd(), "../ui/src/tokens.css"), "utf8");
     const token = (name: string) =>
       css.match(new RegExp(`--neo-${name}:\\s*([^;]+);`))?.[1]?.trim();
+    expect(theme.name).toBe(token("theme"));
     expect(colors.primary).toBe(token("color-primary"));
-    expect(colors.primaryHover).toBe(token("color-primary-hover"));
-    expect(colors.danger).toBe(token("color-danger"));
-    expect(colors.success).toBe(token("color-success"));
-    expect(colors.warning).toBe(token("color-warning"));
+    expect(colors.onPrimary).toBe(token("color-on-primary"));
     expect(colors.text).toBe(token("color-text"));
-    expect(colors.muted).toBe(token("color-muted"));
-    expect(colors.border).toBe(token("color-border"));
-    expect(colors.surface).toBe(token("color-surface"));
     expect(colors.background).toBe(token("color-background"));
-    expect(`${radius / 16}rem`).toBe(token("radius"));
+    expect(`${radius}px`).toBe(token("radius"));
+  });
+
+  it("picks the theme named in app.json and falls back to the default", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(resolveTheme("studio")).toMatchObject({ name: "studio", dark: true });
+    expect(resolveTheme(undefined).name).toBe("gallery");
+    expect(warn).not.toHaveBeenCalled();
+    expect(resolveTheme("nope").name).toBe("gallery");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 });

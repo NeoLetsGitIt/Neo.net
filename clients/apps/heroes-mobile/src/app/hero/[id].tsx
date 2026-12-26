@@ -141,5 +141,5 @@ const styles = StyleSheet.create({
   },
   chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { color: colors.text },
-  chipTextOn: { color: "#fff", fontWeight: "600" },
+  chipTextOn: { color: colors.onPrimary, fontWeight: "600" },
 });

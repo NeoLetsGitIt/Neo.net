@@ -2313,3 +2313,130 @@ form.row {
     transform: translateY(-4px);
   }
 }
+
+/* ── 서버 설정의 테마 (Neo:Theme:Name) ──
+   toy 가 아니면 theme.ts 가 html 에 themed 를 단다. 화면 틀(배경 · 창 · 버튼 · 글자)만 테마를 따르고
+   카드 · 타일 · 말 같은 게임 그림은 그대로 둔다. 색은 테마 변수(--neo-*)만 쓴다. */
+html.themed {
+  --paper: var(--neo-color-surface);
+  --ink: var(--neo-color-text);
+  --muted: var(--neo-color-muted);
+  --line: var(--neo-color-border);
+  --edge: var(--neo-color-border);
+  --gold: var(--neo-color-accent-edge);
+  --accent: var(--neo-color-primary);
+  --lilac: var(--neo-color-surface-sunken);
+  --sun: color-mix(in srgb, var(--neo-color-accent) 35%, var(--neo-color-surface));
+  --lift: 0 0 0 1px var(--neo-color-border);
+  font-family: var(--neo-font-text);
+  background: var(--neo-color-background);
+
+  :is(h1, h2, h3, .btn, .tap) {
+    font-family: var(--neo-font-display);
+    font-weight: var(--neo-font-display-weight);
+  }
+  :focus-visible,
+  .segments label:focus-within {
+    outline-color: var(--neo-color-text);
+  }
+
+  .sky {
+    background: var(--neo-color-background);
+    &::before {
+      display: none;
+    }
+    > * {
+      display: none;
+    }
+  }
+  .top h1 {
+    color: var(--ink);
+    -webkit-text-stroke: 0;
+  }
+
+  .btn {
+    --face: var(--neo-color-primary);
+    --side: var(--neo-color-primary-edge);
+    color: var(--neo-color-on-primary);
+    border-radius: var(--neo-radius-button);
+    text-shadow: none;
+    box-shadow: 0 var(--neo-edge-depth) 0 var(--side);
+  }
+  .btn.plain {
+    --face: var(--neo-color-surface);
+    --side: var(--neo-color-border);
+    color: var(--neo-color-text);
+    box-shadow:
+      inset 0 0 0 1px var(--neo-color-border),
+      0 var(--neo-edge-depth) 0 var(--side);
+  }
+  .btn.danger {
+    --face: var(--neo-color-danger);
+    --side: var(--neo-color-danger-edge);
+    color: var(--neo-color-on-danger);
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(var(--neo-edge-depth));
+    box-shadow: none;
+  }
+  .btn:disabled {
+    --face: var(--neo-color-surface-sunken);
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  :is(.welcome, .modal, .game-card, .waiting, .table, .turnbar, .rooms li, .invite-card, .lobby .empty) {
+    border-radius: var(--neo-radius-lg);
+  }
+  :is(input:not([type="radio"], [type="range"]), select, .segments, .segments > *, .toast, .log, .opponent) {
+    border-radius: var(--neo-radius-md);
+  }
+  :is(.badge, .foot, .game-card small) {
+    border-radius: var(--neo-radius-full);
+  }
+  .backdrop {
+    background: rgb(0 0 0 / 60%);
+  }
+  .modal {
+    border: 0;
+    box-shadow: var(--neo-shadow-float);
+  }
+  :is(.table, .turnbar) {
+    border-color: var(--neo-color-border);
+  }
+  :is(.turnbar:not(.mine), .invite-card, .foot, .log, .lobby .empty, .segments .on, .countdown:not(.hurry)) {
+    background: var(--neo-color-surface);
+  }
+  :is(input:not([type="radio"], [type="range"]), select) {
+    background: var(--neo-color-surface);
+  }
+  .segments {
+    background: var(--neo-color-surface-sunken);
+  }
+  .segments .on {
+    box-shadow: 0 0 0 1px var(--neo-color-border);
+  }
+  :is(.members li:not(.vacant), .ranking li:not(.win), .casino:not(.ok), .pool, .gap, .drop, .token:not(.picked), .gunman:not(.now), .arrivals .there) {
+    background: var(--neo-color-surface-sunken);
+  }
+  .toast {
+    background: var(--neo-color-text);
+    color: var(--neo-color-background);
+  }
+  :is(.opponent em, .token em) {
+    color: var(--neo-color-on-primary);
+  }
+  .link {
+    color: var(--neo-color-primary);
+  }
+  :is(.error, .hint.alert, .draw-goal b, .drop) {
+    color: var(--neo-color-danger);
+  }
+
+  /* 바탕색이 정해진 게임 그림 위의 글자는 테마와 상관없이 어둡게 */
+  :is(.gem-card, .noble, .rummy-table, .bell, .west-card, .gear-chip, .castle-board, .pinball-board, .piles) {
+    --ink: #2b2333;
+    --muted: #5a4c63;
+    color: #2b2333;
+  }
+}

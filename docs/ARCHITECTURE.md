@@ -1224,6 +1224,40 @@ dotnet run --project src/Services/Heroes/Neo.Heroes.Web --urls http://localhost:
 cd clients; $env:NEO_GAME_IT_URL="http://localhost:5190"; npx vitest run --root packages/neo-game-client; npx vitest run --root packages/neo-unity-webgl
 ```
 
+### 6.7 화면 테마 (설정으로 교체)
+
+```json
+"Neo": { "Theme": { "Name": "gallery" } }
+```
+
+기본 테마: `gallery`(기본값) · `play` · `studio` · `day` · `night`. `DarkName` 을 주면 기기가 어두운 화면일 때 그 테마를 쓴다 (예: `Name=day`, `DarkName=night`).
+없는 이름이면 gallery 로 보여 주고 경고를 한 번 남긴다.
+
+| 화면 | 무엇이 테마를 정하나 | 바꾸면 |
+|---|---|---|
+| Blazor · MVC · React 웹 | 서버의 `Neo:Theme:Name` (appsettings · 환경 변수 `Neo__Theme__Name` · CommonDB 설정 `/Neo/Theme/Name`) | 재시작 · 재빌드 없이 새로고침하면 바뀐다 (환경 변수는 재시작) |
+| Expo 앱 | `app.json` 의 `expo.extra.neoTheme` | 앱을 다시 빌드하거나 업데이트를 내보낸다 |
+| MAUI 앱 | 앱의 `appsettings.json` `Neo:Theme:Name` | 앱을 다시 빌드한다 |
+
+- `UseNeoWeb()` 이 `/neo/theme.css`(변수 `--neo-*` 와 글꼴) · `/neo/bootstrap.css`(Bootstrap 5.3 을 그 변수로 칠한다) · `/neo/fonts/*` 를 내보낸다.
+- 화면에 연결: Blazor 는 `<head>` 의 Bootstrap 다음에 `<NeoThemeLinks />`, MVC 는 두 CSS 를 `<link>`, React 웹은 `index.html` 에 `<link rel="stylesheet" href="/neo/theme.css" vite-ignore />` + 개발 서버 프록시 `/neo`. MAUI 는 `App` 생성자에서 `this.UseNeoTheme()`.
+- 화면 코드에는 색을 직접 쓰지 않는다. CSS 는 `var(--neo-color-…)`, Tailwind 는 `bg-primary` 같은 토큰 클래스, RN 은 `colors.…`, MAUI 는 `DynamicResource`.
+- 앱(Expo · MAUI)은 색 · 모서리만 따르고 테마 글꼴은 싣지 않는다.
+
+**테마 더하기 (모든 서비스에서 쓰는 테마)**
+
+1. `src/Framework/Core/Neo.Core/Theming/Themes/<이름>.json` — `gallery.json` 을 복사해 값만 바꾼다. 이름은 영문 소문자.
+2. 새 글꼴이면 `src/Framework/Presentation/Neo.Web/Theming/Fonts/` 에 `<글꼴>-<latin|korean>-<굵기>-normal.woff2` 와 라이선스 파일을 넣는다.
+3. 클라이언트 파일(`tokens.css` · `themes.g.ts`)을 다시 만들고 글자 대비(4.5:1)까지 확인한다:
+
+```powershell
+$env:NEO_UPDATE_THEMES="1"; dotnet test tests/Framework/Neo.Framework.Tests --filter ThemeTests; Remove-Item Env:NEO_UPDATE_THEMES
+```
+
+**한 서비스에서만 쓰는 테마**는 그 웹 프로젝트의 `Themes/<이름>.json`(글꼴은 `Themes/Fonts/*.woff2`)에 두면 끝이다 (서버 시작 때 읽는다). 예: `samples/Board/Neo.Board.Server/Themes/toy.json`.
+
+다른 저장소의 서비스는 `NeoVersion` 과 npm 패키지를 올린 뒤, 위 "화면에 연결" 을 한 번 해 주면 된다.
+
 ---
 
 ## 7. 외부 서비스 연결 (설정만으로 교체)

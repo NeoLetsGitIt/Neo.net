@@ -11,6 +11,8 @@
   <ItemGroup>
     <!-- 프레임워크 기본 메시지 카탈로그 (NeoText 가 자동으로 읽는다) -->
     <EmbeddedResource Include="Localization\*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />
+    <!-- 화면 테마 (NeoThemeCatalog). 테마 추가 = Theming/Themes 에 JSON 파일 하나 -->
+    <EmbeddedResource Include="Theming\Themes\*.json" LogicalName="Neo.Themes.%(Filename)%(Extension)" WithCulture="false" />
   </ItemGroup>
 
 </Project>

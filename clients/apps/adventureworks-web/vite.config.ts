@@ -16,7 +16,10 @@ export default defineConfig({
   server: {
     port: 5174,
     fs: { allow: [repoRoot] },
-    proxy: { "/api": { target: apiTarget, changeOrigin: false } },
+    proxy: {
+      "/api": { target: apiTarget, changeOrigin: false },
+      "/neo": { target: apiTarget, changeOrigin: false }, // 테마 (/neo/theme.css)
+    },
   },
   build: {
     // 기본은 dist/. Docker·로컬 서버 실행용으로는 NEO_SPA_OUT 에 Neo.AdventureWorks.Web/wwwroot/app 을 준다.

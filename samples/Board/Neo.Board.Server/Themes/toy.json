@@ -1,0 +1,35 @@
+{
+  // 보드게임의 원래 모습 (하늘 배경, 두툼한 버튼). 그림과 세부 모양은 clients/apps/board-web/src/styles.css 에 있다.
+  "name": "toy",
+  "label": "장난감",
+  "scheme": "light",
+  "colors": {
+    "ground": "#e2f8ff",
+    "surface": "#fffaf3",
+    "surface-sunken": "#f5edfb",
+    "ink": "#4a3350",
+    "ink-muted": "#6f5876",
+    "line": "#8a7390",
+    "primary": "#1c7d42",
+    "primary-edge": "#125a2e",
+    "on-primary": "#ffffff",
+    "accent": "#ffb92e",
+    "accent-edge": "#d98a13",
+    "on-accent": "#4a3350",
+    "coral": "#ff8296",
+    "on-coral": "#3a1020",
+    "success": "#1c6b3a",
+    "danger": "#c4254a",
+    "danger-edge": "#a91f3e",
+    "on-danger": "#ffffff",
+    "rarity-common": "#6f5876",
+    "rarity-rare": "#1f6fd0",
+    "rarity-epic": "#7a4fc4",
+    "rarity-legendary": "#a04a00",
+    "on-rarity": "#ffffff"
+  },
+  "radius": { "sm": 12, "md": 16, "lg": 26, "full": 999, "button": 16 },
+  "edgeDepth": 5,
+  "shadow": "0 8px 0 #d9c6e3, 0 24px 50px #00000044",
+  "fonts": { "display": ["Jua"], "displayWeight": 400, "text": ["Jua"] }
+}

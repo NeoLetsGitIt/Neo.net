@@ -1,0 +1,50 @@
+{
+  "name": "gallery",
+  "label": "갤러리",
+  "description": "밝은 회색 바탕, 직각 모서리, 명조 제목 — 이야기 게임, 사진과 기록 앱, 소개 화면",
+  "scheme": "light",
+  "colors": {
+    "ground": "#e0dfdf",
+    "surface": "#f0efef",
+    "surface-sunken": "#cfcece",
+    "ink": "#0d0d0d",
+    "ink-muted": "#343a38",
+    "line": "#646a68",
+    "primary": "#343a38",
+    "primary-edge": "#0d0d0d",
+    "on-primary": "#ffffff",
+    "accent": "#d6c288",
+    "accent-edge": "#b9a262",
+    "on-accent": "#0d0d0d",
+    "coral": "#cf7d64",
+    "on-coral": "#0d0d0d",
+    "success": "#1c4d70",
+    "danger": "#8f231c",
+    "danger-edge": "#5c120d",
+    "on-danger": "#ffffff",
+    "rarity-common": "#5b615f",
+    "rarity-rare": "#2c5c85",
+    "rarity-epic": "#6f3f78",
+    "rarity-legendary": "#85500f",
+    "on-rarity": "#ffffff"
+  },
+  "radius": {
+    "sm": 0,
+    "md": 0,
+    "lg": 0,
+    "full": 0,
+    "button": 0
+  },
+  "edgeDepth": 0,
+  "shadow": "0 0 0 1px #0d0d0d",
+  "fonts": {
+    "display": [
+      "Gowun Batang",
+      "IBM Plex Sans KR"
+    ],
+    "displayWeight": 700,
+    "text": [
+      "IBM Plex Sans KR"
+    ]
+  }
+}

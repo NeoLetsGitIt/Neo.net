@@ -41,7 +41,7 @@
 
             <Button Text="{neo:T app.product.save}" Command="{Binding SaveCommand}" />
             <Button Text="{Binding ToggleSaleText}" Command="{Binding ToggleSaleCommand}" BackgroundColor="{StaticResource Muted}" IsVisible="{Binding IsNew, Converter={StaticResource InvertBool}}" />
-            <Button Text="{neo:T app.product.delete}" Command="{Binding DeleteCommand}" BackgroundColor="{StaticResource Danger}" IsVisible="{Binding IsNew, Converter={StaticResource InvertBool}}" />
+            <Button Text="{neo:T app.product.delete}" Command="{Binding DeleteCommand}" BackgroundColor="{StaticResource Danger}" TextColor="{StaticResource OnDanger}" IsVisible="{Binding IsNew, Converter={StaticResource InvertBool}}" />
             <Label Text="{Binding Footnote}" FontSize="12" TextColor="{StaticResource Muted}" />
             <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
         </VerticalStackLayout>

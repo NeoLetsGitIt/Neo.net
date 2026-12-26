@@ -9,7 +9,7 @@ import {
   type TextInputProps,
   View,
 } from "react-native";
-import { colors, radius } from "./theme";
+import { buttonRadius, colors, radius } from "./theme";
 
 export interface FieldProps extends TextInputProps {
   label: string;
@@ -166,10 +166,10 @@ const buttonStyles = StyleSheet.create({
 });
 
 const buttonTextStyles = StyleSheet.create({
-  primary: { color: "#fff" },
+  primary: { color: colors.onPrimary },
   secondary: { color: colors.text },
   ghost: { color: colors.muted },
-  danger: { color: "#fff" },
+  danger: { color: colors.onDanger },
 });
 
 const styles = StyleSheet.create({
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
   inputError: { borderColor: colors.danger },
   error: { color: colors.danger, fontSize: 13 },
   button: {
-    borderRadius: radius,
+    borderRadius: buttonRadius,
     paddingVertical: 12,
     paddingHorizontal: 16,
     alignItems: "center",

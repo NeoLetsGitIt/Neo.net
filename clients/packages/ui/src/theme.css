@@ -1,16 +1,55 @@
-/* Tailwind v4 테마: 디자인 토큰(tokens.css)을 bg-primary, text-muted, rounded-neo 같은 클래스로 쓰게 한다. */
+/* Tailwind v4 테마: 디자인 토큰을 bg-primary, text-muted, rounded-neo 같은 클래스로 쓰게 한다.
+ * 값은 서버의 /neo/theme.css (설정 Neo:Theme:Name) 가 정하고, 그 파일이 없으면 tokens.css 의 기본 테마를 쓴다. */
 @import "./tokens.css";
 
 @theme inline {
   --color-primary: var(--neo-color-primary);
   --color-primary-hover: var(--neo-color-primary-hover);
+  --color-on-primary: var(--neo-color-on-primary);
+  --color-accent: var(--neo-color-accent);
+  --color-on-accent: var(--neo-color-on-accent);
   --color-danger: var(--neo-color-danger);
+  --color-on-danger: var(--neo-color-on-danger);
   --color-success: var(--neo-color-success);
   --color-warning: var(--neo-color-warning);
   --color-ink: var(--neo-color-text);
   --color-muted: var(--neo-color-muted);
   --color-line: var(--neo-color-border);
   --color-surface: var(--neo-color-surface);
+  --color-sunken: var(--neo-color-surface-sunken);
   --color-canvas: var(--neo-color-background);
   --radius-neo: var(--neo-radius);
+  --radius-neo-button: var(--neo-radius-button);
+  --shadow-float: var(--neo-shadow-float);
+  --font-display: var(--neo-font-display);
+  --font-text: var(--neo-font-text);
+}
+
+@layer base {
+  body {
+    background: var(--neo-color-background);
+    color: var(--neo-color-text);
+    font-family: var(--neo-font-text);
+  }
+  /* 제목 글꼴은 굵기가 하나라 억지로 굵히지 않는다 */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--neo-font-display);
+    font-weight: var(--neo-font-display-weight);
+    font-synthesis: none;
+  }
+}
+
+/* 버튼 아래쪽 두께: 테마의 --neo-edge-depth 가 0 이면 평평하다. 누르면 그만큼 내려간다. */
+@utility neo-edge {
+  font-family: var(--neo-font-display);
+  font-weight: var(--neo-font-display-weight);
+  font-synthesis: none;
+  padding-bottom: calc(0.5rem + var(--neo-edge-depth));
+  box-shadow: inset 0 calc(-1 * var(--neo-edge-depth)) 0 var(--neo-edge-color, transparent);
+  &:active {
+    transform: translateY(var(--neo-edge-depth));
+    box-shadow: none;
+  }
 }

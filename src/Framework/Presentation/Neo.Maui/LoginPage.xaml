@@ -2,7 +2,7 @@
 <!--
   로그인 화면 (Neo.App.Account.LoginViewModel). 문구 키 neo.login.* (Neo.Core 카탈로그 — 앱 카탈로그에서 바꿀 수 있다).
   제목은 앱 카탈로그의 app.brand, 없으면 앱 이름(ApplicationTitle).
-  앱 리소스(App.xaml)에 Primary·Muted 색과 Error 라벨 스타일이 있어야 한다.
+  색과 스타일은 App 의 UseNeoTheme() 이 넣는다 (Primary·Muted·Surface·Text·Border 색, Error 라벨 스타일).
 -->
 <neo:ViewModelPage x:TypeArguments="account:LoginViewModel"
                    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -38,7 +38,7 @@
                 <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="dto:ExternalProviderDto">
                         <Button Text="{Binding DisplayName}"
-                                BackgroundColor="White" TextColor="Black" BorderColor="#DEE2E6" BorderWidth="1"
+                                BackgroundColor="{StaticResource Surface}" TextColor="{StaticResource Text}" BorderColor="{StaticResource Border}" BorderWidth="1"
                                 Command="{Binding Source={RelativeSource AncestorType={x:Type account:LoginViewModel}}, Path=SocialLoginCommand, x:DataType=account:LoginViewModel}"
                                 CommandParameter="{Binding .}" />
                     </DataTemplate>

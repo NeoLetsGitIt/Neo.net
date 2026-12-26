@@ -8,8 +8,3 @@
 @source "../../../node_modules/@neo/ui/dist";
 @source "../../../node_modules/@neo/react/dist";
 /*#endif */
-
-body {
-  background: var(--neo-color-background);
-  color: var(--neo-color-text);
-}
