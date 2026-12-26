@@ -38,6 +38,14 @@ public sealed class BasketLine
     public string Name { get; set; } = string.Empty;
 }
 
+/// <summary>바구니를 지우지 못하게 붙드는 기록 (외래 키 Restrict).</summary>
+public sealed class BasketNote
+{
+    public int Id { get; set; }
+
+    public int BasketId { get; set; }
+}
+
 public sealed class CrudTestDbContext : NeoDbContext
 {
     public CrudTestDbContext(DbContextOptions<CrudTestDbContext> options) : base(options)
@@ -51,6 +59,8 @@ public sealed class CrudTestDbContext : NeoDbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.Entity<Basket>().HasMany(b => b.Lines).WithOne().HasForeignKey(l => l.BasketId);
         modelBuilder.Entity<Basket>().Navigation(b => b.Lines).AutoInclude();
+        modelBuilder.Entity<Basket>().HasIndex(b => b.Name).IsUnique();
+        modelBuilder.Entity<BasketNote>().HasOne<Basket>().WithMany().HasForeignKey(n => n.BasketId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -103,6 +113,48 @@ public class CrudServiceTests
         }, new FakeClock());
         if (provider == "sqlite") await sp.InitializeNeoDatabaseAsync<CrudTestDbContext>(Neo.Data.DatabaseInitializeMode.EnsureCreated);
         return sp;
+    }
+
+    /// <summary>DB 가 거절한 추가(이름 중복)와 삭제(외래 키)가 같은 스코프의 다음 저장에 다시 끼어들지 않는다.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Failed_create_or_delete_does_not_poison_a_later_save_in_the_same_scope(bool delete)
+    {
+        await using var sp = await BuildAsync("sqlite");
+        await using (var scope = sp.CreateAsyncScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<BasketService>();
+            Assert.True((await service.CreateAsync("first")).IsSuccess);
+            var db = scope.ServiceProvider.GetRequiredService<CrudTestDbContext>();
+            db.Add(new BasketNote { BasketId = 1 });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+
+            Assert.True(await FailsAsync(async () => delete ? await service.DeleteAsync(1) : await service.CreateAsync("first")));
+
+            Assert.Equal("second:second-1,second-2", (await service.CreateAsync("second")).Value);
+            Assert.Equal("first:first-1,first-2", (await service.GetAsync(1)).Value);
+        }
+
+        await using (var scope = sp.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CrudTestDbContext>();
+            Assert.Equal(["first", "second"], await db.Baskets.OrderBy(b => b.Name).Select(b => b.Name).ToListAsync());
+            Assert.Equal(4, await db.Set<BasketLine>().CountAsync());
+        }
+
+        static async Task<bool> FailsAsync(Func<Task<Result>> action)
+        {
+            try
+            {
+                return (await action()).IsFailure;
+            }
+            catch (DbUpdateException)
+            {
+                return true;
+            }
+        }
     }
 
     [Theory]

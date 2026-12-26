@@ -93,8 +93,7 @@ public abstract class CrudServiceBase<TEntity, TKey, TDto, TCreate, TUpdate>
             var before = await BeforeCreateAsync(entity, input, cancellationToken).ConfigureAwait(false);
             if (before.IsFailure) return Result.Failure<TDto>(before.Error);
 
-            await Repository.AddAsync(entity, cancellationToken).ConfigureAwait(false);
-            await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await SaveOrDiscardAsync(entity, () => Repository.AddAsync(entity, cancellationToken), cancellationToken).ConfigureAwait(false);
             await BeforeMapAsync(new[] { entity }, cancellationToken).ConfigureAwait(false);
             return Result.Success(ToDto(entity));
         });
@@ -138,8 +137,23 @@ public abstract class CrudServiceBase<TEntity, TKey, TDto, TCreate, TUpdate>
             var before = await BeforeDeleteAsync(entity, cancellationToken).ConfigureAwait(false);
             if (before.IsFailure) return before;
 
-            await Repository.RemoveAsync(entity, cancellationToken).ConfigureAwait(false);
-            await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await SaveOrDiscardAsync(entity, () => Repository.RemoveAsync(entity, cancellationToken), cancellationToken).ConfigureAwait(false);
             return Result.Success();
         });
+
+    /// <summary>바꾸고 저장한다. 저장하지 못하면 바꾼 것을 버린다 — 같은 스코프의 다음 저장이 같은 오류로 또 실패하지 않게.</summary>
+    private async Task SaveOrDiscardAsync(TEntity entity, Func<Task> change, CancellationToken cancellationToken)
+    {
+        var saved = false;
+        try
+        {
+            await change().ConfigureAwait(false);
+            await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            saved = true;
+        }
+        finally
+        {
+            if (!saved) await Repository.DiscardChangesAsync(entity, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 }

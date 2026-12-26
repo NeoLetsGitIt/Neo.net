@@ -15,6 +15,7 @@ public sealed partial class WorldEntryHost
 {
     private readonly ConcurrentDictionary<ZoneId, string> _instanceOwners = new();
     private readonly Dictionary<ZoneId, DateTimeOffset> _emptySince = [];
+    private readonly SemaphoreSlim[] _instanceGates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
     private IWorldInstanceStore? _instanceStore;
 
     private WorldInstanceOptions Instances => _world.Instances;
@@ -46,7 +47,23 @@ public sealed partial class WorldEntryHost
             return null;
         }
 
+        // 같은 주인은 한 명씩 — 파티장 바로 뒤에 온 파티원이 아직 기록되지 않은 인스턴스를 못 보고 거절되지 않게.
+        // (잠금 순서는 언제나 사용자 → 인스턴스 주인)
         var owner = party is not null ? PartyOwner(party.PartyId) : UserOwner(player.UserId);
+        var gate = Pick(_instanceGates, owner);
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await FindOrOpenInstanceAsync(player, mapId, party, owner, reject).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<(ZoneId Zone, WorldServerInfo Server, string Owner)?> FindOrOpenInstanceAsync(WorldPlayer player, ushort mapId, WorldParty? party, string owner, Action<byte> reject)
+    {
         var store = _instanceStore;
         uint replacing = 0;
         if (store is not null && await store.GetInstanceAsync(owner, mapId).ConfigureAwait(false) is { } existing)
