@@ -1,0 +1,48 @@
+{
+  "name": "@neo/app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./native": "./src/native/index.ts",
+    "./style.css": "./src/style.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.0",
+    "@neo/client": "*",
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@capacitor/core": {
+      "optional": true
+    },
+    "@capacitor/filesystem": {
+      "optional": true
+    },
+    "@capacitor/share": {
+      "optional": true
+    },
+    "@neo/client": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.3",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "jsdom": "^31.0.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "vitest": "^5.1.2"
+  }
+}

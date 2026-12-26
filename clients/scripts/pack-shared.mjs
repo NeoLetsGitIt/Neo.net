@@ -1,4 +1,4 @@
-// 공용 TS 패키지(@neo/client, @neo/game-client, @neo/world-protocol, @neo/world-client, @neo/i18n, @neo/ui, @neo/react, @neo/react-native)를 다른 저장소에서 받을 수 있는 npm 패키지로 만든다.
+// 공용 TS 패키지(@neo/client, @neo/game-client, @neo/world-protocol, @neo/world-client, @neo/i18n, @neo/ui, @neo/react, @neo/app, @neo/react-native)를 다른 저장소에서 받을 수 있는 npm 패키지로 만든다.
 //
 //   node scripts/pack-shared.mjs --version 1.2.0                 → artifacts/npm/*.tgz
 //   (올리기는 .github/workflows/publish-framework.yml 이 이 묶음으로 한다 — scripts/pack-framework.ps1 참고)
@@ -54,6 +54,7 @@ const packages = [
   { dir: "neo-i18n", name: "i18n", node: true },
   { dir: "ui", name: "ui" },
   { dir: "neo-react", name: "react" }, // client·i18n·ui 를 peer 로 쓴다
+  { dir: "neo-app", name: "app" }, // 작은 앱의 화면 부품. client 와 Capacitor 는 선택 peer ("./native" 를 쓸 때)
   { dir: "neo-react-native", name: "react-native" }, // client·react 와 Expo 모듈을 peer 로 쓴다 (Metro 가 번들)
 ];
 
