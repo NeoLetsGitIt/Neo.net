@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Neo.Web\Neo.Web.csproj" />
+    <ProjectReference Include="..\..\Ai\Neo.Ai.Contracts\Neo.Ai.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

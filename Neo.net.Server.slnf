@@ -14,6 +14,8 @@
             "samples\\Clicker\\Neo.Clicker.Server\\Neo.Clicker.Server.csproj",
             "samples\\Drop\\Neo.Drop.Server\\Neo.Drop.Server.csproj",
             "samples\\World\\Neo.Wander.Server\\Neo.Wander.Server.csproj",
+            "src\\Framework\\Ai\\Neo.Ai.Contracts\\Neo.Ai.Contracts.csproj",
+            "src\\Framework\\Ai\\Neo.Ai\\Neo.Ai.csproj",
             "src\\Framework\\Business\\Neo.Business\\Neo.Business.csproj",
             "src\\Framework\\Client\\Neo.Client.Realtime\\Neo.Client.Realtime.csproj",
             "src\\Framework\\Client\\Neo.Client.World\\Neo.Client.World.csproj",

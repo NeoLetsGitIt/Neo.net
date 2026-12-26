@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Neo.net AI 모델 선택 계약 (설정 DTO · 경로 · 오류 코드). 서버와 화면이 함께 참조한다 — 의존성 없음</Description>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+  </PropertyGroup>
+
+</Project>
