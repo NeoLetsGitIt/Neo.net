@@ -2,6 +2,8 @@
     "solution": {
         "path": "Neo.net.sln",
         "projects": [
+            "src\\Framework\\Ai\\Neo.Ai.Contracts\\Neo.Ai.Contracts.csproj",
+            "src\\Framework\\Ai\\Neo.Ai\\Neo.Ai.csproj",
             "src\\Framework\\Business\\Neo.Business\\Neo.Business.csproj",
             "src\\Framework\\Client\\Neo.Client.Realtime\\Neo.Client.Realtime.csproj",
             "src\\Framework\\Client\\Neo.Client.World\\Neo.Client.World.csproj",
