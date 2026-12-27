@@ -1,0 +1,30 @@
+/* ── 체스 · 장기 · 바둑 ── */
+.duel-board {
+  width: min(100%, 600px, 72dvh);
+  margin: 0 auto;
+  display: block;
+  touch-action: manipulation;
+  user-select: none;
+}
+.duel-board :focus-visible {
+  outline: 6px solid var(--pick);
+}
+.can-go {
+  fill: #46bf72;
+  fill-opacity: 0.75;
+}
+.can-take {
+  fill: none;
+  stroke: #46bf72;
+  stroke-width: 9;
+  stroke-opacity: 0.9;
+}
+.promotions .btn {
+  display: grid;
+  justify-items: center;
+}
+.go-score {
+  text-align: center;
+  font-size: 18px;
+  font-weight: 800;
+}

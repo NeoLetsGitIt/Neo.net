@@ -3,15 +3,19 @@ import { animals } from "./art";
 import { GameIcon } from "./GameIcon";
 import { BugChase } from "./games/BugChase";
 import { CastleRoads } from "./games/CastleRoads";
+import { Chess } from "./games/Chess";
 import { ColorCards } from "./games/ColorCards";
 import { DiceCasino } from "./games/DiceCasino";
 import { type DrawOutcome, DrawResult } from "./games/DrawSetup";
 import { FruitBell } from "./games/FruitBell";
 import { GemMerchant } from "./games/GemMerchant";
+import { Go } from "./games/Go";
+import { Janggi } from "./games/Janggi";
 import { LadderDraw } from "./games/LadderDraw";
 import { PinballDraw } from "./games/PinballDraw";
 import { PlaneSpin } from "./games/PlaneSpin";
 import { SecretCode } from "./games/SecretCode";
+import { Sudoku } from "./games/Sudoku";
 import { TileRummy } from "./games/TileRummy";
 import { WildShootout } from "./games/WildShootout";
 import { SoundButton } from "./Lobby";
@@ -33,6 +37,10 @@ const screens: Record<string, ComponentType<GameProps<any>>> = {
   "dice-casino": DiceCasino,
   "wild-shootout": WildShootout,
   "castle-roads": CastleRoads,
+  chess: Chess,
+  janggi: Janggi,
+  go: Go,
+  sudoku: Sudoku,
   "pinball-draw": PinballDraw,
   "ladder-draw": LadderDraw,
 };
@@ -185,13 +193,17 @@ function ResultModal({ room, play, onHide }: { room: Room; play: Play; onHide: (
         b.score - a.score,
     );
   const won = result.winners.includes(room.you);
+  const tie = room.players.length > 1 && result.winners.length === room.players.length;
+  // 둘이 두는 게임과 스도쿠는 끝난 까닭을 한 줄로 보낸다
+  const ending = (play.view as { ending?: string | null }).ending;
   return (
-    <Modal title={won ? "이겼습니다!" : "게임이 끝났습니다"} onClose={onHide}>
+    <Modal title={tie ? "비겼습니다" : won ? "이겼습니다!" : "게임이 끝났습니다"} onClose={onHide}>
       {won && <Confetti />}
       <Art
         id={won ? "star" : `${animals[room.you % animals.length]}-sad`}
         className={`trophy ${won ? "bob" : ""}`}
       />
+      {ending && <p className="ending">{ending}</p>}
       <ol className="ranking">
         {order.map(({ p, seat, score }) => (
           <li key={p.userId} className={result.winners.includes(seat) ? "win" : ""}>

@@ -118,6 +118,23 @@ public sealed record LadderRide(int Entry, double At, List<List<int>> Path);
 public sealed record LadderDrawState(
     List<string> Entries, int Leader, double StartedAt, int Levels, double RideMs, List<string> Prizes, List<List<int>>? Rungs, List<LadderRide> Rides, List<int> Mine);
 
+/// <summary>Board: a1 부터 64칸 (백 대문자, 흑 소문자, 빈칸 점). Moves: 온 칸 · 갈 칸 · 승격이면 1 (내 차례일 때만). White · Turn · Offer 는 자리.</summary>
+public sealed record ChessState(
+    string Board, int White, int Turn, List<List<int>> Moves, List<int> Last, int Check, int Offer, string? Ending);
+
+/// <summary>Board: 왼쪽 위부터 90칸 (초 대문자, 한 소문자): K G R C H E P. Phase: han · cho(상차림) · play. Points: 초 · 한.</summary>
+public sealed record JanggiState(
+    string Board, int Cho, int Turn, string Phase, List<List<int>> Moves, List<int> Last, int Check, bool Facing, bool CanPass, List<double> Points, int Count, int Offer, string? Ending);
+
+/// <summary>Board · Territory: 왼쪽 위부터 b · w · 점. Phase: size · play · count. Captured · Score: 흑 · 백.</summary>
+public sealed record GoState(
+    int Size, string Board, int Black, int Turn, string Phase, int Ko, List<int> Last, List<int> Captured, List<int> Dead, List<bool> Agreed, string? Territory, List<double>? Score, int Count, string? Ending);
+
+/// <summary>Level 은 고르기 전에 -1. Notes: 숫자 n 은 1 &lt;&lt; n. Filled · Mistakes 는 자리마다, 나머지는 내 것.</summary>
+public sealed record SudokuState(
+    int Level, int Leader, string Puzzle, List<int> Cells, List<int> Wrong, List<int> Notes, List<int> Filled, int Blanks, List<int> Mistakes, int Hints, double LockedUntil, double StartedAt,
+    string? Answer, string? Ending);
+
 public sealed record AppConfig(string? Server);
 
 /// <summary>소스 생성 직렬화 (리플렉션 없이 — 트리밍 · AOT 에서도 안전).</summary>
@@ -141,6 +158,10 @@ public sealed record AppConfig(string? Server);
 [JsonSerializable(typeof(DiceCasinoState))]
 [JsonSerializable(typeof(WildShootoutState))]
 [JsonSerializable(typeof(CastleRoadsState))]
+[JsonSerializable(typeof(ChessState))]
+[JsonSerializable(typeof(JanggiState))]
+[JsonSerializable(typeof(GoState))]
+[JsonSerializable(typeof(SudokuState))]
 [JsonSerializable(typeof(PinballDrawState))]
 [JsonSerializable(typeof(LadderDrawState))]
 [JsonSerializable(typeof(List<DrawOutcome>))]

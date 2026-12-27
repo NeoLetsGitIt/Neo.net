@@ -17,10 +17,13 @@ public sealed class ResultDialog(Main main)
         }
 
         var won = result.Winners.Contains(room.You);
-        var box = main.Dialog(won ? "이겼습니다!" : "게임이 끝났습니다");
+        var tie = room.Players.Count > 1 && result.Winners.Count == room.Players.Count;
+        var box = main.Dialog(tie ? "비겼습니다" : won ? "이겼습니다!" : "게임이 끝났습니다");
         main.Sfx.End(won);
         if (won) main.Overlay.Add(new Confetti());
         box.Add(Ui.Picture(won ? GameArt.Get("star") : Ui.Animal(room.You, "sad"), 0, 150));
+        // 둘이 두는 게임과 스도쿠는 끝난 까닭을 한 줄로 보낸다
+        if (room.Play.View.TryGetProperty("ending", out var ending) && ending.GetString() is { } why) box.Add(Ui.Text(why, 26, center: true));
         foreach (var seat in Enumerable.Range(0, room.Players.Count).OrderByDescending(result.Winners.Contains).ThenByDescending(i => result.Scores[i]))
         {
             var winner = result.Winners.Contains(seat);

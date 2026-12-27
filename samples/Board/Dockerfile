@@ -20,6 +20,7 @@ COPY src/Directory.Build.props src/
 COPY src/Framework/ src/Framework/
 COPY samples/Directory.Build.props samples/
 COPY samples/Shared/ProcessSpeed.cs samples/Shared/
+COPY samples/Chess/Neo.Chess.Shared/ samples/Chess/Neo.Chess.Shared/
 COPY samples/Board/Neo.Board.Games/ samples/Board/Neo.Board.Games/
 COPY samples/Board/Neo.Board.Server/ samples/Board/Neo.Board.Server/
 RUN dotnet publish samples/Board/Neo.Board.Server/Neo.Board.Server.csproj \

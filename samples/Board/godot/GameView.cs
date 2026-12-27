@@ -22,6 +22,10 @@ public abstract partial class GameView : VBoxContainer
         ["dice-casino"] = () => new DiceCasinoView(),
         ["wild-shootout"] = () => new WildShootoutView(),
         ["castle-roads"] = () => new CastleRoadsView(),
+        ["chess"] = () => new ChessView(),
+        ["janggi"] = () => new JanggiView(),
+        ["go"] = () => new GoView(),
+        ["sudoku"] = () => new SudokuView(),
         ["pinball-draw"] = () => new PinballDrawView(),
         ["ladder-draw"] = () => new LadderDrawView(),
     };

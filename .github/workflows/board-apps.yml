@@ -8,6 +8,7 @@ on:
   push:
     paths:
       - "samples/Board/**"
+      - "samples/Chess/Neo.Chess.Shared/**"
       - "clients/apps/board-*/**"
       - "clients/packages/game-client/**"
       - ".github/workflows/board-apps.yml"
@@ -259,7 +260,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
-      - name: 에뮬레이터에서 웹과 같은 세션으로 열 게임을
+      - name: 에뮬레이터에서 웹과 같은 세션으로 게임마다
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

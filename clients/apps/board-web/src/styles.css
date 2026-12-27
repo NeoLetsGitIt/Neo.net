@@ -13,5 +13,7 @@
 @import "./games/BugChase.css";
 @import "./games/WildShootout.css";
 @import "./games/CastleRoads.css";
+@import "./games/duels.css";
+@import "./games/Sudoku.css";
 @import "./games/draws.css";
 @import "./styles/themed.css";
