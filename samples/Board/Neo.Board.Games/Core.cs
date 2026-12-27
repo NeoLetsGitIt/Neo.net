@@ -9,7 +9,8 @@ public sealed record GameInfo(string Id, string Name, string Summary, int MinPla
 public sealed record GameResult(int[] Scores, int[] Winners);
 
 /// <summary>규칙이 쓰는 바깥 세계: 지금 시각(밀리초)과 난수. 테스트는 둘 다 고정한다.</summary>
-public sealed record GameContext(long Now, Random Rng);
+/// <param name="TurnSeconds">한 번의 선택에 주는 시간을 게임의 기본값 대신 이것으로 (서버 설정).</param>
+public sealed record GameContext(long Now, Random Rng, int? TurnSeconds = null);
 
 /// <summary>모든 게임의 공통 상태. 필드 그대로 JSON 으로 저장했다 되살린다.</summary>
 public abstract class GameState
@@ -115,7 +116,7 @@ public abstract class BoardGame<TState> : IBoardGame where TState : GameState, n
 
     public abstract GameInfo Info { get; }
 
-    /// <summary>한 번의 선택에 주는 시간.</summary>
+    /// <summary>한 번의 선택에 주는 시간의 기본값.</summary>
     protected virtual int TurnSeconds => 60;
 
     protected abstract void Setup(TState s, GameContext ctx);
@@ -184,7 +185,7 @@ public abstract class BoardGame<TState> : IBoardGame where TState : GameState, n
     {
         s.Version++;
         s.ChangedAt = ctx.Now;
-        s.Deadline = s.Result is null ? ctx.Now + TurnSeconds * 1000L : null;
+        s.Deadline = s.Result is null ? ctx.Now + (ctx.TurnSeconds ?? TurnSeconds) * 1000L : null;
     }
 }
 

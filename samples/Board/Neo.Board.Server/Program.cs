@@ -29,6 +29,9 @@ builder.Services.AddNeoDbContext<BoardDbContext>((_, o) => o.UseSqlite(connectio
 builder.Services.AddNeoInfrastructure();
 builder.Services.AddNeoIdentity<NeoUser, BoardDbContext>(builder.Configuration);
 builder.Services.AddNeoRealtime<BoardHub>(builder.Configuration);
+var board = builder.Configuration.GetSection("Board").Get<BoardOptions>() ?? new BoardOptions();
+if (board.Problem() is { } problem) throw new InvalidOperationException(problem);
+builder.Services.AddSingleton(board);
 builder.Services.AddSingleton<BoardGames>();
 builder.Services.AddSingleton<RoomManager>();
 builder.Services.AddHostedService<RoomStorage>();

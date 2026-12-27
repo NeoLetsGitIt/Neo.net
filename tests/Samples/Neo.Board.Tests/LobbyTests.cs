@@ -20,6 +20,7 @@ public sealed class BoardHost(string? database = null) : WebApplicationFactory<P
     {
         builder.UseSetting("Board:Database", Database);
         builder.UseSetting("Board:Names:color-cards", "바꾼 이름");
+        builder.UseSetting("Board:Turns:dice-casino", "33");
         builder.UseSetting("Neo:Web:RateLimit:Policies:app-login:PermitLimit", "1000");
     }
 
@@ -167,6 +168,15 @@ public class LobbyTests
     }
 
     [Fact]
+    public void Wrong_time_settings_are_reported_at_startup()
+    {
+        Assert.Null(new BoardOptions { Turns = { ["tile-rummy"] = 90 } }.Problem());
+        Assert.Contains("no-such-game", new BoardOptions { Turns = { ["no-such-game"] = 90 } }.Problem());
+        Assert.NotNull(new BoardOptions { Turns = { ["tile-rummy"] = 0 } }.Problem());
+        Assert.NotNull(new BoardOptions { Rooms = { AwayAfterSeconds = 0 } }.Problem());
+    }
+
+    [Fact]
     public async Task Game_runs_over_the_hub_survives_reconnect_and_server_restart()
     {
         var host = new BoardHost { KeepDatabase = true };
@@ -178,6 +188,10 @@ public class LobbyTests
         Assert.Equal("board.not_host", (await b.PostAsync(room, "start")).Error!.Code);
         Assert.True((await a.PostAsync(room, "start")).IsSuccess);
         Assert.True(await WaitAsync(() => b.Rooms.Any(r => r.GetProperty("status").GetString() == RoomStatus.Playing)));
+
+        // 제한 시간은 설정(Board:Turns)에 적은 33초
+        var play = b.Rooms.Last().GetProperty("play");
+        Assert.InRange(play.GetProperty("deadline").GetInt64() - play.GetProperty("now").GetInt64(), 30_000, 33_000);
 
         // 차례인 사람만 굴릴 수 있고 모두에게 보인다
         var turn = b.Rooms.Last().GetProperty("play").GetProperty("view").GetProperty("turn").GetInt32();

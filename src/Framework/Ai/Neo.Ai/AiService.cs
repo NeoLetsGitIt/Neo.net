@@ -83,16 +83,13 @@ public interface IAiService
 internal sealed class AiService<TContext>(IServiceScopeFactory scopes, IOptionsMonitor<AiOptions> options, IAiModelClient client, TimeProvider clock, ILogger<AiService<TContext>> logger)
     : IAiService where TContext : DbContext
 {
-    /// <summary>사진 한 장의 최대 입력 토큰 (긴 쪽 2,000px 안팎까지 넉넉하게).</summary>
-    private const int ImageTokens = 6_000;
-
     public AiSettingsDto Settings
     {
         get
         {
             var o = options.CurrentValue;
             var models = o.Models.Where(m => m.Value.IsValid).OrderBy(m => m.Value.OutputPrice)
-                .Select(m => new AiModelDto(m.Key, string.IsNullOrEmpty(m.Value.Title) ? m.Key : m.Value.Title)).ToList();
+                .Select(m => new AiModelDto(m.Key, string.IsNullOrEmpty(m.Value.Title) ? m.Key : m.Value.Title, m.Value.ImageMaxEdge, m.Value.ImageMaxTokens)).ToList();
             var model = models.FirstOrDefault(m => string.Equals(m.Name, o.Model.Trim(), StringComparison.OrdinalIgnoreCase))?.Name ?? string.Empty;
             // 키가 없으면 서버 모델은 고를 수 없다 — 기기 안의 AI 만 남는다
             return string.IsNullOrEmpty(o.ApiKey) || model.Length == 0 ? new(string.Empty, o.OnDevice, []) : new(model, o.OnDevice, models);
@@ -136,7 +133,7 @@ internal sealed class AiService<TContext>(IServiceScopeFactory scopes, IOptionsM
             AtUtc = now.UtcDateTime,
             Model = name,
             Purpose = request.Purpose,
-            CostMicros = model.CostMicros(chars * 2L + 1_000 + (request.Image is null ? 0 : ImageTokens), model.MaxTokens),
+            CostMicros = model.CostMicros(chars * 2L + 1_000 + (request.Image is null ? 0 : model.ImageMaxTokens), model.MaxTokens),
         };
         db.Add(usage);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

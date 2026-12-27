@@ -947,7 +947,7 @@ AI 를 쓰는 기능은 모두 같은 순서를 따릅니다: **기기 안의 AI
 
 - API 키는 환경 변수 `Neo__Ai__ApiKey` 로만 줍니다. 없으면 AI 기능만 꺼집니다 (409 `ai.off`).
 - `MonthlyLimit` 은 서비스 전체의 한 달 요금(달러), `DailyLimit` 은 소유자(회원 · 가족 · 팀) 하나의 하루 횟수입니다. 부르기 전에 최대 요금을 먼저 적어 두므로 동시에 불러도 한도를 넘지 않습니다. 날짜 기준은 `TimeZone` (기본 `Asia/Seoul`).
-- 모델의 ID · 이름 · 가격은 `Models` 에서 고치거나 더합니다: `"Models": { "sonnet": { "Id": "…", "Title": "…", "InputPrice": 2, "OutputPrice": 10, "MaxTokens": 8000 } }` (가격은 100만 토큰당 달러). 요금 계산이 이 값으로 되니 가격이 바뀌면 함께 고칩니다. 가격이 없는 모델은 쓰지 않습니다.
+- 모델의 ID · 이름 · 가격은 `Models` 에서 고치거나 더합니다: `"Models": { "sonnet": { "Id": "…", "Title": "…", "InputPrice": 2, "OutputPrice": 10, "MaxTokens": 8000, "ImageMaxEdge": 2576, "ImageMaxTokens": 4784 } }` (가격은 100만 토큰당 달러). 요금 계산이 이 값으로 되니 가격이 바뀌면 함께 고칩니다. 가격이 없는 모델은 쓰지 않습니다. `ImageMaxEdge` · `ImageMaxTokens` 는 모델이 줄이지 않고 받는 사진 크기로, 화면은 `fitAiImage(photo, settings.models)` 로 그만큼 줄여 보냅니다.
 
 **서버 연결** — 패키지 `Neo.Ai`
 

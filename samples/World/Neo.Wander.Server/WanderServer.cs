@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration.Json;
 using Neo.Data;
 using Neo.Data.EntityFramework;
 using Neo.Economy;
@@ -40,6 +41,8 @@ public static class WanderServer
     public static async Task<WebApplication> BuildAsync(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
         var builder = WebApplication.CreateBuilder(args);
+        // 게임 내용은 가장 낮은 순위로 — appsettings · 환경 변수 · 명령줄이 덮어쓸 수 있다
+        builder.Configuration.Sources.Insert(0, new JsonConfigurationSource { Path = "world.content.json", FileProvider = builder.Environment.ContentRootFileProvider });
         builder.AddNeoWeb();
         configure?.Invoke(builder);
 

@@ -59,8 +59,14 @@ public sealed class AiModelOptions
     /// <summary>답(생각 포함)의 최대 토큰.</summary>
     public int MaxTokens { get; set; } = 8_000;
 
-    // 0 원짜리 모델이 있으면 한도가 듣지 않으므로 가격이 없으면 쓰지 않는다
-    internal bool IsValid => Id.Length > 0 && InputPrice > 0 && OutputPrice > 0 && MaxTokens > 0;
+    /// <summary>모델이 줄이지 않고 받는 사진의 긴 쪽 (픽셀). 화면이 이 크기로 줄여 보내야 답의 좌표가 사진과 맞는다. 예전 모델(Haiku 4.5 등)은 1568.</summary>
+    public int ImageMaxEdge { get; set; } = 2576;
+
+    /// <summary>모델이 줄이지 않고 받는 사진의 토큰 (28×28 픽셀 한 칸이 1). 예전 모델은 1568.</summary>
+    public int ImageMaxTokens { get; set; } = 4784;
+
+    // 0 원짜리 모델이 있으면 한도가 듣지 않으므로 가격이 없으면 쓰지 않는다. 사진 크기가 0 이면 화면이 사진을 만들 수 없다
+    internal bool IsValid => Id.Length > 0 && InputPrice > 0 && OutputPrice > 0 && MaxTokens > 0 && ImageMaxEdge > 0 && ImageMaxTokens > 0;
 
     /// <summary>요금 (100만분의 1 달러).</summary>
     internal long CostMicros(long inputTokens, long outputTokens) => (long)Math.Ceiling(inputTokens * InputPrice + outputTokens * OutputPrice);
