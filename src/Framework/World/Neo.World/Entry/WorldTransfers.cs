@@ -101,8 +101,7 @@ internal sealed class WorldTransfers
             return;
         }
 
-        var gate = _host.Gate(player.UserId);
-        await gate.WaitAsync().ConfigureAwait(false);
+        var gate = await _host.LockUserAsync(player.UserId).ConfigureAwait(false);
         try
         {
             var session = player.Session;
@@ -211,7 +210,7 @@ internal sealed class WorldTransfers
         }
         finally
         {
-            gate.Release();
+            gate.Dispose();
         }
     }
 }

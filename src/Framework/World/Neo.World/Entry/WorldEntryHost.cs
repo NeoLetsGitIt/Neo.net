@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Neo.Infrastructure.Caching;
 using Neo.World.Characters;
 using Neo.World.Party;
 using Neo.World.Protocol;
@@ -41,7 +42,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     private readonly ConcurrentDictionary<long, byte> _entering = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _acks = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _whispers = new();
-    private readonly SemaphoreSlim[] _gates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+    private readonly KeyedLock _locks = new();
     private readonly WorldInstanceKeeper _instances;
     private readonly WorldServerLease _lease;
     private readonly WorldTransfers _transfers;
@@ -276,8 +277,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 return;
             }
 
-            var gate = Gate(ticket.UserId);
-            await gate.WaitAsync().ConfigureAwait(false);
+            var gate = await LockUserAsync(ticket.UserId).ConfigureAwait(false);
             try
             {
                 var code = await AdmitAsync(session, ticket).ConfigureAwait(false);
@@ -288,7 +288,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
             }
             finally
             {
-                gate.Release();
+                gate.Dispose();
             }
         }
         catch (Exception ex)
@@ -500,8 +500,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
     private async Task DetachAsync(WorldPlayer player, IWorldSession session)
     {
-        var gate = Gate(player.UserId);
-        await gate.WaitAsync().ConfigureAwait(false);
+        var gate = await LockUserAsync(player.UserId).ConfigureAwait(false);
         try
         {
             if (player.Session != session || !_players.TryGetValue(player.UserId, out var current) || current != player)
@@ -542,7 +541,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         }
         finally
         {
-            gate.Release();
+            gate.Dispose();
         }
     }
 
@@ -755,8 +754,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 break;
 
             case WorldBusMessageKind.Kick:
-                var gate = Gate(message.UserId);
-                await gate.WaitAsync().ConfigureAwait(false);
+                var gate = await LockUserAsync(message.UserId).ConfigureAwait(false);
                 try
                 {
                     if (_players.TryGetValue(message.UserId, out var player))
@@ -771,7 +769,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
                 }
                 finally
                 {
-                    gate.Release();
+                    gate.Dispose();
                 }
 
                 if (!string.IsNullOrEmpty(message.ReplyTo))
@@ -821,8 +819,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
     private async Task ExpireAsync(WorldPlayer player)
     {
-        var gate = Gate(player.UserId);
-        await gate.WaitAsync().ConfigureAwait(false);
+        var gate = await LockUserAsync(player.UserId).ConfigureAwait(false);
         try
         {
             if (player.DetachedUntil is { } until && until <= _time.GetUtcNow() && _players.TryGetValue(player.UserId, out var current) && current == player)
@@ -833,14 +830,13 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         }
         finally
         {
-            gate.Release();
+            gate.Dispose();
         }
     }
 
     private async Task LostLeaseAsync(WorldPlayer player)
     {
-        var gate = Gate(player.UserId);
-        await gate.WaitAsync().ConfigureAwait(false);
+        var gate = await LockUserAsync(player.UserId).ConfigureAwait(false);
         try
         {
             if (_players.TryGetValue(player.UserId, out var current) && current == player)
@@ -850,11 +846,13 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         }
         finally
         {
-            gate.Release();
+            gate.Dispose();
         }
     }
 
-    internal SemaphoreSlim Gate(string userId) => Pick(_gates, userId);
-
-    internal static SemaphoreSlim Pick(SemaphoreSlim[] gates, string key) => gates[(StringComparer.Ordinal.GetHashCode(key) & int.MaxValue) % gates.Length];
+    /// <summary>
+    /// 사용자마다 하나씩 (Dispose 하면 풀린다). 잠금 칸을 다른 사용자와 나눠 쓰면 안 된다 — 이 잠금을 쥔 채 다른 서버의 답을 기다리는데(경계 넘기 · kick),
+    /// 서로 반대로 넘는 두 사람이 한 칸이면 두 서버가 서로를 <see cref="WorldEntryOptions.KickTimeout"/> 까지 기다린다.
+    /// </summary>
+    internal ValueTask<IDisposable> LockUserAsync(string userId) => _locks.AcquireAsync(userId, CancellationToken.None);
 }

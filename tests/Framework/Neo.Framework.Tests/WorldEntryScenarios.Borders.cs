@@ -144,6 +144,41 @@ public abstract partial class WorldEntryScenarios
         Assert.Equal("zone-a", (await sessions.GetAsync("alice"))!.ServerId);
     }
 
+    /// <summary>
+    /// 서로 반대로 동시에 넘는 두 사람: 각 서버가 자기 사용자의 잠금을 쥔 채 상대 서버의 답을 기다린다. 잠금을 남과 나눠 쓰면 두 서버가 서로를
+    /// KickTimeout(5초)까지 기다렸다 (잠금 64칸을 나눠 쓰던 때의 일 — 그 칸이 겹치는 이름을 골라 다시 생기면 잡는다).
+    /// </summary>
+    protected async Task People_crossing_opposite_ways_do_not_wait_for_each_other()
+    {
+        static int Slot(string user) => (StringComparer.Ordinal.GetHashCode(user) & int.MaxValue) % 64;
+        var other = Enumerable.Range(0, 10_000).Select(i => "bob" + i).First(name => Slot(name) == Slot("alice"));
+        await StartLandAsync("zone-a", 1);
+        await StartLandAsync("zone-b", 2);
+        var entry = Gateway().GetRequiredService<WorldEntryService>();
+        var alice = await EnterLandAsync(entry, "alice", 1);
+        var bob = await EnterLandAsync(entry, other, 2);
+        await alice.WalkAsync(121);
+        await bob.WalkAsync(134);
+        var (fromAlice, fromBob) = (await StandbyAsync(alice), await StandbyAsync(bob));
+        await Task.Delay(300);
+
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        await Task.WhenAll(alice.WalkAsync(129.5f), bob.WalkAsync(126.5f));
+        Assert.True((await fromAlice.WaitForAsync<EnterResult>()).Ok);
+        Assert.True((await fromBob.WaitForAsync<EnterResult>()).Ok);
+        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds, 0, 4);
+        Assert.Empty(alice.Client.Received<Transfer>());
+        Assert.Empty(bob.Client.Received<Transfer>());
+
+        async Task<EntryClient> StandbyAsync(LandWalker who)
+        {
+            var prepare = await who.Client.WaitForAsync<BorderPrepare>();
+            var standby = await ConnectAsync(prepare.Port);
+            await standby.SendAsync(new Enter { Ticket = prepare.Ticket, SchemaHash = WorldProtocolInfo.SchemaHash, ClientVersion = "test" });
+            return standby;
+        }
+    }
+
     protected async Task Border_without_a_standby_falls_back_to_transfer_at_the_same_place()
     {
         await StartLandAsync("zone-a", 1);

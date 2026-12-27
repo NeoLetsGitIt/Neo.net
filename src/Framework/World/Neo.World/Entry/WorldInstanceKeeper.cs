@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using Neo.Infrastructure.Caching;
 using Neo.World.Party;
 using Neo.World.Protocol;
 using Neo.World.Zones;
@@ -15,7 +16,7 @@ internal sealed class WorldInstanceKeeper
 {
     private readonly ConcurrentDictionary<ZoneId, string> _owners = new();
     private readonly Dictionary<ZoneId, DateTimeOffset> _emptySince = [];
-    private readonly SemaphoreSlim[] _gates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+    private readonly KeyedLock _locks = new();
     private readonly WorldOptions _world;
     private readonly WorldInstanceOptions _options;
     private readonly WorldPlayers _players;
@@ -69,15 +70,14 @@ internal sealed class WorldInstanceKeeper
         // 같은 주인은 한 명씩 — 파티장 바로 뒤에 온 파티원이 아직 기록되지 않은 인스턴스를 못 보고 거절되지 않게.
         // (잠금 순서는 언제나 사용자 → 인스턴스 주인)
         var owner = party is not null ? PartyOwner(party.PartyId) : UserOwner(player.UserId);
-        var gate = WorldEntryHost.Pick(_gates, owner);
-        await gate.WaitAsync().ConfigureAwait(false);
+        var gate = await _locks.AcquireAsync(owner, CancellationToken.None).ConfigureAwait(false);
         try
         {
             return await FindOrOpenAsync(player, mapId, party, owner, reject).ConfigureAwait(false);
         }
         finally
         {
-            gate.Release();
+            gate.Dispose();
         }
     }
 

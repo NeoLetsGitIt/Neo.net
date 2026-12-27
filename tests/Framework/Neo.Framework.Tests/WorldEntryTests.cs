@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Neo.Infrastructure.Realtime;
@@ -23,7 +24,16 @@ public sealed class WorldEntryTests : WorldEntryScenarios
 {
     private readonly InMemoryWorldBackplane _backplane = new();
 
-    protected override void UseBackplane(IServiceCollection services) => services.UseWorldBackplane(_backplane);
+    private IWorldBus? _bus;
+
+    protected override void UseBackplane(IServiceCollection services)
+    {
+        services.UseWorldBackplane(_backplane);
+        if (_bus is not null)
+        {
+            services.Replace(ServiceDescriptor.Singleton(_bus));
+        }
+    }
 
     [Fact]
     public Task Ticket_single_use_expiry_and_server() => Ticket_is_single_use_expires_and_is_bound_to_its_server();
@@ -60,6 +70,13 @@ public sealed class WorldEntryTests : WorldEntryScenarios
 
     [Fact]
     public Task Border_cancel_and_dead_neighbor() => Walking_away_cancels_the_standby_and_a_dead_neighbor_becomes_a_wall_until_replaced();
+
+    [Fact]
+    public Task Two_people_crossing_opposite_ways_at_once()
+    {
+        _bus = new MeetingBus(_backplane);
+        return People_crossing_opposite_ways_do_not_wait_for_each_other();
+    }
 
     [Fact]
     public Task Border_same_server() => Border_on_the_same_server_keeps_the_connection_and_moves_the_lease();
@@ -218,6 +235,31 @@ public sealed class WorldEntryTests : WorldEntryScenarios
         Assert.True(exit.Contains(11.9f, 22.9f));
         Assert.False(exit.Contains(12, 20));
         Assert.False(exit.Contains(10, 19.9f));
+    }
+
+    /// <summary>넘기는 메시지를 둘이 모일 때까지 붙잡는다 — 두 서버가 모두 자기 사용자의 잠금을 쥔 채 상대의 답을 기다리게.</summary>
+    private sealed class MeetingBus(IWorldBus inner) : IWorldBus
+    {
+        private readonly TaskCompletionSource _met = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _handOffs;
+
+        public async Task PublishAsync(string? serverId, WorldBusMessage message, CancellationToken cancellationToken = default)
+        {
+            if (message.Kind == WorldBusMessageKind.BorderHandOff)
+            {
+                if (Interlocked.Increment(ref _handOffs) == 2)
+                {
+                    _met.TrySetResult();
+                }
+
+                await _met.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            }
+
+            await inner.PublishAsync(serverId, message, cancellationToken);
+        }
+
+        public Task<IAsyncDisposable> SubscribeAsync(string serverId, Func<WorldBusMessage, Task> handler, CancellationToken cancellationToken = default)
+            => inner.SubscribeAsync(serverId, handler, cancellationToken);
     }
 }
 
