@@ -99,7 +99,14 @@ internal abstract class WorldSession : IWorldSession, IDisposable
             Flush();
         }
 
-        _closing.Cancel();
+        try
+        {
+            _closing.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 그 사이 세션이 끝나 정리됐다 — 닫을 것이 없다
+        }
     }
 
     /// <summary>세션을 돌린다: 받기 → 프레임 → 처리기, 배치마다 flush. 끝나면 정리하고 돌아온다.</summary>

@@ -123,6 +123,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
     private readonly ILogger<AccountService<TUser>> _logger;
     private readonly IDisplayNameFilter? _displayNameFilter;
     private readonly IExternalIdTokenValidator? _idTokens;
+    private readonly PasswordHashGate _hashes;
 
     public AccountService(
         UserManager<TUser> users,
@@ -132,6 +133,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
         AccountMailer<TUser> mailer,
         UserCreatedNotifier created,
         IClock clock,
+        PasswordHashGate hashes,
         NeoIdentityOptions options,
         ILogger<AccountService<TUser>> logger,
         IDisplayNameFilter? displayNameFilter = null,
@@ -144,6 +146,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
         _mailer = mailer;
         _created = created;
         _clock = clock;
+        _hashes = hashes;
         _options = options;
         _logger = logger;
         _displayNameFilter = displayNameFilter;
@@ -171,7 +174,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
             CreatedAtUtc = _clock.UtcNow,
         };
 
-        var created = await _users.CreateAsync(user, request.Password).ConfigureAwait(false);
+        var created = await _hashes.RunAsync(() => _users.CreateAsync(user, request.Password), cancellationToken).ConfigureAwait(false);
         if (!created.Succeeded) return Result.Failure<UserDto>(ToError(created));
 
         _logger.LogInformation("회원 가입: {UserId}", user.Id);
@@ -187,7 +190,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
         var user = await FindByEmailAsync(request.Email).ConfigureAwait(false);
         if (user is null) return Result.Failure(AccountErrors.InvalidCredentials());
 
-        var result = await _signIn.PasswordSignInAsync(user, request.Password, request.RememberMe, lockoutOnFailure: true).ConfigureAwait(false);
+        var result = await _hashes.RunAsync(() => _signIn.PasswordSignInAsync(user, request.Password, request.RememberMe, lockoutOnFailure: true), cancellationToken).ConfigureAwait(false);
         var error = ToError(result);
         if (error is not null) return Result.Failure(error);
         if (await SanctionedAfterSignInAsync(user, cancellationToken).ConfigureAwait(false) is { } sanctioned) return Result.Failure(sanctioned);
@@ -233,7 +236,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
         if (user is null) return Result.Failure<TokenResponse>(AccountErrors.InvalidCredentials());
 
         // CheckPasswordSignInAsync 는 2단계 인증을 검사하지 않으므로 아래에서 직접 확인한다.
-        var check = await _signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true).ConfigureAwait(false);
+        var check = await _hashes.RunAsync(() => _signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true), cancellationToken).ConfigureAwait(false);
         var error = ToError(check);
         if (error is not null) return Result.Failure<TokenResponse>(error);
 
