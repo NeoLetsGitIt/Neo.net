@@ -216,6 +216,7 @@ public static class GameCatalog
     [
         new TileRummy(), new FruitBell(), new GemMerchant(), new SecretCode(), new ColorCards(),
         new PlaneSpin(), new BugChase(), new DiceCasino(), new WildShootout(), new CastleRoads(),
+        new Chess(), new Janggi(), new Go(), new Sudoku(),
         new PinballDraw(), new LadderDraw(),
     ];
 

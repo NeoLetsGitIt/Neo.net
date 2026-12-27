@@ -118,7 +118,7 @@ html.themed {
   }
 
   /* 바탕색이 정해진 게임 그림 위의 글자는 테마와 상관없이 어둡게 */
-  :is(.gem-card, .noble, .rummy-table, .bell, .west-card, .gear-chip, .castle-board, .pinball-board, .piles) {
+  :is(.gem-card, .noble, .rummy-table, .bell, .west-card, .gear-chip, .castle-board, .pinball-board, .piles, .duel-board) {
     --ink: var(--art-ink);
     --muted: #5a4c63;
     color: var(--art-ink);

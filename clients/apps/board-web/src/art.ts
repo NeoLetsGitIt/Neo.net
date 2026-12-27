@@ -683,6 +683,51 @@ art.honey = {
   body: `<ellipse cx="50" cy="56" rx="45" ry="42" fill="#8a4a12"/><ellipse cx="50" cy="52" rx="45" ry="42" fill="#e58a2c"/><ellipse cx="50" cy="42" rx="40" ry="29" fill="#8a4a12"/><ellipse cx="50" cy="44" rx="35" ry="24" fill="#ffc53d"/><path d="M18 50 Q22 84 28 64 Q33 54 38 74 Q42 86 46 66" fill="#ffc53d"/><ellipse cx="38" cy="36" rx="11" ry="5" fill="#ffffff" fill-opacity="0.75"/>`,
 };
 
+// ───────── 체스 · 장기 · 바둑 ─────────
+
+/** 체스 말: 몸 색 {c}, 밝은 면 {l}, 테두리 {d}. 모두 같은 받침 위에 선다. */
+const chessTops: Record<string, string> = {
+  p: `<circle cx="50" cy="34" r="15"/><path d="M39 47 H61 Q60 62 69 76 H31 Q40 62 39 47 Z"/>`,
+  r: `<path d="M28 18 H39 V26 H45 V18 H55 V26 H61 V18 H72 V37 L64 43 L67 76 H33 L36 43 L28 37 Z"/>`,
+  n: `<path d="M34 76 Q31 58 47 47 L33 52 Q24 53 22 44 L40 23 L42 12 L52 20 Q76 26 72 76 Z"/>`,
+  b: `<circle cx="50" cy="12" r="5"/><path d="M50 16 Q71 32 62 48 H38 Q29 32 50 16 Z"/><path d="M40 48 H60 Q60 63 68 76 H32 Q40 63 40 48 Z"/>`,
+  q: `<path d="M34 76 L22 30 L36 44 L40 22 L50 41 L60 22 L64 44 L78 30 L66 76 Z"/><circle cx="22" cy="27" r="5"/><circle cx="40" cy="18" r="5"/><circle cx="60" cy="18" r="5"/><circle cx="78" cy="27" r="5"/>`,
+  k: `<path d="M46 6 H54 V12 H60 V20 H54 V30 H46 V20 H40 V12 H46 Z"/><path d="M50 40 Q56 26 68 30 Q82 36 72 54 L66 76 H34 L28 54 Q18 36 32 30 Q44 26 50 40 Z"/>`,
+};
+const chessMarks: Record<string, string> = {
+  p: "",
+  r: `<path d="M37 45 H63" fill="none" stroke="{d}" stroke-width="3"/>`,
+  n: `<circle cx="45" cy="33" r="3.6" fill="{d}"/><path d="M58 26 Q68 42 65 70" fill="none" stroke="{d}" stroke-width="3" stroke-linecap="round"/>`,
+  b: `<path d="M53 24 L46 36" stroke="{d}" stroke-width="4" stroke-linecap="round"/><path d="M39 49 H61" stroke="{d}" stroke-width="3"/>`,
+  q: `<path d="M33 67 H67" stroke="{d}" stroke-width="3"/>`,
+  k: `<path d="M50 42 V58 M34 67 H66" stroke="{d}" stroke-width="3" stroke-linecap="round"/>`,
+};
+for (const [id, top] of Object.entries(chessTops)) {
+  art[`chess-${id}`] = {
+    box: "0 0 100 100",
+    body: `<ellipse cx="50" cy="93" rx="33" ry="5" fill="${ink}" fill-opacity="0.25"/><g fill="{c}" stroke="{d}" stroke-width="4" stroke-linejoin="round">${top}<path d="M29 76 H71 Q79 80 79 91 H21 Q21 80 29 76 Z"/></g><path d="M30 84 H60" stroke="{l}" stroke-width="4" stroke-linecap="round"/>${chessMarks[id]}`,
+  };
+}
+
+/** 장기 말: 여덟 모 나무 조각. 글자는 화면이 얹는다. */
+const [woodDefs, woodFill] = shade("#fff3d6", "#f2cd8c");
+art["janggi-piece"] = {
+  box: "0 0 100 100",
+  body: `${woodDefs}<path d="M31 8 H69 L95 34 V70 L69 96 H31 L5 70 V34 Z" fill="#b9793a"/><path d="M31 3 H69 L95 29 V65 L69 91 H31 L5 65 V29 Z" fill="${woodFill}" stroke="#d99a4e" stroke-width="2.5"/><path d="M34 11 H66 L87 32 V62 L66 83 H34 L13 62 V32 Z" fill="none" stroke="{c}" stroke-width="3"/>`,
+};
+
+const [blackDefs, blackFill] = shade("#6d6580", "#29233a");
+const [whiteDefs, whiteFill] = shade("#ffffff", "#e3dcea");
+for (const [id, defs, fill, edge] of [
+  ["go-b", blackDefs, blackFill, "#1d1829"],
+  ["go-w", whiteDefs, whiteFill, "#b7a9c4"],
+] as const) {
+  art[id] = {
+    box: "0 0 60 60",
+    body: `${defs}<ellipse cx="30" cy="33" rx="27" ry="26" fill="${edge}"/><circle cx="30" cy="29" r="26.5" fill="${fill}"/><ellipse cx="21" cy="17" rx="8" ry="4.5" fill="#ffffff" fill-opacity="${id === "go-b" ? 0.35 : 0.95}" transform="rotate(-28 21 17)"/>`,
+  };
+}
+
 // ───────── 로비의 게임 그림 ─────────
 
 const put = (
@@ -778,6 +823,30 @@ icon(
   `<path d="M8 112 Q40 104 52 84" fill="none" stroke="#ffeec9" stroke-width="13" stroke-linecap="round"/><path d="M30 88 V38 h10 v8 h9 v-8 h12 v8 h9 v-8 h12 v8 h9 v42 q0 4 -4 4 H34 q-4 0 -4 -4 z" fill="#fff0d8"/><path d="M30 88 V38 h10 v8 h9 v-8 h12 v8 h9 v-8 h12 v8 h9 v42 q0 4 -4 4 H34 q-4 0 -4 -4 z" fill="none" stroke="#d99a63" stroke-width="3"/><path d="M61 38 V14 L82 21 L61 28" fill="#ff5d6e" stroke="#c93a4d" stroke-width="2.5" stroke-linejoin="round"/>${face(60, 65, 1.15, "happy")}${tree(101, 92, 10)}`,
 );
 icon(
+  "chess",
+  "#dfe6ff",
+  "#8b9df0",
+  `<path d="M14 84 L60 66 L106 84 L60 104 Z" fill="#5d6bc4"/><path d="M37 75 L60 84 L83 75 L60 66 Z M14 84 L37 93 L60 84 L37 75 Z M60 84 L83 93 L106 84 L83 75 Z M37 93 L60 104 L83 93 L60 84 Z" fill="#fff6e6" fill-opacity="0.55"/>${put("chess-n", 39, 56, 0.62, -6, ["#fff6e6", "#ffffff", "#b58a5a"])}${put("chess-q", 79, 58, 0.64, 6, ["#6b5a8e", "#8d7db0", "#3c2f5c"])}`,
+);
+icon(
+  "janggi",
+  "#ffeccb",
+  "#eeb469",
+  `<path d="M16 34 H104 M16 88 H104 M34 16 V104 M88 16 V104 M34 34 L88 88 M88 34 L34 88" stroke="#a8652d" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round"/>${put("janggi-piece", 42, 48, 0.62, -8, ["#1f8a6d", "#1f8a6d", "#1f8a6d"])}${face(42, 45, 0.95, "happy")}${put("janggi-piece", 80, 76, 0.56, 10, red)}${face(80, 73, 0.85)}`,
+);
+icon(
+  "go",
+  "#ffe7ae",
+  "#e9b45f",
+  `<path d="M12 34 H108 M12 60 H108 M12 86 H108 M34 12 V108 M60 12 V108 M86 12 V108" stroke="#8a5a26" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round"/>${put("go-w", 77, 45, 0.86)}${face(77, 44, 0.85, "happy")}${put("go-b", 43, 73, 0.98)}${face(43, 72, 0.95, "idle", "#ffffff")}`,
+);
+icon(
+  "sudoku",
+  "#d4f6f0",
+  "#6cc9c3",
+  `<rect x="20" y="24" width="80" height="80" rx="13" fill="#2f8f8a"/><rect x="20" y="20" width="80" height="80" rx="13" fill="#ffffff"/><rect x="46" y="46" width="28" height="28" fill="#fff1c2"/><path d="M46 24 V96 M74 24 V96 M24 46 H96 M24 74 H96" stroke="#2f8f8a" stroke-width="3.5" stroke-linecap="round"/>${digit(seven, 33, 34, 0.75, "#ff5d6e")}${digit(eight, 87, 87, 0.8, "#4a94f7")}${digit("M-3 -7 L1 -11 V11", 87, 34, 0.75, "#46bf72")}${digit("M4 11 V-11 L-8 4 H9", 33, 87, 0.7, "#9a62e6")}${face(60, 58, 0.8, "happy")}`,
+);
+icon(
   "pinball-draw",
   "#ffd9f0",
   "#ff8cc0",
@@ -805,6 +874,10 @@ export const themes: Record<string, [string, string]> = {
   "dice-casino": ["#b897fa", "#6b46c4"],
   "wild-shootout": ["#ffdf9c", "#f39a55"],
   "castle-roads": ["#c2edff", "#7dcfa0"],
+  chess: ["#c9d4ff", "#7f90e6"],
+  janggi: ["#ffe6bd", "#e6a75c"],
+  go: ["#fff0c2", "#e3b265"],
+  sudoku: ["#c8f3ec", "#62c2bc"],
   "pinball-draw": ["#ffd3ec", "#f583bd"],
   "ladder-draw": ["#ffeeb0", "#ffb552"],
 };

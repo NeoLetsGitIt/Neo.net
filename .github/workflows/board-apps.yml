@@ -8,6 +8,7 @@ on:
   push:
     paths:
       - "samples/Board/**"
+      - "samples/Chess/Neo.Chess.Shared/**"
       - "clients/apps/board-*/**"
       - "clients/packages/game-client/**"
       - ".github/workflows/board-apps.yml"
@@ -141,16 +142,19 @@ jobs:
           xcrun simctl bootstatus "$id" -b
           xcrun simctl install "$id" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
           mkdir -p shots
-          xcrun simctl launch "$id" $app; sleep 25
-          xcrun simctl io "$id" screenshot shots/1-server.png
-          sleep 30
-          xcrun simctl io "$id" screenshot shots/1-server-later.png
+          # Mac 이 느릴 때는 앱이 뜨는 데 몇 분도 걸린다 — 시간을 정해 두지 않고 될 때까지 (5분) 본다
+          until_ok() { for _ in $(seq 60); do "$@" && return; sleep 5; done; xcrun simctl io "$id" screenshot shots/failed.png; echo "::error::시간 초과: $*"; return 1; }
+          xcrun simctl launch "$id" $app
           config="$(xcrun simctl get_app_container "$id" $app data)/Documents/config.json"
+          until_ok test -s "$config"
+          sleep 10
+          xcrun simctl io "$id" screenshot shots/1-server.png
           cat "$config"
           echo '{ "server": "http://127.0.0.1:5230" }' > "$config"
-          xcrun simctl terminate "$id" $app; xcrun simctl launch "$id" $app; sleep 20
+          xcrun simctl terminate "$id" $app; xcrun simctl launch "$id" $app
+          until_ok grep -E 'finished.*GET http://127.0.0.1:5230/api/board/games.* 200' "$RUNNER_TEMP/server.log"
+          sleep 5
           xcrun simctl io "$id" screenshot shots/2-connected.png
-          grep -E 'finished.*GET http://127.0.0.1:5230/api/board/games.* 200' "$RUNNER_TEMP/server.log"
 
       - if: always()
         uses: actions/upload-artifact@v4
@@ -259,7 +263,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
-      - name: 에뮬레이터에서 웹과 같은 세션으로 열 게임을
+      - name: 에뮬레이터에서 웹과 같은 세션으로 게임마다
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

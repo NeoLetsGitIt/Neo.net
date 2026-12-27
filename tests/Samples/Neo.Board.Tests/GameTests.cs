@@ -47,7 +47,7 @@ public class GameTests
                 }
             }
 
-            if (s is not LuckyDrawState) Assert.NotEmpty(s.Result.Winners);   // 뽑기는 이기고 지는 자리가 없을 수 있다
+            if (s is not (LuckyDrawState or SudokuState)) Assert.NotEmpty(s.Result.Winners);   // 뽑기와 혼자 풀다 만 스도쿠는 이긴 자리가 없을 수 있다
             Assert.Equal(players, s.Result.Scores.Length);
             Assert.Null(game.NextTick(s));
             for (var seat = 0; seat < players; seat++) JsonSerializer.Serialize(game.View(s, seat));

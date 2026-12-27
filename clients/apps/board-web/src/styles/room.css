@@ -62,6 +62,10 @@
   align-items: center;
   gap: 6px;
 }
+.ending {
+  text-align: center;
+  font-weight: 700;
+}
 .crown {
   width: 26px;
 }

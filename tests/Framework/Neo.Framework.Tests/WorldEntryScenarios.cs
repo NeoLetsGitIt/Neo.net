@@ -361,7 +361,7 @@ public abstract partial class WorldEntryScenarios : IAsyncDisposable
         ["Neo:World:Entry:ServerId"] = serverId,
         ["Neo:World:Entry:PublicHost"] = "127.0.0.1",
         ["Neo:World:Entry:RefreshInterval"] = "00:00:00.200",
-        ["Neo:World:Entry:ServerLease"] = "00:00:02",
+        ["Neo:World:Entry:ServerLease"] = "00:00:15", // 바쁜 CI 에서 갱신이 몇 초 밀려도 끝나지 않게 (끝나는 것을 보는 시험은 따로 짧게 정한다)
         ["Neo:World:Entry:SessionLease"] = "00:00:05",
         ["Neo:World:Entry:ReconnectGrace"] = "00:00:02",
         ["Neo:World:Entry:KickTimeout"] = "00:00:05",
