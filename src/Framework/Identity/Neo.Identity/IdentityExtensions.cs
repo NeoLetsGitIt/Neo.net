@@ -68,6 +68,12 @@ public sealed class NeoIdentityOptions
 
     public int LockoutMinutes { get; set; } = 10;
 
+    /// <summary>
+    /// 동시에 계산할 비밀번호 · 기기 비밀값 해시 수. 0 이면 서버 코어의 4분의 1 (적어도 1).
+    /// 로그인이 몰릴 때 해시가 모든 코어를 차지해 다른 요청이 멈추는 것을 막는다.
+    /// </summary>
+    public int MaxConcurrentPasswordHashes { get; set; }
+
     /// <summary>이메일 인증·비밀번호 재설정 링크 유효 시간.</summary>
     public int TokenLifespanHours { get; set; } = 24;
 
@@ -169,6 +175,7 @@ public static class IdentityExtensions
         services.TryAddSingleton<IAccountEmailTemplates, DefaultAccountEmailTemplates>();
         services.TryAddSingleton<LoggingNotificationSender>();
         services.TryAddSingleton<IEmailSender>(sp => sp.GetRequiredService<LoggingNotificationSender>());
+        services.TryAddSingleton(sp => PasswordHashGate.From(sp.GetRequiredService<NeoIdentityOptions>()));
         services.TryAddScoped<AccountMembers<TUser>>();
         services.TryAddScoped<AccountMailer<TUser>>();
         services.TryAddScoped<UserCreatedNotifier>();

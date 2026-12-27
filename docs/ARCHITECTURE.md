@@ -524,6 +524,7 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
 
 - **저장 (스키마 변경 없음 — 마이그레이션 불필요)**: 게스트는 Identity 의 기존 테이블을 쓴다 — `AspNetUserLogins`(LoginProvider `Neo.Guest`, ProviderKey = 기기 ID), `AspNetUserTokens`(`Neo.Guest` / `DeviceSecret` = 비밀값의 **PasswordHasher 해시**). UserName `guest-<guid>`, Email 없음 (`NeoUserValidator` 가 게스트만 이메일 없이 저장하게 허용). `UserDto.IsGuest` 로 구분 (init 속성 — 기존 생성자 그대로)
 - **남용 방지**: 승격한 기기의 로그인 행은 남겨 두어 **같은 기기 ID 로 게스트를 다시 만들 수 없다** (409 `account.guest_upgraded`). 같은 기기 ID 로 동시에 두 번 오면 키(LoginProvider, ProviderKey) 가 하나만 받는다 (나중 요청 409). 계정을 만들 수 있는 `guest` · `external-token` 에는 `Neo:Identity:AppLoginRateLimitPolicy` 로 ASP.NET Core 레이트 리밋 정책을 붙인다 (정책은 서비스가 `AddRateLimiter` 로 등록하고 `UseRateLimiter`, 또는 `Neo:Web:RateLimit` 의 정책 이름 — §5.5)
+- **로그인이 몰릴 때**: 해시 한 번이 CPU 를 0.1초쯤 쓴다. 한꺼번에 계산하면 모든 코어가 해시에 묶여, DB 응답을 받은 요청이 연결을 쥔 채 밀리고 연결 풀(기본 100)이 바닥난다. 그래서 동시에 계산하는 수를 `Neo:Identity:MaxConcurrentPasswordHashes`(기본 코어의 4분의 1, `PasswordHashGate`)로 제한한다 — 기다리는 요청은 스레드도 DB 연결도 쥐지 않고, 클라이언트가 끊으면 계산하지 않는다. 이 수가 초당 로그인 수의 한계다
 - **ID 토큰 규칙은 웹 소셜 로그인과 같다**: 로그인 제공자 이름이 `Apple` · `Google` 이라 웹에서 연결한 Google 과 앱의 Google 이 같은 연결이다. 같은 이메일의 기존 계정에 **자동 연결하지 않는다** (409 `account.external_email_exists` → 그 계정으로 로그인 후 link). 처음인데 토큰에 이메일이 없으면 400. 2단계 계정은 `twoFactorCode` 가 함께 와야 한다 (`account.two_factor_required`). `email_verified` 가 true 이고 `TrustedExternalEmailProviders`(기본 Google · Apple) 에 있으면 인증된 이메일
 - **Apple**: 이메일은 첫 로그인 토큰에만 있을 수 있고(그 뒤에는 `sub` 로 찾는다), "이메일 가리기"면 `…@privaterelay.appleid.com` 중계 주소다 — 실제로 메일이 전달되므로 그대로 쓴다. 이름은 토큰에 없어 클라이언트가 `displayName` 으로 넘긴다. nonce 는 원문 또는 원문의 SHA-256(hex) 둘 다 받는다 (Apple 은 요청에 해시를 넣는다)
 - **키 캐시**: 제공자마다 `ConfigurationManager` 가 메타데이터 · JWKS 를 캐시하고, 모르는 `kid` 가 오면 한 번 다시 받는다 (키 교체). HTTP 는 이름 있는 클라이언트 `Neo.IdToken` (테스트는 처리기를 바꿔 가짜 JWKS)
@@ -534,6 +535,7 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
     "Guest": { "Enabled": true, "MinSecretLength": 32 },          // 기본 Enabled=false
     "DisplayName": { "MinLength": 2, "MaxLength": 20, "RequireUnique": false, "ChangeCooldown": "00:00:00" },   // 표시 이름 규칙 (기본값)
     "AppLoginRateLimitPolicy": "app-login",                        // 선택
+    "MaxConcurrentPasswordHashes": 0,                              // 동시에 계산할 비밀번호 · 비밀값 해시 수 (0 = 코어의 4분의 1)
     "External": {
       "Apple":  { "ClientIds": [ "com.example.game" ] },           // iOS 번들 ID (웹 Sign in with Apple 은 Services ID 도)
       "Google": { "ClientIds": [ "1234-web.apps.googleusercontent.com", "1234-ios.apps.googleusercontent.com" ] }

@@ -112,7 +112,7 @@ public sealed partial class AccountService<TUser>
             if (stored is null)   // 승격된 기기 — 같은 기기 ID 로 새 게스트를 만들지 않는다
                 return Result.Failure<TokenResponse>(Error.Conflict("account.guest_upgraded", NeoText.Get("account.guest_upgraded")));
 
-            var verified = _users.PasswordHasher.VerifyHashedPassword(user, stored, secret);
+            var verified = await _hashes.RunAsync(() => _users.PasswordHasher.VerifyHashedPassword(user, stored, secret), cancellationToken).ConfigureAwait(false);
             if (verified == PasswordVerificationResult.Failed)
             {
                 _logger.LogWarning("게스트 기기 비밀값 불일치: {UserId}", user.Id);
@@ -120,7 +120,7 @@ public sealed partial class AccountService<TUser>
             }
 
             if (verified == PasswordVerificationResult.SuccessRehashNeeded)
-                await _users.SetAuthenticationTokenAsync(user, GuestAccounts.LoginProvider, GuestAccounts.SecretTokenName, _users.PasswordHasher.HashPassword(user, secret)).ConfigureAwait(false);
+                await SaveGuestSecretAsync(user, secret, cancellationToken).ConfigureAwait(false);
 
             if (await _users.IsLockedOutAsync(user).ConfigureAwait(false)) return Result.Failure<TokenResponse>(AccountErrors.LockedOut());
         }
@@ -153,10 +153,16 @@ public sealed partial class AccountService<TUser>
             return Result.Failure<TUser>(Error.Conflict("account.guest_device_exists", NeoText.Get("account.guest_device_exists")));
         }
 
-        await _users.SetAuthenticationTokenAsync(user, GuestAccounts.LoginProvider, GuestAccounts.SecretTokenName, _users.PasswordHasher.HashPassword(user, secret)).ConfigureAwait(false);
+        await SaveGuestSecretAsync(user, secret, cancellationToken).ConfigureAwait(false);
         _logger.LogInformation("게스트 가입: {UserId}", user.Id);
         await _created.NotifyAsync(user, cancellationToken).ConfigureAwait(false);
         return Result.Success(user);
+    }
+
+    private async Task SaveGuestSecretAsync(TUser user, string secret, CancellationToken cancellationToken)
+    {
+        var hash = await _hashes.RunAsync(() => _users.PasswordHasher.HashPassword(user, secret), cancellationToken).ConfigureAwait(false);
+        await _users.SetAuthenticationTokenAsync(user, GuestAccounts.LoginProvider, GuestAccounts.SecretTokenName, hash).ConfigureAwait(false);
     }
 
     public async Task<Result<TokenResponse>> UpgradeGuestAsync(string userId, GuestUpgradeRequest request, CancellationToken cancellationToken = default)
