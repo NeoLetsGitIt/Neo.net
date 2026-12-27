@@ -11,7 +11,9 @@ namespace Neo.World.Tests;
 /// <summary>심리스 대륙 (§13): 맵 1 · 2 가 x = 128 에서 맞닿고, 서로 다른 존 서버가 띄운다.</summary>
 public abstract partial class WorldEntryScenarios
 {
-    private Task<WebApplication> StartLandAsync(string serverId, params ushort[] maps) => StartServerAsync(serverId, [1, 2], options: o =>
+    private Task<WebApplication> StartLandAsync(string serverId, params ushort[] maps) => StartLandAsync(serverId, null, maps);
+
+    private Task<WebApplication> StartLandAsync(string serverId, Action<WorldEntryOptions>? entry, ushort[] maps) => StartServerAsync(serverId, [1, 2], entry, options: o =>
     {
         o.Maps = [.. maps];
         o.Continents = [new WorldContinentDefinition { Id = 1, Zones = [new ContinentZone { MapId = 1 }, new ContinentZone { MapId = 2, X = 128 }] }];
@@ -200,7 +202,7 @@ public abstract partial class WorldEntryScenarios
     protected async Task Walking_away_cancels_the_standby_and_a_dead_neighbor_becomes_a_wall_until_replaced()
     {
         await StartLandAsync("zone-a", 1);
-        var b = await StartLandAsync("zone-b", 2);
+        var b = await StartLandAsync("zone-b", o => o.ServerLease = TimeSpan.FromSeconds(2), [2]); // 죽으면 금방 목록에서 빠지게
         var entry = Gateway().GetRequiredService<WorldEntryService>();
         var alice = await EnterLandAsync(entry, "alice", 1);
         await alice.WalkAsync(120);
