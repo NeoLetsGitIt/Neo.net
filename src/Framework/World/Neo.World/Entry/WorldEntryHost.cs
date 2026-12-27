@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -43,8 +42,9 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _acks = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _whispers = new();
     private readonly SemaphoreSlim[] _gates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
-    private readonly SemaphoreSlim _nudge = new(0, 1);
-    private readonly Channel<(long SessionId, ZoneExit Exit, ushort Channel)> _transfers = Channel.CreateUnbounded<(long, ZoneExit, ushort)>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly WorldInstanceKeeper _instances;
+    private readonly WorldServerLease _lease;
+    private readonly WorldTransfers _transfers;
     private readonly CancellationTokenSource _stopping = new();
     private IAsyncDisposable? _subscription;
     private Task? _housekeeping;
@@ -71,7 +71,6 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     {
         _borderBus = borders;
         _persistence = persistence;
-        _instanceStore = instances;
         _registry = players;
         _players = players.ByUser;
         _bySession = players.BySession;
@@ -92,10 +91,13 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _entry = entry;
         _time = time;
         _logger = logger;
-        _zones.ExitReached += (_, sessionId, exit) => _transfers.Writer.TryWrite((sessionId, exit, 0));
         _features = [.. features];
         _inventory = Feature<WorldInventory>();
         _party = Feature<WorldPartyFeature>();
+        _instances = new WorldInstanceKeeper(_world, players, placement, directory, _party, instances, logger);
+        _lease = new WorldServerLease(_world, players, _instances, directory, sessions, persistence, time, logger, HousekeepAsync, ExpireInBackground, LostLeaseAsync);
+        _transfers = new WorldTransfers(this, _lease, _instances, players, placement, entry, sessions, _options, logger);
+        _zones.ExitReached += (_, sessionId, exit) => _transfers.Enqueue(sessionId, exit);
         _handlers = new WorldFeatureRegistry(players);
         foreach (var feature in _features)
         {
@@ -143,7 +145,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _crashed = true;
         _persistence?.Abandon();
         _stopping.Cancel();
-        _transfers.Writer.TryComplete();
+        _transfers.Stop();
         _ = _subscription?.DisposeAsync().AsTask();
         _ = StopBordersAsync();
     }
@@ -153,9 +155,9 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _persistence?.Start(ServerId);
         _subscription = await _bus.SubscribeAsync(ServerId, OnBusMessageAsync, cancellationToken).ConfigureAwait(false);
         await SubscribeBordersAsync(cancellationToken).ConfigureAwait(false);
-        await RegisterAsync(cancellationToken).ConfigureAwait(false);
-        _housekeeping = Task.Run(() => HousekeepingAsync(_stopping.Token), CancellationToken.None);
-        _transferLoop = Task.Run(() => TransferLoopAsync(_stopping.Token), CancellationToken.None);
+        await _lease.RegisterAsync(cancellationToken).ConfigureAwait(false);
+        _housekeeping = Task.Run(() => _lease.RunAsync(_stopping.Token), CancellationToken.None);
+        _transferLoop = Task.Run(() => _transfers.RunAsync(_stopping.Token), CancellationToken.None);
         if (_places.Count > 0)
         {
             _borderLoop = Task.Run(() => BorderLoopAsync(_stopping.Token), CancellationToken.None);
@@ -163,13 +165,14 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
 
         _featureLoops = [.. _features.Select(f => Task.Run(() => GuardAsync(f, () => f.RunAsync(_stopping.Token)), CancellationToken.None))];
 
-        _logger.LogInformation("존 서버 {Server} 디렉터리 등록 ({Host}:{Port}{Tls}, 맵 {Maps})", ServerId, Info().Host, Info().TcpPort, _world.TcpUsesTls ? " TLS" : "", string.Join(",", _zones.Maps));
+        var info = _lease.Info();
+        _logger.LogInformation("존 서버 {Server} 디렉터리 등록 ({Host}:{Port}{Tls}, 맵 {Maps})", ServerId, info.Host, info.TcpPort, _world.TcpUsesTls ? " TLS" : "", string.Join(",", _zones.Maps));
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         await _stopping.CancelAsync().ConfigureAwait(false);
-        _transfers.Writer.TryComplete();
+        _transfers.Stop();
         await Task.WhenAll(_featureLoops.Concat([_housekeeping, _transferLoop, _borderLoop]).Where(t => t is not null).Select(t => t!.ContinueWith(_ => { }, TaskScheduler.Default))).ConfigureAwait(false);
         if (_crashed)
         {
@@ -335,7 +338,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         }
 
         var player = new WorldPlayer(ticket.UserId, ticket.CharacterId, Guid.NewGuid().ToString("N"), session, ticket.Zone) { Name = ticket.CharacterName };
-        RememberInstance(ticket.Zone, ticket.InstanceOwner);
+        _instances.Remember(ticket.Zone, ticket.InstanceOwner);
         var lease = player.Lease(ServerId);
         float? spawnX = ticket.X, spawnZ = ticket.Z;
         var holder = await _sessions.TryAcquireAsync(lease, _options.SessionLease).ConfigureAwait(false);
@@ -407,7 +410,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         _bySession[player.Session.Id] = player;
         Each(f => f.OnEntered(player));
         _ = LoadAndReadyAsync();
-        Nudge();
+        _lease.Nudge();
 
         async Task LoadAndReadyAsync()
         {
@@ -462,9 +465,9 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     }
 
     /// <summary>존에 다시 들어갔다 (같은 서버 존 이동 · 제자리) — 존에 건 것을 다시 건다.</summary>
-    private void ZoneChanged(WorldPlayer player) => Each(f => f.OnZoneChanged(player));
+    internal void ZoneChanged(WorldPlayer player) => Each(f => f.OnZoneChanged(player));
 
-    private void Leaving(WorldPlayer player) => Each(f => f.OnLeaving(player));
+    internal void Leaving(WorldPlayer player) => Each(f => f.OnLeaving(player));
 
     /// <summary>입장한 세션의 기능 패킷 (I/O 스레드). 받는 기능이 없으면 버린다.</summary>
     internal void Dispatch(IWorldSession session, ushort messageId, ref WorldReader body) => _handlers.TryDispatch(session, messageId, ref body);
@@ -556,7 +559,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         var at = await _zones.LeaveAsync(player.Session.Id).ConfigureAwait(false);
         await SaveOnLeaveAsync(player, at).ConfigureAwait(false);
         await _sessions.ReleaseAsync(player.UserId, ServerId, player.SessionToken).ConfigureAwait(false);
-        Nudge();
+        _lease.Nudge();
         if (logout)
         {
             foreach (var feature in _features)
@@ -567,23 +570,23 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
     }
 
     /// <summary>퇴장 저장 — 잠금을 풀거나 넘기기 전에 (다음 서버가 저장본을 읽는다).</summary>
-    private async Task SaveOnLeaveAsync(WorldPlayer player, ZonePosition? at, int? mapId = null, float? x = null, float? z = null)
+    internal async Task SaveOnLeaveAsync(WorldPlayer player, ZonePosition? at, int? mapId = null, float? x = null, float? z = null)
     {
         if (_persistence is null || player.Character is not { } character)
         {
             return;
         }
 
-        // 닫는다: 이 뒤로 주기 저장(SaveDirtyAsync — 위치를 묻는 동안 이 퇴장이 끼어들 수 있다)이 옛 위치를 적거나 다시 쓰지 않는다.
+        // 닫는다: 이 뒤로 주기 저장(WorldServerLease — 위치를 묻는 동안 이 퇴장이 끼어들 수 있다)이 옛 위치를 적거나 다시 쓰지 않는다.
         // 그러지 않으면 잠금을 넘긴 뒤 옛 맵 위치로 한 번 더 써서, 다음 서버의 저장이 버전 충돌로 막히고 다음 접속이 옛 맵으로 간다.
         if (mapId is { } map)
         {
-            var (savedMap, savedX, savedZ) = Persisted(map, x ?? -1, z ?? -1);
+            var (savedMap, savedX, savedZ) = _instances.Persisted(map, x ?? -1, z ?? -1);
             character.Close(savedMap, savedX, savedZ); // 존 이동: 도착 맵 · 위치로 저장 (인스턴스 전용 맵이면 돌아갈 곳)
         }
         else if (at is { } position)
         {
-            var (savedMap, savedX, savedZ) = Persisted(position.Zone.MapId, position.X, position.Z);
+            var (savedMap, savedX, savedZ) = _instances.Persisted(position.Zone.MapId, position.X, position.Z);
             character.Close(savedMap, savedX, savedZ);
         }
         else
@@ -780,304 +783,16 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         }
     }
 
-    // ── 존 이동 ───────────────────────────────────────────────
+    // ── 간격마다 (디렉터리 · 임대 갱신 루프가 부른다) ──
 
-    /// <summary>
-    /// 이동을 온 차례대로 시작하되 끝나기를 기다리지 않는다 (한 번에 <see cref="WorldEntryOptions.MaxConcurrentTransfers"/> 까지).
-    /// 같은 사용자는 사용자 잠금이, 같은 인스턴스 주인은 <see cref="PlaceInstanceAsync"/> 의 잠금이 차례를 지킨다.
-    /// </summary>
-    private async Task TransferLoopAsync(CancellationToken stopping)
+    /// <summary>이 서버가 띄운 인스턴스 존 수.</summary>
+    public int InstanceCount => _instances.Count;
+
+    private async Task HousekeepAsync(DateTimeOffset now)
     {
-        using var slots = new SemaphoreSlim(_options.MaxConcurrentTransfers);
-        try
-        {
-            await foreach (var (sessionId, exit, channel) in _transfers.Reader.ReadAllAsync(stopping).ConfigureAwait(false))
-            {
-                await slots.WaitAsync(stopping).ConfigureAwait(false);
-                _ = RunTransferAsync(slots, sessionId, exit, channel);
-            }
-        }
-        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
-        {
-        }
-
-        // 시작한 이동은 마치고 끝낸다 — 서버를 멈출 때 저장 · 잠금 넘기기가 중간에 끊기지 않게
-        for (var i = 0; i < _options.MaxConcurrentTransfers; i++)
-        {
-            await slots.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-    }
-
-    private async Task RunTransferAsync(SemaphoreSlim slots, long sessionId, ZoneExit exit, ushort channel)
-    {
-        try
-        {
-            await TransferAsync(sessionId, exit, channel).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "존 이동 실패 (세션 {Session} → 맵 {Map})", sessionId, exit.TargetMapId);
-        }
-        finally
-        {
-            slots.Release();
-        }
-    }
-
-    /// <summary>
-    /// 출구에 들어간 플레이어를 옮긴다: 대상 맵을 배치해 같은 서버면 메모리 이동(존 퇴장 → 입장),
-    /// 다른 서버면 티켓을 발급하고 세션 잠금을 그 서버로 넘긴 뒤 <c>Transfer</c> 를 보내고 끊는다 (클라이언트가 다시 붙는다).
-    /// </summary>
-    /// <param name="sessionId">세션.</param>
-    /// <param name="exit">출구 (대상 맵 · 도착 위치).</param>
-    /// <param name="channel">0 이 아니면 그 채널로 (심리스 경계의 이웃). 못 가면 제자리(맵 끝)로 되돌린다.</param>
-    private async Task TransferAsync(long sessionId, ZoneExit exit, ushort channel = 0)
-    {
-        if (!_bySession.TryGetValue(sessionId, out var player))
-        {
-            return;
-        }
-
-        var gate = Gate(player.UserId);
-        await gate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            var session = player.Session;
-            if (session.Id != sessionId || player.HandingOver || !_players.TryGetValue(player.UserId, out var current) || current != player)
-            {
-                return;
-            }
-
-            CancelCrossing(player, tellClient: true);
-            Leaving(player); // 출구에 들어가면 (같은 서버 · 다른 서버 · 되돌려져도) 거래는 닫는다
-
-            (ZoneId Zone, WorldServerInfo Server)? placed;
-            string? owner = null;
-            if (exit.Instance != ZoneInstanceMode.None)
-            {
-                byte rejected = 0;
-                var instance = await PlaceInstanceAsync(player, exit, code => rejected = code).ConfigureAwait(false);
-                if (instance is not { } chosen)
-                {
-                    // 입장 규칙에 걸렸다 — 출구 바로 바깥으로 되돌리고 알린다
-                    var here = await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
-                    var (backX, backZ) = here is { } h ? Outside(exit, h.X, h.Z) : (-1f, -1f);
-                    _zones.TryJoin(session, player.Zone, here is null ? null : backX, here is null ? null : (float?)backZ);
-                    ZoneChanged(player);
-                    _party.SendPartyResult(player, PartyActions.Instance, rejected, "");
-                    return;
-                }
-
-                placed = (chosen.Zone, chosen.Server);
-                owner = chosen.Owner;
-            }
-            else if (channel != 0)
-            {
-                var neighbor = new ZoneId(exit.TargetMapId, channel);
-                placed = await _placement.PlaceChannelAsync(neighbor, ServerId).ConfigureAwait(false) is { } host ? (neighbor, host) : null;
-            }
-            else
-            {
-                placed = await _placement.PlaceAsync(exit.TargetMapId).ConfigureAwait(false);
-            }
-
-            if (placed is not { } target)
-            {
-                // 갈 곳이 없다 — 지금 존의 입장 위치로 되돌린다
-                _logger.LogWarning("존 이동: 맵 {Map} 을 띄울 서버가 없다 — {UserId} 를 제자리로", exit.TargetMapId, player.UserId);
-                var stay = await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
-                _zones.TryJoin(session, player.Zone, channel != 0 ? stay?.X : null, channel != 0 ? stay?.Z : null);
-                ZoneChanged(player);
-                return;
-            }
-
-            if (target.Server.ServerId == ServerId)
-            {
-                await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
-                if (!_zones.TryJoin(session, target.Zone, exit.TargetX, exit.TargetZ))
-                {
-                    _zones.TryJoin(session, player.Zone);
-                    ZoneChanged(player);
-                    return;
-                }
-
-                player.Zone = target.Zone;
-                RememberInstance(target.Zone, owner);
-                ZoneChanged(player);
-                var (savedMap, savedX, savedZ) = Persisted(target.Zone.MapId, exit.TargetX ?? -1, exit.TargetZ ?? -1);
-                player.Character?.SetPosition(savedMap, savedX, savedZ);
-                await _sessions.ReplaceAsync(player.Lease(ServerId), ServerId, player.SessionToken, _options.SessionLease).ConfigureAwait(false);
-                Nudge();
-                _logger.LogInformation("존 이동 (같은 서버): {UserId} → {Zone}", player.UserId, target.Zone);
-                return;
-            }
-
-            var grant = await _entry.IssueAsync(player.UserId, player.CharacterId, target.Zone, target.Server, exit.TargetX, exit.TargetZ, characterName: player.ChatName, instanceOwner: owner).ConfigureAwait(false);
-
-            // 저장을 마친 뒤 잠금을 넘기고 Transfer 를 보낸다 — 대상 서버는 이 저장본을 읽는다
-            _players.TryRemove(new KeyValuePair<string, WorldPlayer>(player.UserId, player));
-            _bySession.TryRemove(sessionId, out _);
-            var at = await _zones.LeaveAsync(sessionId).ConfigureAwait(false);
-            await SaveOnLeaveAsync(player, at, target.Zone.MapId, exit.TargetX, exit.TargetZ).ConfigureAwait(false);
-
-            var handOver = new WorldSessionLease
-            {
-                UserId = player.UserId,
-                ServerId = target.Server.ServerId,
-                SessionId = "", // 그 서버의 첫 입장이 가져간다
-                CharacterId = player.CharacterId,
-                MapId = target.Zone.MapId,
-                Channel = target.Zone.Channel,
-                Instance = target.Zone.Instance,
-            };
-            await _sessions.ReplaceAsync(handOver, ServerId, player.SessionToken, _options.SessionLease).ConfigureAwait(false);
-            session.Send(new Transfer
-            {
-                Host = grant.Host,
-                Port = (ushort)grant.Port,
-                WsUrl = grant.WsUrl ?? "",
-                Ticket = grant.Ticket,
-                MapId = grant.MapId,
-                Channel = grant.Channel,
-                Instance = grant.Instance,
-                Tls = grant.Tls,
-            });
-            session.Close(WorldDisconnectReason.Transferred);
-            Nudge();
-            _logger.LogInformation("존 이동 (다른 서버): {UserId} → {Zone} @ {Server}", player.UserId, target.Zone, target.Server.ServerId);
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
-
-    // ── 디렉터리 · 임대 ───────────────────────────────────────
-
-    private void Nudge()
-    {
-        if (_nudge.CurrentCount == 0)
-        {
-            try
-            {
-                _nudge.Release();
-            }
-            catch (SemaphoreFullException)
-            {
-            }
-        }
-    }
-
-    private WorldServerInfo Info()
-    {
-        var host = !string.IsNullOrWhiteSpace(_options.PublicHost) ? _options.PublicHost
-            : _world.TcpAddress is "0.0.0.0" or "::" ? Environment.MachineName : _world.TcpAddress;
-        return new WorldServerInfo
-        {
-            ServerId = ServerId,
-            Host = host,
-            TcpPort = _options.PublicTcpPort > 0 ? _options.PublicTcpPort : _world.TcpPort,
-            TcpTls = _world.TcpUsesTls,
-            WebSocketUrl = string.IsNullOrWhiteSpace(_options.PublicWebSocketUrl) ? null : _options.PublicWebSocketUrl,
-            Maps = _zones.Maps,
-            Sessions = _players.Count,
-            TickHeadroom = _zones.TickHeadroom,
-            Zones = _players.Values.GroupBy(p => p.Zone).ToDictionary(g => g.Key.ToString(), g => g.Count()),
-        };
-    }
-
-    private Task RegisterAsync(CancellationToken cancellationToken) => _directory.RegisterAsync(Info(), _options.ServerLease, cancellationToken);
-
-    private async Task HousekeepingAsync(CancellationToken stopping)
-    {
-        var lastRefresh = _time.GetUtcNow();
-        var lastSave = lastRefresh;
-        while (!stopping.IsCancellationRequested)
-        {
-            try
-            {
-                await _nudge.WaitAsync(_options.RefreshInterval, stopping).ConfigureAwait(false);
-                await RegisterAsync(stopping).ConfigureAwait(false);
-
-                var now = _time.GetUtcNow();
-                await InstanceHousekeepingAsync(now).ConfigureAwait(false);
-                RetryNeighbors();
-                Each(f => f.Housekeep());
-                if (_persistence is not null && now - lastSave >= _persistence.Options.SaveInterval)
-                {
-                    lastSave = now;
-                    await SaveDirtyAsync().ConfigureAwait(false);
-                }
-
-                // 유예가 끝난 플레이어는 뒤에서 한꺼번에 내보낸다 — 퇴장 저장(DB)을 하나씩 기다리면 많이 몰릴 때(서버 재시작 · 봇 종료)
-                // 이 루프가 몇 분씩 멈춰 디렉터리 · 세션 임대가 끝난다 (새 입장 no_server, 남은 세션은 임대를 잃고 kick)
-                foreach (var expired in _players.Values.Where(p => p.DetachedUntil is { } until && until <= now).ToList())
-                {
-                    ExpireInBackground(expired);
-                }
-
-                if (now - lastRefresh >= _options.RefreshInterval / 2)
-                {
-                    lastRefresh = now;
-                    var leases = _players.Values.Select(p => p.Lease(ServerId)).ToList();
-                    if (leases.Count > 0)
-                    {
-                        foreach (var lost in await _sessions.RefreshAsync(leases, _options.SessionLease, stopping).ConfigureAwait(false))
-                        {
-                            // 다른 곳이 잠금을 가져갔다 (임대가 끝났던 경우) — 이 서버의 세션은 내보낸다
-                            if (_players.TryGetValue(lost, out var player))
-                            {
-                                await LostLeaseAsync(player).ConfigureAwait(false);
-                            }
-                        }
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "존 서버 {Server} 디렉터리 · 임대 갱신 실패 — 다음 간격에 다시", ServerId);
-            }
-        }
-    }
-
-    /// <summary>
-    /// 주기 저장: 존 틱에서 위치를 읽어 적고, 바뀐 캐릭터만 저장 대기열에 (쓰기는 저장 작업자가 — 틱 밖에서).
-    /// 위치는 모든 플레이어에게 한꺼번에 묻는다 (존마다 다음 틱 한 번에 답한다 — 하나씩 기다리면 1,000명에 틱 1,000번, 그동안 디렉터리 · 임대 갱신이 밀려 임대가 끝난다).
-    /// 답이 늦은 플레이어는 마지막으로 아는 위치로 저장한다 (예외로 갱신 루프를 끊지 않는다).
-    /// </summary>
-    private async Task SaveDirtyAsync()
-    {
-        var players = _players.Values.Where(p => p.Character is not null).ToList();
-        var positions = players.Select(p => _registry.PositionAsync(p)).ToList();
-        var results = await Task.WhenAll(positions).ConfigureAwait(false);
-        var skipped = 0;
-        for (var i = 0; i < players.Count; i++)
-        {
-            var character = players[i].Character!;
-            // 위치를 묻는 동안 퇴장 · 존 이동한 캐릭터는 닫혀 있다 — 건너뛴다
-            if (results[i] is { } at)
-            {
-                var (savedMap, savedX, savedZ) = Persisted(at.Zone.MapId, at.X, at.Z);
-                if (!character.TrySetPosition(savedMap, savedX, savedZ))
-                {
-                    continue;
-                }
-            }
-
-            if (!_persistence!.SaveInBackground(character))
-            {
-                skipped++;
-            }
-        }
-
-        if (skipped > 0)
-        {
-            _persistence!.LogSkipped(skipped, players.Count);
-        }
+        await _instances.HousekeepAsync(now).ConfigureAwait(false);
+        RetryNeighbors();
+        Each(f => f.Housekeep());
     }
 
     private void ExpireInBackground(WorldPlayer player)
@@ -1139,7 +854,7 @@ public sealed partial class WorldEntryHost : IHostedService, IAsyncDisposable
         }
     }
 
-    private SemaphoreSlim Gate(string userId) => Pick(_gates, userId);
+    internal SemaphoreSlim Gate(string userId) => Pick(_gates, userId);
 
-    private static SemaphoreSlim Pick(SemaphoreSlim[] gates, string key) => gates[(StringComparer.Ordinal.GetHashCode(key) & int.MaxValue) % gates.Length];
+    internal static SemaphoreSlim Pick(SemaphoreSlim[] gates, string key) => gates[(StringComparer.Ordinal.GetHashCode(key) & int.MaxValue) % gates.Length];
 }
