@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -173,6 +174,26 @@ public class MessagingAndLockTests
         Assert.Single(services, d => d.ServiceType == typeof(IEventBus));
         Assert.Contains(services, d => d.ServiceType == typeof(IDistributedCache));
         Assert.Contains(services, d => d.ImplementationType == typeof(RabbitMqConsumerService));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]              // 배포 설정에서 빈 값으로 끌 수 있다
+    [InlineData("server", true)]
+    public void Redis_RabbitMq_and_Smtp_turn_on_only_when_configured(string? value, bool on)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(value is null ? [] : new Dictionary<string, string?>
+        {
+            ["Neo:Redis:ConnectionString"] = value, ["Neo:RabbitMq:Uri"] = value.Length == 0 ? "" : "amqp://server/", ["Neo:Smtp:Host"] = value,
+        }).Build();
+        var services = new ServiceCollection();
+
+        Assert.Equal(on, services.AddNeoRedisIfConfigured(configuration));
+        Assert.Equal(on, services.AddNeoRabbitMqIfConfigured(configuration, typeof(MessagingAndLockTests).Assembly));
+        Assert.Equal(on, services.AddNeoSmtpEmailIfConfigured(configuration));
+
+        if (on) Assert.Equal("server", services.Select(d => d.ImplementationInstance).OfType<RedisOptions>().Single().ConnectionString);
+        else Assert.Empty(services);
     }
 
     [Theory]

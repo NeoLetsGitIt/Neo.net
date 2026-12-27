@@ -1,5 +1,6 @@
 using MailKit.Net.Smtp;
 using MailKit.Security;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -92,6 +93,17 @@ public sealed class SmtpEmailSender : IEmailSender
 
 public static class SmtpExtensions
 {
+    /// <summary>
+    /// 설정 <c>Neo:Smtp</c> 이 있으면 SMTP 메일을 켜고 true. 섹션이 없거나 Host 를 빈 값으로 두면 아무것도 바꾸지 않는다.
+    /// </summary>
+    public static bool AddNeoSmtpEmailIfConfigured(this IServiceCollection services, IConfiguration configuration)
+    {
+        var section = configuration.GetSection(SmtpOptions.SectionName);
+        if (!section.Exists() || section[nameof(SmtpOptions.Host)] is { Length: 0 }) return false;
+        services.AddNeoSmtpEmail(section.Bind);
+        return true;
+    }
+
     /// <summary>IEmailSender 를 SMTP 발송기로 교체한다.</summary>
     public static IServiceCollection AddNeoSmtpEmail(this IServiceCollection services, Action<SmtpOptions> configure)
     {

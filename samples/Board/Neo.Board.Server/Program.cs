@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Neo.Board.Server;
 using Neo.Data;
@@ -21,9 +20,7 @@ if (builder.Configuration.GetValue<bool>("Board:RequireOwnSigningKey")
     throw new InvalidOperationException("Neo__Jwt__SigningKey 환경 변수에 이 서버만의 서명 키(32자 이상 난수)를 넣으세요.");
 
 builder.Services.AddSingleton(TimeProvider.System);
-var database = builder.Configuration["Board:Database"] ?? "board.db";
-if (!Path.IsPathRooted(database)) database = Path.Combine(builder.Environment.ContentRootPath, database);
-var connection = new SqliteConnectionStringBuilder { DataSource = database, Pooling = false, DefaultTimeout = 30 }.ToString();
+var connection = SqliteFile.ConnectionString(builder.Configuration["Board:Database"] ?? "board.db", builder.Environment.ContentRootPath);
 builder.Services.AddNeoDbContext<BoardDbContext>((_, o) => o.UseSqlite(connection));
 
 builder.Services.AddNeoInfrastructure();

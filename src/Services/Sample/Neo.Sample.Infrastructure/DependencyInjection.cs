@@ -63,8 +63,7 @@ public static class DependencyInjection
         services.AddNeoInfrastructure(handlerAssemblies: typeof(DependencyInjection).Assembly);
 
         // Neo:Redis 가 있으면 캐시·분산 잠금·DataProtection 키 공유를 Redis 로 (여러 인스턴스 운영 시)
-        if (configuration.GetSection(RedisOptions.SectionName).Exists())
-            services.AddNeoRedis(o => configuration.GetSection(RedisOptions.SectionName).Bind(o));
+        services.AddNeoRedisIfConfigured(configuration);
 
         return services;
     }

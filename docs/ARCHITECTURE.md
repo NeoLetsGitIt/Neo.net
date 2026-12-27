@@ -1370,7 +1370,7 @@ app.MapGet("/api/things", …).RequireAuthorization(SharedPassword.Policy);
 ## 7. 외부 서비스 연결 (설정만으로 교체)
 
 `AddNeoInfrastructure()` 가 개발용 기본 구현을 등록하고, 아래 확장이 실제 구현으로 교체합니다 (**호출 순서 무관**).
-Heroes 는 설정 섹션이 있으면 자동으로 연결합니다.
+설정이 있는 것만 켜려면 `AddNeoRedisIfConfigured(configuration)` · `AddNeoRabbitMqIfConfigured` · `AddNeoSmtpEmailIfConfigured` 를 씁니다 (Heroes · 새 서비스 템플릿).
 
 | 기능 | 기본 (개발) | 실제 구현 | 설정 섹션 |
 |---|---|---|---|
