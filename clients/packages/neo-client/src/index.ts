@@ -201,6 +201,7 @@ export {
   browserOnDeviceAi,
   type ExpoAiKitLike,
   expoOnDeviceAi,
+  fitAiImage,
   getAiSettings,
   type OnDeviceAi,
   type OnDeviceRequest,

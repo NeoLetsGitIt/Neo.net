@@ -113,12 +113,12 @@ public sealed class AiTests
     [Fact]
     public async Task Settings_change_the_default_the_prices_and_the_choices_while_running()
     {
-        await using var f = await Fixture.CreateAsync(("Models:sonnet:InputPrice", "3"), ("Models:opus:Id", "claude-opus-5-6"), ("Models:opus:InputPrice", "4"), ("Models:opus:OutputPrice", "20"), ("Models:broken:Id", "x"));
+        await using var f = await Fixture.CreateAsync(("Models:sonnet:InputPrice", "3"), ("Models:opus:Id", "claude-opus-5-6"), ("Models:opus:InputPrice", "4"), ("Models:opus:OutputPrice", "20"), ("Models:opus:ImageMaxEdge", "1568"), ("Models:opus:ImageMaxTokens", "1568"), ("Models:broken:Id", "x"));
 
         var s = f.Ai.Settings;
         Assert.Equal("haiku", s.Model);
         Assert.True(s.OnDevice);
-        Assert.Equal([new("haiku", "Haiku"), new("sonnet", "Sonnet"), new AiModelDto("opus", "opus")], s.Models);   // 가격이 없는 모델은 빠진다
+        Assert.Equal([new("haiku", "Haiku"), new("sonnet", "Sonnet"), new AiModelDto("opus", "opus", 1568, 1568)], s.Models);   // 가격이 없는 모델은 빠진다
         Assert.Equal(0.005m, (await f.Ai.AskAsync("u1", Request("sonnet"))).Value.CostUsd);
 
         f.Configuration["Neo:Ai:Model"] = "sonnet";
@@ -279,7 +279,7 @@ public sealed class AiTests
 
         using var response = await host.Client.SendAsync(ProtectedHost.Request(HttpMethod.Get, AiRoutes.Settings, "u1"));
         var json = await response.Content.ReadAsStringAsync();
-        Assert.Equal("""{"model":"haiku","onDevice":true,"models":[{"name":"haiku","title":"Haiku"},{"name":"sonnet","title":"Sonnet"}]}""", json);
+        Assert.Equal("""{"model":"haiku","onDevice":true,"models":[{"name":"haiku","title":"Haiku","imageMaxEdge":2576,"imageMaxTokens":4784},{"name":"sonnet","title":"Sonnet","imageMaxEdge":2576,"imageMaxTokens":4784}]}""", json);
     }
 
     [Fact]

@@ -93,7 +93,7 @@ godot --path samples/World/godot3d -- --server=http://localhost:5090 --profile=p
 
 - 겉모습은 `EntityInfos` (이름 · 몬스터 종류 · 레벨 · 무기 · 갑옷) 로 고른다 — 가죽 갑옷을 입으면 기사, 무기를 끼면 손에 든다. 다른 플레이어에게도 보인다.
 - 초원과 숲은 한 풍경으로 그린다 (`WanderMaps.LandOf`) — 넘어가도 모습 · 카메라 · 가던 길은 그대로고 빛과 안개만 3초에 걸쳐 바뀐다.
-- 장애물 · 출구 · 대륙의 자리는 서버가 보내지 않아 `WanderMaps.cs` 에 함께 갖는다. 서버 `appsettings.json` 의 `Zones` · `Continents` 를 바꾸면 같이 바꾼다 (`Neo.Wander.Tests` 의 `WanderMapTests` 가 다르면 실패한다). 판정은 언제나 서버가 한다.
+- 장애물 · 출구 · 대륙의 자리는 서버가 보내지 않아 `WanderMaps.cs` 에 함께 갖는다. 서버 `world.content.json` 의 `Zones` · `Continents` 를 바꾸면 같이 바꾼다 (`Neo.Wander.Tests` 의 `WanderMapTests` 가 다르면 실패한다). 판정은 언제나 서버가 한다.
 - 길찾기(`WanderPath`)는 서버와 같은 1m 격자의 A*. WASD 로는 벽에 부딪혀 되돌려질 수 있다. 숲의 동굴 입구 바위는 장식이라 서버에서는 막혀 있지 않다.
 - 땅은 평평하고(서버 위치가 x · z 뿐) 전투는 타깃 방식이다 — 바닥을 겨누는 스킬 · 구르기는 없다.
 - 퀘스트/거래 · 길드/창고 · 우편/경매 창의 내용은 2D 클라이언트의 패널을 그대로 쓴다 (`NeoWander3D.csproj` 의 링크).
@@ -188,7 +188,7 @@ dotnet tools/Neo.World.Bots/bin/Release/net10.0/neo-world-bots.dll --server http
 ## 코드 둘러보기
 
 - 서버 `Neo.Wander.Server/WanderServer.cs` — 게이트웨이(`AddNeoIdentity` · `AddNeoWorldGateway` · 캐릭터 API)와 존 서버(`AddNeoWorld().AddPersistence()`)를 한 프로세스에,
-  맵 · NPC · 골드 · 출구는 `appsettings.json` 의 `Neo:World:Zones`. `Neo:Redis:ConnectionString` 을 주면 Redis 백플레인(서버를 프로세스 · 기계로 나눌 때).
+  맵 · NPC · 골드 · 출구와 몬스터 · 퀘스트 · 길드 규칙은 `world.content.json`, 포트 · DB 같은 운영 값은 `appsettings.json`. `Neo:Redis:ConnectionString` 을 주면 Redis 백플레인(서버를 프로세스 · 기계로 나눌 때).
 - 서버 `WanderStats.cs` — 월드 미터(`Neo.World`)를 프로세스 안에서 들어 틱 백분위를 낸다 (운영은 OpenTelemetry).
 - 클라이언트 `godot/WanderSession.cs` — SDK 를 감싼 게임 동작 (`SignInAsync` · `CreateAsync` · `EnterAsync` · `StepToward` · `WalletGoldAsync` · `NearestMonster` · `HuntStep`).
   `godot/Main.cs` — 화면: 입력 → 20Hz `Move`, 다른 엔터티는 `TryGetRenderPosition`(보간), 내 캐릭터는 `Movement`(예측).

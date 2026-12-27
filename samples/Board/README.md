@@ -105,7 +105,7 @@ tests/Samples/Neo.Board.Tests
 - 게임 추가: `BoardGame<TState>` 를 상속해 `Setup` · `Play` · `Auto` · `Turn` · `Show` 를 쓰고 `GameCatalog` 에 넣은 뒤, 화면을 `src/games/` 에 만들고 규칙 글을 `src/rules.ts` 에 넣는다. 전용 앱에는 `godot/` 에 `TableView` 를 상속한 화면을 만들어 `GameView.Views` 에, 규칙 글은 `GameArt.cs` 에 넣는다.
 - 그림: 웹과 전용 앱이 `clients/apps/board-web/src/art.ts` 의 SVG 를 함께 쓴다 (모두 직접 그린 것). 고친 뒤 `node art-export.mjs` 를 돌리면 전용 앱의 `godot/art.json` 과 앱 아이콘 원본이 바뀐다. 글꼴은 주아(SIL OFL 1.1, 라이선스는 글꼴 옆 `OFL-Jua.txt`).
 - 숨은 정보(남의 손패 등)는 `Show` 가 사람마다 다르게 만들어 보낸다. 웹에 오지 않으니 개발자 도구로도 볼 수 없다.
-- 표시 이름은 설정 `Board:Names:<게임 id>` 로 바꿀 수 있다.
+- 표시 이름은 설정 `Board:Names:<게임 id>`, 차례 제한 시간(초)은 `Board:Turns:<게임 id>`, 끊긴 사람을 기다리는 시간은 `Board:Rooms` 로 바꿀 수 있다 (서버를 다시 켜면 적용).
 
 ## 한계
 

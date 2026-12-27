@@ -12,17 +12,8 @@ namespace Neo.Board.Server;
 /// 모든 세션을 메모리에 들고 진행한다. 바뀔 때마다 참가자에게 각자 볼 수 있는 상태를 보내고, 시간이 된 일(제한 시간 · 실시간 게임)은 세션마다 타이머 하나로 처리한다.
 /// 저장은 <see cref="RoomStorage"/> 가 바뀐 세션만 모아서 한다. 세션이 메모리에 있으므로 서버는 한 대로 돌린다.
 /// </summary>
-public sealed class RoomManager(IHubContext<BoardHub> hub, BoardGames games, TimeProvider clock, ILogger<RoomManager> logger)
+public sealed class RoomManager(IHubContext<BoardHub> hub, BoardGames games, BoardOptions options, TimeProvider clock, ILogger<RoomManager> logger)
 {
-    /// <summary>대기실에서 끊기고 이만큼 지나면 자리를 비운다.</summary>
-    private const int WaitingGraceMs = 45_000;
-
-    /// <summary>게임 중 끊기고 이만큼 지나면 컴퓨터가 대신 둔다 (돌아오면 다시 직접).</summary>
-    private const int AwayAfterMs = 15_000;
-
-    /// <summary>모두 끊긴 판은 이만큼 기다렸다 닫는다.</summary>
-    private const int AbandonedMs = 5 * 60_000;
-
     private static readonly PasswordHasher<Room> Hasher = new();
 
     private readonly ConcurrentDictionary<string, Room> _rooms = new(StringComparer.Ordinal);
@@ -35,7 +26,7 @@ public sealed class RoomManager(IHubContext<BoardHub> hub, BoardGames games, Tim
 
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
 
-    private GameContext Context() => new(Now, Random.Shared);
+    private GameContext Context(Room room) => new(Now, Random.Shared, options.Turns.TryGetValue(room.GameId, out var seconds) ? seconds : null);
 
     // ── 로비 ────────────────────────────────────────────────────────────────
 
@@ -179,7 +170,7 @@ public sealed class RoomManager(IHubContext<BoardHub> hub, BoardGames games, Tim
         if (room.Status != RoomStatus.Waiting) return Error.Conflict("board.already_started", "이미 시작했습니다.");
         var min = room.Game.Info.MinPlayers;
         if (room.Players.Count < min) return Error.Conflict("board.not_enough", $"{min}명부터 시작할 수 있습니다.");
-        room.State = room.Game.Start([.. room.Players.Select(p => p.Name)], Context());
+        room.State = room.Game.Start([.. room.Players.Select(p => p.Name)], Context(room));
         room.Status = RoomStatus.Playing;
         Changed(room);
         return null;
@@ -245,7 +236,7 @@ public sealed class RoomManager(IHubContext<BoardHub> hub, BoardGames games, Tim
             if (seat < 0) return new ActResult("참여하지 않은 세션입니다.");
             if (room.State is null || room.Status != RoomStatus.Playing) return new ActResult("진행 중인 게임이 없습니다.");
             room.State.Away[seat] = false;
-            var error = Guarded(room, () => room.Game.Act(room.State, seat, new GameAction(action), Context()));
+            var error = Guarded(room, () => room.Game.Act(room.State, seat, new GameAction(action), Context(room)));
             if (error is null) Changed(room);
             return new ActResult(error);
         }
@@ -270,11 +261,11 @@ public sealed class RoomManager(IHubContext<BoardHub> hub, BoardGames games, Tim
         {
             if (room.Closed) return;
             var now = Now;
-            if (room.Players.All(p => p.Left || (!p.Connected && now - p.GoneAt >= AbandonedMs))) { Close(room, "모두 자리를 비웠습니다."); return; }
+            if (room.Players.All(p => p.Left || (!p.Connected && now - p.GoneAt >= options.Rooms.AbandonedSeconds * 1000L))) { Close(room, "모두 자리를 비웠습니다."); return; }
 
             if (room.Status == RoomStatus.Waiting)
             {
-                var gone = room.Players.FindIndex(p => !p.Connected && now - p.GoneAt >= WaitingGraceMs);
+                var gone = room.Players.FindIndex(p => !p.Connected && now - p.GoneAt >= options.Rooms.WaitingGraceSeconds * 1000L);
                 if (gone >= 0) { Remove(room, gone); return; }
                 Schedule(room);
                 return;
@@ -284,12 +275,12 @@ public sealed class RoomManager(IHubContext<BoardHub> hub, BoardGames games, Tim
             var (version, away) = (state.Version, false);
             for (var i = 0; i < room.Players.Count; i++)
             {
-                if (room.Players[i].Connected || state.Away[i] || now - room.Players[i].GoneAt < AwayAfterMs) continue;
+                if (room.Players[i].Connected || state.Away[i] || now - room.Players[i].GoneAt < options.Rooms.AwayAfterSeconds * 1000L) continue;
                 state.Away[i] = away = true;
                 state.Say($"{room.Players[i].Name} 연결 끊김 — 돌아올 때까지 컴퓨터가 대신 둡니다.");
             }
 
-            if (Guarded(room, () => { room.Game.Tick(state, Context()); return null; }) is not null) { room.Timer!.Change(1000, Timeout.Infinite); return; }
+            if (Guarded(room, () => { room.Game.Tick(state, Context(room)); return null; }) is not null) { room.Timer!.Change(1000, Timeout.Infinite); return; }
             if (away || room.State!.Version != version) Changed(room);
             else Schedule(room);
         }
@@ -334,8 +325,8 @@ public sealed class RoomManager(IHubContext<BoardHub> hub, BoardGames games, Tim
         {
             var player = room.Players[i];
             if (player.Connected || player.Left) continue;
-            due = Math.Min(due, player.GoneAt + (room.Status == RoomStatus.Waiting ? WaitingGraceMs
-                : room.Status == RoomStatus.Playing && !room.State!.Away[i] ? AwayAfterMs : AbandonedMs));
+            due = Math.Min(due, player.GoneAt + (room.Status == RoomStatus.Waiting ? options.Rooms.WaitingGraceSeconds * 1000L
+                : room.Status == RoomStatus.Playing && !room.State!.Away[i] ? options.Rooms.AwayAfterSeconds * 1000L : options.Rooms.AbandonedSeconds * 1000L));
         }
 
         room.Timer ??= new Timer(_ => OnTimer(room));

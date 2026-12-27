@@ -11,8 +11,8 @@ public class WanderMapTests
     private static IConfigurationSection World()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(root.FullName, "samples/World/Neo.Wander.Server/appsettings.json"))) root = root.Parent!;
-        return new ConfigurationBuilder().AddJsonFile(Path.Combine(root.FullName, "samples/World/Neo.Wander.Server/appsettings.json")).Build()
+        while (!File.Exists(Path.Combine(root.FullName, "samples/World/Neo.Wander.Server/world.content.json"))) root = root.Parent!;
+        return new ConfigurationBuilder().AddJsonFile(Path.Combine(root.FullName, "samples/World/Neo.Wander.Server/world.content.json")).Build()
             .GetSection("Neo:World");
     }
 

@@ -13,6 +13,9 @@ export interface AiModel {
   name: string;
   /** 화면에 보이는 이름. */
   title: string;
+  /** 줄이지 않고 받는 사진의 긴 쪽 (픽셀) · 28×28 픽셀 칸 수. 서버 설정 Neo:Ai:Models 에서 온다. */
+  imageMaxEdge?: number;
+  imageMaxTokens?: number;
 }
 
 export interface AiSettings {
@@ -26,6 +29,25 @@ export interface AiSettings {
 
 /** 모델 선택 설정 (서버 MapNeoAiEndpoints). */
 export const getAiSettings = () => neoFetch<AiSettings>(aiRoutes.settings);
+
+/**
+ * 사진을 모델이 줄이지 않고 그대로 받는 가장 큰 크기 (비율은 그대로). 넘으면 모델이 줄여서 답의 좌표가 어긋난다.
+ * 같은 사진을 고가 모델로 다시 볼 수 있으므로 고를 수 있는 모델이 모두 받는 크기로 한다.
+ */
+export function fitAiImage(
+  photo: { width: number; height: number },
+  models: readonly AiModel[] = [],
+): { width: number; height: number } {
+  const edge = Math.min(...models.map((m) => m.imageMaxEdge ?? 2576), 2576);
+  const tokens = Math.min(...models.map((m) => m.imageMaxTokens ?? 4784), 4784);
+  const long = Math.max(photo.width, photo.height);
+  for (let e = Math.min(long, edge); ; e--) {
+    const width = Math.max(1, Math.round((photo.width * e) / long));
+    const height = Math.max(1, Math.round((photo.height * e) / long));
+    if (e <= 1 || Math.ceil(width / 28) * Math.ceil(height / 28) <= tokens)
+      return { width, height };
+  }
+}
 
 /* ---------- 기기 안의 AI ---------- */
 

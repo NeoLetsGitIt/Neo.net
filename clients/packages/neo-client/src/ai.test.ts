@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { browserOnDeviceAi, expoOnDeviceAi, parseAiJson } from "./index";
+import { browserOnDeviceAi, expoOnDeviceAi, fitAiImage, parseAiJson } from "./index";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -82,5 +82,17 @@ describe("expoOnDeviceAi", () => {
     await expect(ai.ask({ prompt: "x", image: new Blob() })).rejects.toThrow();
     kit.isAvailable.mockRejectedValueOnce(new Error("Expo Go"));
     expect(await ai.available()).toBe(false);
+  });
+});
+
+it("사진은 고를 수 있는 모델이 모두 줄이지 않고 받는 크기로 줄인다", () => {
+  const model = { name: "a", title: "A", imageMaxEdge: 2576, imageMaxTokens: 4784 };
+  const small = { name: "b", title: "B", imageMaxEdge: 1568, imageMaxTokens: 1568 };
+  expect(fitAiImage({ width: 2252, height: 4000 })).toEqual({ width: 1450, height: 2576 });
+  expect(fitAiImage({ width: 727, height: 1292 }, [model])).toEqual({ width: 727, height: 1292 });
+  expect(fitAiImage({ width: 1920, height: 1080 }, [model])).toEqual({ width: 1920, height: 1080 });
+  expect(fitAiImage({ width: 1920, height: 1080 }, [model, small])).toEqual({
+    width: 1456,
+    height: 819,
   });
 });

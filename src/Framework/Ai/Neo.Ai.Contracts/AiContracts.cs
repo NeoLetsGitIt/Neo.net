@@ -37,4 +37,6 @@ public static class AiErrorCodes
 public sealed record AiSettingsDto(string Model, bool OnDevice, IReadOnlyList<AiModelDto> Models);
 
 /// <summary>고를 수 있는 서버 모델 (싼 것부터). Name 은 요청에 넣는 값, Title 은 화면에 보이는 이름.</summary>
-public sealed record AiModelDto(string Name, string Title);
+/// <param name="ImageMaxEdge">줄이지 않고 받는 사진의 긴 쪽 (픽셀).</param>
+/// <param name="ImageMaxTokens">줄이지 않고 받는 사진의 28×28 픽셀 칸 수.</param>
+public sealed record AiModelDto(string Name, string Title, int ImageMaxEdge = 2576, int ImageMaxTokens = 4784);
