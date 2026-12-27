@@ -46,14 +46,10 @@ public static class DependencyInjection
         var handlers = typeof(Application.DependencyInjection).Assembly;
         services.AddNeoInfrastructure(handlerAssemblies: handlers);
 
-        if (configuration.GetSection(RedisOptions.SectionName).Exists())
-            services.AddNeoRedis(o => configuration.GetSection(RedisOptions.SectionName).Bind(o));
-
-        if (configuration.GetSection(RabbitMqOptions.SectionName).Exists())
-            services.AddNeoRabbitMq(o => configuration.GetSection(RabbitMqOptions.SectionName).Bind(o), handlers);
-
-        if (configuration.GetSection(SmtpOptions.SectionName).Exists())
-            services.AddNeoSmtpEmail(o => configuration.GetSection(SmtpOptions.SectionName).Bind(o));
+        // 설정 Neo:Redis · Neo:RabbitMq · Neo:Smtp 가 있는 것만 켠다
+        services.AddNeoRedisIfConfigured(configuration);
+        services.AddNeoRabbitMqIfConfigured(configuration, handlers);
+        services.AddNeoSmtpEmailIfConfigured(configuration);
 
         return services;
     }

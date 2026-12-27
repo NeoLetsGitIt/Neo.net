@@ -42,13 +42,13 @@ public static class BoardApi
 
         api.MapGet(BoardRoutes.Games, (BoardGames games) => games.Infos).WithName("Games");
 
-        api.MapGet(BoardRoutes.Rooms, (ClaimsPrincipal user, RoomManager rooms) => rooms.List(Id(user))).WithName("Rooms");
+        api.MapGet(BoardRoutes.Rooms, (ClaimsPrincipal user, RoomLobby rooms) => rooms.List(Id(user))).WithName("Rooms");
 
         api.MapGet(BoardRoutes.Current, (ClaimsPrincipal user, RoomManager rooms, HttpContext http)
             => rooms.Current(Id(user)) is { } room ? Results.Ok(room) : NeoResults.Problem(Error.NotFound("board.no_room", "참여 중인 세션이 없습니다."), http))
             .WithName("CurrentRoom").Produces<RoomDto>();
 
-        api.MapPost(BoardRoutes.Rooms, async (CreateRoomRequest request, ClaimsPrincipal user, RoomManager rooms, ProfileService profiles, HttpContext http, CancellationToken ct) =>
+        api.MapPost(BoardRoutes.Rooms, async (CreateRoomRequest request, ClaimsPrincipal user, RoomLobby rooms, ProfileService profiles, HttpContext http, CancellationToken ct) =>
         {
             if (await profiles.HandleAsync(Id(user), ct) is not { } name) return NeedHandle(http);
             var invites = new Dictionary<string, string>();
@@ -66,18 +66,18 @@ public static class BoardApi
 
         var room = api.MapGroup(BoardRoutes.Rooms + "/{id}").RequireRateLimiting("board-rooms");
 
-        api.MapPost(BoardRoutes.Rooms + "/{id}/join", async (string id, JoinRoomRequest request, ClaimsPrincipal user, RoomManager rooms, ProfileService profiles, HttpContext http, CancellationToken ct)
+        api.MapPost(BoardRoutes.Rooms + "/{id}/join", async (string id, JoinRoomRequest request, ClaimsPrincipal user, RoomLobby rooms, ProfileService profiles, HttpContext http, CancellationToken ct)
             => await profiles.HandleAsync(Id(user), ct) is { } name ? Reply(rooms.Join(Id(user), name, id, request.Password), http) : NeedHandle(http))
             .RequireRateLimiting("board-join").WithName("JoinRoom").Produces<RoomDto>();
 
-        room.MapPost("leave", (string id, ClaimsPrincipal user, RoomManager rooms, HttpContext http) => Reply(rooms.Leave(Id(user), id), http)).WithName("LeaveRoom");
-        room.MapPost("start", (string id, ClaimsPrincipal user, RoomManager rooms, HttpContext http) => Reply(rooms.Start(Id(user), id), http)).WithName("StartGame");
-        room.MapPost("again", (string id, ClaimsPrincipal user, RoomManager rooms, HttpContext http) => Reply(rooms.Again(Id(user), id), http)).WithName("PlayAgain");
+        room.MapPost("leave", (string id, ClaimsPrincipal user, RoomLobby rooms, HttpContext http) => Reply(rooms.Leave(Id(user), id), http)).WithName("LeaveRoom");
+        room.MapPost("start", (string id, ClaimsPrincipal user, RoomLobby rooms, HttpContext http) => Reply(rooms.Start(Id(user), id), http)).WithName("StartGame");
+        room.MapPost("again", (string id, ClaimsPrincipal user, RoomLobby rooms, HttpContext http) => Reply(rooms.Again(Id(user), id), http)).WithName("PlayAgain");
 
-        room.MapPost("kick", async (string id, HandleRequest request, ClaimsPrincipal user, RoomManager rooms, ProfileService profiles, HttpContext http, CancellationToken ct)
+        room.MapPost("kick", async (string id, HandleRequest request, ClaimsPrincipal user, RoomLobby rooms, ProfileService profiles, HttpContext http, CancellationToken ct)
             => await profiles.FindAsync(request.Handle, ct) is { } target ? Reply(rooms.Kick(Id(user), id, target.UserId), http) : NoUser(request.Handle, http)).WithName("KickPlayer");
 
-        room.MapPost("invite", async (string id, HandleRequest request, ClaimsPrincipal user, RoomManager rooms, ProfileService profiles, HttpContext http, CancellationToken ct) =>
+        room.MapPost("invite", async (string id, HandleRequest request, ClaimsPrincipal user, RoomLobby rooms, ProfileService profiles, HttpContext http, CancellationToken ct) =>
         {
             if (await profiles.HandleAsync(Id(user), ct) is not { } name) return NeedHandle(http);
             return await profiles.FindAsync(request.Handle, ct) is { } target

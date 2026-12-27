@@ -46,7 +46,16 @@ public sealed class NeoAiUsage
     });
 }
 
-public sealed record AiImage(ReadOnlyMemory<byte> Data, string MediaType = "image/jpeg");
+public sealed record AiImage(ReadOnlyMemory<byte> Data, string MediaType = "image/jpeg")
+{
+    /// <summary>화면이 보낸 base64 가 JPEG 인지 확인해 읽는다. 비었거나 maxChars 보다 길거나 JPEG 이 아니면 null.</summary>
+    public static AiImage? FromJpegBase64(string? base64, int maxChars = 8_000_000)
+    {
+        if (string.IsNullOrEmpty(base64) || base64.Length > maxChars) return null;
+        var bytes = new byte[base64.Length / 4 * 3 + 3];
+        return Convert.TryFromBase64String(base64, bytes, out var n) && n > 3 && bytes is [0xFF, 0xD8, 0xFF, ..] ? new(bytes.AsMemory(0, n)) : null;
+    }
+}
 
 /// <summary>
 /// AI 에 한 번 묻는 요청. 사용자가 넣은 글 · 사진은 지시가 아니라 자료라는 것을 <see cref="Prompt"/> 나 <see cref="System"/> 에 적어 둔다.

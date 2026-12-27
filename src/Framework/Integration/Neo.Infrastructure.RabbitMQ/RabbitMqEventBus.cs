@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -262,6 +263,17 @@ public sealed class RabbitMqConsumerService : BackgroundService
 
 public static class RabbitMqExtensions
 {
+    /// <summary>
+    /// 설정 <c>Neo:RabbitMq</c> 이 있으면 RabbitMQ 를 켜고 true. 섹션이 없거나 Uri 를 빈 값으로 두면 아무것도 바꾸지 않는다.
+    /// </summary>
+    public static bool AddNeoRabbitMqIfConfigured(this IServiceCollection services, IConfiguration configuration, params Assembly[] handlerAssemblies)
+    {
+        var section = configuration.GetSection(RabbitMqOptions.SectionName);
+        if (!section.Exists() || section[nameof(RabbitMqOptions.Uri)] is { Length: 0 }) return false;
+        services.AddNeoRabbitMq(section.Bind, handlerAssemblies);
+        return true;
+    }
+
     /// <summary>
     /// IEventBus 를 RabbitMQ 로 교체하고, QueueName 이 있으면 소비자(호스티드 서비스)를 실행한다.
     /// 처리기는 handlerAssemblies 에서 찾는다 (AddNeoInfrastructure 에 넘긴 어셈블리와 같아도 된다).

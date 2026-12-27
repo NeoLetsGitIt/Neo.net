@@ -111,6 +111,17 @@ public sealed class AiTests
     }
 
     [Fact]
+    public void Only_jpeg_photos_within_the_size_are_read()
+    {
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1];
+        Assert.Equal(jpeg, AiImage.FromJpegBase64(Convert.ToBase64String(jpeg))!.Data.ToArray());
+        Assert.Null(AiImage.FromJpegBase64(Convert.ToBase64String(jpeg), maxChars: 4));
+        Assert.Null(AiImage.FromJpegBase64(Convert.ToBase64String([0x89, 0x50, 0x4E, 0x47, 1])));   // PNG
+        Assert.Null(AiImage.FromJpegBase64("%%%%"));
+        Assert.Null(AiImage.FromJpegBase64(null));
+    }
+
+    [Fact]
     public async Task Settings_change_the_default_the_prices_and_the_choices_while_running()
     {
         await using var f = await Fixture.CreateAsync(("Models:sonnet:InputPrice", "3"), ("Models:opus:Id", "claude-opus-5-6"), ("Models:opus:InputPrice", "4"), ("Models:opus:OutputPrice", "20"), ("Models:opus:ImageMaxEdge", "1568"), ("Models:opus:ImageMaxTokens", "1568"), ("Models:broken:Id", "x"));

@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Neo.Data;
@@ -22,14 +21,11 @@ builder.AddNeoWeb();
 builder.Services.Configure<DropOptions>(builder.Configuration.GetSection("Drop"));
 builder.Services.AddSingleton(TimeProvider.System);
 
-var database = builder.Configuration["Drop:Database"] ?? "drop.db";
-if (!Path.IsPathRooted(database)) database = Path.Combine(builder.Environment.ContentRootPath, database);
-var connection = new SqliteConnectionStringBuilder { DataSource = database, Pooling = false, DefaultTimeout = 30 }.ToString();
+var connection = SqliteFile.ConnectionString(builder.Configuration["Drop:Database"] ?? "drop.db", builder.Environment.ContentRootPath);
 builder.Services.AddNeoDbContext<DropDbContext>((_, o) => o.UseSqlite(connection));
 
 builder.Services.AddNeoInfrastructure();
-if (builder.Configuration["Neo:Redis:ConnectionString"] is { Length: > 0 })
-    builder.Services.AddNeoRedis(o => builder.Configuration.GetSection("Neo:Redis").Bind(o));   // 서버 여러 대: 프레즌스 · 요청 제한 · 멱등 키 공유
+builder.Services.AddNeoRedisIfConfigured(builder.Configuration);   // 서버 여러 대: 프레즌스 · 요청 제한 · 멱등 키 공유
 builder.Services.AddNeoIdentity<NeoUser, DropDbContext>(builder.Configuration);
 builder.Services.AddNeoRealtime<DropHub>(builder.Configuration);
 builder.Services.AddNeoEconomy<DropDbContext>(builder.Configuration);

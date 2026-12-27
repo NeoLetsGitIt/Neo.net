@@ -55,7 +55,7 @@ public sealed record TileRummyState(
     List<List<int>> Table, List<int> Hand, List<int> Counts, List<bool> Opened, int Pool, int Turn, List<int> Fresh);
 
 /// <summary>Cost 는 다섯 보석. 남이 더미에서 몰래 예약한 카드는 Hidden 이고 Tier 만 있다.</summary>
-public sealed record GemCard(int Id, int Tier, int Points, int Bonus, List<int>? Cost, bool Hidden);
+public sealed record GemCard(int Tier, int Id = 0, int Points = 0, int Bonus = 0, List<int>? Cost = null, bool Hidden = false);
 
 public sealed record GemNoble(int Id, List<int> Need);
 

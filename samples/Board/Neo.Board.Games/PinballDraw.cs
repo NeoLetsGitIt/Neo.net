@@ -142,7 +142,7 @@ public sealed class PinballDraw : LuckyDraw<PinballDrawState>
         pins = s.Course?.Pins ?? [],
         walls = s.Course?.Walls ?? [],
         spinners = s.Course?.Spinners ?? [],
-        door = s.Course?.Door ?? [],
+        door = s.Course?.Door ?? [0, 0, 0],
         doorAt = s.DoorAt,
         slow = s.Slow,
         slowRate = SlowRate,

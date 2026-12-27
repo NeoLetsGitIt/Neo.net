@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Neo.Chess.Server;
 using Neo.Chess.Shared;
@@ -19,14 +18,11 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddNeoWeb();
 
 builder.Services.AddSingleton(TimeProvider.System);
-var database = builder.Configuration["Chess:Database"] ?? "chess.db";
-if (!Path.IsPathRooted(database)) database = Path.Combine(builder.Environment.ContentRootPath, database);
-var connection = new SqliteConnectionStringBuilder { DataSource = database, Pooling = false, DefaultTimeout = 30 }.ToString();
+var connection = SqliteFile.ConnectionString(builder.Configuration["Chess:Database"] ?? "chess.db", builder.Environment.ContentRootPath);
 builder.Services.AddNeoDbContext<ChessDbContext>((_, o) => o.UseSqlite(connection));
 
 builder.Services.AddNeoInfrastructure();
-if (builder.Configuration["Neo:Redis:ConnectionString"] is { Length: > 0 })
-    builder.Services.AddNeoRedis(o => builder.Configuration.GetSection("Neo:Redis").Bind(o));   // 서버 여러 대: 프레즌스 · 요청 제한 공유
+builder.Services.AddNeoRedisIfConfigured(builder.Configuration);   // 서버 여러 대: 프레즌스 · 요청 제한 공유
 builder.Services.AddNeoIdentity<NeoUser, ChessDbContext>(builder.Configuration);
 builder.Services.AddNeoRealtime<ChessHub>(builder.Configuration);
 builder.Services.AddScoped<ChessService>();

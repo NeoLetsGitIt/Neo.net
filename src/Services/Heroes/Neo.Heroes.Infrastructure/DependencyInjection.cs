@@ -74,17 +74,10 @@ public static class DependencyInjection
         services.AddNeoWorldGuilds<HeroesDbContext>();   // 길드에 있는 캐릭터는 지우지 않는다
         services.AddNeoWorldAuctions<HeroesDbContext>(); // 우편 · 경매장 (M10) — 캐릭터를 지우기 전에 맡긴 것이 없는지 본다
 
-        if (configuration.GetSection(RedisOptions.SectionName).Exists())
-        {
-            services.AddNeoRedis(o => configuration.GetSection(RedisOptions.SectionName).Bind(o));
-            services.UseRedisWorldBackplane();
-        }
-
-        if (configuration.GetSection(RabbitMqOptions.SectionName).Exists())
-            services.AddNeoRabbitMq(o => configuration.GetSection(RabbitMqOptions.SectionName).Bind(o), handlers);
-
-        if (configuration.GetSection(SmtpOptions.SectionName).Exists())
-            services.AddNeoSmtpEmail(o => configuration.GetSection(SmtpOptions.SectionName).Bind(o));
+        // 설정 Neo:Redis · Neo:RabbitMq · Neo:Smtp 가 있는 것만 켠다
+        if (services.AddNeoRedisIfConfigured(configuration)) services.UseRedisWorldBackplane();
+        services.AddNeoRabbitMqIfConfigured(configuration, handlers);
+        services.AddNeoSmtpEmailIfConfigured(configuration);
 
         AddFileStorage(services, configuration);
         return services;

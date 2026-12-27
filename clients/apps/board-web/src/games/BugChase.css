@@ -1,0 +1,33 @@
+/* ── 벌레 몰이 ── */
+.bug-board {
+  width: min(100%, 560px, 70dvh);
+  margin: 0 auto;
+  display: block;
+  touch-action: manipulation;
+}
+.bug-die {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  font-weight: 800;
+  font-size: 17px;
+  min-height: 40px;
+}
+.bug-die .art {
+  width: 78px;
+  height: 32px;
+}
+.bug-die.mine {
+  background: var(--sun);
+  border-radius: 16px;
+  animation: pop-in 0.25s;
+}
+.can-turn {
+  fill: #ffd95a99;
+  stroke: #f59a00;
+  stroke-width: 3;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulse 0.5s infinite alternate;
+}

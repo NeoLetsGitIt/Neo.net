@@ -1,0 +1,237 @@
+/* ── 보석 상인 ── */
+.gem {
+  flex: none;
+}
+.nobles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+}
+.noble {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  background: #efe2ff;
+  border-radius: 16px;
+  padding: 4px 10px 4px 5px;
+  box-shadow: 0 3px 0 #d5bdf2;
+}
+.noble > .art {
+  width: 32px;
+}
+.noble > b {
+  color: var(--violet-text);
+  font-size: 17px;
+  font-weight: 900;
+}
+.cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 800;
+  font-size: 13.5px;
+}
+.market {
+  display: grid;
+  gap: 9px;
+  justify-content: center;
+}
+.market-row {
+  display: grid;
+  grid-template-columns: 48px repeat(4, minmax(0, 104px));
+  gap: 7px;
+}
+.card-slot {
+  border: 0;
+  border-radius: 16px;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.18s cubic-bezier(0.3, 1.8, 0.5, 1);
+  animation: pop-in 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.card-slot:hover:not(.none) {
+  transform: translateY(-4px);
+}
+.card-slot.ok {
+  box-shadow:
+    0 0 0 4px var(--gold),
+    0 0 16px var(--glow);
+}
+.card-slot.none {
+  background: #4a33500d;
+}
+.gem-card {
+  display: grid;
+  gap: 4px;
+  padding: 7px;
+  min-height: 98px;
+  height: 100%;
+  border-radius: 16px;
+  background: var(--gem-bg, #fff);
+  box-shadow:
+    inset 0 0 0 3px #fff,
+    0 3px 0 var(--edge);
+  align-content: space-between;
+}
+.gem-card-head {
+  display: flex;
+  justify-content: space-between;
+  min-height: 32px;
+  font-size: 23px;
+  font-weight: 900;
+}
+.gem-card-head b {
+  font-weight: 900;
+}
+.costs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 3px;
+}
+.costs .cost {
+  background: var(--glass-solid);
+  border-radius: 99px;
+  padding: 1px 6px 1px 2px;
+}
+.bonus0 {
+  --gem-bg: linear-gradient(#dcf3ff, #f7fcff);
+}
+.bonus1 {
+  --gem-bg: linear-gradient(#a9cdff, #e3efff);
+}
+.bonus2 {
+  --gem-bg: linear-gradient(#a5ebbd, #e2faea);
+}
+.bonus3 {
+  --gem-bg: linear-gradient(#ffb3bf, #ffe8eb);
+}
+.bonus4 {
+  --gem-bg: linear-gradient(#bdb6d6, #ebe8f4);
+}
+.gem-deck {
+  border: 0;
+  border-radius: 16px;
+  color: #fff;
+  font-size: 9px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 0;
+  box-shadow:
+    inset 0 0 0 3px #ffffff8c,
+    0 4px 0 var(--shade-deep);
+  cursor: pointer;
+}
+.gem-deck small {
+  color: #fff;
+  font-weight: 800;
+  text-shadow: 0 1px 2px #0006;
+}
+.gem-deck:disabled {
+  cursor: default;
+}
+.gem-deck.tier0 {
+  background: #3fae6b;
+}
+.gem-deck.tier1 {
+  background: #ef9a1f;
+}
+.gem-deck.tier2 {
+  background: #8a5fe0;
+}
+.gem-deck.mini {
+  width: 38px;
+  min-height: 50px;
+  font-size: 16px;
+  font-weight: 900;
+}
+.bank {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.token {
+  position: relative;
+  border: 0;
+  background: #fff;
+  border-radius: 20px;
+  padding: 7px 7px 4px;
+  display: grid;
+  justify-items: center;
+  cursor: pointer;
+  min-width: 50px;
+  box-shadow: 0 4px 0 var(--edge);
+  transition: transform 0.18s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.token.picked {
+  background: var(--sun);
+  box-shadow: 0 4px 0 var(--gold);
+  transform: translateY(-6px);
+}
+.token:disabled {
+  background: #f5eff8;
+  cursor: default;
+}
+.token em {
+  position: absolute;
+  top: -8px;
+  right: -5px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 99px;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 12px;
+  padding: 1px 7px;
+}
+.merchants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 8px;
+}
+.merchant {
+  padding: 8px 12px;
+  border-radius: 20px;
+  background: var(--lilac);
+  display: grid;
+  gap: 6px;
+}
+.merchant-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.merchant-head strong {
+  font-size: 18px;
+  font-weight: 900;
+}
+.holdings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  font-weight: 800;
+  font-size: 14px;
+}
+.holding {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.reserved {
+  display: flex;
+  gap: 7px;
+}
+.card-slot.mini {
+  width: 92px;
+}
+.card-detail {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 16px;
+}

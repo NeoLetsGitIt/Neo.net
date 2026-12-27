@@ -5,6 +5,11 @@
     로비(공개 · 비밀번호 · 아이디 초대 · 정원 · 재접속 · 서버 재시작)를 클라이언트 SDK 로 확인한다.
   -->
   <ItemGroup>
+    <!-- Godot 클라이언트의 통신 형식 — 서버와 어긋나면 ContractTests 가 알려 준다 -->
+    <Compile Include="..\..\..\samples\Board\godot\BoardContracts.cs" Link="GodotBoardContracts.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\..\samples\Board\Neo.Board.Server\Neo.Board.Server.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
     <ProjectReference Include="..\..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />

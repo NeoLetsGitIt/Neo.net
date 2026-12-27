@@ -49,7 +49,7 @@ public sealed partial class WorldEntryHost
         _zones.BorderTransfer = (zone, sessionId, map, x, z) =>
         {
             var place = _places[map];
-            _transfers.Writer.TryWrite((sessionId, new ZoneExit { TargetMapId = map, TargetX = x - place.OriginX, TargetZ = z - place.OriginZ }, zone.Id.Channel));
+            _transfers.Enqueue(sessionId, new ZoneExit { TargetMapId = map, TargetX = x - place.OriginX, TargetZ = z - place.OriginZ }, zone.Id.Channel);
         };
         _zones.SessionCrossed += (sessionId, zone) =>
         {
@@ -76,7 +76,7 @@ public sealed partial class WorldEntryHost
 
             player.Zone = zone.Id;
             await _sessions.ReplaceAsync(player.Lease(ServerId), ServerId, player.SessionToken, _options.SessionLease).ConfigureAwait(false);
-            Nudge();
+            _lease.Nudge();
             _logger.LogDebug("존 경계 넘기: {UserId} → {Zone}", player.UserId, zone.Id);
         }
         catch (Exception ex)
@@ -266,7 +266,7 @@ public sealed partial class WorldEntryHost
     }
 
     /// <summary>준비를 그만둔다: 대상 서버의 미리 붙은 연결을 닫게 하고, 클라이언트에도 알린다.</summary>
-    private void CancelCrossing(WorldPlayer player, bool tellClient)
+    internal void CancelCrossing(WorldPlayer player, bool tellClient)
     {
         if (player.Crossing is not { } crossing)
         {
@@ -427,7 +427,7 @@ public sealed partial class WorldEntryHost
                 && await SendHandOffAsync(crossing, player.UserId, state).ConfigureAwait(false))
             {
                 session.Close(WorldDisconnectReason.Transferred);
-                Nudge();
+                _lease.Nudge();
                 _logger.LogInformation("존 경계 넘기 (다른 서버): {UserId} → {Zone} @ {Server}", player.UserId, target, crossing.ServerId);
                 return;
             }
@@ -448,7 +448,7 @@ public sealed partial class WorldEntryHost
             }
 
             session.Close(WorldDisconnectReason.Transferred);
-            Nudge();
+            _lease.Nudge();
         }
         catch (Exception ex)
         {

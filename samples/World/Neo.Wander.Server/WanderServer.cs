@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration.Json;
 using Neo.Data;
@@ -132,14 +131,7 @@ public static class WanderServer
         }
         else
         {
-            var database = configuration["Wander:Database"] ?? "wander.db";
-            if (!Path.IsPathRooted(database))
-            {
-                database = Path.Combine(environment.ContentRootPath, database);
-            }
-
-            // 연결 풀은 끈다 — 같은 행에 동시 쓰기가 몰릴 때의 SQLite 풀 문제 (ARCHITECTURE §5.6)
-            var connection = new SqliteConnectionStringBuilder { DataSource = database, Pooling = false, DefaultTimeout = 30 }.ToString();
+            var connection = SqliteFile.ConnectionString(configuration["Wander:Database"] ?? "wander.db", environment.ContentRootPath);
             services.AddNeoDbContext<WanderDbContext>((_, o) => o.UseSqlite(connection));
         }
 
@@ -153,9 +145,8 @@ public static class WanderServer
             services.Configure<WanderChatOptions>(configuration.GetSection("Wander:Chat"));
             services.AddNeoWorld(configuration).AddPersistence().UseChatFilter<WanderChatFilter>(); // 채팅: 주변 · 존 · 귓속말 (서버 간)
         }
-        if (configuration["Neo:Redis:ConnectionString"] is { Length: > 0 })
+        if (services.AddNeoRedisIfConfigured(configuration))
         {
-            services.AddNeoRedis(o => configuration.GetSection("Neo:Redis").Bind(o));
             services.UseRedisWorldBackplane(); // 서버 여러 대 (프로세스 · 기계)
         }
         else

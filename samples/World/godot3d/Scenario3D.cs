@@ -62,7 +62,7 @@ public sealed class Scenario3D
         Check("입장", c?.Zone is not null);
         if (c is null) return;
         Check("초원 풍경 · 내 모습", await WaitAsync(() => _main.Map?.Id == 1 && _main.Scene is not null && MyActor() is not null, 5));
-        Check("NPC 넷이 서 있다 (퀘스트 · 창고 · 우편 · 경매)", await WaitAsync(() => _main.NpcActors.Select(n => n.Npc.Role).Distinct().Count() == 4, 5), $"{_main.NpcActors.Count}");
+        Check("NPC 넷이 서 있다 (퀘스트 · 창고 · 우편 · 경매)", await WaitAsync(() => _main.Stage.Npcs.Select(n => n.Npc.Role).Distinct().Count() == 4, 5), $"{_main.Stage.Npcs.Count}");
         await ShotAsync("1-meadow", 2.5);
 
         // 2) 다른 플레이어 — 이름 · 말풍선
@@ -76,24 +76,24 @@ public sealed class Scenario3D
         // 3) 클릭 이동
         var start = (c.Movement.X, c.Movement.Z);
         var clicked = _main.Camera.UnprojectPosition(new Vector3(start.X + 5, 0, start.Z - 4));
-        _main.Click(clicked);
-        Check("바닥을 클릭하면 길이 생긴다", _main.RouteCount > 0);
+        _main.Controls.Click(clicked);
+        Check("바닥을 클릭하면 길이 생긴다", _main.Controls.RouteCount > 0);
         Check("클릭한 곳까지 걷는다", await WaitAsync(() => Near(c, start.X + 5, start.Z - 4, 0.6f), 6), $"{c.Movement.X:0.0}, {c.Movement.Z:0.0}");
         await ShotAsync("2-friend");
 
         // 4) 장애물 돌아가기: (60,120) 12×12 숲을 가로지르는 길
-        _main.MoveTo(66, 116);
+        _main.Controls.MoveTo(66, 116);
         await WaitAsync(() => Near(c, 66, 116, 0.6f), 20);
         var corrections = c.Movement.Corrections;
-        _main.MoveTo(66, 135);
-        Check("장애물을 돌아가는 길 (꺾인다)", _main.RouteCount >= 2, $"{_main.RouteCount}");
+        _main.Controls.MoveTo(66, 135);
+        Check("장애물을 돌아가는 길 (꺾인다)", _main.Controls.RouteCount >= 2, $"{_main.Controls.RouteCount}");
         Check("장애물 뒤까지 간다", await WaitAsync(() => Near(c, 66, 135, 0.6f), 20), $"{c.Movement.X:0.0}, {c.Movement.Z:0.0}");
         Check("서버가 되돌리지 않았다", c.Movement.Corrections == corrections, $"{c.Movement.Corrections - corrections}회");
         await ShotAsync("3-obstacle");
 
         // 5) 퀘스트 NPC 방문 → 대화 창 → 받기
-        var elder = _main.NpcActors.First(n => n.Npc.Role == NpcRole.Quest).Npc;
-        _main.Visit(elder);
+        var elder = _main.Stage.Npcs.First(n => n.Npc.Role == NpcRole.Quest).Npc;
+        _main.Controls.Visit(elder);
         Check("NPC 에게 다가가 대화 창이 열린다", await WaitAsync(() => c.Quests.Dialog is not null && _main.Hud.OpenWindows > 0, 25));
         await ShotAsync("4-quest");
         c.AcceptQuest(WanderQuests.Slimes);
@@ -104,8 +104,8 @@ public sealed class Scenario3D
         // 6) 창고 · 우편 · 경매 창
         foreach (var role in new[] { NpcRole.Storage, NpcRole.Mail, NpcRole.Auction })
         {
-            var npc = _main.NpcActors.First(n => n.Npc.Role == role).Npc;
-            _main.Visit(npc);
+            var npc = _main.Stage.Npcs.First(n => n.Npc.Role == role).Npc;
+            _main.Controls.Visit(npc);
             Check($"{npc.Name}: 다가가면 창이 열린다", await WaitAsync(() => _main.Hud.OpenWindows > 0 && (role != NpcRole.Storage || c.Storage.IsOpen), 20));
             await ShotAsync("5-" + role.ToString().ToLowerInvariant());
             _main.Hud.CloseWindows();
@@ -115,18 +115,18 @@ public sealed class Scenario3D
         foreach (var (x, z) in new[] { (110f, 96f), (130f, 70f), (130f, 125f), (70f, 70f), (40f, 96f) })
         {
             if (WanderSession.NearestMonster(c) is not null) break;
-            _main.MoveTo(x, z);
+            _main.Controls.MoveTo(x, z);
             await WaitAsync(() => WanderSession.NearestMonster(c) is not null || Near(c, x, z, 1), 20);
         }
 
         var slime = WanderSession.NearestMonster(c);
         Check("몬스터가 이름 · 종류와 함께 보인다", slime is { Name.Length: > 0, Type: > 0 }, slime?.Name);
         if (slime is null) return;
-        _main.MoveTo(slime.X, slime.Z);
+        _main.Controls.MoveTo(slime.X, slime.Z);
         await WaitAsync(() => Distance(c, slime.X, slime.Z) < 9, 20);
         slime = WanderSession.NearestMonster(c) ?? slime;
-        var body = _main.Actors.First(a => a.Key == slime.Id).Value;
-        Check("화면에서 몬스터를 집는다", _main.PickEntity(_main.Camera.UnprojectPosition(body.Position + Vector3.Up * 0.5f)) != 0);
+        var body = _main.Stage.Actors.First(a => a.Key == slime.Id).Value;
+        Check("화면에서 몬스터를 집는다", _main.Stage.PickEntity(_main.Camera.UnprojectPosition(body.Position + Vector3.Up * 0.5f)) != 0);
         var attacked = false;
         var kills = 0;
         c.Combat.CombatEvent += e =>
@@ -135,10 +135,10 @@ public sealed class Scenario3D
             attacked = true;
             if (((WorldCombatFlags)e.Flags & WorldCombatFlags.Killed) != 0) kills++;
         };
-        _main.Click(_main.Camera.UnprojectPosition(body.Position + Vector3.Up * 0.5f));
+        _main.Controls.Click(_main.Camera.UnprojectPosition(body.Position + Vector3.Up * 0.5f));
         Check("클릭하면 쫓아가 친다", await WaitAsync(() => attacked, 15));
         Check("피해 숫자가 뜬다", await WaitAsync(() => _main.Overlay.FloatCount > 0, 2));
-        _main.Cast(WanderSkills.Smash);
+        _main.Controls.Cast(WanderSkills.Smash);
         await ShotAsync("6-hunt", 0.35);
         Check("공격 애니메이션", await WaitAsync(() => MyActor()?.Animation.Contains("Attack", StringComparison.Ordinal) == true, 6), MyActor()?.Animation);
         Check("쓰러뜨린다", await WaitAsync(() => kills > 0, 40));
@@ -147,14 +147,14 @@ public sealed class Scenario3D
         await WaitAsync(() =>
         {
             if (c.Combat.IsDead) c.Respawn();
-            else if (!_main.IsChasing && WanderSession.NearestMonster(c) is { } next) _main.Attack(next.Id);
-            else if (!_main.IsChasing && _main.RouteCount == 0) _main.MoveTo(60 + GD.Randf() * 80, 50 + GD.Randf() * 60);
+            else if (!_main.Controls.IsChasing && WanderSession.NearestMonster(c) is { } next) _main.Controls.Attack(next.Id);
+            else if (!_main.Controls.IsChasing && _main.Controls.RouteCount == 0) _main.Controls.MoveTo(60 + GD.Randf() * 80, 50 + GD.Randf() * 60);
             return c.Quests.Active.TryGetValue(WanderQuests.Slimes, out var p) && p.IsReady;
         }, 150);
         Check("슬라임 퀘스트 목표를 채운다", c.Quests.Active.TryGetValue(WanderQuests.Slimes, out var progress) && progress.IsReady, $"{progress.Count(0)}");
         await ShotAsync("7-ready");
         await WaitAsync(() => { if (c.Combat.IsDead) c.Respawn(); return !c.Combat.IsDead; }, 15);
-        _main.Visit(elder);
+        _main.Controls.Visit(elder);
         await WaitAsync(() => Near(c, elder.X, elder.Z, 4), 40);
         c.TurnInQuest(WanderQuests.Slimes);
         Check("반납한다", await WaitAsync(() => c.Quests.TimesCompleted(WanderQuests.Slimes) > 0, 6));
@@ -164,7 +164,7 @@ public sealed class Scenario3D
         if (gear != 0)
         {
             var before = MyActor();
-            _main.ToggleEquip(gear);
+            _main.Controls.ToggleEquip(gear);
             Check($"{WanderItems.Name(gear)} 을(를) 끼면 모습이 바뀐다", await WaitAsync(() => c.Combat.Equipped.Values.Contains(gear) && MyActor() != before, 5));
             Check("친구에게도 장비가 보인다", await WaitAsync(() => friend.Connection!.Entities.TryGet(c.EntityId, out var me) ? me.Weapon == gear || me.Armor == gear : Far(friend, c), 6));
         }
@@ -179,11 +179,11 @@ public sealed class Scenario3D
         _main.Hud.CloseWindows();
 
         // 10) 숲으로 걸어 넘기 — 풍경 · 내 모습 · 가던 길이 그대로 이어진다
-        _main.MoveTo(188, 96);
+        _main.Controls.MoveTo(188, 96);
         await WaitAsync(() => Near(c, 188, 96, 1), 60);
         await ShotAsync("9-border", 0.6);
         var (scene, me3d, back) = (_main.Scene, MyActor(), c.Movement.Corrections);
-        _main.MoveTo(206, 97);
+        _main.Controls.MoveTo(206, 97);
         Check("경계 너머까지 한 번에 간다", await WaitAsync(() => Near(c, 206, 97, 0.6f), 20), $"{c.Movement.X:0.0}, {c.Movement.Z:0.0}");
         Check("숲으로 넘어왔다", _main.Map?.Id == 2 && c.Zone?.MapId == 2);
         Check("화면이 이어진다 (같은 풍경 · 같은 내 모습 · 되돌림 없음)", _main.Scene == scene && MyActor() == me3d && c.Transfers == 0 && c.Movement.Corrections == back, $"넘기 {c.Crossings} · 이동 {c.Transfers} · 보정 {c.Movement.Corrections - back}");
@@ -195,19 +195,19 @@ public sealed class Scenario3D
         await WaitAsync(() => friend.Connection!.Party.Invites.Count > 0, 5);
         if (friend.Connection!.Party.Invites.Count > 0) friend.Connection.RespondPartyInvite(friend.Connection.Party.Invites[^1].FromId, true);
         Check("파티를 맺는다", await WaitAsync(() => c.Party.Members.Count == 2, 5));
-        _main.MoveTo(203, 71);
+        _main.Controls.MoveTo(203, 71);
         await WaitAsync(() => Near(c, 203, 71, 1), 40);
         await ShotAsync("10-cavemouth", 0.6);
-        _main.MoveTo(203, 60);
+        _main.Controls.MoveTo(203, 60);
         Check("동굴로 들어간다", await WaitAsync(() => _main.Map?.Id == 3, 30));
         await ShotAsync("11-cave", 1.5);
-        _main.MoveTo(48, 62);
+        _main.Controls.MoveTo(48, 62);
         await WaitAsync(() => Near(c, 48, 62, 1) || c.Combat.IsDead, 20);
         await ShotAsync("12-cavefight", 0.2);
         await friend.Connection.DisposeAsync();
     }
 
-    private Actor? MyActor() => _main.Connection is { } c ? _main.Actors.FirstOrDefault(a => a.Key == c.EntityId).Value : null;
+    private Actor? MyActor() => _main.Connection is { } c ? _main.Stage.Actors.FirstOrDefault(a => a.Key == c.EntityId).Value : null;
 
     private WorldEntity? Find(Func<WorldEntity, bool> match) => _main.Connection?.Entities.All.Values.FirstOrDefault(match);
 

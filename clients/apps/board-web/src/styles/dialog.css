@@ -1,0 +1,203 @@
+/* ── 창 ── */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: #3a2550a6;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  z-index: 20;
+  animation: fade 0.15s;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+.modal {
+  background: var(--paper);
+  border-radius: 26px;
+  border: 4px solid #fff;
+  padding: 16px;
+  width: min(440px, 100%);
+  max-height: 88dvh;
+  overflow: auto;
+  display: grid;
+  gap: 14px;
+  box-shadow: 0 8px 0 var(--edge), 0 24px 50px #0004;
+  animation: pop-in 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes pop-in {
+  from {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+}
+.modal header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.modal header h2 {
+  font-size: 20px;
+  font-weight: 900;
+  margin: 0;
+}
+.modal header .btn {
+  min-height: 38px;
+  padding: 4px 12px 6px;
+}
+.modal > .game-icon {
+  width: 92px;
+  justify-self: center;
+}
+.trophy {
+  width: 110px;
+  justify-self: center;
+}
+.confetti {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.confetti i {
+  position: absolute;
+  top: -20px;
+  width: 11px;
+  height: 17px;
+  border-radius: 4px;
+  animation: fall 2s linear 3 both;
+}
+@keyframes fall {
+  to {
+    transform: translateY(105dvh) rotate(700deg);
+  }
+}
+.form {
+  display: grid;
+  gap: 14px;
+}
+.form label {
+  display: grid;
+  gap: 6px;
+  font-weight: 700;
+}
+.form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.form legend {
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+input[type="range"] {
+  accent-color: var(--accent);
+  width: 100%;
+}
+.segments {
+  display: flex;
+  background: #ece0f5;
+  border-radius: 16px;
+  padding: 4px;
+}
+.segments > * {
+  flex: 1;
+  text-align: center;
+  justify-items: center;
+  padding: 9px 4px;
+  border-radius: 12px;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  font-weight: 700;
+}
+.segments input {
+  position: absolute;
+  opacity: 0;
+}
+.segments .on {
+  background: #fff;
+  box-shadow: 0 3px 0 var(--edge);
+}
+.segments label:focus-within {
+  outline: 3px solid var(--violet);
+}
+.segments.small {
+  width: 210px;
+  margin: 4px auto 0;
+  font-size: 13px;
+}
+.segments.small > * {
+  padding: 6px;
+}
+.rules {
+  display: grid;
+  gap: 8px;
+  padding: 6px 0 0 18px;
+  list-style: disc;
+  line-height: 1.5;
+  font-size: 14.5px;
+}
+.rules li::marker {
+  color: var(--accent);
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+form.row {
+  flex-wrap: nowrap;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + var(--bottom));
+  transform: translateX(-50%);
+  background: #4a3350;
+  color: #fff;
+  font-weight: 700;
+  padding: 12px 20px;
+  border-radius: 99px;
+  z-index: 40;
+  width: max-content;
+  max-width: 92vw;
+  box-shadow: 0 6px 22px #0005;
+}
+.offline {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: var(--red-deep);
+  color: #fff;
+  font-weight: 700;
+  text-align: center;
+  padding: calc(6px + var(--top)) 6px 6px;
+  z-index: 30;
+}
+.invites {
+  position: fixed;
+  right: 14px;
+  bottom: calc(14px + var(--bottom));
+  left: 14px;
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+  z-index: 15;
+}
+.invite-card {
+  background: #fff;
+  border-radius: 20px;
+  padding: 12px 14px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  box-shadow: var(--lift);
+  max-width: 460px;
+  animation: pop-in 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}

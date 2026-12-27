@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Neo.Clicker;
 using Neo.Clicker.Contracts;
@@ -20,14 +19,11 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();
 
-var database = builder.Configuration["Clicker:Database"] ?? "clicker.db";
-if (!Path.IsPathRooted(database)) database = Path.Combine(builder.Environment.ContentRootPath, database);
-var connection = new SqliteConnectionStringBuilder { DataSource = database, Pooling = false, DefaultTimeout = 30 }.ToString();
+var connection = SqliteFile.ConnectionString(builder.Configuration["Clicker:Database"] ?? "clicker.db", builder.Environment.ContentRootPath);
 builder.Services.AddNeoDbContext<ClickerDbContext>((_, o) => o.UseSqlite(connection));
 
 builder.Services.AddNeoInfrastructure();
-if (builder.Configuration["Neo:Redis:ConnectionString"] is { Length: > 0 })
-    builder.Services.AddNeoRedis(o => builder.Configuration.GetSection("Neo:Redis").Bind(o));   // 서버 여러 대: 프레즌스 · 요청 제한 · 멱등 키 공유
+builder.Services.AddNeoRedisIfConfigured(builder.Configuration);   // 서버 여러 대: 프레즌스 · 요청 제한 · 멱등 키 공유
 builder.Services.AddNeoIdentity<NeoUser, ClickerDbContext>(builder.Configuration);
 builder.Services.AddNeoRealtime<ClickerHub>(builder.Configuration);
 builder.Services.AddNeoEconomy<ClickerDbContext>(builder.Configuration);

@@ -1,0 +1,133 @@
+/* ── 컬러 원카드 ── */
+.color-card {
+  width: 62px;
+  display: block;
+}
+.color-card text,
+.fruit-card text {
+  paint-order: stroke fill;
+}
+.opponents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.opponent {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 7px 12px;
+  border-radius: 18px;
+  background: var(--lilac);
+  font-size: 14px;
+  position: relative;
+}
+.fan {
+  display: flex;
+  align-items: center;
+  height: 30px;
+}
+.fan .art {
+  width: 19px;
+  margin-left: -11px;
+}
+.fan .art:first-child {
+  margin-left: 0;
+}
+.fan b {
+  margin-left: 6px;
+}
+.opponent em {
+  position: absolute;
+  top: -10px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 99px;
+  padding: 2px 9px;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 12px;
+  animation: pulse 0.5s infinite alternate;
+}
+.piles {
+  display: flex;
+  gap: 20px;
+  justify-content: center;
+  align-items: center;
+  padding: 12px;
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--now, #fff) 22%, #fff);
+  transition: background 0.3s;
+}
+.top-card {
+  animation: drop-in 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.top-card .color-card,
+.deck-back .art {
+  width: 90px;
+}
+.deck-back {
+  border: 0;
+  padding: 0;
+  background: none;
+  position: relative;
+  cursor: pointer;
+  filter: drop-shadow(5px 5px 0 #ffffff) drop-shadow(1px 3px 0 var(--shade));
+  transition: transform 0.15s;
+}
+.deck-back:hover:not(:disabled) {
+  transform: translateY(-5px);
+}
+.deck-back span {
+  position: absolute;
+  inset: auto 0 9px;
+  text-align: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 14px;
+  text-shadow: 0 1px 3px #8a1f45;
+}
+.deck-back:disabled {
+  cursor: default;
+}
+.current-color {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-weight: 800;
+  min-width: 48px;
+}
+.current-color i {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 4px solid #fff;
+  box-shadow: 0 3px 0 var(--shade);
+}
+.direction {
+  width: 34px;
+  padding: 4px;
+  background: var(--violet);
+  border-radius: 12px;
+}
+.direction.back {
+  transform: scaleX(-1);
+}
+.wild-colors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.wild-color {
+  color: #fff;
+  font-size: 18px;
+  font-weight: 900;
+  text-shadow: 0 1px 3px #0007;
+  text-align: center;
+  padding: 28px;
+  border-radius: 22px;
+  box-shadow:
+    inset 0 3px 0 #fff8,
+    0 5px 0 var(--shade-deep);
+}

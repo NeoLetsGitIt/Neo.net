@@ -1,0 +1,102 @@
+/* ── 과일 종치기 ── */
+.fruit-seats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.fruit-seat {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 9px;
+  border-radius: 22px;
+  min-width: 116px;
+  max-width: 150px;
+  background: var(--lilac);
+}
+.fruit-seat .who {
+  max-width: 130px;
+}
+.fruit-seat.out {
+  opacity: 0.55;
+}
+.fruit-card {
+  width: 100px;
+  height: 150px;
+  display: block;
+}
+.fruit-card.none {
+  border: 3px dashed var(--edge);
+  border-radius: 18px;
+}
+.flip-in {
+  animation: flip-in 0.26s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+@keyframes flip-in {
+  from {
+    transform: scaleX(0.1) rotate(-6deg);
+  }
+}
+.ring-result {
+  justify-self: center;
+  text-align: center;
+  font-weight: 900;
+  font-size: 18px;
+  color: #fff;
+  border-radius: 99px;
+  padding: 6px 20px;
+  animation: pop-in 0.35s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.ring-result.right {
+  background: #1f8a4c;
+}
+.ring-result.wrong {
+  background: var(--red-deep);
+}
+.bell-row {
+  display: flex;
+  gap: 24px;
+  justify-content: center;
+  align-items: center;
+}
+.bell {
+  border: 0;
+  border-radius: 50%;
+  width: 156px;
+  height: 156px;
+  background: radial-gradient(circle at 50% 35%, #ffffff, #ffe3b0);
+  box-shadow:
+    0 6px 0 var(--wood-edge),
+    0 12px 20px var(--shade-soft);
+  font-weight: 900;
+  font-size: 19px;
+  cursor: pointer;
+  touch-action: none;
+}
+.bell:active {
+  transform: translateY(5px) scale(0.97);
+  box-shadow: 0 1px 0 var(--wood-edge);
+}
+.bell:disabled {
+  opacity: 0.6;
+}
+.bell .art {
+  width: 104px;
+  margin: 0 auto 2px;
+}
+.bell .rung {
+  transform-origin: 50% 90%;
+  animation: ring 0.6s;
+}
+@keyframes ring {
+  20% {
+    transform: rotate(-16deg) scale(1.08);
+  }
+  45% {
+    transform: rotate(13deg) scale(1.08);
+  }
+  70% {
+    transform: rotate(-7deg);
+  }
+}

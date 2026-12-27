@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -79,6 +80,17 @@ public sealed class RedisDistributedLock : IDistributedLock
 
 public static class RedisExtensions
 {
+    /// <summary>
+    /// 설정 <c>Neo:Redis</c> 이 있으면 Redis 를 켜고 true. 섹션이 없거나 ConnectionString 를 빈 값으로 두면 아무것도 바꾸지 않는다.
+    /// </summary>
+    public static bool AddNeoRedisIfConfigured(this IServiceCollection services, IConfiguration configuration)
+    {
+        var section = configuration.GetSection(RedisOptions.SectionName);
+        if (!section.Exists() || section[nameof(RedisOptions.ConnectionString)] is { Length: 0 }) return false;
+        services.AddNeoRedis(section.Bind);
+        return true;
+    }
+
     /// <summary>
     /// Redis 를 분산 캐시(ICacheService), 분산 잠금(IDistributedLock), 실시간 프레즌스(IPresenceTracker), 멱등 키 저장소(IIdempotencyStore),
     /// 요청 제한 저장소(IDistributedRateLimitStore — Neo:Web:RateLimit:Store 가 Redis 일 때 씀)로 등록한다.
