@@ -149,7 +149,7 @@ public partial class Hud : Control
         _skills = WanderSkills.All.Select(skill =>
         {
             var slot = new SkillSlot(skill);
-            slot.Pressed += () => _main.Cast(skill);
+            slot.Pressed += () => _main.Controls.Cast(skill);
             slots.AddChild(slot);
             return slot;
         }).ToArray();
@@ -194,7 +194,7 @@ public partial class Hud : Control
         {
             var slot = new BagSlot();
             slot.Picked += id => { _picked = _picked == id ? 0 : id; RefreshBag(); };
-            slot.Used += _main.ToggleEquip;
+            slot.Used += _main.Controls.ToggleEquip;
             _bag.AddChild(slot);
         }
 

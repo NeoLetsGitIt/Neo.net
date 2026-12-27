@@ -56,14 +56,14 @@ public partial class Overlay : Control
 
         foreach (var exit in WanderMaps.LandOf(_main.Map).Exits) Text(new Vector3(exit.Area.CenterX, 2.6f, exit.Area.CenterZ), $"▶ {exit.Label}", exit.TargetMapId == 3 ? new Color("dcaaff") : new Color("a8dcff"), 17);
 
-        foreach (var (npc, actor) in _main.NpcActors)
+        foreach (var (npc, actor) in _main.Stage.Npcs)
         {
             var top = actor.Position + Vector3.Up * actor.Height;
             Text(top, npc.Name, Npcs.ColorOf(npc.Role), 15);
             if (npc.Role == NpcRole.Quest && Npcs.QuestMark(c, npc.Id) is { Length: > 0 } mark) Text(top, mark, new Color("ffd94a"), 34, -20);
         }
 
-        foreach (var (id, actor) in _main.Actors)
+        foreach (var (id, actor) in _main.Stage.Actors)
         {
             var self = id == c.EntityId;
             if (!c.Entities.TryGet(id, out var e) && !self) continue;
@@ -71,7 +71,7 @@ public partial class Overlay : Control
             if (kind == WorldEntityKinds.Gold || (kind == WorldEntityKinds.Monster && actor.IsDead)) continue;
             var top = actor.Position + Vector3.Up * actor.Height;
             var name = self ? _main.SelfName : e.Name;
-            var focused = id == c.Combat.TargetId || id == _main.HoverId;
+            var focused = id == c.Combat.TargetId || id == _main.Controls.HoverId;
             if (kind == WorldEntityKinds.Monster)
             {
                 if (focused) Text(top, name.Length > 0 ? name : "몬스터", new Color("ffb0a0"), 15, -9);
