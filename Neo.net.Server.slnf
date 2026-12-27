@@ -103,6 +103,7 @@
             "tests\\Services\\Neo.Sample.Web.Tests\\Neo.Sample.Web.Tests.csproj",
             "tests\\Tools\\Neo.CodeGen.Tests\\Neo.CodeGen.Tests.csproj",
             "tools\\Neo.CodeGen\\Neo.CodeGen.csproj",
+            "tools\\Neo.SpeedCheck\\Neo.SpeedCheck.csproj",
             "tools\\Neo.World.Bots\\Neo.World.Bots.csproj"
         ]
     }
