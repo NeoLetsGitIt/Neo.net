@@ -32,6 +32,8 @@
 
 .neo-timer { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; }
 .neo-timer strong { font-size: 34px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.neo-timer button { justify-self: end; min-height: 44px; padding: 0 12px; background: none; border: 0; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.neo-timer-side { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
+.neo-timer-side span { flex: 1; }
+.neo-timer button { flex: none; min-height: 44px; padding: 0 12px; background: none; border: 0; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .neo-timer-bar { grid-column: 1 / -1; height: 6px; background: var(--neo-color-surface-sunken, #ddd); }
 .neo-timer-bar i { display: block; height: 100%; background: var(--neo-color-primary, #333); transition: width 0.25s linear; }
