@@ -64,8 +64,7 @@ public sealed partial class WorldEntryHost
     private async Task CrossedAsync(WorldPlayer player)
     {
         await Task.Yield();
-        var gate = Gate(player.UserId);
-        await gate.WaitAsync().ConfigureAwait(false);
+        var gate = await LockUserAsync(player.UserId).ConfigureAwait(false);
         try
         {
             // 연달아 넘어갔을 수 있다 — 지금 있는 존으로
@@ -85,7 +84,7 @@ public sealed partial class WorldEntryHost
         }
         finally
         {
-            gate.Release();
+            gate.Dispose();
         }
     }
 
@@ -398,8 +397,7 @@ public sealed partial class WorldEntryHost
 
     private async Task HandOffAsync(WorldPlayer player, ZoneId target, PlayerHandoffState state)
     {
-        var gate = Gate(player.UserId);
-        await gate.WaitAsync().ConfigureAwait(false);
+        var gate = await LockUserAsync(player.UserId).ConfigureAwait(false);
         try
         {
             var session = player.Session;
@@ -459,7 +457,7 @@ public sealed partial class WorldEntryHost
         }
         finally
         {
-            gate.Release();
+            gate.Dispose();
         }
     }
 
@@ -492,8 +490,7 @@ public sealed partial class WorldEntryHost
 
         var ticket = parked.Ticket;
         var session = parked.Session;
-        var gate = Gate(ticket.UserId);
-        await gate.WaitAsync().ConfigureAwait(false);
+        var gate = await LockUserAsync(ticket.UserId).ConfigureAwait(false);
         try
         {
             var state = JsonSerializer.Deserialize<PlayerHandoffState>(message.Payload)!;
@@ -540,7 +537,7 @@ public sealed partial class WorldEntryHost
         }
         finally
         {
-            gate.Release();
+            gate.Dispose();
         }
 
         static byte Refuse(IWorldSession session)

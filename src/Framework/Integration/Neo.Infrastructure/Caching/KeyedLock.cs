@@ -1,7 +1,7 @@
 namespace Neo.Infrastructure.Caching;
 
 /// <summary>키마다 하나씩만 들어가는 프로세스 안 잠금. 쓰는 쪽이 없어진 키는 바로 지워 키 종류가 많아도 쌓이지 않는다.</summary>
-internal sealed class KeyedLock
+public sealed class KeyedLock
 {
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
