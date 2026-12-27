@@ -30,7 +30,10 @@ var board = builder.Configuration.GetSection("Board").Get<BoardOptions>() ?? new
 if (board.Problem() is { } problem) throw new InvalidOperationException(problem);
 builder.Services.AddSingleton(board);
 builder.Services.AddSingleton<BoardGames>();
+builder.Services.AddSingleton<GameRunner>();
+builder.Services.AddSingleton<RoomNotifier>();
 builder.Services.AddSingleton<RoomManager>();
+builder.Services.AddSingleton<RoomLobby>();
 builder.Services.AddHostedService<RoomStorage>();
 builder.Services.AddScoped<ProfileService>();
 
