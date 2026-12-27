@@ -13,6 +13,7 @@ android {
     defaultConfig {
         applicationId "com.neoletsgitit.neoboard"
         minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion // 빼면 compileSdk 를 따라가 37 이 된다
         versionCode 1
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
