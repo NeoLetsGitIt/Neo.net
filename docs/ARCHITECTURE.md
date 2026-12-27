@@ -1650,6 +1650,18 @@ Godot 4.7.2 .NET 헤드리스 시나리오(30항목)와 봇 1,000 부하 측정(
 **예제 게임 (`samples/Board`, 보드게임 10종과 뽑기 2종)**: `Neo.Board.Tests` 가 게임마다 모든 인원수로 끝까지 두어 보기(조각 수 보존 · 저장했다 되살리기) · 잘못된 행동 거절 · 규칙별 사례와, 샘플 서버를 띄워 공개 · 비밀번호 · 초대 세션, 정원, 방장 넘기기 · 내보내기, 재접속, 서버 재시작 뒤 이어 하기, 도중에 나가기를 확인(CI).
 웹 클라이언트(`clients/apps/board-web`)로 여러 명이 실제 화면을 눌러 두는 것은 로컬에서 확인했다. 포장 앱(`clients/apps/board-app`, Capacitor)과 전용 앱(`samples/Board/godot`)은 `board-apps.yml` 이 빌드해 에뮬레이터 · 시뮬레이터에서 서버에 붙여 본다(웹 상대와 함께 플레이). 방이 서버 메모리에 있어 서버는 한 대만 쓴다.
 
+**속도 기준 (웹 API · 보드게임)**: `dotnet run -c Release --project tools/Neo.SpeedCheck` 가 두 샘플 서버를 임시 DB 로 띄워 1분 안에 잰다 (`-- web` · `-- board` 로 하나만). 월드 서버는 `tools/Neo.World.Bots` 로 잰다.
+2026-12-27, 노트북(Core i7-1365U, 다른 프로그램이 CPU 를 절반쯤 쓰는 중)에서 세 번 잰 범위:
+
+| 항목 | 초당 | p50 | p99 |
+|---|---:|---:|---:|
+| API 하나 읽기 (동시 32명) | 1,070 ~ 1,700 | 16 ~ 28 ms | 48 ~ 66 ms |
+| API 목록 20개 | 810 ~ 1,100 | 28 ~ 37 ms | 58 ~ 116 ms |
+| API 추가 | 980 ~ 1,100 | 15 ~ 20 ms | 200 ~ 220 ms |
+| 보드게임: 한 사람이 누르면 남의 화면까지 (세션 25개, 100명) | 650 | 6 ~ 9 ms | 19 ~ 43 ms |
+
+측정 도구도 같은 PC 에서 돌고 DB 는 메모리 SQLite 라 실제 서버의 최대치가 아니다. **고치기 전과 뒤에 같은 PC 에서 몇 번씩 돌려 비교**하는 용도다. 실행마다 최대 1.6배쯤 흔들리므로 그보다 작은 차이는 변화로 보지 않는다.
+
 **구조 규칙**: `FrameworkStructureTests` 가 프레임워크 프로젝트 위치(`src/Framework/<그룹>/<프로젝트>`), 그룹 간 의존 방향(§1.1), Contracts 무의존, `Neo.Framework.slnf` 누락을 검사합니다 (잘못된 참조를 일부러 넣어 실패하는 것까지 확인).
 
 **공통 DB (`database/`)**: 로컬 PostgreSQL 17 · MySQL 8.4 · MariaDB 11.4 에 `database/scripts/verify.ps1 -Engine All` 로 DbUp 배포(migrations → programmable) + Config 스모크 테스트 통과. SQL Server `CommonDB` 는 VS MSBuild 로 dacpac 빌드까지 확인 (경고 2개: `uspPerfHealth.sql` 의 SQL71562/71502 — 시스템 DB 참조).

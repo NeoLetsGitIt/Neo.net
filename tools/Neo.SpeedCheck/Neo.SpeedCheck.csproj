@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    웹 API 와 보드게임 서버의 속도를 1분 안에 잰다: 두 샘플 서버를 임시 DB 로 직접 띄우고, 부하를 준 뒤 초당 처리량과 p50 · p99 를 표로 찍는다.
+    실행: dotnet run -c Release (이 폴더에서). 기준 수치는 docs/ARCHITECTURE.md §13. 월드 서버는 tools/Neo.World.Bots 로 잰다.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Neo.SpeedCheck</RootNamespace>
+    <AssemblyName>neo-speed-check</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Framework\Client\Neo.Client\Neo.Client.csproj" />
+    <ProjectReference Include="..\..\src\Framework\Client\Neo.Client.Realtime\Neo.Client.Realtime.csproj" />
+
+    <!-- 함께 빌드만 한다 — 따로 띄우는 프로세스라 어셈블리는 참조하지 않는다 -->
+    <ProjectReference Include="..\..\src\Services\Sample\Neo.Sample.Web\Neo.Sample.Web.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\samples\Board\Neo.Board.Server\Neo.Board.Server.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\samples\Shared\ProcessSpeed.cs" Link="ProcessSpeed.cs" />
+  </ItemGroup>
+
+</Project>
