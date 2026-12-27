@@ -1,0 +1,129 @@
+/* ── 성과 길 ── */
+.castle-board {
+  position: relative;
+  background: #bfe6f7;
+  border-radius: 20px;
+  overflow: hidden;
+}
+.castle-board > svg {
+  width: 100%;
+  height: min(58dvh, 560px);
+  display: block;
+  touch-action: none;
+}
+.castle-spot {
+  fill: #ffffff8c;
+  stroke: var(--pick);
+  stroke-width: 3;
+  stroke-dasharray: 8 6;
+}
+.follower-spot {
+  fill: #fffe;
+  stroke-width: 4;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulse 0.5s infinite alternate;
+}
+.zoom {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: grid;
+  gap: 9px;
+}
+.zoom .btn {
+  padding: 0 0 3px;
+  width: 42px;
+  min-height: 42px;
+}
+.current-tile {
+  width: 80px;
+  border-radius: 14px;
+  border: 4px solid #fff;
+  box-shadow: 0 4px 0 var(--edge);
+  animation: wiggle 0.5s;
+}
+
+@media (max-width: 560px) {
+  main {
+    padding: calc(8px + var(--top)) 10px calc(30px + var(--bottom));
+  }
+  .lobby {
+    padding-bottom: calc(110px + var(--bottom));
+  }
+  .top {
+    gap: 6px;
+  }
+  .top h1 {
+    font-size: 20px;
+  }
+  .games {
+    grid-template-columns: 1fr 1fr;
+  }
+  .table {
+    padding: 12px 8px;
+    border-radius: 24px;
+  }
+  .rooms li {
+    flex-wrap: wrap;
+  }
+  .avatar {
+    --size: 40px;
+  }
+  .market-row {
+    grid-template-columns: 30px repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .gem-deck,
+  .gem-card,
+  .card-slot {
+    border-radius: 13px;
+  }
+  .gem-card {
+    padding: 5px;
+    min-height: 94px;
+  }
+  .costs {
+    gap: 1px;
+  }
+  .costs .cost {
+    font-size: 12.5px;
+    padding: 1px 4px 1px 1px;
+  }
+  .token {
+    min-width: 46px;
+  }
+  .hand-card .color-card {
+    width: 54px;
+  }
+  .fruit-seats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .fruit-seat {
+    max-width: none;
+    padding: 7px;
+  }
+  .fruit-card {
+    width: 84px;
+    height: 126px;
+  }
+  .bell {
+    width: 138px;
+    height: 138px;
+  }
+  .bell .art {
+    width: 92px;
+  }
+  .gunmen {
+    grid-template-columns: 1fr 1fr;
+  }
+  .west-card {
+    width: 70px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+  }
+}

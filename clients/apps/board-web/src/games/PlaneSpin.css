@@ -1,0 +1,40 @@
+/* ── 빙글 비행기 ── */
+.plane-board {
+  width: min(100%, 480px, 62dvh);
+  margin: 0 auto;
+  display: block;
+}
+.tap {
+  justify-self: center;
+  width: min(100%, 340px);
+  min-height: 88px;
+  border: 0;
+  border-radius: 28px;
+  background: linear-gradient(#ff8296, #e63a5e);
+  color: #fff;
+  font-size: 27px;
+  font-weight: 900;
+  text-shadow: 0 2px 3px #0004;
+  box-shadow:
+    0 8px 0 var(--red-edge),
+    inset 0 3px 0 var(--shine);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+.tap small {
+  display: block;
+  color: #fff;
+  font-weight: 600;
+}
+.tap:active,
+.tap.resting {
+  transform: translateY(6px);
+  box-shadow: 0 2px 0 var(--red-edge);
+}
+.tap.resting {
+  filter: saturate(0.45);
+}
+.tap:disabled {
+  filter: grayscale(0.8);
+}

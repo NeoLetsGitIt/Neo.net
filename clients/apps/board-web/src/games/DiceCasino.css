@@ -1,0 +1,110 @@
+/* ── 주사위 카지노 ── */
+.casinos {
+  width: 100%;
+  max-width: 620px;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px 8px;
+}
+.casino {
+  border: 0;
+  background: #fff;
+  border-radius: 14px 14px 20px 20px;
+  padding: 0 6px 10px;
+  display: grid;
+  gap: 7px;
+  align-content: start;
+  justify-items: center;
+  min-height: 158px;
+  box-shadow: 0 4px 0 var(--edge);
+}
+.casino .awning {
+  width: calc(100% + 18px);
+  margin: -4px -9px 0;
+}
+.casino-sign {
+  margin-top: -16px;
+  display: flex;
+  align-items: flex-end;
+}
+.casino-sign .keeper {
+  width: 34px;
+  margin-left: -4px;
+}
+.casino.ok {
+  cursor: pointer;
+  background: var(--sun);
+  box-shadow:
+    0 0 0 4px var(--gold),
+    0 4px 0 4px var(--amber-edge);
+  animation: beckon 0.7s infinite alternate;
+}
+@keyframes beckon {
+  to {
+    transform: translateY(-4px);
+  }
+}
+.bills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+}
+.bill {
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 2px #fff8,
+    0 2px 0 var(--shade);
+  text-shadow: 0 1px 2px #0006;
+}
+.bets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 800;
+}
+.bet {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  animation: pop-in 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.roll-area {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  min-height: 92px;
+}
+.rolled {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.rolled .die {
+  animation: tumble 0.5s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+.rolled .die:nth-child(2n) {
+  animation-delay: 0.06s;
+}
+.rolled .die:nth-child(3n) {
+  animation-delay: 0.12s;
+}
+@keyframes tumble {
+  from {
+    transform: translateY(-50px) rotate(-320deg) scale(0.4);
+    opacity: 0;
+  }
+}
+.paid {
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}

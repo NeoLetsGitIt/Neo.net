@@ -1,0 +1,133 @@
+/* ── 황야의 결투 ── */
+.gunmen {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  gap: 9px;
+}
+.gunman {
+  border-radius: 20px;
+  padding: 9px 10px;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  background: #fff;
+  box-shadow: 0 4px 0 var(--edge);
+  font-size: 13.5px;
+}
+.gunman.ok {
+  box-shadow:
+    0 0 0 4px var(--accent),
+    0 4px 0 4px var(--red-edge);
+  animation: beckon 0.6s infinite alternate;
+}
+.gunman.dead {
+  opacity: 0.6;
+  filter: grayscale(0.8);
+}
+.gunman-head {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 7px;
+  align-items: center;
+  font-weight: 700;
+}
+.cowboy {
+  position: relative;
+  grid-row: span 2;
+}
+.cowboy .hat {
+  position: absolute;
+  width: 42px;
+  left: 1px;
+  top: -9px;
+}
+.gunman-head b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.role {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.role .art {
+  width: 19px;
+}
+.life {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+}
+.life .art {
+  width: 19px;
+}
+.ability {
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.gear-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.gear-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: #ddeeff;
+  border-radius: 10px;
+  padding: 2px 7px 2px 3px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.gear-chip .art {
+  width: 20px;
+}
+.west-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 13px;
+}
+.west-card {
+  width: 78px;
+  min-height: 108px;
+  border-radius: 16px;
+  background: linear-gradient(#ffe2b8, #fff8ec);
+  box-shadow:
+    inset 0 0 0 3px #fff,
+    0 0 0 2px #eab877,
+    0 5px 0 1px #d39a54;
+  display: grid;
+  justify-items: center;
+  align-content: space-between;
+  padding: 9px 3px 6px;
+  color: var(--ink);
+}
+.west-card.gear {
+  background: linear-gradient(#c5e2ff, #f3f9ff);
+  box-shadow:
+    inset 0 0 0 3px #fff,
+    0 0 0 2px #8dbdec,
+    0 5px 0 1px #6a9ed2;
+}
+.west-card .art {
+  width: 48px;
+}
+.west-card b {
+  font-size: 13px;
+  font-weight: 800;
+}
+.west-card small {
+  font-weight: 800;
+}
+.wild-shootout .hand {
+  gap: 13px 9px;
+}

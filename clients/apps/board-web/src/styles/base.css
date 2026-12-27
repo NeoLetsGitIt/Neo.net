@@ -1,0 +1,213 @@
+/* 주아 (OFL 1.1, public/fonts/OFL-Jua.txt) */
+@font-face {
+  font-family: "Jua";
+  src: url("@fontsource/jua/files/jua-korean-400-normal.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Jua";
+  src: url("@fontsource/jua/files/jua-latin-400-normal.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0000-00FF;
+}
+:root {
+  /* 노치 · 상태 막대 · 제스처 막대를 피한다 (Capacitor 는 옛 안드로이드 웹뷰를 위해 변수로도 준다) */
+  --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --paper: #fffaf3;
+  --ink: #4a3350;
+  --muted: #8a7390;
+  --line: #ecdff0;
+  --edge: #d9c6e3;
+  --gold: #ffb92e;
+  --accent: #f2486b;
+  --lilac: #f5edfb;
+  --sun: #fff1c2;
+  /* 화면과 게임 그림이 함께 쓰는 색 (한 곳에서만 쓰는 그림 색은 그 게임의 파일에) */
+  --shade-soft: #4a335026;
+  --shade: #4a335030;
+  --shade-deep: #4a335040;
+  --red-edge: #a91f3e;
+  --red: #e23457;
+  --red-deep: #d32f52;
+  --danger: #c4254a;
+  --violet: #7a5ad1;
+  --violet-text: #7a4fc4;
+  --glow: #ffb000;
+  --pick: #3d9be8;
+  --amber-edge: #d98a13;
+  --wood-edge: #edb364;
+  --glass: #ffffffc9;
+  --glass-solid: #ffffffd9;
+  --shine: #ffffff80;
+  --art-ink: #2b2333;
+  /* 두툼한 느낌: 아래쪽 단단한 면 + 부드러운 그림자 */
+  --lift: 0 5px 0 var(--edge), 0 12px 22px #4a335022;
+  font-family:
+    "Jua", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  /* 주아는 굵기가 하나라 억지로 굵히지 않는다 */
+  font-synthesis: none;
+  color: var(--ink);
+  background: #8fdcff;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+h1,
+h2,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+:focus-visible {
+  outline: 3px solid var(--violet);
+  outline-offset: 2px;
+}
+.art {
+  display: block;
+  overflow: visible;
+}
+
+/* ── 배경 ── */
+.sky {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: linear-gradient(var(--sky-1), var(--sky-2));
+}
+.sky.dots::before {
+  content: "";
+  position: absolute;
+  inset: -60px;
+  background:
+    radial-gradient(circle, #ffffff3d 9px, transparent 10px) 0 0 / 60px 60px,
+    radial-gradient(circle, #ffffff29 5px, transparent 6px) 30px 30px / 60px 60px;
+  animation: drift 9s linear infinite;
+}
+@keyframes drift {
+  to {
+    transform: translate(60px, 60px);
+  }
+}
+.hills {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: max(100%, 900px);
+  transform: translateX(-50%);
+}
+.cloud {
+  position: absolute;
+  width: 170px;
+  animation: float 26s ease-in-out infinite alternate;
+}
+.cloud.one {
+  top: 9%;
+  left: -30px;
+}
+.cloud.two {
+  top: 34%;
+  right: -40px;
+  width: 220px;
+  animation-duration: 34s;
+  animation-direction: alternate-reverse;
+}
+.cloud.three {
+  top: 62%;
+  left: 12%;
+  width: 130px;
+}
+@keyframes float {
+  to {
+    transform: translateX(110px);
+  }
+}
+
+/* ── 단추 · 입력칸 ── */
+.btn {
+  --face: linear-gradient(#58cf78, #2ba258);
+  --side: #1c7d42;
+  border: 0;
+  border-radius: 16px;
+  padding: 10px 18px 12px;
+  min-height: 46px;
+  font-weight: 800;
+  background: var(--face);
+  color: #fff;
+  text-shadow: 0 1px 2px #0005;
+  box-shadow:
+    0 5px 0 var(--side),
+    inset 0 2px 0 var(--shine),
+    0 9px 14px var(--shade-soft);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform 0.08s,
+    box-shadow 0.08s;
+}
+.btn.plain {
+  --face: linear-gradient(#fff, #f6eefb);
+  --side: var(--edge);
+  color: var(--ink);
+  text-shadow: none;
+}
+.btn.danger {
+  --face: linear-gradient(#ff7f92, var(--red));
+  --side: var(--red-edge);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow:
+    0 1px 0 var(--side),
+    inset 0 2px 0 var(--shine);
+}
+.btn:disabled {
+  --face: #e6dcea;
+  --side: #cfc0d6;
+  color: #7d6a85;
+  text-shadow: none;
+  cursor: default;
+}
+.btn.round {
+  padding: 6px 10px;
+}
+.pulse {
+  animation: pulse 0.5s infinite alternate;
+}
+@keyframes pulse {
+  to {
+    transform: scale(1.09);
+  }
+}
+input:not([type="radio"], [type="range"]),
+select {
+  width: 100%;
+  padding: 11px 14px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  font-size: 16px;
+}
