@@ -19,6 +19,20 @@ test("타이머는 0에서 멈추고 끝났다고 알린다", () => {
   expect(screen.getByText("끝")).toBeTruthy();
 });
 
+test("시간을 늘리면 남은 시간에 더하고, 다 된 뒤에도 다시 센다", () => {
+  vi.useFakeTimers();
+  const labels = { pause: "멈춤", resume: "계속", over: "끝", more: "더" };
+  render(<StepTimer seconds={10} moreSeconds={30} labels={labels} />);
+  act(() => vi.advanceTimersByTime(4000));
+  fireEvent.click(screen.getByText("더"));
+  expect(screen.getByRole("timer").textContent).toBe("0:36");
+  act(() => vi.advanceTimersByTime(40_000));
+  expect(screen.getByText("끝")).toBeTruthy();
+  fireEvent.click(screen.getByText("더"));
+  act(() => vi.advanceTimersByTime(5000));
+  expect(screen.getByRole("timer").textContent).toBe("0:25");
+});
+
 test("핀을 누르면 그 항목을 알려 준다", () => {
   const pick = vi.fn();
   const pins = [

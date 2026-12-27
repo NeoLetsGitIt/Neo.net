@@ -1355,7 +1355,7 @@ app.MapGet("/api/things", …).RequireAuthorization(SharedPassword.Policy);
 | `ShotCamera` | 페이지 안의 카메라. `ghost` 에 전에 찍은 사진을 주면 흐리게 겹쳐 같은 구도로 찍게 하고 그 비율로 자른다. 보안 주소(https · localhost · 앱)에서만 되므로 `canUseCamera()` 로 먼저 본다 |
 | `PhotoAlign` | 카메라 화면을 못 띄울 때, 이미 찍은 사진을 끌고 키워 전 사진에 맞춘다 |
 | `BeforeAfter` · `drawCompareCard` | 전후 비교 슬라이더, 공유용 9:16 이미지 |
-| `PhotoPins` · `StepTimer` | 사진 위 번호 핀(겹치면 벌린다), 한 단계의 남은 시간 |
+| `PhotoPins` · `StepTimer` | 사진 위 번호 핀(겹치면 벌린다), 한 단계의 남은 시간(`labels.more` 를 주면 시간을 늘리는 버튼이 생긴다) |
 | `readPhoto` · `shrinkPhoto` · `fitWithin` | 사진을 줄여 JPEG 으로 (찍은 장소 같은 EXIF 는 빠진다) |
 | `useBackToClose` | 폰의 뒤로 가기로 겹쳐 뜬 화면만 닫는다 |
 
