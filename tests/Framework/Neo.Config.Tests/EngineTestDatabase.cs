@@ -28,7 +28,7 @@ internal sealed partial class EngineTestDatabase : IAsyncDisposable
         _postgres = postgres;
         ConnectionString = postgres
             ? new NpgsqlConnectionStringBuilder(server) { Database = name }.ConnectionString
-            : new MySqlConnectionStringBuilder(server) { Database = name }.ConnectionString;
+            : new MySqlConnectionStringBuilder(server) { Database = name, AllowUserVariables = true }.ConnectionString;   // 프로시저 본문의 @변수 (DbUp 실행기와 같다)
     }
 
     public string ConnectionString { get; }

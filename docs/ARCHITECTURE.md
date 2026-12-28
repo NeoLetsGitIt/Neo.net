@@ -232,6 +232,8 @@ flowchart BT
 | `CommonDB.MySql` | MySQL 8.4 | Atlas + DbUp | 〃 |
 | `CommonDB.MariaDB` | MariaDB 11.4 | Atlas + DbUp | 〃 |
 
+네 엔진의 프로시저 구성은 같습니다. 엔진에 없는 기능(예: MySQL 의 DDL 트리거)과 인자 차이는 각 프로젝트 README 의 대응표에 있습니다. SQLite 는 저장 프로시저가 없어 대상이 아닙니다.
+
 Atlas + DbUp 혼합 방식 (세 엔진 공통):
 
 - `schema/` — 원하는 최종 테이블 모양(선언형). 바꾼 뒤 `atlas migrate diff <이름> --env dev` 로 `migrations/` 에 변경 스크립트를 **생성**합니다 (`atlas.sum` 이 무결성 검사 — `.gitattributes` 가 LF 로 고정).

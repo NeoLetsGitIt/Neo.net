@@ -1,10 +1,11 @@
 # CommonDB.MySql
 
-`CommonDB` (SQL Server) 의 **Config** 객체를 MySQL 8.4 로 옮긴 예제.
-구조와 작업 흐름은 [CommonDB.PostgreSQL](../CommonDB.PostgreSQL/README.md) 과 같다 — **테이블 · CRUD 프로시저는 엔티티 XML 에서 생성, Atlas 는 테이블 변경 스크립트 생성, DbUp 은 실행**.
+`CommonDB` (SQL Server) 를 MySQL 8.4 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Transfer · Model).
+구조와 작업 흐름은 [CommonDB.PostgreSQL](../CommonDB.PostgreSQL/README.md) 과 같다 — **Config 의 테이블 · CRUD 프로시저는 엔티티 XML 에서 생성, Atlas 는 테이블 변경 스크립트 생성, DbUp 은 실행**.
 
 ```
 schema/*.g.sql        테이블 최종 모습 — 생성기 출력 (Atlas 비교 기준)
+schema/*.sql          손으로 쓴 테이블 (log_error · log_maintenance · transfer_*)
 migrations/           테이블 변경 스크립트 (Atlas 생성, 이름 변경은 생성기의 *_neo_rename.sql) + atlas.sum   → DbUp 1단계, 한 번만 (schemaversions)
 programmable/*.sql    손으로 쓴 DROP + CREATE PROCEDURE/FUNCTION     → DbUp 2단계, 매번 전부
 programmable/*.g.sql  생성 CRUD 프로시저 (CALL usp_config_get_server(…)) → 같은 2단계
@@ -34,6 +35,33 @@ dotnet run -- "Server=localhost;Port=3306;Database=commondb;Uid=root;Pwd=<pw>;Al
 | ufnConfigEffective | 각 프로시저 안의 `ROW_NUMBER()` 하위 쿼리 | 〃 |
 | (ImportJson 1단계, @Debug) | `usp_config_flatten_json(json, p_select)` | 임시 테이블 `tmp_config_node` 를 채움 |
 | uspConfig* 6개 | `usp_config_*` | 결과는 결과셋, 등록 id 는 OUT 인자 |
+
+### 운영용 프로시저
+
+파일 번호: 2xx System · Utility, 3xx Maintenance, 4xx Performance, 5xx Transfer, 6xx Model. 인자 설명은 파일 머리말에 있다.
+
+| SQL Server | MySQL | 다른 점 |
+|---|---|---|
+| uspLogErrorHandle · uspLogErrorPrint | usp_log_error_handle · usp_log_error_print | 오류 정보를 인자로 받는다 (`GET DIAGNOSTICS`) |
+| trLogDatabaseDDL, LogDatabase | (없음) | DDL 트리거가 없는 엔진이다. 필요하면 감사 플러그인을 쓴다 |
+| uspCreateDirectory | usp_create_directory | 폴더를 만드는 명령을 돌려준다 |
+| uspMaint* 10개 | usp_maint_* | `p_execute` 가 TRUE 가 아니면 명령만 보여 준다. 프로시저 안에서 못 하는 명령은 `status = 'MANUAL'` 과 명령 문장으로 돌려준다 (백업, MySQL 의 CHECK TABLE · PURGE BINARY LOGS) |
+| uspPerf* 15개 | usp_perf_* | 구역마다 제목 결과셋과 내용 결과셋이 온다. 구역이 실패하면 `error` 한 행이 오고 다음 구역으로 간다 |
+| uspTransfer* 11개 | usp_transfer_* | 규칙은 같은 XML (`schema` 속성만 없다). 데이터는 JSON 문서 |
+| uspGetSchema… · uspCheckSchema… · uspCompareSchemaObject · uspCreateFullScriptFromXml | 같은 이름, `xml` → `json` | 명세가 XML 이 아니라 JSON 이다. DB 이름을 인자로 받는다 |
+| ufnTransferSplitList, ufnFormatDataType, UT_SCHEMA | usp_transfer_split_list, (없음), (없음) | 표를 돌려주는 함수가 없다. 타입은 information_schema 가 완성된 문자열로 준다 |
+
+- **유지 관리 인자 차이**: `usp_maint_index` 는 조각화 하한 대신 `p_min_free_mb` 를 받는다. `usp_maint_query_store` 는 문장 통계 표가 찼을 때 비운다. 작업 이력 정리와 차등 백업(MySQL)은 해당 기능이 없다.
+- **모델 함수의 본문**: MySQL 의 information_schema 는 프로시저 · 함수 · 트리거 · 이벤트 본문의 문자열 속 따옴표와 역슬래시를 풀어서 준다. 비교에는 쓸 수 있지만 다시 만들 때는 `usp_create_full_script_from_json` 이 알려 주는 `mysqldump` 명령을 쓴다.
+- **파일**을 서버에서 직접 읽고 쓰려면 FILE 권한과 `secure_file_priv` 설정이 필요하다. 기본은 클라이언트 명령을 돌려준다.
+- 문장 · 대기 통계는 `performance_schema` 가 켜져 있어야 나온다 (꺼져 있으면 제목의 `note` 로 알린다).
+- 프로시저 본문이 사용자 변수(`@neo_…`)를 쓰므로 배포 연결에 `AllowUserVariables=true` 가 필요하다 (실행기가 넣는다). 부르는 쪽에는 필요 없다.
+
+```sql
+CALL usp_maint_index(DATABASE(), NULL, NULL, NULL, NULL, NULL, FALSE, NULL);   -- 할 일만 보기
+CALL usp_perf_health(NULL);
+CALL usp_get_schema_from_db(NULL, @schema);  SELECT @schema;
+```
 
 ## SQL Server / PostgreSQL 과 다른 점
 
