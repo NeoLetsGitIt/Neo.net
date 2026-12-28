@@ -32,7 +32,14 @@ BEGIN
 		('PROCEDURE', 0),
 		('FUNCTION', 0),
 		('SEQUENCE', 0),
-		('TRIGGER', 0)
+		('TRIGGER', 0),
+		('SCHEMA', 0),
+		('ALIAS_TYPE', 0),
+		('VIEW', 0),
+		('FOREIGN_KEY', 0),
+		('CHECK_CONSTRAINT', 0),
+		('XML_SCHEMA_COLLECTION', 0),
+		('DATABASE_TRIGGER', 0)
 
 	DECLARE @ObjectType		TINYINT = (SELECT MIN(IDX) FROM @ObjectTypeList)
 	DECLARE @ResultCount	INT		= 0

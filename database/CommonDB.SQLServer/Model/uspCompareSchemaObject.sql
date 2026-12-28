@@ -31,7 +31,14 @@ BEGIN
 	('PROCEDURE'),
 	('FUNCTION'),
 	('SEQUENCE'),
-	('TRIGGER')
+	('TRIGGER'),
+	('SCHEMA'),
+	('ALIAS_TYPE'),
+	('VIEW'),
+	('FOREIGN_KEY'),
+	('CHECK_CONSTRAINT'),
+	('XML_SCHEMA_COLLECTION'),
+	('DATABASE_TRIGGER')
 
 	DECLARE @SourceSchemaTable				dbo.UT_SCHEMA_TABLE
 	DECLARE @SourceSchemaTableColumn		dbo.UT_SCHEMA_TABLE_COLUMN
@@ -65,6 +72,25 @@ BEGIN
 	DECLARE @ComparisonSchemaFunction		dbo.UT_SCHEMA_FUNCTION_COMPARISON
 	DECLARE @ComparisonSchemaSequence		dbo.UT_SCHEMA_SEQUENCE_COMPARISON
 	DECLARE @ComparisonSchemaTrigger		dbo.UT_SCHEMA_TRIGGER_COMPARISON
+
+	-- 11 ~ 17 은 종류마다 테이블 타입을 두지 않고 (개체 이름, 속성, 값) 으로 풀어 한 방식으로 비교한다
+	DECLARE @SchemaField AS TABLE
+	(
+		is_target		BIT,
+		object_name		NVARCHAR(400),
+		field			NVARCHAR(128),
+		value			NVARCHAR(MAX)
+	)
+
+	DECLARE @ComparisonSchemaField AS TABLE
+	(
+		object_type		NVARCHAR(128),
+		object_name		NVARCHAR(400),
+		difference		VARCHAR(20),		-- SOURCE_ONLY(대상에 없음), TARGET_ONLY(원본에 없음), DIFFERENT(다른 속성마다 한 행)
+		field			NVARCHAR(128),
+		source_value	NVARCHAR(MAX),
+		target_value	NVARCHAR(MAX)
+	)
 
 
 	BEGIN TRY
@@ -706,6 +732,75 @@ BEGIN
 						*
 				FROM	@ComparisonSchemaTrigger
 		END
+		-- 11.SCHEMA ~ 17.DATABASE_TRIGGER
+		ELSE IF EXISTS (SELECT 1 FROM @ObjectTypeList WHERE idx = @ObjectType)
+		BEGIN
+			DECLARE @TypeName	NVARCHAR(128) = (SELECT type FROM @ObjectTypeList WHERE idx = @ObjectType)
+			-- 개체 이름 = 스키마.테이블.이름 (없는 부분은 빠진다)
+			DECLARE @NameField	NVARCHAR(128) = CASE @TypeName
+													WHEN 'ALIAS_TYPE'				THEN 'type_name'
+													WHEN 'VIEW'						THEN 'view_name'
+													WHEN 'FOREIGN_KEY'				THEN 'fk_name'
+													WHEN 'CHECK_CONSTRAINT'			THEN 'constraint_name'
+													WHEN 'XML_SCHEMA_COLLECTION'	THEN 'collection_name'
+													WHEN 'DATABASE_TRIGGER'			THEN 'trigger_name'
+												END
+			-- 종류 이름을 변수로 찾기 위해 형식 없는 XML 로 바꾼다
+			DECLARE @SourceUntyped	XML = CONVERT(XML, CONVERT(NVARCHAR(MAX), @SOURCE_XML))
+			DECLARE @TargetUntyped	XML = CONVERT(XML, CONVERT(NVARCHAR(MAX), @TARGET_XML))
+
+			-- SOURCE, TARGET
+			INSERT INTO @SchemaField
+			SELECT
+					DOC.is_target,
+					CONCAT_WS(N'.',
+						DATA.TAB.value('(schema_name)[1]', 'NVARCHAR(128)'),
+						DATA.TAB.value('(table_name)[1]', 'NVARCHAR(128)'),
+						DATA.TAB.value('(*[local-name(.) = sql:variable("@NameField")])[1]', 'NVARCHAR(128)')),
+					FLD.COL.value('local-name(.)', 'NVARCHAR(128)'),
+					FLD.COL.value('.', 'NVARCHAR(MAX)')
+			FROM	(VALUES (CONVERT(BIT, 0), @SourceUntyped), (CONVERT(BIT, 1), @TargetUntyped)) AS DOC(is_target, body)
+				CROSS APPLY DOC.body.nodes('/DB_SCHEMA/*/*[local-name(.) = sql:variable("@TypeName")]') AS DATA(TAB)
+				CROSS APPLY DATA.TAB.nodes('*') AS FLD(COL)
+
+			IF (@DEBUG = 1) SELECT * FROM @SchemaField
+
+
+			-- COMPARE: 한쪽에만 있는 개체
+			INSERT INTO @ComparisonSchemaField
+			SELECT	@TypeName, object_name, IIF(MIN(CONVERT(INT, is_target)) = 0, 'SOURCE_ONLY', 'TARGET_ONLY'), NULL, NULL, NULL
+			FROM	@SchemaField
+			GROUP BY object_name
+			HAVING	MIN(CONVERT(INT, is_target)) = MAX(CONVERT(INT, is_target))
+
+			-- COMPARE: 양쪽에 있고 속성이 다른 개체 (object_id 는 DB 마다 다르므로 뺀다)
+			INSERT INTO @ComparisonSchemaField
+			SELECT	@TypeName,
+					ISNULL(SRC.object_name, TGT.object_name),
+					'DIFFERENT',
+					ISNULL(SRC.field, TGT.field),
+					SRC.value,
+					TGT.value
+			FROM	(SELECT * FROM @SchemaField WHERE is_target = 0) AS SRC
+				FULL JOIN
+					(SELECT * FROM @SchemaField WHERE is_target = 1) AS TGT
+				ON	SRC.object_name = TGT.object_name
+					AND SRC.field = TGT.field
+			WHERE	ISNULL(SRC.field, TGT.field) <> 'object_id'
+				AND dbo.ufnModifySourceString(SRC.value) <> dbo.ufnModifySourceString(TGT.value)
+				AND NOT EXISTS (SELECT 1 FROM @ComparisonSchemaField AS CMP WHERE CMP.object_name = ISNULL(SRC.object_name, TGT.object_name))
+
+
+			-- RESULT
+			IF EXISTS (SELECT TOP 1 1 FROM @ComparisonSchemaField)
+				SELECT	ISNULL(
+							@SOURCE_XML.value('(/*/@catalog)[1]', 'VARCHAR(MAX)'), 
+							@TARGET_XML.value('(/*/@catalog)[1]', 'VARCHAR(MAX)')
+						) AS 'Catalog Name', 
+						*
+				FROM	@ComparisonSchemaField
+				ORDER BY object_name, field
+		END
 
 		RETURN 
 			(SELECT COUNT(*) FROM @ComparisonSchemaTable) +
@@ -717,7 +812,8 @@ BEGIN
 			(SELECT COUNT(*) FROM @ComparisonSchemaProcedure) +
 			(SELECT COUNT(*) FROM @ComparisonSchemaFunction) +
 			(SELECT COUNT(*) FROM @ComparisonSchemaSequence) +
-			(SELECT COUNT(*) FROM @ComparisonSchemaTrigger)
+			(SELECT COUNT(*) FROM @ComparisonSchemaTrigger) +
+			(SELECT COUNT(DISTINCT object_name) FROM @ComparisonSchemaField)
 
 	END TRY
 	BEGIN CATCH
