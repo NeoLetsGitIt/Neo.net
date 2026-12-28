@@ -30,6 +30,15 @@ internal static class CommonProcedureScenario
         INSERT INTO t_wallet VALUES (10, 100), (20, 5);
         """;
 
+    /// <summary>스키마 비교가 표 밖의 개체(뷰 · 외래 키 · CHECK …)도 보는지 확인하려고 만들고, 나중에 바꾸는 것.</summary>
+    private const string ModelTable =
+        """
+        CREATE TABLE it_model (id bigint PRIMARY KEY, char_id bigint NOT NULL, grade int NOT NULL,
+          CONSTRAINT it_model_fk FOREIGN KEY (char_id) REFERENCES t_character (id), CONSTRAINT it_model_ck CHECK (grade > 0));
+        """;
+
+    private const string ModelView = "CREATE VIEW it_view AS SELECT id FROM it_model";
+
     public static async Task PostgreSqlAsync(string connectionString)
     {
         await using var connection = new NpgsqlConnection(connectionString);
@@ -70,8 +79,22 @@ internal static class CommonProcedureScenario
         await AssertTransferredAsync(connection);
 
         // Model
+        await RunAsync(connection, ModelTable + ModelView + "; CREATE DOMAIN it_code AS varchar(10); CREATE FUNCTION it_ddl() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN END'; CREATE EVENT TRIGGER it_ddl ON ddl_command_end EXECUTE FUNCTION it_ddl()");
         Assert.Equal(0m, await ScalarAsync(connection, "SELECT sum(mismatch_count) FROM usp_check_schema_equality_between_json_and_catalog(usp_get_schema_from_db())"));
         Assert.Equal(3L, await ScalarAsync(connection, "SELECT count(*) FROM usp_create_full_script_from_json(usp_get_schema_from_db()) WHERE object_type = 'TABLE' AND object_name LIKE 'public.t\\_%'"));
+        await RunAsync(connection, "SELECT set_config('it.spec', usp_get_schema_from_db()::text, false)");
+        await RunAsync(connection,
+            """
+            CREATE SCHEMA it_extra;
+            ALTER DOMAIN it_code SET NOT NULL;
+            CREATE OR REPLACE VIEW it_view AS SELECT id FROM it_model WHERE grade > 1;
+            ALTER TABLE it_model DROP CONSTRAINT it_model_fk;
+            ALTER TABLE it_model ADD CONSTRAINT it_model_fk FOREIGN KEY (char_id) REFERENCES t_character (id) ON DELETE CASCADE;
+            ALTER TABLE it_model DROP CONSTRAINT it_model_ck;
+            ALTER EVENT TRIGGER it_ddl DISABLE;
+            """);
+        var changed = await RunAsync(connection, "SELECT c.object_type, c.object_name, c.difference FROM generate_series(1, 17) AS n CROSS JOIN LATERAL usp_compare_schema_object(current_setting('it.spec')::json, usp_get_schema_from_db(), n) AS c");
+        Assert.Equal(["ALIAS_TYPE", "CHECK_CONSTRAINT", "DATABASE_TRIGGER", "FOREIGN_KEY", "SCHEMA", "VIEW"], ChangedTypes(changed[0]));
     }
 
     public static async Task MySqlAsync(string connectionString)
@@ -115,11 +138,22 @@ internal static class CommonProcedureScenario
         await AssertTransferredAsync(connection);
 
         // Model
+        await RunAsync(connection, ModelTable + ModelView);
         await RunAsync(connection, "CALL usp_get_schema_from_db(NULL, @schema)");
         var equality = await RunAsync(connection, "CALL usp_check_schema_equality_between_json_and_catalog(@schema, NULL)");
         Assert.All(equality[0], row => Assert.Equal(0L, row["mismatch_count"]));
         var script = await RunAsync(connection, "CALL usp_create_full_script_from_json(@schema, NULL)");
         Assert.Equal(3, script[0].Count(row => (string)row["object_type"]! == "TABLE" && ((string)row["object_name"]!).StartsWith("t_", StringComparison.Ordinal)));
+        await RunAsync(connection,
+            """
+            CREATE OR REPLACE VIEW it_view AS SELECT id FROM it_model WHERE grade > 1;
+            ALTER TABLE it_model DROP FOREIGN KEY it_model_fk;
+            ALTER TABLE it_model ADD CONSTRAINT it_model_fk FOREIGN KEY (char_id) REFERENCES t_character (id) ON DELETE CASCADE;
+            ALTER TABLE it_model DROP CONSTRAINT it_model_ck;
+            """);
+        await RunAsync(connection, "CALL usp_get_schema_from_db(NULL, @changed)");
+        var changed = await RunAsync(connection, "CALL usp_compare_schema_object(@schema, @changed, NULL)");
+        Assert.Equal(["CHECK_CONSTRAINT", "FOREIGN_KEY", "VIEW"], ChangedTypes(changed[0]));
     }
 
     /// <param name="copyCatalog">모델 스크립트로 객체를 다시 만들어 볼 빈 DB</param>
@@ -186,14 +220,44 @@ internal static class CommonProcedureScenario
         await AssertTransferredAsync(connection);
 
         // Model — 자기 자신과 같고, 스크립트로 빈 DB 에 다시 만든 것과도 같다
+        foreach (var create in new[]
+        {
+            ModelTable, ModelView, "CREATE TYPE dbo.it_code FROM varchar(10)", "CREATE TRIGGER it_ddl ON DATABASE FOR CREATE_SYNONYM AS RETURN",
+            "CREATE XML SCHEMA COLLECTION dbo.it_xml AS N'<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\"><xs:element name=\"a\" type=\"xs:int\" /></xs:schema>'",
+        })
+        {
+            await RunAsync(connection, create);
+        }
         const string schema = "SET NOCOUNT ON; DECLARE @n int, @self sysname = DB_NAME(), @s XML(dbo.xsd_Schema), @script nvarchar(max); EXEC dbo.uspGetSchemaFromDB @self, @s OUTPUT;";
         Assert.Equal(0, await LastAsync(connection, schema + "EXEC @n = dbo.uspCheckSchemaEqualityBetweenXMLandCatalog @s, @self; SELECT @n AS n"));
         Assert.Equal(0, await LastAsync(connection, schema + $"EXEC @n = dbo.uspCreateFullScriptFromXml @s, N'{copyCatalog}', @script OUTPUT; SELECT @n AS n"));
         Assert.Equal(0, await LastAsync(connection, schema + $"EXEC @n = dbo.uspCheckSchemaEqualityBetweenXMLandCatalog @s, N'{copyCatalog}'; SELECT @n AS n"));
 
+        // 새로 만든 것에서 종류마다 하나씩 바꾸면 그 7 가지만 다르다고 나온다
+        foreach (var change in new[]
+        {
+            "CREATE SCHEMA it_extra", "DROP TYPE dbo.it_code; CREATE TYPE dbo.it_code FROM varchar(20)", "ALTER VIEW it_view AS SELECT id FROM it_model WHERE grade > 1",
+            "ALTER TABLE it_model DROP CONSTRAINT it_model_fk; ALTER TABLE it_model ADD CONSTRAINT it_model_fk FOREIGN KEY (char_id) REFERENCES t_character (id) ON DELETE CASCADE",
+            "ALTER TABLE it_model DROP CONSTRAINT it_model_ck", "DROP XML SCHEMA COLLECTION dbo.it_xml", "DISABLE TRIGGER it_ddl ON DATABASE",
+        })
+        {
+            await RunAsync(connection, $"EXEC [{copyCatalog}].sys.sp_executesql N'{change}'");
+        }
+        Assert.Equal(7, await LastAsync(connection, schema + $"EXEC @n = dbo.uspCheckSchemaEqualityBetweenXMLandCatalog @s, N'{copyCatalog}'; SELECT @n AS n"));
+        var changed = await RunAsync(connection, schema + $"DECLARE @t XML(dbo.xsd_Schema), @i int = 1; EXEC dbo.uspGetSchemaFromDB N'{copyCatalog}', @t OUTPUT; WHILE @i <= 17 BEGIN EXEC dbo.uspCompareSchemaObject @s, @t, @i; SET @i += 1; END");
+        Assert.Equal(
+            [
+                "SCHEMA it_extra TARGET_ONLY ", "ALIAS_TYPE dbo.it_code DIFFERENT max_length", "VIEW dbo.it_view DIFFERENT view_definition", "FOREIGN_KEY dbo.it_model.it_model_fk DIFFERENT delete_action",
+                "CHECK_CONSTRAINT dbo.it_model.it_model_ck SOURCE_ONLY ", "XML_SCHEMA_COLLECTION dbo.it_xml SOURCE_ONLY ", "DATABASE_TRIGGER it_ddl DIFFERENT is_disabled",
+            ],
+            changed.SelectMany(set => set).Select(row => $"{row["object_type"]} {row["object_name"]} {row["difference"]} {row["field"]}"));
+
         // 여기까지 SP 안에서 잡혀 기록만 된 오류가 없어야 한다
         Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogError"));
     }
+
+    private static IEnumerable<string> ChangedTypes(IEnumerable<Dictionary<string, object?>> rows)
+        => rows.Select(row => (string)row["object_type"]!).Distinct().Order(StringComparer.Ordinal);
 
     private static async Task<object?> LastAsync(DbConnection connection, string sql)
         => (await RunAsync(connection, sql))[^1][0].Values.First();
