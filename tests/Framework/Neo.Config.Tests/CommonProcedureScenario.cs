@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Microsoft.Data.SqlClient;
 using MySqlConnector;
 using Npgsql;
 
@@ -120,6 +121,74 @@ internal static class CommonProcedureScenario
         var script = await RunAsync(connection, "CALL usp_create_full_script_from_json(@schema, NULL)");
         Assert.Equal(3, script[0].Count(row => (string)row["object_type"]! == "TABLE" && ((string)row["object_name"]!).StartsWith("t_", StringComparison.Ordinal)));
     }
+
+    /// <param name="copyCatalog">모델 스크립트로 객체를 다시 만들어 볼 빈 DB</param>
+    public static async Task SqlServerAsync(string connectionString, string copyCatalog)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        // 상태 점검 SP 는 권한이 없거나 실패한 구역을 예외 대신 메시지로 알린다
+        var failures = new List<string>();
+        connection.InfoMessage += (_, e) => { if (e.Message.Contains(" 불가: ", StringComparison.Ordinal)) failures.Add(e.Message); };
+
+        await RunAsync(connection, Tables.Replace("varchar(50)", "nvarchar(50)").Replace("'한글", "N'한글"));
+
+        // System — 오류 로그 SP 는 CATCH 안에서 부르며, 기록한 뒤 다시 오류를 낸다
+        var logged = await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection, "BEGIN TRY THROW 50001, N'dup', 1; END TRY BEGIN CATCH EXEC dbo.uspLogErrorHandle 50001, 16, 1, N'test', 1, N'dup', N'test'; END CATCH"));
+        Assert.Contains("dup", logged.Message);
+        Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogError"));
+        Assert.Equal(3, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogDatabase WHERE [Event] = N'CREATE_TABLE' AND [Object] LIKE N't[_]%'"));
+
+        // Maintenance (명령만, 이 DB 만)
+        foreach (var call in new[]
+        {
+            "uspMaintDatabaseList", "uspMaintBackup @Directory = N'/backup'", "uspMaintCleanupHistory", "uspMaintDatabaseOption @FixTargetRecoveryTime = 1", "uspMaintIndex @FragmentationLow = 0, @MinPageCount = 0",
+            "uspMaintIntegrityCheck", "uspMaintLogFile @TargetSizeMB = 1", "uspMaintQueryStore", "uspMaintStatistics @ModificationPct = 0",
+        })
+        {
+            Assert.NotEmpty(await RunAsync(connection, $"EXEC dbo.{call}"));
+        }
+        Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogMaintenance"));
+
+        // Performance — LocalDB 는 서버 오류 로그를 읽을 수 없어 상태 점검의 그 구역(G · D3)만 뺀다
+        var localDb = await ScalarAsync(connection, "SELECT CONVERT(int, SERVERPROPERTY('IsLocalDB'))") is 1;
+        foreach (var name in PerformanceNames)
+        {
+            var procedure = "uspPerf" + string.Concat(name.Split('_').Select(p => char.ToUpperInvariant(p[0]) + p[1..]));
+            var sample = name is "waits" or "snapshot_delta" ? ", @SampleSeconds = 1" : "";
+            var section = name == "health" && localDb ? "A,B,C,D,E,F,D1,D2,D4,D5" : "ALL";
+            // 실행 계획 XML 을 분석하는 두 SP 는 캐시가 크면 오래 걸린다 → 이 DB 의 캐시를 비우고 볼 계획 하나만 남긴다
+            if (name is "index" or "query_plan")
+            {
+                await RunAsync(connection, "ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
+                await RunAsync(connection, "SELECT c.nickname, i.price FROM t_item AS i JOIN t_character AS c ON c.id = i.char_id WHERE i.price > 0");
+            }
+            Assert.NotEmpty(await RunAsync(connection, $"EXEC dbo.{procedure} @Section = N'{section}'{sample}"));
+        }
+        Assert.Empty(failures);
+
+        // Transfer
+        await RunAsync(connection, $"EXEC dbo.uspTransferImportRule N'R', N'{RuleXml}'");
+        await RunAsync(connection, "EXEC dbo.uspTransferBuildMetaData N'R', @CheckUnlisted = 0");
+        Assert.Equal(3, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.TransferMetaData WHERE rule_set = N'R'"));
+        await RunAsync(connection, "EXEC dbo.uspTransferExport N'R', 10, N'[1]', @TransferNo = 1");
+        await RunAsync(connection, "EXEC dbo.uspTransferClean N'R', 10, N'[1]'");
+        Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM t_character"));
+        await RunAsync(connection, "EXEC dbo.uspTransferImport N'R', 1, @NewOwnerKey = 20");
+        await AssertTransferredAsync(connection);
+
+        // Model — 자기 자신과 같고, 스크립트로 빈 DB 에 다시 만든 것과도 같다
+        const string schema = "SET NOCOUNT ON; DECLARE @n int, @self sysname = DB_NAME(), @s XML(dbo.xsd_Schema), @script nvarchar(max); EXEC dbo.uspGetSchemaFromDB @self, @s OUTPUT;";
+        Assert.Equal(0, await LastAsync(connection, schema + "EXEC @n = dbo.uspCheckSchemaEqualityBetweenXMLandCatalog @s, @self; SELECT @n AS n"));
+        Assert.Equal(0, await LastAsync(connection, schema + $"EXEC @n = dbo.uspCreateFullScriptFromXml @s, N'{copyCatalog}', @script OUTPUT; SELECT @n AS n"));
+        Assert.Equal(0, await LastAsync(connection, schema + $"EXEC @n = dbo.uspCheckSchemaEqualityBetweenXMLandCatalog @s, N'{copyCatalog}'; SELECT @n AS n"));
+
+        // 여기까지 SP 안에서 잡혀 기록만 된 오류가 없어야 한다
+        Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogError"));
+    }
+
+    private static async Task<object?> LastAsync(DbConnection connection, string sql)
+        => (await RunAsync(connection, sql))[^1][0].Values.First();
 
     private static readonly string[] PerformanceNames =
     [

@@ -1,0 +1,13 @@
+namespace Neo.Config.Tests;
+
+/// <summary>CommonDB.SQLServer 프로젝트 전체를 임시 DB 에 만들고 운영용 SP 를 부른다 (다른 엔진의 Common_procedures_run 과 같은 시나리오).</summary>
+public sealed class CommonSqlServerTests
+{
+    [IntegrationFact(ConfigTestDatabase.Variable)]
+    public async Task Common_procedures_run()
+    {
+        await using var db = await ConfigTestDatabase.CreateCommonAsync(project: true);
+        await using var copy = await ConfigTestDatabase.CreateCommonAsync(project: false);
+        await CommonProcedureScenario.SqlServerAsync(db.ConnectionString, copy.Name);
+    }
+}

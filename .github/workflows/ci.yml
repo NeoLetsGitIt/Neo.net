@@ -185,8 +185,8 @@ jobs:
           # 프레임워크 (테스트 전용 DbContext) + 서비스별 실제 DB 마이그레이션 (Category=Integration)
           dotnet test tests/Framework/Neo.Integration.Tests -c Release --logger "console;verbosity=normal" --logger "trx;LogFileName=framework.trx" --results-directory TestResults
           dotnet test tests/Services/Neo.Heroes.Tests -c Release --filter Category=Integration --logger "console;verbosity=normal" --logger "trx;LogFileName=heroes.trx" --results-directory TestResults
-          # CommonDB 를 PostgreSQL · MySQL · MariaDB 에 설치해 프로시저를 부른다 (Config 와 운영용 SP)
-          dotnet test tests/Framework/Neo.Config.Tests -c Release --filter "FullyQualifiedName~ConfigPostgreSqlTests|FullyQualifiedName~ConfigMySqlTests|FullyQualifiedName~ConfigMariaDbTests" --logger "console;verbosity=normal" --logger "trx;LogFileName=commondb.trx" --results-directory TestResults
+          # CommonDB 를 SQL Server · PostgreSQL · MySQL · MariaDB 에 설치해 프로시저를 부른다 (Config 와 운영용 SP)
+          dotnet test tests/Framework/Neo.Config.Tests -c Release --filter "FullyQualifiedName~ConfigPostgreSqlTests|FullyQualifiedName~ConfigMySqlTests|FullyQualifiedName~ConfigMariaDbTests|FullyQualifiedName~SqlServerTests" --logger "console;verbosity=normal" --logger "trx;LogFileName=commondb.trx" --results-directory TestResults
           # 하나라도 건너뛰면(환경 변수 누락) 실패로 본다
           if grep -q 'outcome="NotExecuted"' TestResults/*.trx; then echo "::error::건너뛴 통합 테스트가 있습니다."; exit 1; fi
 

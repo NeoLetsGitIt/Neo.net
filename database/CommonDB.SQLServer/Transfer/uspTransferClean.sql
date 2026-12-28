@@ -1,5 +1,5 @@
 ﻿-- [Transfer] 이전 후 원본 정리 (원본 DB 에서 옮긴 데이터 삭제 / MERGE 테이블 초기화)
---   query_clean 을 process_idx 순서로 실행한다. 참조되는 테이블은 지우기 전에 키를 먼저 모은다 (query_reffer).
+--   참조되는 테이블의 키를 모두 모은 다음(query_reffer) process_idx 의 역순(참조하는 쪽부터)으로 query_clean 을 실행한다 — 외래 키가 있어도 지워진다.
 --     INSERT-BY-* / DELETE : DELETE,  MERGE : init_list 대로 (NULL = 그대로, DELETE, UPDATE)
 --   @Keys / @OwnerKey / @Options 는 uspTransferExport 에 준 값과 같아야 한다.
 --   전체를 한 트랜잭션으로 처리한다. @Debug = 1 이면 지울(바꿀) 행 수만 보여주고 쓰지 않는다.
@@ -84,30 +84,51 @@ BEGIN
 		IF @Debug = 0 AND @INIT_TRANCOUNT = 0
 			BEGIN TRANSACTION;
 
-		DECLARE c CURSOR LOCAL FAST_FORWARD FOR
-			SELECT process_idx, data_key, execute_type, query_reffer, IIF(@Debug = 1, query_clean_check, query_clean)
+		-- 1) 참조 키: 지우기 전에 부모부터 모두 모은다
+		DECLARE r CURSOR LOCAL STATIC FORWARD_ONLY FOR
+			SELECT process_idx, data_key, execute_type, query_reffer
 			FROM dbo.TransferMetaData
-			WHERE rule_set = @RuleSet AND (query_clean IS NOT NULL OR query_reffer IS NOT NULL)
+			WHERE rule_set = @RuleSet AND query_reffer IS NOT NULL
 			ORDER BY process_idx;
+		OPEN r;
+		FETCH NEXT FROM r INTO @Idx, @DataKey, @Type, @QReffer;
+		WHILE @@FETCH_STATUS = 0
+		BEGIN
+			SELECT @Table = @DataKey, @RefCnt = NULL;
+
+			EXEC @Exec @QReffer, @Params, @OwnerKey, NULL, @Options, NULL, @Out OUTPUT, @RefCnt OUTPUT;
+
+			INSERT #res VALUES (@Idx, @DataKey, @Type, NULL, @RefCnt, NULL);
+
+			FETCH NEXT FROM r INTO @Idx, @DataKey, @Type, @QReffer;
+		END
+		CLOSE r;
+		DEALLOCATE r;
+
+		-- 2) 정리: 참조하는 쪽(자식)부터
+		DECLARE c CURSOR LOCAL STATIC FORWARD_ONLY FOR
+			SELECT process_idx, data_key, execute_type, IIF(@Debug = 1, query_clean_check, query_clean)
+			FROM dbo.TransferMetaData
+			WHERE rule_set = @RuleSet AND query_clean IS NOT NULL
+			ORDER BY process_idx DESC;
 		OPEN c;
-		FETCH NEXT FROM c INTO @Idx, @DataKey, @Type, @QReffer, @QClean;
+		FETCH NEXT FROM c INTO @Idx, @DataKey, @Type, @QClean;
 		WHILE @@FETCH_STATUS = 0
 		BEGIN
 			SELECT @Table = @DataKey, @Cnt = NULL, @RefCnt = NULL;
 
-			IF @QReffer IS NOT NULL
-				EXEC @Exec @QReffer, @Params, @OwnerKey, NULL, @Options, NULL, @Out OUTPUT, @RefCnt OUTPUT;
-
 			IF @QClean IS NOT NULL
 				EXEC @Exec @QClean, @Params, @OwnerKey, NULL, @Options, NULL, @Out OUTPUT, @Cnt OUTPUT;
 
+			SELECT @RefCnt = reffer_keys FROM #res WHERE process_idx = @Idx;
+			DELETE #res WHERE process_idx = @Idx;
 			INSERT #res VALUES (@Idx, @DataKey, @Type,
 				CASE WHEN @QClean IS NULL THEN NULL
 					 WHEN @Type = 'MERGE' AND (SELECT query_clean FROM dbo.TransferMetaData WHERE rule_set = @RuleSet AND process_idx = @Idx) LIKE N'UPDATE %' THEN 'UPDATE'
 					 ELSE 'DELETE' END,
 				@RefCnt, @Cnt);
 
-			FETCH NEXT FROM c INTO @Idx, @DataKey, @Type, @QReffer, @QClean;
+			FETCH NEXT FROM c INTO @Idx, @DataKey, @Type, @QClean;
 		END
 		CLOSE c;
 		DEALLOCATE c;
