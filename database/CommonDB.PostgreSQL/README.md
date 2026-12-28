@@ -1,14 +1,15 @@
 # CommonDB.PostgreSQL
 
-`CommonDB` (SQL Server, SSDT) 의 **Config** 객체를 PostgreSQL 로 옮긴 예제.
-**테이블과 CRUD 함수는 엔티티 XML 에서 생성**하고 (`model/CommonDB/Config`, docs/ENTITY_CODEGEN.md), **Atlas 는 테이블 변경 스크립트를 만들기만 하고, 실행과 함수 관리는 DbUp** 이 맡는다.
+`CommonDB` (SQL Server, SSDT) 를 PostgreSQL 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Transfer · Model).
+**Config 의 테이블과 CRUD 함수는 엔티티 XML 에서 생성**하고 (`model/CommonDB/Config`, docs/ENTITY_CODEGEN.md), **Atlas 는 테이블 변경 스크립트를 만들기만 하고, 실행과 함수 관리는 DbUp** 이 맡는다.
 
 ```
 CommonDB.PostgreSQL/
   atlas.hcl                    Atlas 설정 (env "dev")
   schema/*.g.sql               원하는 최종 테이블 정의 — 생성기 출력, Atlas 비교 기준 (테이블·제약·인덱스·COMMENT)
+  schema/*.sql                 손으로 쓴 테이블 (log_error · log_database · log_maintenance · transfer_*) — 생성기는 건드리지 않는다
   migrations/                  테이블 변경 스크립트 (Atlas 생성, 이름 변경은 생성기의 *_neo_rename.sql) + atlas.sum   → DbUp 1단계, 한 번만
-  programmable/*.sql           손으로 쓴 함수 (010~150)                         → DbUp 2단계, 매번 전부 (이름 순서)
+  programmable/*.sql           손으로 쓴 함수 (아래 '객체 대응')                 → DbUp 2단계, 매번 전부 (이름 순서)
   programmable/*.g.sql         생성 CRUD 함수 (usp_config_get_server …)         → 같은 2단계, 손으로 쓴 함수 뒤
   test/config_smoke.sql        동작 확인 (트랜잭션 안에서 실행 후 ROLLBACK)
   Program.cs / *.csproj        DbUp 실행기
@@ -20,6 +21,7 @@ CommonDB.PostgreSQL/
 |---|---|
 | 테이블·인덱스·CRUD | 엔티티 XML 수정 → `dotnet neo-codegen generate model/CommonDB/Config` → `verify.ps1 -NewMigration <이름>` → 생성된 마이그레이션 검토 → 커밋 |
 | 필드 · 테이블 이름 변경 | 엔티티 XML 에서 이름만 바꾼다 (id 그대로) → `generate` 가 `migrations/<시각>_neo_rename.sql` (RENAME — 데이터 보존) + `atlas.sum` 을 만든다 → 검토 → 커밋 (docs/ENTITY_CODEGEN.md §10.1) |
+| 손으로 쓴 테이블 | `schema/<이름>.sql` 수정 → `verify.ps1 -NewMigration <이름>` → 검토 → 커밋 |
 | 손으로 쓴 함수 | `programmable/*.sql` 수정 → 커밋 (배포 때 자동 반영) |
 | 배포 | `dotnet run -- "<연결 문자열>"` (먼저 `--list` 로 확인) |
 
@@ -60,6 +62,33 @@ CommonDB.PostgreSQL/
 | uspConfigGetValue | usp_config_get_value | OUTPUT 인자 → 결과 1행 (경로 없음 = 0행) |
 | uspConfigGetList | usp_config_get_list | |
 
+### 운영용 프로시저
+
+파일 번호: 2xx System · Utility, 3xx Maintenance, 4xx Performance, 5xx Transfer, 6xx Model. 함수마다 인자 설명은 파일 머리말에 있다.
+
+| SQL Server | PostgreSQL | 다른 점 |
+|---|---|---|
+| uspLogErrorHandle · uspLogErrorPrint | usp_log_error_handle · usp_log_error_print | 오류 정보를 인자로 받는다 (`GET STACKED DIAGNOSTICS`). 바깥 예외가 다시 던져지면 로그도 함께 되돌려진다 |
+| trLogDatabaseDDL | 이벤트 트리거 tr_log_database_ddl(_drop) | 배포하는 동안은 내려 둔다 (`001_…` → `zz_…`). 이벤트 트리거를 만들 권한(보통 superuser)이 필요하다 |
+| uspCreateDirectory | usp_create_directory | 폴더를 만드는 명령을 돌려준다 |
+| uspMaint* 10개 | usp_maint_* | **`p_execute = false` 가 기본** (명령만 보여 준다). 함수 안에서 못 하는 명령(VACUUM, CREATE INDEX CONCURRENTLY, pg_dump …)은 `status = 'MANUAL'` 과 명령 문장으로 돌려준다 |
+| uspPerf* 15개 | usp_perf_* | 결과가 한 형식이다: `(section, title, row_no, data json)`. 구역 이름은 SQL Server 판과 같다. 문장 통계는 `pg_stat_statements` 가 있어야 나온다 (없으면 그 구역만 안내) |
+| uspTransfer* 11개 | usp_transfer_* | 규칙은 같은 XML. 데이터는 JSON 문서 |
+| uspGetSchema… · uspCheckSchema… · uspCompareSchemaObject · uspCreateFullScriptFromXml | 같은 이름, `xml` → `json` | 명세가 XML 이 아니라 JSON 이다. 다른 DB 에 만들려면 `dblink` 확장이 필요하다 |
+| ufnFormatDataType, UT_SCHEMA | (없음) | `format_type()` 과 json 인자가 대신한다 |
+
+- **DB 하나만 본다**: PostgreSQL 함수는 접속한 DB 밖을 볼 수 없다. 여러 DB 를 돌보려면 DB 마다 설치해 부른다 (백업 명령은 모든 DB 를 만든다).
+- **MANUAL 명령을 이어서 실행**: `psql` 에서 `SELECT command FROM usp_maint_index() WHERE status = 'MANUAL' \gexec`
+- **파일**: 서버의 파일을 읽고 쓰는 함수(`…_file`, `…_directory`)는 superuser 또는 `pg_read_server_files` 가 필요하다. 기본은 `psql` 명령을 돌려준다.
+- **알려진 한계**: `varchar` 컬럼의 `CHECK (x IN (...))` 는 다시 만들면 PostgreSQL 이 형 변환을 다르게 적어서, 복사한 DB 와 비교하면 그 제약이 DIFFERENT 로 나온다.
+
+```sql
+SELECT * FROM usp_maint_index();                                  -- 할 일만 보기
+SELECT * FROM usp_maint_index(p_online => false, p_execute => true);
+SELECT section, title, data FROM usp_perf_health();
+SELECT * FROM usp_check_schema_equality_between_json_and_catalog(:'schema'::json);
+```
+
 ### 반환 코드 → SQLSTATE
 
 PostgreSQL 함수는 RETURN 코드 대신 예외로 알린다. 오류가 나면 그 호출 전체가 되돌려진다 (`XACT_ABORT ON` + CATCH ROLLBACK 과 같음).
@@ -73,7 +102,7 @@ PostgreSQL 함수는 RETURN 코드 대신 예외로 알린다. 오류가 나면 
 | 4 | `CF004` | 타입 불일치·충돌 |
 | 5 | `CF005` | 채널 모호 |
 
-`uspLogErrorHandle` 에 해당하는 오류 로그는 넣지 않았다. 함수 안에서 남긴 로그는 예외와 함께 되돌려지므로 호출하는 앱에서 남긴다.
+Config 함수는 오류 로그를 남기지 않는다. 함수 안에서 남긴 로그는 예외와 함께 되돌려지므로, 호출하는 앱이 되돌린 뒤 `usp_log_error_handle` 로 남긴다.
 
 ### 꼭 json (jsonb 아님)
 

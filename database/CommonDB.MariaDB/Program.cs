@@ -13,6 +13,7 @@ using DbUp.Builder;
 using DbUp.Engine;
 using DbUp.Helpers;
 using DbUp.ScriptProviders;
+using MySqlConnector;
 
 var listOnly = args.Contains("--list", StringComparer.OrdinalIgnoreCase);
 var connectionString = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal))
@@ -24,7 +25,8 @@ if (string.IsNullOrWhiteSpace(connectionString))
     return 2;
 }
 
-string cs = connectionString;
+// 프로시저 본문이 사용자 변수(@neo_…)를 쓴다. 이 설정이 없으면 드라이버가 매개 변수로 보고 거부한다.
+string cs = new MySqlConnectionStringBuilder(connectionString) { AllowUserVariables = true }.ConnectionString;
 var root = AppContext.BaseDirectory;
 var sqlOnly = new FileSystemScriptOptions
 {

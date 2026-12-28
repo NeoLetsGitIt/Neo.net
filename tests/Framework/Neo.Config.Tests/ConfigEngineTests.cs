@@ -34,6 +34,13 @@ public sealed class ConfigPostgreSqlTests
         await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.PostgreSqlVariable, "CommonDB.PostgreSQL");
         await ConfigWorkerScenario.RunAsync(services => services.AddNeoPostgreSqlConnection(db.ConnectionString, "CommonDB"));
     }
+
+    [IntegrationFact(EngineTestDatabase.PostgreSqlVariable)]
+    public async Task Common_procedures_run()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.PostgreSqlVariable, "CommonDB.PostgreSQL");
+        await CommonProcedureScenario.PostgreSqlAsync(db.ConnectionString);
+    }
 }
 
 public sealed class ConfigMySqlTests
@@ -60,6 +67,13 @@ public sealed class ConfigMySqlTests
         await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MySqlVariable, "CommonDB.MySql");
         await ConfigWorkerScenario.RunAsync(services => services.AddNeoMySqlConnection(db.ConnectionString, "CommonDB"));
     }
+
+    [IntegrationFact(EngineTestDatabase.MySqlVariable)]
+    public async Task Common_procedures_run()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MySqlVariable, "CommonDB.MySql");
+        await CommonProcedureScenario.MySqlAsync(db.ConnectionString);
+    }
 }
 
 public sealed class ConfigMariaDbTests
@@ -85,5 +99,12 @@ public sealed class ConfigMariaDbTests
     {
         await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MariaDbVariable, "CommonDB.MariaDB");
         await ConfigWorkerScenario.RunAsync(services => services.AddNeoMariaDbConnection(db.ConnectionString, "CommonDB"));
+    }
+
+    [IntegrationFact(EngineTestDatabase.MariaDbVariable)]
+    public async Task Common_procedures_run()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MariaDbVariable, "CommonDB.MariaDB");
+        await CommonProcedureScenario.MySqlAsync(db.ConnectionString);
     }
 }
