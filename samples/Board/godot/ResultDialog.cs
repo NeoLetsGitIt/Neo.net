@@ -22,7 +22,7 @@ public sealed class ResultDialog(Main main)
         main.Sfx.End(won);
         if (won) main.Overlay.Add(new Confetti());
         box.Add(Ui.Picture(won ? GameArt.Get("star") : Ui.Animal(room.You, "sad"), 0, 150));
-        // 둘이 두는 게임과 스도쿠는 끝난 까닭을 한 줄로 보낸다
+        // 둘이 두는 게임과 퍼즐은 끝난 까닭을 한 줄로 보낸다
         if (room.Play.View.TryGetProperty("ending", out var ending) && ending.GetString() is { } why) box.Add(Ui.Text(why, 26, center: true));
         foreach (var seat in Enumerable.Range(0, room.Players.Count).OrderByDescending(result.Winners.Contains).ThenByDescending(i => result.Scores[i]))
         {

@@ -5,19 +5,23 @@ import { BugChase } from "./games/BugChase";
 import { CastleRoads } from "./games/CastleRoads";
 import { Chess } from "./games/Chess";
 import { ColorCards } from "./games/ColorCards";
+import { CornerBlocks } from "./games/CornerBlocks";
 import { DiceCasino } from "./games/DiceCasino";
 import { type DrawOutcome, DrawResult } from "./games/DrawSetup";
 import { FruitBell } from "./games/FruitBell";
 import { GemMerchant } from "./games/GemMerchant";
 import { Go } from "./games/Go";
+import { IslandVillage } from "./games/IslandVillage";
 import { Janggi } from "./games/Janggi";
 import { LadderDraw } from "./games/LadderDraw";
+import { ParkingEscape } from "./games/ParkingEscape";
 import { PinballDraw } from "./games/PinballDraw";
 import { PlaneSpin } from "./games/PlaneSpin";
 import { SecretCode } from "./games/SecretCode";
 import { Sudoku } from "./games/Sudoku";
 import { TileRummy } from "./games/TileRummy";
 import { WildShootout } from "./games/WildShootout";
+import { WorldEstate } from "./games/WorldEstate";
 import { SoundButton } from "./Lobby";
 import { rules } from "./rules";
 import { act, roomCommand } from "./session";
@@ -37,10 +41,14 @@ const screens: Record<string, ComponentType<GameProps<any>>> = {
   "dice-casino": DiceCasino,
   "wild-shootout": WildShootout,
   "castle-roads": CastleRoads,
+  "world-estate": WorldEstate,
+  "island-village": IslandVillage,
+  "corner-blocks": CornerBlocks,
   chess: Chess,
   janggi: Janggi,
   go: Go,
   sudoku: Sudoku,
+  "parking-escape": ParkingEscape,
   "pinball-draw": PinballDraw,
   "ladder-draw": LadderDraw,
 };
@@ -194,7 +202,7 @@ function ResultModal({ room, play, onHide }: { room: Room; play: Play; onHide: (
     );
   const won = result.winners.includes(room.you);
   const tie = room.players.length > 1 && result.winners.length === room.players.length;
-  // 둘이 두는 게임과 스도쿠는 끝난 까닭을 한 줄로 보낸다
+  // 둘이 두는 게임과 퍼즐은 끝난 까닭을 한 줄로 보낸다
   const ending = (play.view as { ending?: string | null }).ending;
   return (
     <Modal title={tie ? "비겼습니다" : won ? "이겼습니다!" : "게임이 끝났습니다"} onClose={onHide}>

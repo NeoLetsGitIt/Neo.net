@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { serverNow } from "../session";
 import { sound } from "../sound";
 import type { GameProps } from "../types";
 import { Avatar, Btn } from "../ui";
+import { Elapsed, LevelPick, levels, useClock } from "./race";
 
 interface View {
   level: number;
@@ -21,26 +21,11 @@ interface View {
   ending: string | null;
 }
 
-const levels: [string, string][] = [
-  ["쉬움", "처음이라면"],
-  ["보통", "차근차근 풀립니다"],
-  ["어려움", "메모가 필요합니다"],
-];
+const about = ["처음이라면", "차근차근 풀립니다", "메모가 필요합니다"];
 const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const box = (at: number) => Math.floor(at / 27) * 3 + Math.floor((at % 9) / 3);
 const related = (a: number, b: number) =>
   Math.floor(a / 9) === Math.floor(b / 9) || a % 9 === b % 9 || box(a) === box(b);
-
-/** 1초마다 다시 그린다 (걸린 시간 · 쉬는 시간). */
-function useClock(active: boolean) {
-  const [now, setNow] = useState(serverNow);
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => setNow(serverNow()), 500);
-    return () => clearInterval(timer);
-  }, [active]);
-  return now;
-}
 
 export function Sudoku({ view, you, players, act, over }: GameProps<View>) {
   const [cell, setCell] = useState<number | null>(null);
@@ -82,25 +67,11 @@ export function Sudoku({ view, you, players, act, over }: GameProps<View>) {
   if (view.level < 0) {
     return (
       <div className="game sudoku">
-        <p className="hint">
-          {view.leader === you
-            ? "난이도를 고르세요"
-            : `${players[view.leader]?.name}님이 난이도를 고르는 중`}
-        </p>
-        {view.leader === you && (
-          <div className="actions">
-            {levels.map(([name, about], level) => (
-              <Btn key={name} onClick={() => void act({ type: "level", level })}>
-                {name} <small>{about}</small>
-              </Btn>
-            ))}
-          </div>
-        )}
+        <LevelPick leader={view.leader} you={you} players={players} about={about} act={act} />
       </div>
     );
   }
 
-  const seconds = Math.max(0, Math.floor((now - view.startedAt) / 1000));
   const picked = cell === null ? 0 : (view.cells[cell] ?? 0);
   const can = playing && cell !== null && open(cell);
   const left = (n: number) =>
@@ -109,12 +80,8 @@ export function Sudoku({ view, you, players, act, over }: GameProps<View>) {
   return (
     <div className="game sudoku">
       <div className="status-line">
-        <span className="plain-chip">{levels[view.level]?.[0]}</span>
-        {!over && (
-          <span className="plain-chip">
-            {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-          </span>
-        )}
+        <span className="plain-chip">{levels[view.level]}</span>
+        {!over && <Elapsed now={now} from={view.startedAt} />}
         {players.map((p, i) => (
           <span key={p.userId}>
             <Avatar seat={i} mood={over && view.filled[i] === view.blanks ? "happy" : "idle"} />

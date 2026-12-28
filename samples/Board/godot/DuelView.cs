@@ -9,6 +9,7 @@ public abstract partial class DuelView : TableView
     private protected static readonly Color Pick = new("f59a00");
     private protected static readonly Color Can = new("46bf72");
     private bool _pressed;
+    private Vector2 _from;
 
     protected Control Board { get; private set; } = null!;
 
@@ -20,6 +21,9 @@ public abstract partial class DuelView : TableView
 
     /// <summary>판의 이 자리를 눌렀다.</summary>
     protected abstract void Touch(Vector2 at);
+
+    /// <summary>누른 채 끌기: 시작한 자리와 지금 자리. 놓을 때 done 이 참이고, 그때 true 를 돌려주면 <see cref="Touch"/> 는 부르지 않는다.</summary>
+    protected virtual bool Drag(Vector2 from, Vector2 at, bool done) => false;
 
     protected override Control MakeBoard()
     {
@@ -35,14 +39,23 @@ public abstract partial class DuelView : TableView
         Board.Resized += Board.QueueRedraw;
         Board.GuiInput += e =>
         {
+            var ready = Play is not null && !Over && !Busy && Area.Size.X > 0;
+            if (e is InputEventMouseMotion motion && _pressed && ready) Drag(_from, At(motion.Position), false);
             if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } press) return;
             var tapped = _pressed && !press.Pressed;
             _pressed = press.Pressed;
-            if (!tapped || Play is null || Over || Busy || Area.Size.X <= 0) return;
-            var (scale, origin) = Layout();
-            Touch((press.Position - origin) / scale);
+            if (!ready) return;
+            var at = At(press.Position);
+            if (press.Pressed) _from = at;
+            else if (tapped && !Drag(_from, at, true)) Touch(at);
         };
         return Board;
+    }
+
+    private Vector2 At(Vector2 screen)
+    {
+        var (scale, origin) = Layout();
+        return (screen - origin) / scale;
     }
 
     private (float Scale, Vector2 Origin) Layout()
@@ -73,6 +86,9 @@ public abstract partial class DuelView : TableView
     /// <summary>가운데 맞춘 글.</summary>
     protected void Write(string text, Vector2 center, int size, Color color) =>
         Board.DrawString(Ui.Font, center + new Vector2(-100, (Ui.Font.GetAscent(size) - Ui.Font.GetDescent(size)) / 2), text, HorizontalAlignment.Center, 200, size, color);
+
+    /// <summary>아래쪽 단추 한 줄.</summary>
+    protected HBoxContainer Row() => Bottom.Add(new HBoxContainer());
 
     /// <summary>무승부 제안(offer 를 줄 때만)과 기권. 기권은 한 번 더 묻는다.</summary>
     protected void Quit(Container row, int? offer = null)

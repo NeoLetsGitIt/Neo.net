@@ -97,6 +97,6 @@
   opacity: 0.4;
   cursor: default;
 }
-.sudoku .btn small {
+.level-pick small {
   color: inherit;
 }
