@@ -10,4 +10,32 @@ public sealed class CommonSqlServerTests
         await using var copy = await ConfigTestDatabase.CreateCommonAsync(project: false);
         await CommonProcedureScenario.SqlServerAsync(db.ConnectionString, copy.Name);
     }
+
+    [IntegrationFact(ConfigTestDatabase.Variable)]
+    public async Task Common_procedures_report_failures()
+    {
+        await using var db = await ConfigTestDatabase.CreateCommonAsync(project: true);
+        await CommonProcedureScenario.SqlServerFailuresAsync(db.ConnectionString);
+    }
+
+    [IntegrationFact(ConfigTestDatabase.Variable)]
+    public async Task Common_monitoring_collects_compares_and_notifies()
+    {
+        await using var db = await ConfigTestDatabase.CreateCommonAsync(project: true);
+        await CommonProcedureScenario.SqlServerMonitoringAsync(db.ConnectionString);
+    }
+
+    [IntegrationFact(ConfigTestDatabase.Variable)]
+    public async Task Common_restore_follows_backup_chain()
+    {
+        await using var db = await ConfigTestDatabase.CreateCommonAsync(project: true);
+        await CommonProcedureScenario.SqlServerRestoreAsync(db.ConnectionString);
+    }
+
+    [IntegrationFact(ConfigTestDatabase.Variable)]
+    public async Task Common_security_audits_and_grants_least_privilege()
+    {
+        await using var db = await ConfigTestDatabase.CreateCommonAsync(project: true);
+        await CommonProcedureScenario.SqlServerSecurityAsync(db.ConnectionString);
+    }
 }

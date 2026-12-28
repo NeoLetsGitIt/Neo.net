@@ -79,11 +79,13 @@ internal sealed partial class ConfigTestDatabase : IAsyncDisposable
         foreach (var (_, sql) in batches.OrderBy(b => b.Order)) await db.ExecuteAsync(sql);
         return db;
 
-        // 타입 → 테이블 → 인덱스 · 제약 → 함수 → 프로시저 → 트리거 → 설명(확장 속성)
+        // 타입 → 테이블 → 인덱스 · 제약 · 역할 → 함수 → 프로시저 → 트리거 → 설명(확장 속성) · 권한
         static int Order(string batch) => CreateKind().Match(batch).Groups[1].Value.ToUpperInvariant() switch
         {
             "TYPE" => 0, "TABLE" => 1, "FUNCTION" => 3, "PROCEDURE" => 4, "TRIGGER" => 5,
-            _ => batch.Contains("sp_addextendedproperty", StringComparison.OrdinalIgnoreCase) ? 6 : 2,
+            _ when batch.Contains("sp_addextendedproperty", StringComparison.OrdinalIgnoreCase) => 6,
+            _ when batch.TrimStart().StartsWith("GRANT ", StringComparison.OrdinalIgnoreCase) || batch.TrimStart().StartsWith("ALTER ROLE ", StringComparison.OrdinalIgnoreCase) => 6,
+            _ => 2,
         };
     }
 

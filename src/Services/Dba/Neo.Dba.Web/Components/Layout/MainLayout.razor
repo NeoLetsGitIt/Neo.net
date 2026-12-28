@@ -1,0 +1,25 @@
+@inherits LayoutComponentBase
+
+<nav class="navbar navbar-expand neo-navbar mb-4">
+    <div class="container-fluid px-4">
+        <a class="navbar-brand" href="">Neo DBA</a>
+        <AuthorizeView Policy="@SharedPassword.Policy">
+            <ul class="navbar-nav me-auto">
+                <li class="nav-item"><NavLink class="nav-link" href="" Match="NavLinkMatch.All">상태판</NavLink></li>
+                <li class="nav-item"><NavLink class="nav-link" href="diagnostics">진단</NavLink></li>
+                <li class="nav-item"><NavLink class="nav-link" href="maintenance">유지보수</NavLink></li>
+            </ul>
+            <form action="logout" method="post">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">로그아웃</button>
+            </form>
+        </AuthorizeView>
+    </div>
+</nav>
+
+<main class="container-fluid px-4 pb-5">
+    @Body
+</main>
+
+<div id="blazor-error-ui" class="alert alert-danger fixed-bottom m-3" style="display:none">
+    화면에 오류가 났습니다. <a href="" class="reload">새로 고침</a>
+</div>

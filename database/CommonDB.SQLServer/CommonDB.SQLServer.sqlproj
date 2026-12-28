@@ -63,6 +63,8 @@
     <Folder Include="Utility" />
     <Folder Include="Performance" />
     <Folder Include="Maintenance" />
+    <Folder Include="Monitor" />
+    <Folder Include="Security" />
     <Folder Include="Transfer" />
   </ItemGroup>
   <ItemGroup>
@@ -82,6 +84,7 @@
     <Build Include="Model\uspCheckSchemaEqualityByXML.sql" />
     <Build Include="Utility\uspCreateDirectory.sql" />
     <Build Include="Model\uspCreateFullScriptFromXml.sql" />
+    <Build Include="Model\uspCheckSchemaEqualityBetweenTwoDirectories.sql" />
     <Build Include="Model\uspCheckSchemaEqualityBetweenXMLandCatalog.sql" />
     <Build Include="Model\uspCheckSchemaEqualityFromRootDirectory.sql" />
     <Build Include="Model\uspCheckSchemaEqualityWithXMLFiles.sql" />
@@ -140,8 +143,22 @@
     <Build Include="Maintenance\uspMaintIntegrityCheck.sql" />
     <Build Include="Maintenance\uspMaintLogFile.sql" />
     <Build Include="Maintenance\uspMaintQueryStore.sql" />
+    <Build Include="Maintenance\uspMaintRestore.sql" />
+    <Build Include="Maintenance\uspMaintRestoreTest.sql" />
     <Build Include="Maintenance\uspMaintRunQueue.sql" />
     <Build Include="Maintenance\uspMaintStatistics.sql" />
+    <Build Include="Monitor\LogHealthCheck.sql" />
+    <Build Include="Monitor\LogPerfMetric.sql" />
+    <Build Include="Monitor\PerfMetricState.sql" />
+    <Build Include="Monitor\uspMonCollectHealth.sql" />
+    <Build Include="Monitor\uspMonCollectPerf.sql" />
+    <Build Include="Monitor\uspMonComparePerf.sql" />
+    <Build Include="Monitor\uspMonInstallJobs.sql" />
+    <Build Include="Monitor\uspMonNotify.sql" />
+    <Build Include="Security\DbaOperator.sql" />
+    <Build Include="Security\DbaReader.sql" />
+    <Build Include="Security\uspSecAudit.sql" />
+    <Build Include="Security\uspSecGrantAccess.sql" />
     <Build Include="Config\Generated\ConfigKeyValue.g.sql" />
     <Build Include="Config\Generated\ConfigServer.g.sql" />
     <Build Include="Config\Generated\LogConfigRequest.g.sql" />

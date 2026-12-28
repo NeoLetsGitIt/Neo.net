@@ -1,0 +1,39 @@
+@* 프로시저 인자 입력. 비워 두면 프로시저의 기본값을 쓴다. *@
+<div class="row g-3">
+    @foreach (var p in Info.Parameters)
+    {
+        var id = "p" + p.Name.TrimStart('@');
+        <div class="col-md-6 col-xl-4">
+            <label class="form-label mb-1" for="@id"><code>@p.Name</code>@if (p.Required) { <span class="text-danger"> 필수</span> }</label>
+            @if (p.Type == "bit")
+            {
+                <select class="form-select form-select-sm" id="@id" disabled="@Disabled" value="@Values.GetValueOrDefault(p.Name)" @onchange="e => SetAsync(p.Name, e)">
+                    <option value="">기본값 (@(p.Default ?? "없음"))</option>
+                    <option value="1">1 (예)</option>
+                    <option value="0">0 (아니요)</option>
+                </select>
+            }
+            else
+            {
+                <input class="form-control form-control-sm" id="@id" disabled="@Disabled" placeholder="@(p.Required ? "" : $"기본값 {p.Default ?? "없음"}")"
+                       value="@Values.GetValueOrDefault(p.Name)" @onchange="e => SetAsync(p.Name, e)" />
+            }
+            @if (p.Help is not null) { <div class="form-text">@p.Help</div> }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ProcedureInfo Info { get; set; } = default!;
+    [Parameter, EditorRequired] public Dictionary<string, string> Values { get; set; } = default!;
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private Task SetAsync(string name, ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString()?.Trim();
+        if (string.IsNullOrEmpty(value)) Values.Remove(name);
+        else Values[name] = value;
+        return OnChanged.InvokeAsync();
+    }
+}

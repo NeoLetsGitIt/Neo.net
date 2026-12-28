@@ -1,0 +1,11 @@
+@page "/Error"
+@attribute [AllowAnonymous]
+
+<PageTitle>오류 · Neo DBA</PageTitle>
+
+<h1 class="h3 text-danger">처리하지 못했습니다</h1>
+<p>다시 시도해도 같으면 서버 로그를 확인하세요. 요청 번호: <code>@(System.Diagnostics.Activity.Current?.Id ?? HttpContext?.TraceIdentifier)</code></p>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+}

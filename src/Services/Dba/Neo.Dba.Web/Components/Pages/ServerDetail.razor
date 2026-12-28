@@ -1,0 +1,85 @@
+@page "/servers/{Name}"
+@rendermode InteractiveServer
+@inject DbaServers Servers
+@inject HealthReader Health
+
+<PageTitle>@Name · Neo DBA</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">@Name</h1>
+    <button class="btn btn-primary" disabled="@(_busy || _server is null)" @onclick="CollectAsync">@(_busy ? "점검 중" : "지금 점검")</button>
+</div>
+
+<ResultAlert Message="@_error" OnDismiss="() => _error = null" />
+
+@if (_server is null)
+{
+    <p>설정에 없는 서버입니다.</p>
+}
+else if (_health is null)
+{
+    <p class="text-muted">불러오는 중</p>
+}
+else if (_health.Error is not null)
+{
+    <div class="alert alert-danger">@_health.Error</div>
+}
+else
+{
+    <p class="text-muted">마지막 점검 @(_health.CheckTime ?? "없음")</p>
+    @if (_health.IsStale)
+    {
+        <div class="alert alert-warning">최근 2시간 안의 점검 기록이 없습니다. Agent 작업이 등록되어 있고 켜져 있는지 확인하세요. <a href="maintenance?server=@Uri.EscapeDataString(Name)&proc=uspMonInstallJobs">작업 등록 계획</a></div>
+    }
+
+    <h2 class="h5">확인할 것</h2>
+    @if (_health.Problems.Any()) { <HealthTable Rows="_health.Problems" Server="@Name" /> }
+    else { <p>@(_health.Rows.Count > 0 ? "문제가 없습니다." : "점검한 적이 없습니다.")</p> }
+
+    <h2 class="h5 mt-4">마지막 백업</h2>
+    <HealthTable Rows="@_health.Of("BACKUP_FULL", "BACKUP_LOG")" Server="@Name" />
+
+    <h2 class="h5 mt-4">최근 7일 유지보수 실패와 실행 중</h2>
+    @if (_health.Maintenance.Count == 0) { <p>없습니다.</p> }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <thead><tr><th>시작</th><th>작업</th><th>DB</th><th>단계</th><th>상태</th><th>오류</th></tr></thead>
+                <tbody>
+                    @foreach (var row in _health.Maintenance)
+                    {
+                        <tr><td class="text-nowrap">@row.Time</td><td>@row.Procedure</td><td>@row.Database</td><td>@row.Action</td><td>@(row.Status == "FAILED" ? "실패" : row.Status == "RUNNING" ? "실행 중" : row.Status)</td><td>@row.Error</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <h2 class="h5 mt-4">정상 항목</h2>
+    <details><summary>@_health.Rows.Count(r => r.Severity == 0)개 보기</summary><HealthTable Rows="_health.Rows.Where(r => r.Severity == 0)" Server="@Name" /></details>
+}
+
+@code {
+    [Parameter] public string Name { get; set; } = "";
+
+    private DbaServer? _server;
+    private ServerHealth? _health;
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _server = Servers.Find(Name);
+        _health = null;
+        if (_server is not null && RendererInfo.IsInteractive) _health = await Health.ReadAsync(_server);
+    }
+
+    private async Task CollectAsync()
+    {
+        _busy = true;
+        _error = await Health.CollectAsync(_server!);
+        _health = await Health.ReadAsync(_server!);
+        _busy = false;
+    }
+}

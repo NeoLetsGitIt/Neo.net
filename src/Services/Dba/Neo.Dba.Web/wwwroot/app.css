@@ -1,0 +1,20 @@
+h1:focus { outline: none; }
+
+/* 결과 표: 열이 많고 값이 길다. 화면 전체가 아니라 표 안에서 옆으로 민다 */
+.dba-result { overflow: auto; max-height: 32rem; }
+.dba-result table { font-size: .8rem; margin-bottom: 0; }
+.dba-result th { position: sticky; top: 0; white-space: nowrap; background: var(--bs-body-bg); }
+.dba-result td { max-width: 32rem; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 4rem; }
+.dba-result td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dba-result td.short { white-space: nowrap; }
+.dba-result details > summary { cursor: pointer; }
+.dba-null { opacity: .45; }
+.dba-log { max-height: 20rem; overflow: auto; font-size: .8rem; white-space: pre-wrap; }
+
+#blazor-error-ui .reload { margin-left: .5rem; }
+
+/* 수준은 테마 색과 상관없이 구분되어야 한다 (글자로도 적혀 있다) */
+.badge.dba-bad { background: #b42318; color: #fff; }
+.badge.dba-warn { background: #f5b942; color: #1f1600; }
+.badge.dba-ok { background: #1a7f4b; color: #fff; }
+.badge.dba-info { background: #475467; color: #fff; }

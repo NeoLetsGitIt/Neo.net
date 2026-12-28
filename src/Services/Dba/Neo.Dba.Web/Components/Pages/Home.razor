@@ -1,0 +1,91 @@
+@page "/"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject DbaServers Servers
+@inject HealthReader Health
+
+<PageTitle>상태판 · Neo DBA</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">상태판</h1>
+    <span class="text-muted small">1분마다 새로 고침</span>
+</div>
+
+@if (Servers.All.Count == 0) { <NoServers /> }
+
+<div class="row g-3">
+    @foreach (var server in Servers.All)
+    {
+        var h = _health.GetValueOrDefault(server.Name);
+        <div class="col-xl-6">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <a class="h5 mb-0" href="servers/@Uri.EscapeDataString(server.Name)">@server.Name</a>
+                    @if (h is null) { <span class="text-muted">불러오는 중</span> }
+                    else if (h.Error is not null) { <span class="badge dba-bad">연결 안 됨</span> }
+                    else if (h.MinutesAgo is null) { <span class="badge dba-info">점검 기록 없음</span> }
+                    else if (h.IsStale) { <span class="badge dba-bad">점검 멈춤</span> }
+                    else { <SeverityBadge Severity="h.Critical > 0 ? 2 : h.Warning > 0 ? 1 : 0" /> }
+                </div>
+                <div class="card-body">
+                    @if (h?.Error is not null)
+                    {
+                        <p class="mb-0 text-danger">@h.Error</p>
+                    }
+                    else if (h is not null)
+                    {
+                        <p class="text-muted small mb-2">마지막 점검 @(h.CheckTime ?? "없음")@(h.MinutesAgo is { } m ? $" ({m}분 전)" : "")</p>
+                        @if (h.MinutesAgo is not null)
+                        {
+                            <dl class="row mb-2">
+                                <dt class="col-4">위험 / 주의</dt><dd class="col-8">@h.Critical / @h.Warning</dd>
+                                <dt class="col-4">백업 문제</dt><dd class="col-8">@h.Of("BACKUP_FULL", "BACKUP_LOG", "BACKUP").Count(r => r.Severity > 0) 건</dd>
+                                <dt class="col-4">실패한 작업</dt><dd class="col-8">@h.Of("JOB", "MAINT").Count(r => r.Severity == 2) 건</dd>
+                            </dl>
+                            <HealthTable Rows="h.Problems.Take(5)" Server="@server.Name" />
+                        }
+                        @if (h.Problems.Count() > 5) { <a href="servers/@Uri.EscapeDataString(server.Name)">나머지 @(h.Problems.Count() - 5)건 보기</a> }
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ServerHealth> _health = new();
+    private readonly CancellationTokenSource _stop = new();
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _ = LoopAsync();
+    }
+
+    private async Task LoopAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        try
+        {
+            do
+            {
+                // 느린 서버 하나가 나머지를 막지 않도록 오는 대로 그린다
+                await Task.WhenAll(Servers.All.Select(async server =>
+                {
+                    _health[server.Name] = await Health.ReadAsync(server, _stop.Token);
+                    await InvokeAsync(StateHasChanged);
+                }));
+            }
+            while (await timer.WaitForNextTickAsync(_stop.Token));
+        }
+        catch (Exception e) when (_stop.IsCancellationRequested && e is OperationCanceledException or ObjectDisposedException or Microsoft.Data.SqlClient.SqlException)
+        {
+            // 화면을 떠남
+        }
+    }
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+    }
+}

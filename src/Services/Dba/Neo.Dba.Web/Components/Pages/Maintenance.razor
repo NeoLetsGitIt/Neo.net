@@ -1,0 +1,156 @@
+@page "/maintenance"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject DbaServers Servers
+@inject ProcedureCatalog Catalog
+@inject MaintenanceRunner Runner
+
+<PageTitle>유지보수 · Neo DBA</PageTitle>
+<h1 class="h3 mb-3">유지보수</h1>
+
+@if (Servers.All.Count == 0) { <NoServers /> }
+else
+{
+    <ProcedurePicker Kind="ProcedureKind.Maintenance" Server="@_server?.Name" Procedure="@Proc" Disabled="_busy" />
+    <ResultAlert Message="@_error" OnDismiss="() => _error = null" />
+    @if (_info is not null)
+    {
+        <ParameterForm Info="_info" Values="_values" Disabled="_busy" OnChanged="ForgetPlan" />
+        <button class="btn btn-primary my-3" disabled="@_busy" @onclick="PlanAsync">@(_busy ? "계획 만드는 중" : "계획 보기")</button>
+        <span class="ms-2 text-muted">계획 보기는 아무것도 바꾸지 않습니다.</span>
+    }
+
+    @if (_plan is not null)
+    {
+        <h2 class="h5 mt-3">계획</h2>
+        <ResultView Result="_plan.Result" Server="@_plan.Server" />
+        <div class="card border-warning mb-4">
+            <div class="card-body">
+                @if (_plan.Result.Error is not null) { <p class="mb-0">계획에 오류가 있어 실행할 수 없습니다.</p> }
+                else if (_plan.Commands == 0) { <p class="mb-0">실행할 것이 없습니다.</p> }
+                else if (!_server!.AllowExecute) { <p class="mb-0">이 서버는 계획만 볼 수 있습니다. 실행하려면 서버 설정의 <code>AllowExecute</code> 를 켜세요.</p> }
+                else
+                {
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="approve" @bind="_approved" />
+                        <label class="form-check-label" for="approve">명령 @_plan.Commands 개를 확인했고 <strong>@_plan.Server</strong> 에서 실행합니다.</label>
+                    </div>
+                    <button class="btn btn-danger" disabled="@(!_approved)" @onclick="Approve">승인하고 실행</button>
+                    <p class="form-text mb-0">같은 인자로 실행합니다. 그사이 서버 상태가 바뀌었으면 명령이 조금 달라질 수 있습니다. 계획은 10분 동안 쓸 수 있습니다.</p>
+                }
+            </div>
+        </div>
+    }
+
+    @if (Runner.Runs is { Count: > 0 } runs)
+    {
+        <h2 class="h5 mt-4">최근 실행</h2>
+        <p class="text-muted small">이 화면을 닫아도 계속 실행됩니다. 단, DBA 화면 서버를 끄면 실행 중인 작업도 끊깁니다.</p>
+        @foreach (var run in runs)
+        {
+            <details class="card mb-2" @key="run.Id" open="@(run.Id == _opened)">
+                <summary class="card-header">
+                    <span class="badge dba-@(run.IsRunning ? "info" : run.Result!.Error is null ? "ok" : "bad")">@(run.IsRunning ? "실행 중" : run.Result!.Error is null ? "성공" : "실패")</span>
+                    @run.Server · @run.Procedure · @run.StartedAt.ToString("MM-dd HH:mm:ss")
+                </summary>
+                <div class="card-body">
+                    @if (run.Values.Count > 0) { <p class="small">@string.Join(", ", run.Values.Select(v => $"{v.Key} = {v.Value}"))</p> }
+                    @if (run.IsRunning) { <pre class="dba-log border rounded p-2">@string.Join('\n', run.Messages)</pre> }
+                    else { <ResultView Result="run.Result!" Server="@run.Server" /> }
+                </div>
+            </details>
+        }
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery] public string? Server { get; set; }
+    [SupplyParameterFromQuery] public string? Proc { get; set; }
+    [SupplyParameterFromQuery] public string? Databases { get; set; }
+    [SupplyParameterFromQuery] public string? BackupType { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private DbaServer? _server;
+    private ProcedureInfo? _info;
+    private Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
+    private MaintenancePlan? _plan;
+    private Guid? _opened;
+    private string? _error;
+    private bool _approved;
+    private bool _busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        (_info, _error) = (null, null);
+        ForgetPlan();
+        _values = new(StringComparer.OrdinalIgnoreCase);
+        _server = Servers.Find(Server) ?? Servers.All.FirstOrDefault();
+        if (_server is null || string.IsNullOrEmpty(Proc) || !RendererInfo.IsInteractive) return;
+
+        var (server, proc) = (_server, Proc);
+        var (info, error) = await Catalog.GetAsync(server, proc, _stop.Token);
+        if (server != _server || proc != Proc) return;   // 그사이 다른 것을 골랐다
+        if (info is { Kind: not ProcedureKind.Maintenance }) (info, error) = (null, "유지보수 프로시저가 아닙니다.");
+        (_info, _error) = (info, error);
+        foreach (var (name, value) in new[] { ("@Databases", Databases), ("@BackupType", BackupType) })
+            if (!string.IsNullOrEmpty(value) && info?.Parameters.Any(p => p.Name == name) == true) _values[name] = value;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _ = WatchAsync();
+    }
+
+    // 실행 중인 작업이 있으면 1초마다 메시지를 새로 그린다
+    private async Task WatchAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        var drawn = 0;
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token))
+            {
+                // 1초 안에 끝난 실행도 놓치지 않도록 끝난 실행의 수가 달라졌는지도 본다
+                var runs = Runner.Runs;
+                var finished = HashCode.Combine(runs.Count, runs.FirstOrDefault()?.Id, runs.Count(r => !r.IsRunning));
+                if (finished != drawn || runs.Any(r => r.IsRunning)) await InvokeAsync(StateHasChanged);
+                drawn = finished;
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+        {
+            // 화면을 떠남
+        }
+    }
+
+    // 인자를 고치면 전에 본 계획으로는 승인할 수 없다
+    private void ForgetPlan() => (_plan, _approved) = (null, false);
+
+    private async Task PlanAsync()
+    {
+        ForgetPlan();
+        (_busy, _error) = (true, null);
+        try
+        {
+            (_plan, _error) = await Runner.PlanAsync(_server!, _info!.Name, _values, _stop.Token);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Approve()
+    {
+        if (_plan is null || !_approved) return;
+        var (run, error) = Runner.Approve(_plan.Id);
+        (_error, _opened) = (error, run?.Id ?? _opened);
+        if (run is not null) ForgetPlan();
+    }
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+    }
+}

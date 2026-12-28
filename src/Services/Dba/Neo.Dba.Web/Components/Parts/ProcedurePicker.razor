@@ -1,0 +1,29 @@
+@* 서버와 프로시저 고르기. 고르면 주소가 바뀌므로 그대로 북마크하거나 공유할 수 있다. *@
+@inject DbaServers Servers
+@inject NavigationManager Navigation
+
+<div class="row g-2 mb-3">
+    <div class="col-md-3">
+        <label class="form-label mb-1" for="server">서버</label>
+        <select class="form-select" id="server" value="@Server" disabled="@Disabled" @onchange="@(e => Go(e.Value?.ToString(), Procedure))">
+            @foreach (var s in Servers.All) { <option value="@s.Name">@s.Name</option> }
+        </select>
+    </div>
+    <div class="col-md-5">
+        <label class="form-label mb-1" for="proc">작업</label>
+        <select class="form-select" id="proc" value="@(Procedure ?? "")" disabled="@Disabled" @onchange="@(e => Go(Server, e.Value?.ToString()))">
+            <option value="">고르세요</option>
+            @foreach (var (name, title) in ProcedureCatalog.List(Kind)) { <option value="@name">@title</option> }
+        </select>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ProcedureKind Kind { get; set; }
+    [Parameter] public string? Server { get; set; }
+    [Parameter] public string? Procedure { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private void Go(string? server, string? procedure)
+        => Navigation.NavigateTo((Kind == ProcedureKind.Diagnostic ? "diagnostics" : "maintenance") + $"?server={Uri.EscapeDataString(server ?? "")}&proc={procedure}");
+}

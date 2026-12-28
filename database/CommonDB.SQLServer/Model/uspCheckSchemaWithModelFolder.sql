@@ -56,17 +56,23 @@ BEGIN
 				PRINT('@CatalogName: ' + @CatalogName + ' @FileName: ' + @FileName + '@IDX: ' + CAST(@IDX AS NVARCHAR( MAX) ) )
 		
 
-			-- SOURCE DB 
-			EXEC dbo.uspGetXmlFromFile 
-				@FileName, 
-				@FilePath_SOURCE, 
-				@SCHEMA_SOURCE OUTPUT 
+			-- 파일이 없거나 읽을 수 없는 DB 는 NULL 로 표시하고 다음 DB 로 넘어간다 (원인은 uspGetXmlFromFile 이 LogError 에 남긴다)
+			BEGIN TRY
+				-- SOURCE DB 
+				EXEC dbo.uspGetXmlFromFile 
+					@FileName, 
+					@FilePath_SOURCE, 
+					@SCHEMA_SOURCE OUTPUT 
 	
-			-- TARGET DB 
-			EXEC dbo.uspGetXmlFromFile
-				@FileName, 
-				@FilePath_TARGET, 
-				@SCHEMA_TARGET OUTPUT 
+				-- TARGET DB 
+				EXEC dbo.uspGetXmlFromFile
+					@FileName, 
+					@FilePath_TARGET, 
+					@SCHEMA_TARGET OUTPUT 
+			END TRY
+			BEGIN CATCH
+				PRINT(N'비교하지 못함: ' + @CatalogName)
+			END CATCH
 
 			IF (@DEBUG = 1 ) 
 				SELECT @CatalogName AS CatalogName, 
@@ -96,7 +102,7 @@ BEGIN
 			SET @IDX = @IDX + 1	
 		END 
 
-		-- Catalog 별 불일치 갯수 출력
+		-- Catalog 별 불일치 갯수 출력 (NULL = 파일을 읽지 못해 비교하지 않음)
 		SELECT	CatalogName, MissMatchedCount 
 		FROM	@MissMatchedlist 
 		--WHERE MissMatchedCount > 0 
