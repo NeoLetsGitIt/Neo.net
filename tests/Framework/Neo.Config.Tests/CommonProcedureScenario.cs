@@ -277,6 +277,40 @@ internal static class CommonProcedureScenario
         Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogError"));
     }
 
+    /// <summary>실패가 성공으로 보이지 않는지: 트랜잭션 안의 오류 기록, 폴더 생성, 명세 파일 추출 · 비교.</summary>
+    public static async Task SqlServerFailuresAsync(string connectionString)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        const string missing = @"Z:\neo_it_missing";
+
+        // 호출자가 연 트랜잭션 안의 오류: 전부 롤백하되 오류는 기록하고 호출자에게 다시 알린다
+        await RunAsync(connection, "CREATE TABLE it_tran (id int)");
+        foreach (var abort in new[] { "ON", "OFF" })
+        {
+            var error = await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection,
+                $"SET XACT_ABORT {abort}; BEGIN TRAN; INSERT it_tran VALUES (1); BEGIN TRY THROW 50001, N'in tran {abort}', 1; END TRY BEGIN CATCH EXEC dbo.uspLogErrorHandle 50001, 16, 1, N'test', 1, N'in tran {abort}', N'test'; END CATCH"));
+            Assert.Contains($"in tran {abort}", error.Message);
+            Assert.Equal(0, await ScalarAsync(connection, "SELECT @@TRANCOUNT"));
+            Assert.Equal(1, await ScalarAsync(connection, $"SELECT COUNT(*) FROM dbo.LogError WHERE ErrorMessage = N'in tran {abort}'"));
+        }
+        Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM it_tran"));
+
+        // 폴더를 만들 수 없으면 실패를 돌려주고, 전체 추출은 거기서 멈춘다 (xp_create_subdir 의 메시지가 예외로 오므로 반환값은 테이블로 받는다)
+        await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection, $"SET XACT_ABORT OFF; DECLARE @r int; EXEC @r = dbo.uspCreateDirectory N'{missing}'; INSERT it_tran VALUES (@r)"));
+        Assert.Equal(1, await ScalarAsync(connection, "SELECT id FROM it_tran"));
+        await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection, $"DECLARE @all dbo.UT_CATALOG; EXEC dbo.uspExtractSchemaAllIntoDirectory N'{missing}', @all"));
+        Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogError WHERE ErrorProcedure = N'dbo.uspExtractSchemaAllIntoDirectory' OR ErrorProcedure = N'uspExtractSchemaAllIntoDirectory'"));
+
+        // xp_cmdshell 을 쓸 수 없으면(꺼짐 · Linux) 추출이 오류로 끝난다. 켜져 있어도 없는 드라이브라 bcp 가 실패한다
+        await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection, $"EXEC dbo.uspExtractSchemaIntoXMLFile N'master', N'{missing}'"));
+
+        // 두 폴더 비교: 이 서버의 사용자 DB 를 모두 돌고(멈추지 않고), 파일이 없는 DB 는 NULL 로 알린다
+        var compared = await RunAsync(connection, $"EXEC dbo.uspCheckSchemaEqualityBetweenTwoDirectories N'a', N'b', N'{missing}'");
+        var self = Assert.Single(compared[^1], row => (string)row["CatalogName"]! == connection.Database);
+        Assert.Null(self["MissMatchedCount"]);
+    }
+
     private static IEnumerable<string> ChangedTypes(IEnumerable<Dictionary<string, object?>> rows)
         => rows.Select(row => (string)row["object_type"]!).Distinct().Order(StringComparer.Ordinal);
 

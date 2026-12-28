@@ -10,4 +10,11 @@ public sealed class CommonSqlServerTests
         await using var copy = await ConfigTestDatabase.CreateCommonAsync(project: false);
         await CommonProcedureScenario.SqlServerAsync(db.ConnectionString, copy.Name);
     }
+
+    [IntegrationFact(ConfigTestDatabase.Variable)]
+    public async Task Common_procedures_report_failures()
+    {
+        await using var db = await ConfigTestDatabase.CreateCommonAsync(project: true);
+        await CommonProcedureScenario.SqlServerFailuresAsync(db.ConnectionString);
+    }
 }

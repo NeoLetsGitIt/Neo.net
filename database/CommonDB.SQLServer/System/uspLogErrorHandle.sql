@@ -25,17 +25,10 @@ BEGIN
         IF ERROR_NUMBER() IS NULL
             RETURN;
 
-        -- Return if inside an uncommittable transaction.
-        -- Data insertion/modification is not allowed when 
-        -- a transaction is in an uncommittable state.
-        IF XACT_STATE() IN (-1/*TX uncommittable*/, 1/*TX committable*/)
-        BEGIN
+        -- 트랜잭션이 열려 있으면(호출자가 연 것 포함) 먼저 롤백한다. 커밋할 수 없는 상태에서는 기록할 수 없고,
+        -- 커밋할 수 있어도 나중에 롤백되면 기록이 함께 사라지기 때문이다. 롤백한 뒤 기록하고 아래에서 오류를 다시 낸다.
+        IF XACT_STATE() <> 0
             ROLLBACK;
-
-            PRINT 'Cannot log error since the current transaction is in an uncommittable state. ' 
-                + 'Rollback the transaction before executing uspLogError in order to successfully log error information.';
-            RETURN;
-        END
 
         -- PROCEDURE NAME
         SET @ERROR_PROCEDURE = IIF(

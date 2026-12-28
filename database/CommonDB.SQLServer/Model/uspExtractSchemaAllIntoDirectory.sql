@@ -30,7 +30,9 @@ BEGIN
 		DECLARE @DirectoryCreated INT  = NULL
 		EXEC @DirectoryCreated = dbo.uspCreateDirectory @FilePath
 
-		IF (@DirectoryCreated = 0)
+		IF (@DirectoryCreated <> 0)
+			RAISERROR(N'폴더를 만들 수 없습니다 (경로 / SQL Server 서비스 계정 권한 확인): %s', 16, 1, @FilePath);
+		ELSE
 		BEGIN
 			DECLARE @IDX INT = 1
 			DECLARE @CatalogName NVARCHAR(MAX) 

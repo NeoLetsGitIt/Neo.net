@@ -82,6 +82,7 @@
     <Build Include="Model\uspCheckSchemaEqualityByXML.sql" />
     <Build Include="Utility\uspCreateDirectory.sql" />
     <Build Include="Model\uspCreateFullScriptFromXml.sql" />
+    <Build Include="Model\uspCheckSchemaEqualityBetweenTwoDirectories.sql" />
     <Build Include="Model\uspCheckSchemaEqualityBetweenXMLandCatalog.sql" />
     <Build Include="Model\uspCheckSchemaEqualityFromRootDirectory.sql" />
     <Build Include="Model\uspCheckSchemaEqualityWithXMLFiles.sql" />
