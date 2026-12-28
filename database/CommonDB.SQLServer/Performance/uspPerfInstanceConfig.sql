@@ -280,7 +280,7 @@ BEGIN
 		BEGIN
 			PRINT N'=== [D3] DRILL: 최근 파일 자동증가 이벤트 ===';
 			DECLARE @TraceFile NVARCHAR(520);
-			SELECT	@TraceFile = REVERSE(SUBSTRING(REVERSE(path), CHARINDEX(N'\', REVERSE(path)), 520)) + N'log.trc'
+			SELECT	@TraceFile = REVERSE(SUBSTRING(REVERSE(path), PATINDEX(N'%[\/]%', REVERSE(path)), 520)) + N'log.trc'
 			FROM	sys.traces
 			WHERE	is_default = 1;
 

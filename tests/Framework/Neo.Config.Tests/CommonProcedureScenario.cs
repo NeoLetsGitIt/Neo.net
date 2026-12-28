@@ -163,9 +163,17 @@ internal static class CommonProcedureScenario
                 await RunAsync(connection, "ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
                 await RunAsync(connection, "SELECT c.nickname, i.price FROM t_item AS i JOIN t_character AS c ON c.id = i.char_id WHERE i.price > 0");
             }
-            Assert.NotEmpty(await RunAsync(connection, $"EXEC dbo.{procedure} @Section = N'{section}'{sample}"));
+            // 하나가 실패해도 나머지를 마저 불러 한 번에 알린다
+            try
+            {
+                Assert.NotEmpty(await RunAsync(connection, $"EXEC dbo.{procedure} @Section = N'{section}'{sample}"));
+            }
+            catch (SqlException e)
+            {
+                failures.Add($"{procedure}: {e.Message}");
+            }
         }
-        Assert.Empty(failures);
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
 
         // Transfer
         await RunAsync(connection, $"EXEC dbo.uspTransferImportRule N'R', N'{RuleXml}'");
