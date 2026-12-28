@@ -352,8 +352,13 @@ internal static class CommonProcedureScenario
         // 성능 수집: 처음은 기준값만, 다음부터 증가분. 누적값이 줄었으면 지금 값을 그대로 쓴다
         await RunAsync(connection, "EXEC dbo.uspMonCollectPerf");
         Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric"));
+        var first = (DateTime)(await ScalarAsync(connection, "SELECT CollectTime FROM dbo.PerfMetricState WHERE Category = 'SNAPSHOT'"))!;
         await RunAsync(connection, "UPDATE dbo.PerfMetricState SET MetricCount = 9000000000000000 WHERE MetricName = N'Transactions/sec'; WAITFOR DELAY '00:00:01'; EXEC dbo.uspMonCollectPerf");
-        Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric WHERE Category = 'SNAPSHOT' AND ElapsedSec >= 1"));
+        // 구간 길이는 두 수집 시각의 차이와 같아야 한다. 서버 시계가 보정되면 1초를 기다려도 1초보다 짧게 찍힐 수 있어 1초 이상인지는 보지 않는다
+        var snapshots = (await RunAsync(connection, "SELECT CollectTime, ElapsedSec FROM dbo.LogPerfMetric WHERE Category = 'SNAPSHOT'"))[^1];
+        var second = (DateTime)(await ScalarAsync(connection, "SELECT CollectTime FROM dbo.PerfMetricState WHERE Category = 'SNAPSHOT'"))!;
+        Assert.True(snapshots.Count == 1, $"구간이 {snapshots.Count}개 저장됨. 수집 시각: {first:O}, {second:O}");
+        Assert.Equal(((DateTime)snapshots[0]["CollectTime"]! - first).TotalSeconds, (double)(decimal)snapshots[0]["ElapsedSec"]!, 3);
         Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric WHERE MetricCount < 0 OR TimeMs < 0 OR Amount < 0"));
         Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric WHERE MetricName = N'Transactions/sec' AND MetricCount > 0"));
 
