@@ -8,6 +8,7 @@ set +a
 export NEO_IT_SQLSERVER="Server=localhost,1433;User Id=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True"
 export NEO_IT_MARIADB="Server=localhost;Port=3306;User=root;Password=${MARIADB_ROOT_PASSWORD}"
 export NEO_IT_POSTGRES="Host=localhost;Port=5432;Username=postgres;Password=${POSTGRES_PASSWORD}"
+export NEO_IT_POSTGRESQL="${NEO_IT_POSTGRES}"   # Neo.Config.Tests 가 쓰는 이름
 export NEO_IT_MYSQL="Server=localhost;Port=3307;User=root;Password=${MYSQL_ROOT_PASSWORD}"
 export NEO_IT_REDIS="localhost:6379"
 export NEO_IT_RABBITMQ="amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@localhost:5672/"
