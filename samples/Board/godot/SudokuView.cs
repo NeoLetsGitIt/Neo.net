@@ -6,19 +6,14 @@ using Godot;
 namespace NeoBoard;
 
 /// <summary>스도쿠: 칸을 누르고 숫자를 누른다. 혼자 풀거나, 같은 문제를 여럿이 겨룬다.</summary>
-public partial class SudokuView : DuelView
+public partial class SudokuView : RaceView
 {
-    private static readonly string[] Levels = { "쉬움", "보통", "어려움" };
-
     private SudokuState _s = null!;
     private int _cell = -1;
     private bool _memo;
-    private Label? _clock;
     private int _lock;
 
     protected override Rect2 Area => _s.Level < 0 ? default : new(-8, -8, 916, 924);
-
-    private bool Solo => Room.Players.Count == 1;
 
     private int Locked => Math.Max(0, (int)Math.Ceiling((_s.LockedUntil - Session.Now) / 1000));
 
@@ -42,27 +37,14 @@ public partial class SudokuView : DuelView
     protected override void Build()
     {
         Board.QueueRedraw();
-        _clock = null;
         if (_s.Level < 0)
         {
-            if (!Solo) People(_ => "");
-            if (_s.Leader == You)
-            {
-                for (var i = 0; i < Levels.Length; i++)
-                {
-                    var level = i;
-                    var about = new[] { "처음이라면", "차근차근 풀립니다", "메모가 필요합니다" }[i];
-                    Bottom.Add(Ui.Button($"{Levels[i]} · {about}", () => Send("level", ("level", level)))).SetMeta("id", $"level-{i}");
-                }
-            }
-
-            Hint(_s.Leader == You ? "난이도를 고르세요" : $"{Who(_s.Leader)}님이 난이도를 고르는 중");
+            PickLevel(_s.Leader, "처음이라면", "차근차근 풀립니다", "메모가 필요합니다");
             return;
         }
 
         People(i => $"{_s.Filled[i]}/{_s.Blanks} · 틀림 {_s.Mistakes[i]}");
-        _clock = Top.Add(Ui.Text("", 24, Ui.Soft, center: true));
-        Tick();
+        Clock(_s.Level, _s.StartedAt, _s.Hints);
         _lock = Locked;
         if (!Over)
         {
@@ -101,19 +83,10 @@ public partial class SudokuView : DuelView
 
     private int Left(int number) => 9 - Enumerable.Range(0, 81).Count(i => _s.Cells[i] == number && !_s.Wrong.Contains(i));
 
-    private void Tick()
-    {
-        if (_clock is null) return;
-        var seconds = Math.Max(0, (int)((Session.Now - _s.StartedAt) / 1000));
-        var text = Levels[_s.Level] + (Over ? "" : $" · {seconds / 60}:{seconds % 60:00}") + (_s.Hints > 0 ? $" · 힌트 {_s.Hints}" : "");
-        if (_clock.Text != text) _clock.Text = text;
-    }
-
     public override void _Process(double delta)
     {
         base._Process(delta);
         if (_s is null || Over) return;
-        Tick();
         if (_s.Level >= 0 && Locked != _lock) Redraw();
     }
 

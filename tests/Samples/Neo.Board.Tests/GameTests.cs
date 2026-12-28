@@ -47,7 +47,7 @@ public class GameTests
                 }
             }
 
-            if (s is not (LuckyDrawState or SudokuState)) Assert.NotEmpty(s.Result.Winners);   // 뽑기와 혼자 풀다 만 스도쿠는 이긴 자리가 없을 수 있다
+            if (s is not (LuckyDrawState or RaceState)) Assert.NotEmpty(s.Result.Winners);   // 뽑기와 혼자 풀다 만 퍼즐은 이긴 자리가 없을 수 있다
             Assert.Equal(players, s.Result.Scores.Length);
             Assert.Null(game.NextTick(s));
             for (var seat = 0; seat < players; seat++) JsonSerializer.Serialize(game.View(s, seat));
@@ -61,6 +61,8 @@ public class GameTests
         GemMerchantState s => s.Bank.Sum() + s.Gems.Sum(g => g.Sum()) + 100 * (s.Decks.Sum(d => d.Count) + s.Market.Sum(m => m.Count(c => c >= 0)) + s.Cards.Sum(c => c.Count) + s.Reserved.Sum(r => r.Count)),
         SecretCodeState s => s.Pool.Count + s.Rows.Sum(r => r.Count) + s.Loose.Sum(l => l.Count),
         WildShootoutState s => s.Deck.Concat(s.Discard).Concat(s.Open).Concat(s.Gunmen.SelectMany(g => g.Hand.Concat(g.Table))).Distinct().Count(),
+        CornerBlocksState s => s.Board.Count(c => c > 0) + s.Left.Sum(l => l.Sum(p => BlockPieces.All[p].Length)),
+        IslandVillageState s => s.Bank.Sum() + s.Hands.Sum(h => h.Sum()),
         FruitBellState s => s.Decks.Sum(d => d.Count) + s.Piles.Sum(p => p.Count),
         _ => 0,
     };

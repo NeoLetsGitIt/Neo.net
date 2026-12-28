@@ -23,12 +23,12 @@ for _ in $(seq 30); do adb shell ls $files/config.json > /dev/null 2>&1 && break
 sleep 3
 adb exec-out screencap -p > $shots/first.png
 adb shell am force-stop $app
-printf '%s\n' --auto=plane-spin+fruit-bell+bug-chase+dice-casino+color-cards+secret-code+tile-rummy+gem-merchant+castle-roads+wild-shootout+chess+janggi+go+sudoku+pinball-draw+ladder-draw --solo --limit=60 --shots=3 --enter=10.0.2.2:5230 --name=$name --https=https://github.com > $shots/args.txt
+printf '%s\n' --auto=plane-spin+fruit-bell+bug-chase+dice-casino+color-cards+secret-code+tile-rummy+gem-merchant+castle-roads+wild-shootout+chess+janggi+go+sudoku+parking-escape+world-estate+island-village+corner-blocks+pinball-draw+ladder-draw --solo --limit=60 --shots=3 --enter=10.0.2.2:5230 --name=$name --https=https://github.com > $shots/args.txt
 adb push $shots/args.txt $files/args.txt
 adb shell am start -W -n "$activity"
 
 code=1
-for _ in $(seq 340); do
+for _ in $(seq 420); do
   sleep 5
   adb logcat -d > $shots/logcat.txt
   if grep -q '\[DONE\]' $shots/logcat.txt; then code=0; break; fi

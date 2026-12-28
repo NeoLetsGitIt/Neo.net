@@ -1,0 +1,155 @@
+/* ── 섬마을 만들기 ── */
+.island-board {
+  width: min(100%, 680px, 68dvh);
+  margin: 0 auto;
+  display: block;
+  border-radius: 24px;
+  background: #5cc0ee;
+  touch-action: manipulation;
+  user-select: none;
+}
+.island-board text {
+  text-anchor: middle;
+  font-size: 32px;
+  fill: var(--art-ink);
+  pointer-events: none;
+}
+.island-board .hot {
+  fill: #d32f52;
+}
+.island-board .port {
+  font-size: 19px;
+}
+.island-board .port.any {
+  font-size: 24px;
+}
+.island-spot {
+  fill: #ffffffd0;
+  stroke-width: 7;
+  animation: island-blink 0.6s infinite alternate;
+}
+.island-spot.ring {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 8;
+}
+.island-spot.road {
+  stroke-width: 15;
+  stroke-linecap: round;
+}
+@keyframes island-blink {
+  to {
+    opacity: 0.45;
+  }
+}
+.goods {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+.goods > span {
+  display: inline-flex;
+  align-items: center;
+}
+.island-news {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+}
+.island-gain {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.island-gain .avatar {
+  --size: 28px;
+  border-width: 2px;
+}
+.island-hand,
+.good-pick {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  width: min(100%, 460px);
+  margin: 0 auto;
+}
+.island-hand > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--line);
+  padding: 4px;
+  font-size: 19px;
+  color: var(--art-ink);
+}
+.island-hand .empty {
+  opacity: 0.45;
+}
+.good-pick > div {
+  display: grid;
+  gap: 5px;
+}
+.good-pick button {
+  border: 0;
+  border-radius: 14px;
+  background: var(--lilac);
+  color: inherit;
+  padding: 6px 0;
+  display: grid;
+  justify-items: center;
+  font-size: 18px;
+  min-height: 34px;
+  cursor: pointer;
+}
+.good-pick button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.good-choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.good-choice .btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.btn.build {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding-inline: 12px;
+}
+.island-card {
+  font-size: 14px;
+}
+.island-offer {
+  background: var(--sun);
+  border-radius: 18px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+  text-align: center;
+}
+.island-cards {
+  display: grid;
+  gap: 10px;
+}
+.island-cards li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.island-cards div {
+  flex: 1;
+  display: grid;
+}

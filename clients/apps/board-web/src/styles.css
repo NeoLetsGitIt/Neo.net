@@ -15,5 +15,9 @@
 @import "./games/CastleRoads.css";
 @import "./games/duels.css";
 @import "./games/Sudoku.css";
+@import "./games/ParkingEscape.css";
+@import "./games/WorldEstate.css";
+@import "./games/IslandVillage.css";
+@import "./games/CornerBlocks.css";
 @import "./games/draws.css";
 @import "./styles/themed.css";

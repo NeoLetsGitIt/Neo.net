@@ -1,12 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    보드게임 14종과 뽑기 2종의 규칙 (순수 C#, 외부 의존 없음). 서버(Neo.Board.Server)가 판정에 쓰고, 테스트는 자동 진행으로 수백 판을 끝까지 둔다.
+    보드게임 18종과 뽑기 2종의 규칙 (순수 C#, 외부 의존 없음). 서버(Neo.Board.Server)가 판정에 쓰고, 테스트는 자동 진행으로 수백 판을 끝까지 둔다.
     게임을 더하려면 BoardGame<TState> 를 상속하고 GameCatalog 에 한 줄 넣는다.
   -->
   <ItemGroup>
     <!-- 체스 규칙은 체스 샘플의 것을 함께 쓴다 -->
     <ProjectReference Include="..\..\Chess\Neo.Chess.Shared\Neo.Chess.Shared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="parking-puzzles.txt" LogicalName="parking-puzzles.txt" />
+    <InternalsVisibleTo Include="Neo.Board.Tests" />
   </ItemGroup>
 
 </Project>

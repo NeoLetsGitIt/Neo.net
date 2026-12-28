@@ -1,0 +1,138 @@
+/* ── 세계 땅부자 ── */
+.world-board {
+  --ink: var(--art-ink);
+  position: relative;
+  width: min(100%, 680px, 78dvh);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  display: grid;
+  grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border-radius: 18px;
+  background: #3f8fd6;
+  color: var(--ink);
+  container-type: inline-size;
+}
+.world-tile {
+  position: relative;
+  border: 0;
+  padding: 0 0 1px;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 8px;
+  background: #fffdf7;
+  color: inherit;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  line-height: 1.05;
+  font-size: 2.6cqw;
+  cursor: pointer;
+}
+.world-tile.city,
+.world-tile.resort {
+  border-top: 1.7cqw solid var(--group);
+}
+.world-tile.owned {
+  background: color-mix(in srgb, var(--owner) 30%, #fff);
+  box-shadow: inset 0 0 0 2px var(--owner);
+}
+.world-tile small {
+  font-size: 2.4cqw;
+  color: #5a4c63;
+}
+.world-tile:is(.start, .fog, .festival, .fly) {
+  background: #fff1c2;
+}
+.world-tile.card {
+  background: #ffe9f1;
+}
+.world-tile.can {
+  animation: pulse-tile 0.6s infinite alternate;
+}
+.world-tile.picked {
+  outline: 3px solid var(--pick);
+  outline-offset: -1px;
+  z-index: 1;
+}
+@keyframes pulse-tile {
+  to {
+    background: #ffe08a;
+  }
+}
+.world-art {
+  width: 58%;
+  min-height: 0;
+  flex: 1;
+}
+.world-house {
+  width: 50%;
+  min-height: 0;
+  flex: 1;
+}
+.world-party {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 40%;
+}
+.world-pawn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  transition:
+    left 0.16s linear,
+    top 0.16s linear;
+  pointer-events: none;
+  z-index: 2;
+}
+.world-pawn.now {
+  z-index: 3;
+}
+.world-pawn .avatar {
+  --size: 5.6cqw;
+  border-width: 2px;
+  box-shadow: 0 2px 0 #0004;
+}
+.world-pawn.now .avatar {
+  --size: 7cqw;
+}
+.world-center {
+  grid-area: 2 / 2 / 8 / 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 14px;
+  background: #d9f1ff;
+}
+.world-center .hint {
+  color: var(--ink);
+}
+.world-card {
+  background: #fff;
+  border: 3px solid #ff9db0;
+  border-radius: 14px;
+  padding: 8px 12px;
+  text-align: center;
+  animation: pop-in 0.3s;
+}
+.deed {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 12px;
+  background: #fff;
+  border-radius: 14px;
+  border-top: 9px solid var(--group);
+  padding: 6px 14px 8px;
+}
+.deed b {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 19px;
+}

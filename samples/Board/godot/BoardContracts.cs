@@ -135,6 +135,36 @@ public sealed record SudokuState(
     int Level, int Leader, string Puzzle, List<int> Cells, List<int> Wrong, List<int> Notes, List<int> Filled, int Blanks, List<int> Mistakes, int Hints, double LockedUntil, double StartedAt,
     string? Answer, string? Ending);
 
+/// <summary>Board: 36칸에 차마다 한 글자 (A 가 내 차). Stage · Total 은 자리마다, 나머지는 내 것.</summary>
+public sealed record ParkingEscapeState(
+    int Level, int Leader, string Board, List<int> Stage, int Stages, int Best, int Moves, List<int> Total, bool Undo, int Hints, double StartedAt, string? Ending);
+
+/// <summary>Kind: start · city · resort · card · fog · festival · fly.</summary>
+public sealed record WorldTile(string Name, string Kind, int Group, int Price);
+
+/// <summary>Owner 는 없으면 -1, Level 은 빈 땅 0 · 별장 · 빌딩 · 호텔. Phase: roll · buy · build · sell · festival · fly. Cost 는 지금 고르는 일의 값.</summary>
+public sealed record WorldEstateState(
+    List<WorldTile> Tiles, List<int> Owner, List<int> Level, List<int> Rent, List<int> Sale, int Festival, List<int> At, List<int> Money, List<int> Wealth, List<bool> Out, List<int> Stuck,
+    int Turn, string Phase, List<int> Dice, int Rolls, int Round, int Rounds, int Cost, int Fee, string? Card);
+
+public sealed record IslandCard(string Kind, string Name, int Count, bool Playable);
+
+public sealed record IslandOffer(List<int> Give, List<int> Get, List<int> Asked);
+
+/// <summary>
+/// Lands: x · y · 자원(모래밭 -1) · 숫자. Ports: 변 · 자원(아무거나 -1). Houses: 모퉁이 · 자리 · 크기. Roads: 변 · 자리. Gains: 자리 · 자원 · 개수. Victims: 땅 · 자리.
+/// Phase: village · path · roll · discard · raccoon · main. Spots 는 지금 내가 놓을 수 있는 자리.
+/// </summary>
+public sealed record IslandVillageState(
+    List<List<int>> Lands, List<List<int>> Corners, List<List<int>> Edges, List<List<int>> Ports, int Raccoon, List<List<int>> Houses, List<List<int>> Roads, List<int> Hand, List<IslandCard> Cards,
+    List<int> Counts, List<int> CardCounts, List<int> Guards, List<int> RoadLengths, List<int> Scores, int Goal, int Longest, int Largest, int Turn, string Phase, List<int> Dice, int Rolls,
+    List<List<int>> Gains, int Discard, int FreeRoads, int Deck, List<int> Bank, List<int> Rates, List<int> RoadSpots, List<int> VillageSpots, List<int> TownSpots, bool CanCard,
+    List<List<int>> Victims, IslandOffer? Offer);
+
+/// <summary>Board: 칸마다 자리 + 1. Pieces: 조각마다 칸들의 x · y. Playable · Corners 는 내 차례일 때만.</summary>
+public sealed record CornerBlocksState(
+    int Size, List<int> Board, List<List<List<int>>> Pieces, List<List<int>> Left, List<int> Playable, List<int> Corners, bool First, List<int> Starts, List<int> Scores, List<bool> Done, List<int> Last, int Turn);
+
 public sealed record AppConfig(string? Server);
 
 /// <summary>소스 생성 직렬화 (리플렉션 없이 — 트리밍 · AOT 에서도 안전).</summary>
@@ -162,6 +192,10 @@ public sealed record AppConfig(string? Server);
 [JsonSerializable(typeof(JanggiState))]
 [JsonSerializable(typeof(GoState))]
 [JsonSerializable(typeof(SudokuState))]
+[JsonSerializable(typeof(ParkingEscapeState))]
+[JsonSerializable(typeof(WorldEstateState))]
+[JsonSerializable(typeof(IslandVillageState))]
+[JsonSerializable(typeof(CornerBlocksState))]
 [JsonSerializable(typeof(PinballDrawState))]
 [JsonSerializable(typeof(LadderDrawState))]
 [JsonSerializable(typeof(List<DrawOutcome>))]

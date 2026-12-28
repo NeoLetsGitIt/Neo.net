@@ -728,8 +728,7 @@ for (const [id, defs, fill, edge] of [
   };
 }
 
-// ───────── 로비의 게임 그림 ─────────
-
+/** 이미 만든 그림을 다른 그림 안에 놓는다. */
 const put = (
   id: string,
   x: number,
@@ -745,6 +744,180 @@ const put = (
     body = body.replaceAll("{c}", color[0]).replaceAll("{l}", color[1]).replaceAll("{d}", color[2]);
   return `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${s}) translate(${-left - w / 2} ${-up - h / 2})">${body}</g>`;
 };
+
+// ───────── 주차장 탈출 ─────────
+
+/** 위에서 본 차. 오른쪽을 보고, 세로로 선 차는 화면이 돌린다. 색 {c} · {l} · {d}. */
+for (const length of [2, 3]) {
+  const w = length * 100;
+  const wheel = (x: number) =>
+    `<rect x="${x}" y="5" width="30" height="12" rx="6" fill="${ink}"/><rect x="${x}" y="83" width="30" height="12" rx="6" fill="${ink}"/>`;
+  const roof =
+    length === 2
+      ? `<rect x="62" y="24" width="74" height="50" rx="16" fill="{l}"/>`
+      : `<rect x="20" y="20" width="168" height="58" rx="12" fill="{l}"/><path d="M62 24 V74 M104 24 V74 M146 24 V74" stroke="{c}" stroke-width="5" stroke-linecap="round"/>`;
+  art[`car-${length}`] = {
+    box: `0 0 ${w} 100`,
+    body: `${wheel(30)}${wheel(w - 62)}<rect x="8" y="13" width="${w - 16}" height="76" rx="26" fill="{d}"/><rect x="8" y="10" width="${w - 16}" height="74" rx="26" fill="{c}"/>${roof}<path d="M${w - 58} 24 Q${w - 40} 48 ${w - 58} 74 L${w - 44} 70 Q${w - 30} 48 ${w - 44} 27 Z" fill="#cdefff"/><rect x="${w - 18}" y="20" width="9" height="16" rx="4" fill="#fff3a8"/><rect x="${w - 18}" y="60" width="9" height="16" rx="4" fill="#fff3a8"/>`,
+  };
+}
+art["car-me"] = {
+  box: "0 0 200 100",
+  body: `${(art["car-2"] as Drawing).body.replaceAll("{c}", "#ff5d6e").replaceAll("{l}", "#ff8a96").replaceAll("{d}", "#c93a4d")}${face(98, 47, 1.25, "happy")}`,
+};
+
+// ───────── 세계 땅부자 ─────────
+
+art["world-start"] = {
+  box: "0 0 100 100",
+  body: `<path d="M26 92 V12" stroke="#a8652d" stroke-width="8" stroke-linecap="round"/><path d="M30 14 Q50 2 66 14 T94 14 V54 Q78 66 62 54 T30 54 Z" fill="#46bf72"/>${face(62, 34, 0.9, "happy")}`,
+};
+art["world-card"] = {
+  box: "0 0 100 100",
+  body: `<rect x="20" y="12" width="60" height="80" rx="12" fill="#c98a18" transform="rotate(-8 50 52)"/><rect x="20" y="8" width="60" height="80" rx="12" fill="#ffd974" transform="rotate(-8 50 48)"/><path d="M50 22 L57 39 L75 40 L61 52 L66 70 L50 60 L34 70 L39 52 L25 40 L43 39 Z" fill="#ffffff" transform="rotate(-8 50 48)"/>`,
+};
+art["world-fog"] = {
+  box: "0 0 100 100",
+  body: `<path d="M22 70 a18 18 0 0 1 4 -36 a26 26 0 0 1 48 -4 a20 20 0 0 1 6 40 z" fill="#c9d3df"/><path d="M16 82 H70 M34 94 H86" stroke="#a9b7c9" stroke-width="7" stroke-linecap="round"/>${face(50, 50, 1, "sleep")}`,
+};
+art["world-festival"] = {
+  box: "0 0 100 100",
+  body: `<path d="M50 10 L92 48 H8 Z" fill="#ff5d6e"/><path d="M50 10 L64 48 H36 Z" fill="#ffffff"/><path d="M14 48 H86 V88 q0 4 -4 4 H18 q-4 0 -4 -4 z" fill="#fff0d8"/><path d="M50 58 q-14 10 -14 34 h28 q0 -24 -14 -34 z" fill="#9a62e6"/><path d="M50 12 V0 L68 6 L50 11 Z" fill="#ffc02e"/><path d="M8 48 q7 12 14 0 q7 12 14 0 q7 12 14 0 q7 12 14 0 q7 12 14 0 q7 12 14 0 z" fill="#ffc02e"/>`,
+};
+art["world-fly"] = {
+  box: "0 0 100 100",
+  body: `<path d="M8 58 Q14 42 40 42 L84 40 Q96 42 94 52 Q90 62 74 62 L26 66 Q12 66 8 58 Z" fill="#ffffff"/><path d="M14 46 L6 24 H18 L32 43 Z M42 58 L30 90 H44 L66 59 Z M44 43 L38 22 H48 L64 41 Z" fill="#4a94f7"/><path d="M78 46 h8 q4 2 3 6 h-13 z" fill="#8fdcff"/><path d="M38 51 h3 M50 51 h3 M62 51 h3" stroke="#4a94f7" stroke-width="6" stroke-linecap="round"/>`,
+};
+art["world-sea"] = {
+  box: "0 0 100 100",
+  body: `<path d="M50 88 V26" stroke="#a8652d" stroke-width="6" stroke-linecap="round"/><path d="M8 46 Q14 12 50 12 Q86 12 92 46 Q82 36 71 46 Q60 36 50 46 Q40 36 29 46 Q18 36 8 46 Z" fill="#ff8a5c"/><path d="M29 46 Q32 20 50 12 Q68 20 71 46 Q60 36 50 46 Q40 36 29 46 Z" fill="#fff0d8"/><path d="M4 84 q12 -10 23 0 t23 0 t23 0 t23 0 V98 H4 Z" fill="#4fb6e8"/>`,
+};
+/** 건물 셋: 별장 · 빌딩 · 호텔. 섬마을의 마을 · 읍내도 같은 집을 쓴다. */
+const roofed = (x: number, y: number, w: number, h: number) =>
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="{c}" stroke="{d}" stroke-width="4"/><path d="M${x - 6} ${y + 4} L${x + w / 2} ${y - w * 0.55} L${x + w + 6} ${y + 4} Z" fill="{l}" stroke="{d}" stroke-width="4" stroke-linejoin="round"/>`;
+const windows = (at: [number, number][]) =>
+  at
+    .map(([x, y]) => `<rect x="${x}" y="${y}" width="11" height="12" rx="2" fill="#fff6d0"/>`)
+    .join("");
+art["house-1"] = {
+  box: "0 0 100 100",
+  body: `${roofed(24, 48, 52, 42)}<path d="M43 90 V70 q7 -8 14 0 V90 Z" fill="#fff6d0"/>`,
+};
+art["house-2"] = {
+  box: "0 0 100 100",
+  body: `${roofed(46, 60, 42, 30)}<rect x="12" y="24" width="42" height="66" rx="4" fill="{c}" stroke="{d}" stroke-width="4"/><path d="M8 28 L33 6 L58 28 Z" fill="{l}" stroke="{d}" stroke-width="4" stroke-linejoin="round"/>${windows(
+    [
+      [20, 38],
+      [35, 38],
+      [20, 58],
+      [35, 58],
+      [66, 70],
+    ],
+  )}`,
+};
+art["house-3"] = {
+  box: "0 0 100 100",
+  body: `<rect x="6" y="44" width="88" height="46" rx="4" fill="{c}" stroke="{d}" stroke-width="4"/><rect x="28" y="18" width="44" height="72" rx="4" fill="{l}" stroke="{d}" stroke-width="4"/><path d="M50 2 l4 8 9 1 -7 6 2 9 -8 -5 -8 5 2 -9 -7 -6 9 -1 z" fill="#ffc02e"/>${windows(
+    [
+      [36, 34],
+      [53, 34],
+      [36, 52],
+      [53, 52],
+      [12, 54],
+      [77, 54],
+      [12, 71],
+      [77, 71],
+    ],
+  )}<path d="M43 90 V74 h14 V90 Z" fill="{d}"/>`,
+};
+
+// ───────── 섬마을 만들기 ─────────
+
+/** 자원 다섯: 나무 · 벽돌 · 양털 · 밀 · 돌. */
+art["good-0"] = {
+  box: "0 0 60 60",
+  body: `<rect x="6" y="32" width="44" height="17" rx="8.5" fill="#a8652d"/><rect x="12" y="13" width="44" height="17" rx="8.5" fill="#c07a3a"/><circle cx="48" cy="40.5" r="8.5" fill="#f2cd8c"/><circle cx="48" cy="40.5" r="4" fill="none" stroke="#a8652d" stroke-width="2"/><circle cx="20" cy="21.5" r="8.5" fill="#f2cd8c"/><circle cx="20" cy="21.5" r="4" fill="none" stroke="#a8652d" stroke-width="2"/>`,
+};
+art["good-1"] = {
+  box: "0 0 60 60",
+  body: `<path d="M8 28 L22 18 H54 V36 L40 48 H8 Z" fill="#b5432d"/><path d="M8 28 L22 18 H54 L40 28 Z" fill="#ff9a78"/><rect x="8" y="28" width="32" height="20" rx="2" fill="#e8654a"/><path d="M15 35 h10 M22 42 h11" stroke="#b5432d" stroke-width="3" stroke-linecap="round"/>`,
+};
+art["good-2"] = {
+  box: "0 0 60 60",
+  body: `<path d="M20 44 V54 M40 44 V54" stroke="#6b5a70" stroke-width="5" stroke-linecap="round"/><path d="M14 44 a10 10 0 0 1 -4 -17 a11 11 0 0 1 13 -14 a12 12 0 0 1 19 2 a10 10 0 0 1 10 15 a9 9 0 0 1 -8 14 z" fill="#ffffff" stroke="#cfc3da" stroke-width="2.5"/><ellipse cx="30" cy="31" rx="12" ry="11" fill="#6b5a70"/><circle cx="26" cy="29" r="2.2" fill="#ffffff"/><circle cx="34" cy="29" r="2.2" fill="#ffffff"/>`,
+};
+art["good-3"] = {
+  box: "0 0 60 60",
+  body: `<path d="M30 56 V20 M30 46 Q18 42 16 32 M30 46 Q42 42 44 32" fill="none" stroke="#c98a18" stroke-width="4" stroke-linecap="round"/><g fill="#ffc02e" stroke="#d98a13" stroke-width="1.5"><ellipse cx="30" cy="9" rx="5" ry="7"/><ellipse cx="22" cy="18" rx="5" ry="7" transform="rotate(-28 22 18)"/><ellipse cx="38" cy="18" rx="5" ry="7" transform="rotate(28 38 18)"/><ellipse cx="22" cy="30" rx="5" ry="7" transform="rotate(-28 22 30)"/><ellipse cx="38" cy="30" rx="5" ry="7" transform="rotate(28 38 30)"/></g>`,
+};
+art["good-4"] = {
+  box: "0 0 60 60",
+  body: `<path d="M6 48 L14 24 L28 12 L44 18 L54 38 L50 50 Z" fill="#7d89a6"/><path d="M14 24 L28 12 L34 28 L20 36 Z" fill="#c9d3e6"/><path d="M28 12 L44 18 L34 28 Z" fill="#a9b5cf"/><path d="M34 28 L44 18 L54 38 L40 42 Z" fill="#8f9bb8"/>`,
+};
+/** 육각 땅 (뾰족한 쪽이 위). 앞의 다섯은 자원 순서, 여섯째는 모래밭. */
+const hexagon = (inset: number) => {
+  const [w, h, q] = [87 - inset, 100 - inset * 1.15, 50 - inset * 0.58];
+  return `M87 ${100 - h} L${87 + w} ${100 - q} V${100 + q} L87 ${100 + h} L${87 - w} ${100 + q} V${100 - q} Z`;
+};
+const lands: [string, string, string, string][] = [
+  [
+    "land-0",
+    "#7fcf7a",
+    "#4fa85c",
+    `${tree(38, 66, 13)}${tree(136, 66, 13)}${tree(62, 46, 12)}${tree(112, 46, 12)}${tree(40, 150, 11)}${tree(134, 150, 11)}`,
+  ],
+  [
+    "land-1",
+    "#f2a07c",
+    "#d9714e",
+    `<path d="M22 74 Q44 34 66 74 Z M108 74 Q130 34 152 74 Z" fill="#c25a3c"/><path d="M58 60 Q87 16 116 60 Z" fill="#e8835f"/>`,
+  ],
+  [
+    "land-2",
+    "#c4ec8e",
+    "#93cf62",
+    `${put("good-2", 87, 42, 0.72)}${put("good-2", 42, 72, 0.5)}${put("good-2", 132, 72, 0.5)}`,
+  ],
+  [
+    "land-3",
+    "#ffe28a",
+    "#f2bb45",
+    `${put("good-3", 87, 42, 0.72)}${put("good-3", 44, 70, 0.62)}${put("good-3", 130, 70, 0.62)}`,
+  ],
+  [
+    "land-4",
+    "#c3cce0",
+    "#8d9ab8",
+    `<path d="M20 78 L48 36 L76 78 Z M98 78 L126 36 L154 78 Z" fill="#6f7c9c"/><path d="M48 36 L57 50 L48 56 L39 50 Z M126 36 L135 50 L126 56 L117 50 Z" fill="#ffffff"/><path d="M54 62 L87 16 L120 62 Z" fill="#7d8aab"/><path d="M87 16 L99 33 L87 41 L75 33 Z" fill="#ffffff"/>`,
+  ],
+  [
+    "land-5",
+    "#ffefc4",
+    "#f0d394",
+    `<path d="M34 76 q14 -10 28 0 M112 76 q14 -10 28 0 M56 150 q14 -10 28 0 M94 160 q12 -8 24 0" fill="none" stroke="#d9b467" stroke-width="5" stroke-linecap="round"/><path d="M87 66 V34 M87 54 q-14 0 -14 -12 M87 48 q14 0 14 -12" fill="none" stroke="#6fbf6a" stroke-width="9" stroke-linecap="round"/>`,
+  ],
+];
+for (const [id, top, bottom, body] of lands) {
+  const [defs, fill] = shade(top, bottom);
+  art[id] = {
+    box: "0 0 174 200",
+    body: `${defs}<path d="${hexagon(0)}" fill="#fff3d6"/><path d="${hexagon(5)}" fill="${fill}"/>${body}`,
+  };
+}
+art.raccoon = {
+  box: "0 0 100 100",
+  body: `<circle cx="24" cy="26" r="14" fill="#6b6478"/><circle cx="76" cy="26" r="14" fill="#6b6478"/><circle cx="24" cy="27" r="7" fill="#cfc6d8"/><circle cx="76" cy="27" r="7" fill="#cfc6d8"/><ellipse cx="50" cy="54" rx="42" ry="37" fill="#5b5468"/><ellipse cx="50" cy="51" rx="40" ry="35" fill="#a79fb5"/><path d="M12 50 Q30 34 50 50 Q70 34 88 50 Q80 72 62 64 Q50 56 38 64 Q20 72 12 50 Z" fill="#4a4358"/><ellipse cx="50" cy="70" rx="17" ry="13" fill="#f3eef8"/><circle cx="33" cy="52" r="7" fill="#ffffff"/><circle cx="67" cy="52" r="7" fill="#ffffff"/><circle cx="34" cy="53" r="4" fill="${ink}"/><circle cx="66" cy="53" r="4" fill="${ink}"/><ellipse cx="50" cy="65" rx="5" ry="4" fill="${ink}"/><path d="M43 73 Q50 79 57 73" fill="none" stroke="${ink}" stroke-width="3" stroke-linecap="round"/>`,
+};
+
+// ───────── 모퉁이 블록 ─────────
+
+art.block = {
+  box: "0 0 40 40",
+  body: `<rect x="1" y="1" width="38" height="38" rx="7" fill="{d}"/><rect x="1" y="1" width="38" height="34" rx="7" fill="{c}"/><rect x="7" y="6" width="26" height="9" rx="4.5" fill="{l}"/>`,
+};
+
+// ───────── 로비의 게임 그림 ─────────
+
 /** 7 · 8 처럼 글자 대신 쓰는 두꺼운 획. */
 const digit = (d: string, x: number, y: number, s: number, c: string) =>
   `<path d="${d}" transform="translate(${x} ${y}) scale(${s})" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -847,6 +1020,45 @@ icon(
   `<rect x="20" y="24" width="80" height="80" rx="13" fill="#2f8f8a"/><rect x="20" y="20" width="80" height="80" rx="13" fill="#ffffff"/><rect x="46" y="46" width="28" height="28" fill="#fff1c2"/><path d="M46 24 V96 M74 24 V96 M24 46 H96 M24 74 H96" stroke="#2f8f8a" stroke-width="3.5" stroke-linecap="round"/>${digit(seven, 33, 34, 0.75, "#ff5d6e")}${digit(eight, 87, 87, 0.8, "#4a94f7")}${digit("M-3 -7 L1 -11 V11", 87, 34, 0.75, "#46bf72")}${digit("M4 11 V-11 L-8 4 H9", 33, 87, 0.7, "#9a62e6")}${face(60, 58, 0.8, "happy")}`,
 );
 icon(
+  "parking-escape",
+  "#dbe4f5",
+  "#8fa3cf",
+  `<path d="M8 36 H112 M8 84 H112" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-dasharray="12 10"/>${put("car-me", 50, 60, 0.44)}${put("car-2", 98, 48, 0.34, 90, blue)}${put("car-3", 56, 100, 0.26, 0, gold)}${put("car-2", 42, 22, 0.28, 0, green)}`,
+);
+icon(
+  "world-estate",
+  "#c9f0ff",
+  "#5fb4ec",
+  `<circle cx="60" cy="66" r="42" fill="#3f8fd6"/><circle cx="60" cy="63" r="42" fill="#7fd0ff"/><path d="M30 46 q14 -16 30 -8 q4 12 -10 16 q-4 12 -16 8 z M66 70 q18 -10 30 0 q-4 20 -20 22 q-10 -8 -10 -22 z M28 78 q10 -4 14 6 q-2 8 -6 10 q-8 -6 -8 -16 z" fill="#7fce53"/>${put("house-3", 86, 38, 0.42, 8, red)}${put("house-1", 34, 38, 0.34, -8, gold)}${face(60, 66, 1.05, "happy")}`,
+);
+icon(
+  "island-village",
+  "#aee9ff",
+  "#4fb6e8",
+  `${put("land-3", 39, 46, 0.3)}${put("land-0", 81, 46, 0.3)}${put("land-2", 60, 83, 0.3)}${put("house-1", 60, 56, 0.36, 0, red)}${put("house-2", 90, 84, 0.3, 0, blue)}${put("raccoon", 30, 88, 0.3)}`,
+);
+icon(
+  "corner-blocks",
+  "#f0e2ff",
+  "#b79af0",
+  `<g>${(
+    [
+      [0, 0, red],
+      [1, 0, red],
+      [1, 1, red],
+      [2, 2, red],
+      [3, 2, red],
+      [3, 0, blue],
+      [2, 1, gold],
+      [0, 2, green],
+      [0, 3, green],
+      [1, 3, green],
+    ] as [number, number, [string, string, string]][]
+  )
+    .map(([x, y, c]) => put("block", 30 + x * 20, 30 + y * 20, 0.5, 0, c))
+    .join("")}</g>`,
+);
+icon(
   "pinball-draw",
   "#ffd9f0",
   "#ff8cc0",
@@ -878,6 +1090,10 @@ export const themes: Record<string, [string, string]> = {
   janggi: ["#ffe6bd", "#e6a75c"],
   go: ["#fff0c2", "#e3b265"],
   sudoku: ["#c8f3ec", "#62c2bc"],
+  "parking-escape": ["#d3def2", "#8a9fce"],
+  "world-estate": ["#c9f0ff", "#62b6ea"],
+  "island-village": ["#a9e4fb", "#4aaede"],
+  "corner-blocks": ["#e9dbff", "#ab8cec"],
   "pinball-draw": ["#ffd3ec", "#f583bd"],
   "ladder-draw": ["#ffeeb0", "#ffb552"],
 };

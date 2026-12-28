@@ -1,0 +1,33 @@
+/* ── 모퉁이 블록 ── */
+.block-board {
+  width: min(100%, 620px, 62dvh);
+  margin: 0 auto;
+  display: block;
+  touch-action: manipulation;
+  user-select: none;
+}
+.block-tray {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
+  gap: 6px;
+}
+.block-tray button {
+  border: 0;
+  border-radius: 12px;
+  padding: 3px;
+  aspect-ratio: 1;
+  background: var(--lilac);
+  cursor: pointer;
+}
+.block-tray button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.block-tray .picked {
+  background: var(--sun);
+  box-shadow: 0 0 0 3px var(--gold);
+}
+.block-tray svg {
+  width: 100%;
+  display: block;
+}
