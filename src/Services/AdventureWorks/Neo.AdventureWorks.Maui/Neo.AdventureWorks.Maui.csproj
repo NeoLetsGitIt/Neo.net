@@ -23,6 +23,8 @@
     <ApplicationId>com.neo.adventureworks</ApplicationId>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
+    <!-- Android·iOS SDK 는 Version 을 표시 버전으로 바꾸고 Windows 는 그대로 둔다. 대상마다 PackageVersion 이 다르면 Visual Studio 가 NuGet 복원을 거부하므로 맞춘다 -->
+    <Version>$(ApplicationDisplayVersion)</Version>
 
     <!-- Windows: 패키지(MSIX) 없이 바로 실행 -->
     <WindowsPackageType>None</WindowsPackageType>
