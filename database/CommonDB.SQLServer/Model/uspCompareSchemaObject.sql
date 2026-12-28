@@ -42,44 +42,36 @@ BEGIN
 
 	DECLARE @SourceSchemaTable				dbo.UT_SCHEMA_TABLE
 	DECLARE @SourceSchemaTableColumn		dbo.UT_SCHEMA_TABLE_COLUMN
-	DECLARE	@SourceSchemaIndex				dbo.UT_SCHEMA_INDEX
 	DECLARE @SourceSchemaIndexColumn		dbo.UT_SCHEMA_INDEX_COLUMN
 	DECLARE @SourceSchemaUserType			dbo.UT_SCHEMA_USER_TYPE
-	DECLARE @SourceSchemaUserTypeColumn		dbo.UT_SCHEMA_USER_TYPE_COLUMN
 	DECLARE @SourceSchemaProcedure			dbo.UT_SCHEMA_PROCEDURE
 	DECLARE @SourceSchemaFunction			dbo.UT_SCHEMA_FUNCTION
-	DECLARE @SourceSchemaSequence			dbo.UT_SCHEMA_SEQUENCE
 	DECLARE @SourceSchemaTrigger			dbo.UT_SCHEMA_TRIGGER
 
 	DECLARE @TargetSchemaTable				dbo.UT_SCHEMA_TABLE
 	DECLARE @TargetSchemaTableColumn		dbo.UT_SCHEMA_TABLE_COLUMN
-	DECLARE	@TargetSchemaIndex				dbo.UT_SCHEMA_INDEX
 	DECLARE @TargetSchemaIndexColumn		dbo.UT_SCHEMA_INDEX_COLUMN
 	DECLARE @TargetSchemaUserType			dbo.UT_SCHEMA_USER_TYPE
-	DECLARE @TargetSchemaUserTypeColumn		dbo.UT_SCHEMA_USER_TYPE_COLUMN
 	DECLARE @TargetSchemaProcedure			dbo.UT_SCHEMA_PROCEDURE
 	DECLARE @TargetSchemaFunction			dbo.UT_SCHEMA_FUNCTION
-	DECLARE @TargetSchemaSequence			dbo.UT_SCHEMA_SEQUENCE
 	DECLARE @TargetSchemaTrigger			dbo.UT_SCHEMA_TRIGGER
 
 	DECLARE @ComparisonSchemaTable			dbo.UT_SCHEMA_TABLE_COMPARISON
 	DECLARE @ComparisonSchemaTableColumn	dbo.UT_SCHEMA_TABLE_COLUMN_COMPARISON
-	DECLARE	@ComparisonSchemaIndex			dbo.UT_SCHEMA_INDEX_COMPARISON
 	DECLARE @ComparisonSchemaIndexColumn	dbo.UT_SCHEMA_INDEX_COLUMN_COMPARISON
 	DECLARE @ComparisonSchemaUserType		dbo.UT_SCHEMA_USER_TYPE_COMPARISON
-	DECLARE @ComparisonSchemaUserTypeColumn	dbo.UT_SCHEMA_USER_TYPE_COLUMN_COMPARISON
 	DECLARE @ComparisonSchemaProcedure		dbo.UT_SCHEMA_PROCEDURE_COMPARISON
 	DECLARE @ComparisonSchemaFunction		dbo.UT_SCHEMA_FUNCTION_COMPARISON
-	DECLARE @ComparisonSchemaSequence		dbo.UT_SCHEMA_SEQUENCE_COMPARISON
 	DECLARE @ComparisonSchemaTrigger		dbo.UT_SCHEMA_TRIGGER_COMPARISON
 
-	-- 11 ~ 17 은 종류마다 테이블 타입을 두지 않고 (개체 이름, 속성, 값) 으로 풀어 한 방식으로 비교한다
+	-- INDEX, TYPE_COLUMN, SEQUENCE 와 11 ~ 17 은 (개체 이름, 속성, 값) 으로 풀어 모든 속성을 한 방식으로 비교한다
 	DECLARE @SchemaField AS TABLE
 	(
 		is_target		BIT,
 		object_name		NVARCHAR(400),
 		field			NVARCHAR(128),
-		value			NVARCHAR(MAX)
+		value			NVARCHAR(MAX),
+		INDEX IX_SchemaField NONCLUSTERED (object_name, field, is_target)
 	)
 
 	DECLARE @ComparisonSchemaField AS TABLE
@@ -226,86 +218,6 @@ BEGIN
 						*
 				FROM	@ComparisonSchemaTableColumn
 		END
-		-- 3.INDEX
-		ELSE IF @ObjectType = (SELECT idx FROM @ObjectTypeList WHERE type = 'INDEX')
-		BEGIN
-			-- SOURCE
-			INSERT INTO @SourceSchemaIndex 
-			SELECT 
-					DATA.TAB.value('object_id', 'INT') AS [object_id],
-					DATA.TAB.value('schema_name', 'NVARCHAR(MAX)') AS [schema_name],
-					DATA.TAB.value('table_name', 'NVARCHAR(MAX)') AS [table_name],
-					DATA.TAB.value('index_id', 'INT') AS [index_id], 
-					DATA.TAB.value('index_name', 'NVARCHAR(MAX)') AS [index_name],
-					DATA.TAB.value('type', 'INT') AS [type], 
-					DATA.TAB.value('type_desc', 'NVARCHAR(MAX)') AS [type_desc], 
-					DATA.TAB.value('is_unique', 'BIT') AS [is_unique],
-					DATA.TAB.value('is_primary_key', 'BIT') AS [is_primary_key], 
-					DATA.TAB.value('has_filter', 'BIT') AS [has_filter], 
-					DATA.TAB.value('filter_definition', 'NVARCHAR(MAX)') AS [filter_definition]
-			FROM @SOURCE_XML.nodes( '/DB_SCHEMA/INDEX_LIST/INDEX') DATA(TAB)
-			
-			IF (@DEBUG = 1) SELECT * FROM @SourceSchemaIndex
-
-
-			-- TARGET
-			INSERT INTO @TargetSchemaIndex 
-			SELECT 
-					DATA.TAB.value('object_id', 'INT') AS [object_id],
-					DATA.TAB.value('schema_name', 'NVARCHAR(MAX)') AS [schema_name],
-					DATA.TAB.value('table_name', 'NVARCHAR(MAX)') AS [table_name],
-					DATA.TAB.value('index_id', 'INT') AS [index_id], 
-					DATA.TAB.value('index_name', 'NVARCHAR(MAX)') AS [index_name],
-					DATA.TAB.value('type', 'INT') AS [type], 
-					DATA.TAB.value('type_desc', 'NVARCHAR(MAX)') AS [type_desc], 
-					DATA.TAB.value('is_unique', 'BIT') AS [is_unique],
-					DATA.TAB.value('is_primary_key', 'BIT') AS [is_primary_key], 
-					DATA.TAB.value('has_filter', 'BIT') AS [has_filter], 
-					DATA.TAB.value('filter_definition', 'NVARCHAR(MAX)') AS [filter_definition]
-			FROM @TARGET_XML.nodes( '/DB_SCHEMA/INDEX_LIST/INDEX') DATA(TAB)
-			
-			IF (@DEBUG = 1) SELECT * FROM @TargetSchemaIndex
-
-
-			-- COMPARE
-			INSERT INTO @ComparisonSchemaIndex 
-			SELECT	ISNULL(SRC.schema_name, TGT.schema_name) AS [schema_name],
-					ISNULL(SRC.table_name, TGT.table_name) AS [table_name],
-					ISNULL(SRC.index_name, TGT.index_name) AS [index_name],
-					SRC.object_id AS [source_object_id], 
-					SRC.index_id AS [source_index_id], 
-					SRC.type AS [source_type], 
-					SRC.type_desc AS [source_type_desc], 
-					SRC.is_unique AS [source_is_unique], 
-					SRC.is_primary_key AS [source_is_primary_key], 
-					SRC.has_filter AS [source_has_filter], 
-					SRC.filter_definition AS [source_filter_definition], 
-					TGT.object_id AS [target_object_id], 
-					TGT.index_id AS [target_index_id], 
-					TGT.type AS [target_type], 
-					TGT.type_desc AS [target_type_desc],
-					TGT.is_unique AS [target_is_unique],
-					TGT.is_primary_key AS [target_is_primary_key], 
-					TGT.has_filter AS [target_has_filter], 
-					TGT.filter_definition AS [target_filter_definition] 
-			FROM	@SourceSchemaIndex AS SRC 
-				FULL JOIN
-					@TargetSchemaIndex AS TGT 
-				ON SRC.schema_name = TGT.schema_name 
-				AND SRC.table_name = TGT.table_name
-				AND SRC.index_name = TGT.index_name 
-			WHERE (SRC.index_name IS NULL OR TGT.index_name IS NULL) 
-			
-
-			-- RESULT
-			IF EXISTS (SELECT TOP 1 1 FROM @ComparisonSchemaIndex)
-				SELECT	ISNULL(
-							@SOURCE_XML.value('(/*/@catalog)[1]', 'VARCHAR(MAX)'), 
-							@TARGET_XML.value('(/*/@catalog)[1]', 'VARCHAR(MAX)')
-						) AS 'Catalog Name', 
-						*
-				FROM	@ComparisonSchemaIndex
-		END
 		-- 4.INDEX_COLUMN
 		ELSE IF @ObjectType = (SELECT idx FROM @ObjectTypeList WHERE type = 'INDEX_COLUMN')
 		BEGIN
@@ -437,70 +349,6 @@ BEGIN
 						*
 				FROM	@ComparisonSchemaUserType
 		END
-		-- 6.USER-DEFINED TYPE COLUMN 
-		ELSE IF @ObjectType = (SELECT idx FROM @ObjectTypeList WHERE type = 'TYPE_COLUMN')
-		BEGIN
-			-- SOURCE
-			INSERT INTO @SourceSchemaUserTypeColumn
-			SELECT
-					DATA.TAB.value('schema_name', 'NVARCHAR(MAX)') AS [schema_name],
-					DATA.TAB.value('type_name', 'NVARCHAR(MAX)') AS [type_name],
-					DATA.TAB.value('column_id', 'INT') AS [column_id],
-					DATA.TAB.value('column_name' , 'NVARCHAR(MAX)' ) AS [column_name],
-					DATA.TAB.value('data_type' , 'NVARCHAR(MAX)') AS [data_type],
-					DATA.TAB.value('data_length', 'INT') AS [data_length],
-					DATA.TAB.value('is_nullable', 'BIT') AS [is_nullable]
-			FROM	@SOURCE_XML.nodes('/DB_SCHEMA/TYPE_COLUMN_LIST/TYPE_COLUMN') DATA(TAB)
-			
-			IF (@DEBUG = 1) SELECT * FROM @SourceSchemaUserTypeColumn
-
-
-			-- TARGET
-			INSERT INTO @TargetSchemaUserTypeColumn
-			SELECT
-					DATA.TAB.value('schema_name', 'NVARCHAR(MAX)') AS [schema_name],
-					DATA.TAB.value('type_name', 'NVARCHAR(MAX)') AS [type_name],
-					DATA.TAB.value('column_id', 'INT') AS [column_id],
-					DATA.TAB.value('column_name' , 'NVARCHAR(MAX)' ) AS [column_name],
-					DATA.TAB.value('data_type' , 'NVARCHAR(MAX)') AS [data_type],
-					DATA.TAB.value('data_length', 'INT') AS [data_length],
-					DATA.TAB.value('is_nullable', 'BIT') AS [is_nullable]
-			FROM	@TARGET_XML.nodes('/DB_SCHEMA/TYPE_COLUMN_LIST/TYPE_COLUMN') DATA(TAB)
-			
-			IF (@DEBUG = 1) SELECT * FROM @TargetSchemaUserTypeColumn
-
-
-			-- COMPARE
-			INSERT INTO @ComparisonSchemaUserTypeColumn
-			SELECT	ISNULL(SRC.schema_name, TGT.schema_name) AS [schema_name],
-					ISNULL(SRC.type_name, TGT.type_name) AS [type_name],
-					ISNULL(SRC.column_id, TGT.column_id) AS [column_id],
-					SRC.column_name AS [source_column_name], 
-					SRC.data_type AS [source_data_type], 
-					SRC.data_length AS [source_data_length], 
-					SRC.is_nullable AS [source_is_nullable], 
-					TGT.column_name AS [target_column_name], 
-					TGT.data_type AS [target_data_type], 
-					TGT.data_length AS [target_data_length], 
-					TGT.is_nullable AS [target_is_nullable] 
-			FROM	@SourceSchemaUserTypeColumn AS SRC 
-				FULL JOIN 
-					@TargetSchemaUserTypeColumn AS TGT 
-				ON SRC.schema_name = TGT.schema_name
-				AND SRC.type_name = TGT.type_name
-				AND SRC.column_id = TGT.column_id
-			WHERE (SRC.type_name IS NULL OR TGT.type_name IS NULL)
-			
-
-			-- RESULT
-			IF EXISTS (SELECT TOP 1 1 FROM @ComparisonSchemaUserTypeColumn)
-				SELECT	ISNULL(
-							@SOURCE_XML.value('(/*/@catalog)[1]', 'VARCHAR(MAX)'), 
-							@TARGET_XML.value('(/*/@catalog)[1]', 'VARCHAR(MAX)')
-						) AS 'Catalog Name', 
-						*
-				FROM	@ComparisonSchemaUserTypeColumn
-		END
 		-- 7.PROCEDURE
 		ELSE IF @ObjectType = (SELECT idx FROM @ObjectTypeList WHERE type = 'PROCEDURE')
 		BEGIN
@@ -607,78 +455,6 @@ BEGIN
 						*
 				FROM	@ComparisonSchemaFunction
 		END
-		-- 9.SEQUENCE
-		ELSE IF @ObjectType = (SELECT idx FROM @ObjectTypeList WHERE type = 'SEQUENCE')
-		BEGIN
-			-- SOURCE
-			INSERT INTO @SourceSchemaSequence
-			SELECT
-					DATA.TAB.value('object_id', 'INT') AS [object_id],
-					DATA.TAB.value('schema_name', 'NVARCHAR(MAX)') AS [schema_name],
-					DATA.TAB.value('sequence_name', 'NVARCHAR(MAX)') AS [sequence_name],
-					DATA.TAB.value('data_type', 'NVARCHAR(MAX)') AS [data_type],
-					DATA.TAB.value('start_value', 'BIGINT') AS [start_value],
-					DATA.TAB.value('increment', 'BIGINT') AS [increment],
-					DATA.TAB.value('minimum_value', 'BIGINT') AS [minimum_value], 
-					DATA.TAB.value('maximum_value', 'BIGINT') AS [maximum_value],
-					DATA.TAB.value('cache_size', 'INT') AS [cache_size]
-			FROM	@SOURCE_XML.nodes('/DB_SCHEMA/SEQUENCE_LIST/SEQUENCE') DATA(TAB)
-			
-			IF (@DEBUG = 1) SELECT * FROM @SourceSchemaSequence
-
-
-			-- TARGET
-			INSERT INTO @TargetSchemaSequence
-			SELECT
-					DATA.TAB.value('object_id', 'INT') AS [object_id],
-					DATA.TAB.value('schema_name', 'NVARCHAR(MAX)') AS [schema_name],
-					DATA.TAB.value('sequence_name', 'NVARCHAR(MAX)') AS [sequence_name],
-					DATA.TAB.value('data_type', 'NVARCHAR(MAX)') AS [data_type],
-					DATA.TAB.value('start_value', 'BIGINT') AS [start_value],
-					DATA.TAB.value('increment', 'BIGINT') AS [increment],
-					DATA.TAB.value('minimum_value', 'BIGINT') AS [minimum_value], 
-					DATA.TAB.value('maximum_value', 'BIGINT') AS [maximum_value],
-					DATA.TAB.value('cache_size', 'INT') AS [cache_size]
-			FROM	@TARGET_XML.nodes('/DB_SCHEMA/SEQUENCE_LIST/SEQUENCE') DATA(TAB)
-			
-			IF (@DEBUG = 1) SELECT * FROM @TargetSchemaSequence
-
-
-			-- COMPARE
-			INSERT INTO @ComparisonSchemaSequence
-			SELECT 
-					ISNULL(SRC.schema_name, TGT.schema_name) AS [schema_name],
-					ISNULL(SRC.sequence_name, TGT.sequence_name) AS [sequence_name],
-					SRC.data_type AS [source_data_type],
-					SRC.start_value AS [source_start_value],
-					SRC.increment AS [source_increment],
-					SRC.minimum_value AS [source_minimum_value],
-					SRC.maximum_value AS [source_maximum_value],
-					SRC.cache_size AS [source_cache_size],
-					TGT.data_type AS [target_data_type],
-					TGT.start_value AS [target_start_value],
-					TGT.increment AS [target_increment],
-					TGT.minimum_value AS [target_minimum_value],
-					TGT.maximum_value AS [target_maximum_value],
-					TGT.cache_size AS [target_cache_size]
-			FROM	@SourceSchemaSequence AS SRC 
-				FULL JOIN
-					@TargetSchemaSequence AS TGT 
-				ON	SRC.schema_name = TGT.schema_name
-				AND	SRC.sequence_name = TGT.sequence_name
-			WHERE (SRC.sequence_name IS NULL OR TGT.sequence_name IS NULL)
-				OR (SRC.start_value <> SRC.start_value)
-
-
-			-- RESULT
-			IF EXISTS (SELECT TOP 1 1 FROM @ComparisonSchemaSequence)
-				SELECT	ISNULL(
-							@SOURCE_XML.value('(/*/@catalog)[1]', 'VARCHAR(MAX)'), 
-							@TARGET_XML.value('(/*/@catalog)[1]', 'VARCHAR(MAX)')
-						) AS 'Catalog Name', 
-						*
-				FROM	@ComparisonSchemaSequence
-		END
 		-- 10.TRIGGER
 		ELSE IF @ObjectType = (SELECT idx FROM @ObjectTypeList WHERE type = 'TRIGGER')
 		BEGIN
@@ -732,12 +508,16 @@ BEGIN
 						*
 				FROM	@ComparisonSchemaTrigger
 		END
-		-- 11.SCHEMA ~ 17.DATABASE_TRIGGER
+		-- 3.INDEX, 6.TYPE_COLUMN, 9.SEQUENCE, 11.SCHEMA ~ 17.DATABASE_TRIGGER
 		ELSE IF EXISTS (SELECT 1 FROM @ObjectTypeList WHERE idx = @ObjectType)
 		BEGIN
 			DECLARE @TypeName	NVARCHAR(128) = (SELECT type FROM @ObjectTypeList WHERE idx = @ObjectType)
-			-- 개체 이름 = 스키마.테이블.이름 (없는 부분은 빠진다)
+			-- 개체 이름 = 스키마.테이블(타입).이름 (없는 부분은 빠진다)
+			DECLARE @ParentField	NVARCHAR(128) = IIF(@TypeName = 'TYPE_COLUMN', 'type_name', 'table_name')
 			DECLARE @NameField	NVARCHAR(128) = CASE @TypeName
+													WHEN 'INDEX'					THEN 'index_name'
+													WHEN 'TYPE_COLUMN'				THEN 'column_name'
+													WHEN 'SEQUENCE'					THEN 'sequence_name'
 													WHEN 'ALIAS_TYPE'				THEN 'type_name'
 													WHEN 'VIEW'						THEN 'view_name'
 													WHEN 'FOREIGN_KEY'				THEN 'fk_name'
@@ -755,7 +535,7 @@ BEGIN
 					DOC.is_target,
 					CONCAT_WS(N'.',
 						DATA.TAB.value('(schema_name)[1]', 'NVARCHAR(128)'),
-						DATA.TAB.value('(table_name)[1]', 'NVARCHAR(128)'),
+						DATA.TAB.value('(*[local-name(.) = sql:variable("@ParentField")])[1]', 'NVARCHAR(128)'),
 						DATA.TAB.value('(*[local-name(.) = sql:variable("@NameField")])[1]', 'NVARCHAR(128)')),
 					FLD.COL.value('local-name(.)', 'NVARCHAR(128)'),
 					FLD.COL.value('.', 'NVARCHAR(MAX)')
@@ -773,7 +553,7 @@ BEGIN
 			GROUP BY object_name
 			HAVING	MIN(CONVERT(INT, is_target)) = MAX(CONVERT(INT, is_target))
 
-			-- COMPARE: 양쪽에 있고 속성이 다른 개체 (object_id 는 DB 마다 다르므로 뺀다)
+			-- COMPARE: 양쪽에 있고 속성이 다른 개체 (object_id, index_id 는 DB 마다 다르므로 뺀다)
 			INSERT INTO @ComparisonSchemaField
 			SELECT	@TypeName,
 					ISNULL(SRC.object_name, TGT.object_name),
@@ -786,7 +566,7 @@ BEGIN
 					(SELECT * FROM @SchemaField WHERE is_target = 1) AS TGT
 				ON	SRC.object_name = TGT.object_name
 					AND SRC.field = TGT.field
-			WHERE	ISNULL(SRC.field, TGT.field) <> 'object_id'
+			WHERE	ISNULL(SRC.field, TGT.field) NOT IN ('object_id', 'index_id')
 				AND dbo.ufnModifySourceString(SRC.value) <> dbo.ufnModifySourceString(TGT.value)
 				AND NOT EXISTS (SELECT 1 FROM @ComparisonSchemaField AS CMP WHERE CMP.object_name = ISNULL(SRC.object_name, TGT.object_name))
 
@@ -805,13 +585,10 @@ BEGIN
 		RETURN 
 			(SELECT COUNT(*) FROM @ComparisonSchemaTable) +
 			(SELECT COUNT(*) FROM @ComparisonSchemaTableColumn) +
-			(SELECT COUNT(*) FROM @ComparisonSchemaIndex) +
 			(SELECT COUNT(*) FROM @ComparisonSchemaIndexColumn) +
 			(SELECT COUNT(*) FROM @ComparisonSchemaUserType) +
-			(SELECT COUNT(*) FROM @ComparisonSchemaUserTypeColumn) +
 			(SELECT COUNT(*) FROM @ComparisonSchemaProcedure) +
 			(SELECT COUNT(*) FROM @ComparisonSchemaFunction) +
-			(SELECT COUNT(*) FROM @ComparisonSchemaSequence) +
 			(SELECT COUNT(*) FROM @ComparisonSchemaTrigger) +
 			(SELECT COUNT(DISTINCT object_name) FROM @ComparisonSchemaField)
 
