@@ -311,6 +311,81 @@ internal static class CommonProcedureScenario
         Assert.Null(self["MissMatchedCount"]);
     }
 
+    /// <summary>매일 점검: 상태 점검 저장 · 성능 증가분 · 평소 값 비교 · 알림 중복 방지 · 이력 정리. 메일과 Agent 작업은 미리보기까지만 본다.</summary>
+    public static async Task SqlServerMonitoringAsync(string connectionString)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        const string notify = "EXEC dbo.uspMonNotify N'dba@example.com'";
+
+        // 점검 기록이 하나도 없으면 "멈춤" 으로 알린다
+        Assert.Contains("상태 점검이 멈춤", (string)(await RunAsync(connection, notify))[^1][0]["subject"]!);
+
+        // 상태 점검: 돌려준 것과 저장한 것이 같고, 점검하지 못한 항목이 없다. 유지보수 실패는 위험으로 잡힌다
+        await RunAsync(connection, "INSERT dbo.LogMaintenance (RunID, ProcedureName, DatabaseName, Action, Command, StartTime, Status, ErrorMessage) VALUES (NEWID(), N'it_proc', N'it_db', 'IT', N'IT', SYSDATETIME(), 'FAILED', N'<it & 실패>')");
+        var health = (await RunAsync(connection, "EXEC dbo.uspMonCollectHealth"))[^1];
+        Assert.DoesNotContain(health, row => ((string)row["verdict"]!).StartsWith("점검하지 못함", StringComparison.Ordinal));
+        Assert.Equal(["BACKUP_FULL", "CHECKDB", "DB_STATE", "DISK"], health.Select(row => (string)row["check_code"]!).Intersect(["BACKUP_FULL", "CHECKDB", "DB_STATE", "DISK"]).Order(StringComparer.Ordinal));
+        Assert.Equal((byte)2, Assert.Single(health, row => (string)row["check_code"]! == "MAINT")["severity"]);
+        Assert.Equal(health.Count, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogHealthCheck"));
+
+        // 알림: 값은 이스케이프하고, 이미 알린 문제는 다시 보내지 않으며, 간격이 지나면 다시 알린다
+        var alert = (await RunAsync(connection, notify))[^1][0];
+        Assert.Equal(false, alert["sent"]);
+        Assert.Contains("&lt;it &amp; 실패&gt;", (string)alert["body"]!);
+        await RunAsync(connection, "UPDATE dbo.LogHealthCheck SET NotifiedTime = SYSDATETIME() WHERE Severity = 2");
+        await RunAsync(connection, "EXEC dbo.uspMonCollectHealth");
+        Assert.Null((await RunAsync(connection, notify))[^1][0]["subject"]);
+        await RunAsync(connection, "UPDATE dbo.LogHealthCheck SET NotifiedTime = DATEADD(HOUR, -25, SYSDATETIME()) WHERE NotifiedTime IS NOT NULL");
+        Assert.NotNull((await RunAsync(connection, notify))[^1][0]["subject"]);
+
+        // 메일을 보내지 못하면 오류로 끝나고, 알린 것으로 표시하지 않는다
+        await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection, notify + ", @ProfileName = N'it_missing_profile', @Execute = 1"));
+        Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogHealthCheck WHERE NotifiedTime > DATEADD(HOUR, -1, SYSDATETIME())"));
+
+        // 점검이 멈춘 것도 한 번 알렸으면 간격 안에는 다시 알리지 않는다
+        await RunAsync(connection, "UPDATE dbo.LogHealthCheck SET CheckTime = DATEADD(HOUR, -3, CheckTime), NotifiedTime = SYSDATETIME()");
+        Assert.Contains("상태 점검이 멈춤", (string)(await RunAsync(connection, notify))[^1][0]["subject"]!);
+        await RunAsync(connection, "INSERT dbo.LogHealthCheck (RunID, CheckTime, ServerName, CheckCode, TargetName, Severity, Verdict, NotifiedTime) VALUES (NEWID(), SYSDATETIME(), N's', 'MONITOR', N'd', 2, N'v', SYSDATETIME())");
+        Assert.Null((await RunAsync(connection, notify))[^1][0]["subject"]);
+
+        // 성능 수집: 처음은 기준값만, 다음부터 증가분. 누적값이 줄었으면 지금 값을 그대로 쓴다
+        await RunAsync(connection, "EXEC dbo.uspMonCollectPerf");
+        Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric"));
+        await RunAsync(connection, "UPDATE dbo.PerfMetricState SET MetricCount = 9000000000000000 WHERE MetricName = N'Transactions/sec'; WAITFOR DELAY '00:00:01'; EXEC dbo.uspMonCollectPerf");
+        Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric WHERE Category = 'SNAPSHOT' AND ElapsedSec >= 1"));
+        Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric WHERE MetricCount < 0 OR TimeMs < 0 OR Amount < 0"));
+        Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric WHERE MetricName = N'Transactions/sec' AND MetricCount > 0"));
+
+        // 평소 값 비교: 어제 같은 시간대(24시간 10분 전)와만 비교한다. 5시간 전의 큰 값은 섞이지 않는다
+        await RunAsync(connection, """
+            DELETE dbo.LogPerfMetric;
+            INSERT dbo.LogPerfMetric (CollectTime, ElapsedSec, Category, MetricName, MetricCount, TimeMs, Amount)
+            SELECT DATEADD(MINUTE, -m, SYSDATETIME()), 900, c, n, cnt, ms, a
+            FROM (VALUES (10, 'SNAPSHOT', N'SNAPSHOT', 1, 0, 0), (300, 'SNAPSHOT', N'SNAPSHOT', 1, 0, 0), (1450, 'SNAPSHOT', N'SNAPSHOT', 1, 0, 0),
+                         (10, 'WAIT', N'IT_SLOW', 10, 90000, 0), (300, 'WAIT', N'IT_SLOW', 10, 900000, 0), (1450, 'WAIT', N'IT_SLOW', 10, 18000, 0),
+                         (10, 'WAIT', N'IT_SAME', 10, 90000, 0), (1450, 'WAIT', N'IT_SAME', 10, 80000, 0),
+                         (10, 'WAIT', N'IT_NEW', 10, 50000, 0),
+                         (10, 'GAUGE', N'Page life expectancy', 1, 0, 100), (1450, 'GAUGE', N'Page life expectancy', 1, 0, 1000)) v(m, c, n, cnt, ms, a)
+            """);
+        var compared = (await RunAsync(connection, "EXEC dbo.uspMonComparePerf"))[^1];
+        Assert.Equal(["IT_SLOW", "IT_NEW", "Page life expectancy"], compared.Select(row => (string)row["metric_name"]!));
+        Assert.Equal([5m, null, 10m], compared.Select(row => (decimal?)row["ratio"]));
+        Assert.Contains("IT_SLOW", (string)(await RunAsync(connection, notify + ", 'DAILY'"))[^1][0]["body"]!);
+
+        // 이력 정리
+        await RunAsync(connection, "INSERT dbo.LogPerfMetric (CollectTime, ElapsedSec, Category, MetricName, MetricCount, TimeMs, Amount) VALUES ('20200101', 1, 'WAIT', N'IT_OLD', 1, 1, 1); UPDATE TOP (1) dbo.LogHealthCheck SET CheckTime = '20200101'");
+        await RunAsync(connection, "EXEC dbo.uspMaintCleanupHistory @BackupHistoryDays = NULL, @JobHistoryDays = NULL, @MailHistoryDays = NULL, @Execute = 1");
+        Assert.Equal(0, await ScalarAsync(connection, "SELECT (SELECT COUNT(*) FROM dbo.LogPerfMetric WHERE CollectTime < '20210101') + (SELECT COUNT(*) FROM dbo.LogHealthCheck WHERE CheckTime < '20210101')"));
+        Assert.NotEqual(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric"));
+
+        // Agent 작업: 기본은 계획만. 백업과 유지보수 작업은 꺼진 상태로 등록된다
+        var jobs = (await RunAsync(connection, "EXEC dbo.uspMonInstallJobs N'o''dba@example.com'"))[^1];
+        Assert.Equal(8, jobs.Count);
+        Assert.Equal(4, jobs.Count(row => ((string)row["detail"]!).Contains("꺼짐", StringComparison.Ordinal)));
+        Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM msdb.dbo.sysjobs WHERE name LIKE DB_NAME() + N' - %'"));
+    }
+
     private static IEnumerable<string> ChangedTypes(IEnumerable<Dictionary<string, object?>> rows)
         => rows.Select(row => (string)row["object_type"]!).Distinct().Order(StringComparer.Ordinal);
 

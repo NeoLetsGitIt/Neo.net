@@ -63,6 +63,7 @@
     <Folder Include="Utility" />
     <Folder Include="Performance" />
     <Folder Include="Maintenance" />
+    <Folder Include="Monitor" />
     <Folder Include="Transfer" />
   </ItemGroup>
   <ItemGroup>
@@ -143,6 +144,14 @@
     <Build Include="Maintenance\uspMaintQueryStore.sql" />
     <Build Include="Maintenance\uspMaintRunQueue.sql" />
     <Build Include="Maintenance\uspMaintStatistics.sql" />
+    <Build Include="Monitor\LogHealthCheck.sql" />
+    <Build Include="Monitor\LogPerfMetric.sql" />
+    <Build Include="Monitor\PerfMetricState.sql" />
+    <Build Include="Monitor\uspMonCollectHealth.sql" />
+    <Build Include="Monitor\uspMonCollectPerf.sql" />
+    <Build Include="Monitor\uspMonComparePerf.sql" />
+    <Build Include="Monitor\uspMonInstallJobs.sql" />
+    <Build Include="Monitor\uspMonNotify.sql" />
     <Build Include="Config\Generated\ConfigKeyValue.g.sql" />
     <Build Include="Config\Generated\ConfigServer.g.sql" />
     <Build Include="Config\Generated\LogConfigRequest.g.sql" />

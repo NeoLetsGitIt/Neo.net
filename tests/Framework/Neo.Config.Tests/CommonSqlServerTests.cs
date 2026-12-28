@@ -17,4 +17,11 @@ public sealed class CommonSqlServerTests
         await using var db = await ConfigTestDatabase.CreateCommonAsync(project: true);
         await CommonProcedureScenario.SqlServerFailuresAsync(db.ConnectionString);
     }
+
+    [IntegrationFact(ConfigTestDatabase.Variable)]
+    public async Task Common_monitoring_collects_compares_and_notifies()
+    {
+        await using var db = await ConfigTestDatabase.CreateCommonAsync(project: true);
+        await CommonProcedureScenario.SqlServerMonitoringAsync(db.ConnectionString);
+    }
 }

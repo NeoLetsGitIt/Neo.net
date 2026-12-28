@@ -5,6 +5,7 @@
 --     msdb Database Mail    : sysmail_delete_mailitems_sp / log_sp (@MailHistoryDays)
 --     dbo.LogMaintenance / dbo.LogError / dbo.LogDatabase (이 DB)   (@MaintenanceLogDays / @ErrorLogDays / @DatabaseLogDays)
 --     dbo.LogConfigRequest (이 DB)                                  (@ConfigRequestLogDays)
+--     dbo.LogHealthCheck / dbo.LogPerfMetric (이 DB)                (@HealthLogDays / @PerfMetricDays)
 --     dbo.TransferData (이 DB, 내보낸 이전 데이터)                  (@TransferDataDays)
 --     SQL Server 에러로그 순환 : sp_cycle_errorlog                 (@CycleErrorLog = 1)
 --   이 DB 의 로그 테이블은 잠금을 짧게 유지하도록 10,000 건씩 나눠서 지운다.
@@ -18,7 +19,9 @@ CREATE PROCEDURE [dbo].[uspMaintCleanupHistory]
 	@ConfigRequestLogDays	INT		= NULL,
 	@TransferDataDays		INT		= NULL,
 	@CycleErrorLog			BIT		= 0,
-	@Execute				BIT		= 0
+	@Execute				BIT		= 0,
+	@HealthLogDays			INT		= 180,
+	@PerfMetricDays			INT		= 35
 AS
 BEGIN
 	SET NOCOUNT, XACT_ABORT ON;
@@ -35,6 +38,7 @@ BEGIN
 
 	IF @BackupHistoryDays < 1 OR @JobHistoryDays < 1 OR @MailHistoryDays < 1
 	OR @MaintenanceLogDays < 1 OR @ErrorLogDays < 1 OR @DatabaseLogDays < 1 OR @ConfigRequestLogDays < 1 OR @TransferDataDays < 1
+	OR @HealthLogDays < 1 OR @PerfMetricDays < 1
 	BEGIN
 		RAISERROR(N'보존 일수는 1 이상이어야 합니다 (NULL = 정리 안 함).', 16, 1);
 		RETURN @ERROR_INVALID_PARAM;
@@ -71,7 +75,8 @@ BEGIN
 		SELECT Item, Days, CONVERT(NVARCHAR(10), DATEADD(DAY, -Days, @Today), 120)
 		FROM (VALUES ('BACKUP_HISTORY', @BackupHistoryDays), ('JOB_HISTORY', @JobHistoryDays), ('MAIL_HISTORY', @MailHistoryDays),
 					 ('LOG_MAINTENANCE', @MaintenanceLogDays), ('LOG_ERROR', @ErrorLogDays), ('LOG_DATABASE', @DatabaseLogDays),
-					 ('LOG_CONFIG_REQUEST', @ConfigRequestLogDays), ('TRANSFER_DATA', @TransferDataDays)) AS v(Item, Days)
+					 ('LOG_CONFIG_REQUEST', @ConfigRequestLogDays), ('TRANSFER_DATA', @TransferDataDays),
+					 ('LOG_HEALTH', @HealthLogDays), ('PERF_METRIC', @PerfMetricDays)) AS v(Item, Days)
 		WHERE Days IS NOT NULL;
 
 		INSERT #MaintQueue (DatabaseName, ObjectName, Action, Detail, Command)
@@ -103,7 +108,9 @@ BEGIN
 							('LOG_ERROR',       N'LogError',       N'ErrorTime'),
 							('LOG_DATABASE',    N'LogDatabase',    N'PostTime'),
 							('LOG_CONFIG_REQUEST', N'LogConfigRequest', N'requested_at'),
-							('TRANSFER_DATA',   N'TransferData',   N'registered')) AS t(Item, TableName, TimeColumn)
+							('TRANSFER_DATA',   N'TransferData',   N'registered'),
+							('LOG_HEALTH',      N'LogHealthCheck', N'CheckTime'),
+							('PERF_METRIC',     N'LogPerfMetric',  N'CollectTime')) AS t(Item, TableName, TimeColumn)
 			WHERE	t.Item = c.Item
 		) AS x
 		ORDER BY CASE c.Item WHEN 'BACKUP_HISTORY' THEN 1 WHEN 'JOB_HISTORY' THEN 2 WHEN 'MAIL_HISTORY' THEN 3
