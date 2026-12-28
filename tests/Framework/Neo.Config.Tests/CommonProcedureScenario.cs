@@ -231,6 +231,8 @@ internal static class CommonProcedureScenario
         {
             ModelTable, ModelView, "CREATE TYPE dbo.it_code FROM varchar(10)", "CREATE TRIGGER it_ddl ON DATABASE FOR CREATE_SYNONYM AS RETURN",
             "CREATE TYPE dbo.it_rows AS TABLE (id int NOT NULL, name nvarchar(20) NULL)", "CREATE SEQUENCE dbo.it_seq AS int",
+            "ALTER TABLE it_model ADD price decimal(10,2) NULL, status int NOT NULL CONSTRAINT it_model_df DEFAULT 1, next_grade AS (grade + 1), code varchar(10) COLLATE Korean_Wansung_CI_AS NULL",
+            "CREATE TYPE dbo.it_checked AS TABLE (id int CHECK (id > 0))", "CREATE TRIGGER it_model_tr ON it_model FOR INSERT AS RETURN",
             "CREATE XML SCHEMA COLLECTION dbo.it_xml AS N'<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\"><xs:element name=\"a\" type=\"xs:int\" /></xs:schema>'",
         })
         {
@@ -241,14 +243,17 @@ internal static class CommonProcedureScenario
         Assert.Equal(0, await LastAsync(connection, schema + $"EXEC @n = dbo.uspCreateFullScriptFromXml @s, N'{copyCatalog}', @script OUTPUT; SELECT @n AS n"));
         Assert.Equal(0, await LastAsync(connection, schema + $"EXEC @n = dbo.uspCheckSchemaEqualityBetweenXMLandCatalog @s, N'{copyCatalog}'; SELECT @n AS n"));
 
-        // 새로 만든 것에서 종류마다 하나씩 바꾸면 그 10 가지만 다르다고 나온다
+        // 새로 만든 것에서 종류마다 하나씩 바꾸면 그 16 가지만 다르다고 나온다
         foreach (var change in new[]
         {
             "CREATE SCHEMA it_extra", "DROP TYPE dbo.it_code; CREATE TYPE dbo.it_code FROM varchar(20)", "ALTER VIEW it_view AS SELECT id FROM it_model WHERE grade > 1",
             "ALTER TABLE it_model DROP CONSTRAINT it_model_fk; ALTER TABLE it_model ADD CONSTRAINT it_model_fk FOREIGN KEY (char_id) REFERENCES t_character (id) ON DELETE CASCADE",
             "ALTER TABLE it_model DROP CONSTRAINT it_model_ck", "DROP XML SCHEMA COLLECTION dbo.it_xml", "DISABLE TRIGGER it_ddl ON DATABASE",
             "DROP INDEX it_index ON it_model; CREATE INDEX it_index ON it_model (grade) WHERE grade > 5", "DROP TYPE dbo.it_rows; CREATE TYPE dbo.it_rows AS TABLE (id int NOT NULL, name nvarchar(30) NOT NULL)",
-            "ALTER SEQUENCE dbo.it_seq INCREMENT BY 10 CYCLE",
+            "ALTER SEQUENCE dbo.it_seq INCREMENT BY 10 CYCLE", "ALTER TABLE it_model ALTER COLUMN price decimal(18,4) NULL",
+            "ALTER TABLE it_model DROP CONSTRAINT it_model_df; ALTER TABLE it_model ADD CONSTRAINT it_model_df DEFAULT 2 FOR status",
+            "ALTER TABLE it_model DROP COLUMN next_grade; ALTER TABLE it_model ADD next_grade AS (grade + 2)", "ALTER TABLE it_model ALTER COLUMN code varchar(10) COLLATE Latin1_General_BIN NULL",
+            "DROP TYPE dbo.it_checked; CREATE TYPE dbo.it_checked AS TABLE (id int CHECK (id > 5))", "DISABLE TRIGGER it_model_tr ON it_model",
         })
         {
             await RunAsync(connection, $"EXEC [{copyCatalog}].sys.sp_executesql N'{change}'");
@@ -256,13 +261,17 @@ internal static class CommonProcedureScenario
         var changed = await RunAsync(connection, schema + $"DECLARE @t XML(dbo.xsd_Schema), @i int = 1; EXEC dbo.uspGetSchemaFromDB N'{copyCatalog}', @t OUTPUT; WHILE @i <= 17 BEGIN EXEC dbo.uspCompareSchemaObject @s, @t, @i; SET @i += 1; END");
         Assert.Equal(
             [
+                "TABLE_COLUMN dbo.it_model.code DIFFERENT collation_name", "TABLE_COLUMN dbo.it_model.next_grade DIFFERENT computed_definition",
+                "TABLE_COLUMN dbo.it_model.price DIFFERENT precision", "TABLE_COLUMN dbo.it_model.price DIFFERENT scale", "TABLE_COLUMN dbo.it_model.status DIFFERENT default_definition",
                 "INDEX dbo.it_model.it_index DIFFERENT filter_definition", "INDEX dbo.it_model.it_index DIFFERENT has_filter", "INDEX dbo.it_model.it_index DIFFERENT is_unique",
+                "TYPE dbo.it_checked DIFFERENT constraint_definition",
                 "TYPE_COLUMN dbo.it_rows.name DIFFERENT data_length", "TYPE_COLUMN dbo.it_rows.name DIFFERENT is_nullable", "SEQUENCE dbo.it_seq DIFFERENT increment", "SEQUENCE dbo.it_seq DIFFERENT is_cycling",
+                "TRIGGER dbo.it_model_tr DIFFERENT is_disabled",
                 "SCHEMA it_extra TARGET_ONLY ", "ALIAS_TYPE dbo.it_code DIFFERENT max_length", "VIEW dbo.it_view DIFFERENT view_definition", "FOREIGN_KEY dbo.it_model.it_model_fk DIFFERENT delete_action",
                 "CHECK_CONSTRAINT dbo.it_model.it_model_ck SOURCE_ONLY ", "XML_SCHEMA_COLLECTION dbo.it_xml SOURCE_ONLY ", "DATABASE_TRIGGER it_ddl DIFFERENT is_disabled",
             ],
             changed.SelectMany(set => set).Select(row => $"{row["object_type"]} {row["object_name"]} {row["difference"]} {row["field"]}"));
-        Assert.Equal(10, await LastAsync(connection, schema + $"EXEC @n = dbo.uspCheckSchemaEqualityBetweenXMLandCatalog @s, N'{copyCatalog}'; SELECT @n AS n"));
+        Assert.Equal(16, await LastAsync(connection, schema + $"EXEC @n = dbo.uspCheckSchemaEqualityBetweenXMLandCatalog @s, N'{copyCatalog}'; SELECT @n AS n"));
 
         // 여기까지 SP 안에서 잡혀 기록만 된 오류가 없어야 한다
         Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogError"));
