@@ -379,11 +379,143 @@ internal static class CommonProcedureScenario
         Assert.Equal(0, await ScalarAsync(connection, "SELECT (SELECT COUNT(*) FROM dbo.LogPerfMetric WHERE CollectTime < '20210101') + (SELECT COUNT(*) FROM dbo.LogHealthCheck WHERE CheckTime < '20210101')"));
         Assert.NotEqual(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric"));
 
-        // Agent 작업: 기본은 계획만. 백업과 유지보수 작업은 꺼진 상태로 등록된다
+        // Agent 작업: 기본은 계획만. 백업 · 유지보수 · 복원 테스트 작업은 꺼진 상태로 등록된다
         var jobs = (await RunAsync(connection, "EXEC dbo.uspMonInstallJobs N'o''dba@example.com'"))[^1];
-        Assert.Equal(8, jobs.Count);
-        Assert.Equal(4, jobs.Count(row => ((string)row["detail"]!).Contains("꺼짐", StringComparison.Ordinal)));
+        Assert.Equal(9, jobs.Count);
+        Assert.Equal(5, jobs.Count(row => ((string)row["detail"]!).Contains("꺼짐", StringComparison.Ordinal)));
         Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM msdb.dbo.sysjobs WHERE name LIKE DB_NAME() + N' - %'"));
+    }
+
+    /// <summary>복원: FULL → DIFF → LOG 순서, 시점 지정, 백업 도중 추가된 파일, 덮어쓰기 거절, 실패해도 정리, 끊긴 체인.</summary>
+    public static async Task SqlServerRestoreAsync(string connectionString)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        var db = connection.Database;
+        var target = db + "_restore";
+        string Backup(string type, int no) => $"BACKUP {(type == "LOG" ? "LOG" : "DATABASE")} [{db}] TO DISK = N'{db}_{no}.bak' WITH INIT, CHECKSUM{(type == "DIFF" ? ", DIFFERENTIAL" : "")};";
+        try
+        {
+            // 전체 백업이 없으면 복원 계획도 없다
+            await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection, $"EXEC dbo.uspMaintRestore N'{db}'"));
+
+            await RunAsync(connection, $"ALTER DATABASE [{db}] SET RECOVERY FULL; CREATE TABLE it_restore (id int, at datetime2 DEFAULT SYSDATETIME());");
+            await RunAsync(connection, $"INSERT it_restore (id) VALUES (1); {Backup("FULL", 1)} INSERT it_restore (id) VALUES (2); {Backup("LOG", 2)} INSERT it_restore (id) VALUES (3); {Backup("DIFF", 3)} INSERT it_restore (id) VALUES (4);");
+            await RunAsync(connection, $"DECLARE @p nvarchar(500) = CONVERT(nvarchar(400), SERVERPROPERTY('InstanceDefaultDataPath')) + N'{db}_x.ndf'; EXEC (N'ALTER DATABASE [{db}] ADD FILE (NAME = N''it''''x'', FILENAME = N''' + @p + N''', SIZE = 8MB)'); WAITFOR DELAY '00:00:02';");
+            await RunAsync(connection, $"INSERT it_restore (id) VALUES (5); WAITFOR DELAY '00:00:01'; {Backup("LOG", 4)}");
+
+            // 차등 백업이 있으면 그 앞의 로그 백업은 쓰지 않는다
+            var plan = (await RunAsync(connection, $"EXEC dbo.uspMaintRestore N'{db}'"))[^1];
+            Assert.Equal(["RESTORE_FULL", "RESTORE_DIFF", "RESTORE_LOG", "RECOVER"], plan.Select(row => (string)row["action"]!));
+            Assert.All(plan, row => Assert.Equal("PLANNED", row["status"]));
+
+            // 시점 지정: 5 를 넣기 1초 전
+            await RunAsync(connection, $"DECLARE @at datetime2(0) = (SELECT DATEADD(SECOND, -1, at) FROM it_restore WHERE id = 5); EXEC dbo.uspMaintRestore N'{db}', @StopAt = @at, @Execute = 1");
+            Assert.Equal(4, await ScalarAsync(connection, $"SELECT MAX(id) FROM [{target}].dbo.it_restore"));
+            Assert.Equal(3, await ScalarAsync(connection, $"SELECT COUNT(*) FROM [{target}].sys.database_files"));
+
+            // 이미 있는 DB 는 덮어쓰지 않고, 로그 백업이 닿지 않는 시점은 거절한다
+            await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection, $"EXEC dbo.uspMaintRestore N'{db}', @Execute = 1"));
+            await RunAsync(connection, $"DROP DATABASE [{target}]");
+            await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection, $"EXEC dbo.uspMaintRestore N'{db}', @StopAt = '2099-01-01'"));
+
+            // 복원 테스트: 복원 → CHECKDB → 삭제
+            var tested = (await RunAsync(connection, $"EXEC dbo.uspMaintRestoreTest N'{db}', @Execute = 1"));
+            Assert.Equal("SUCCESS", tested[^1][0]["status"]);
+            Assert.Equal(["RESTORE_FULL", "RESTORE_DIFF", "RESTORE_LOG", "RECOVER", "CHECKDB", "DROP_DATABASE"], tested[^2].Select(row => (string)row["action"]!));
+            Assert.Null(await ScalarAsync(connection, $"SELECT DB_ID(N'{db}_restore_test')"));
+
+            // 로그 백업 파일이 없어졌으면 실패로 끝나고, 복원하다 만 DB 도 남기지 않는다
+            await RunAsync(connection, DeleteBackup(4));
+            await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection, $"EXEC dbo.uspMaintRestoreTest N'{db}', @Execute = 1"));
+            Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogMaintenance WHERE Action = 'RESTORE_LOG' AND Status = 'FAILED'"));
+            Assert.Null(await ScalarAsync(connection, $"SELECT DB_ID(N'{db}_restore_test')"));
+
+            // 로그를 버린(NUL) 뒤의 로그 백업은 이어지지 않는다
+            await RunAsync(connection, $"INSERT it_restore (id) VALUES (6); BACKUP LOG [{db}] TO DISK = N'NUL'; INSERT it_restore (id) VALUES (7); {Backup("LOG", 5)}");
+            var broken = await Assert.ThrowsAsync<SqlException>(() => RunAsync(connection, $"EXEC dbo.uspMaintRestore N'{db}'"));
+            Assert.Contains("끊겼습니다", broken.Message);
+        }
+        finally
+        {
+            await RunAsync(connection, $"IF DB_ID(N'{target}') IS NOT NULL DROP DATABASE [{target}]");
+            foreach (var no in Enumerable.Range(1, 5)) await RunAsync(connection, DeleteBackup(no));
+            await RunAsync(connection, $"EXEC msdb.dbo.sp_delete_database_backuphistory N'{db}'");
+        }
+
+        string DeleteBackup(int no) => $"DECLARE @p nvarchar(500) = CONVERT(nvarchar(400), SERVERPROPERTY('InstanceDefaultBackupPath')); SET @p += IIF(RIGHT(@p, 1) IN (N'/', N'\\'), N'', IIF(LEFT(@p, 1) = N'/', N'/', N'\\')) + N'{db}_{no}.bak'; EXEC master.sys.xp_delete_files @p";
+    }
+
+    /// <summary>권한: 심어 둔 문제를 점검이 찾고, READER 는 진단을 모두 돌리되 데이터와 변경은 막히며, OPERATOR 는 계획만 볼 수 있다.</summary>
+    public static async Task SqlServerSecurityAsync(string connectionString)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        var tag = connection.Database[^8..];
+        var (reader, oper, weak, gone) = ($"it_r_{tag}", $"it_o_{tag}", $"it_w_{tag}", $"it_g_{tag}");
+        var password = $"It!{Guid.NewGuid():N}";
+        var existed = await ScalarAsync(connection, "SELECT SUSER_ID(N'CommonDbReader')") is not null;
+        try
+        {
+            await RunAsync(connection, $"""
+                CREATE LOGIN {reader} WITH PASSWORD = '{password}'; CREATE LOGIN {oper} WITH PASSWORD = '{password}';
+                CREATE LOGIN {gone} WITH PASSWORD = '{password}'; CREATE LOGIN {weak} WITH PASSWORD = '{weak}', CHECK_POLICY = OFF; ALTER LOGIN {weak} DISABLE;
+                CREATE USER {gone} FOR LOGIN {gone}; CREATE USER {weak} FOR LOGIN {weak}; DROP LOGIN {gone};
+                ALTER ROLE db_owner ADD MEMBER {weak}; GRANT CONTROL ON SCHEMA::dbo TO {weak};
+                CREATE TABLE it_secret (id int); GRANT SELECT ON it_secret TO public;
+                EXEC master.sys.sp_executesql N'GRANT CONTROL SERVER TO {weak}';
+                """);
+            var audit = (await RunAsync(connection, "EXEC dbo.uspSecAudit NULL, @MinSeverity = 1"))[^1];
+            string[] Found(string name) => [.. audit.Where(row => (string)row["principal_name"]! == name).Select(row => $"{row["check_code"]}:{row["severity"]}").Order(StringComparer.Ordinal)];
+            Assert.Equal(["DB_PERM:2", "DB_ROLE:1", "LOGIN_PWD:1", "SERVER_PERM:2"], Found(weak));
+            Assert.Equal(["ORPHAN_USER:1"], Found(gone));
+            Assert.Equal(["PUBLIC_PERM:1"], Found("public"));
+            await RunAsync(connection, "REVOKE SELECT ON it_secret FROM public");
+
+            // 두 번 실행해도 같다. 기본은 계획만
+            await RunAsync(connection, $"EXEC dbo.uspSecGrantAccess N'{reader}'");
+            Assert.Null(await ScalarAsync(connection, $"SELECT USER_ID(N'{reader}')"));
+            for (var i = 0; i < 2; i++) await RunAsync(connection, $"EXEC dbo.uspSecGrantAccess N'{reader}', @Execute = 1; EXEC dbo.uspSecGrantAccess N'{oper}', 'OPERATOR', @Execute = 1");
+
+            await using (var read = await LoginAsync(reader))
+            {
+                foreach (var name in await RunAsync(connection, "SELECT name FROM sys.procedures WHERE name LIKE 'uspPerf%' AND name <> 'uspPerfSnapshotDelta'") is [var rows] ? rows : [])
+                    await ExecuteAsync(read, $"EXEC dbo.{name["name"]}");
+                await ExecuteAsync(read, "EXEC dbo.uspPerfSnapshotDelta @SampleSeconds = 1; EXEC dbo.uspMonComparePerf; SELECT TOP (1) * FROM dbo.LogMaintenance");
+                foreach (var denied in new[] { "SELECT * FROM it_secret", "DELETE dbo.LogError", "EXEC dbo.uspMaintBackup", "EXEC dbo.uspSecAudit", "EXEC dbo.uspSecGrantAccess N'sa'" })
+                    Assert.Equal(229, (await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(read, denied))).Number);
+            }
+            await using (var operate = await LoginAsync(oper))
+            {
+                await RunAsync(operate, "EXEC dbo.uspMaintBackup");
+                var health = (await RunAsync(operate, "EXEC dbo.uspMonCollectHealth"))[^1];
+                Assert.DoesNotContain(health, row => ((string)row["verdict"]!).StartsWith("점검하지 못함", StringComparison.Ordinal));
+                await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(operate, "EXEC dbo.uspMaintBackup @Execute = 1"));
+                Assert.Equal(229, (await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(operate, "SELECT * FROM it_secret"))).Number);
+            }
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await RunAsync(connection, string.Concat(new[] { reader, oper }.Select(name =>
+                $"IF EXISTS (SELECT 1 FROM msdb.sys.database_principals WHERE name = N'{name}') EXEC msdb.sys.sp_executesql N'DROP USER {name}'; ")));
+            await RunAsync(connection, string.Concat(new[] { reader, oper, weak, gone }.Select(name => $"IF SUSER_ID(N'{name}') IS NOT NULL DROP LOGIN {name}; ")));
+            if (!existed) await RunAsync(connection, "IF SUSER_ID(N'CommonDbReader') IS NOT NULL DROP SERVER ROLE CommonDbReader; EXEC msdb.sys.sp_executesql N'DROP ROLE IF EXISTS CommonDbReader'");
+        }
+
+        async Task<SqlConnection> LoginAsync(string name)
+        {
+            var other = new SqlConnection(new SqlConnectionStringBuilder(connectionString) { UserID = name, Password = password, IntegratedSecurity = false, Pooling = false }.ConnectionString);
+            await other.OpenAsync();
+            return other;
+        }
+
+        // 진단의 결과 내용은 보지 않는다 (에러로그처럼 sysadmin 만 볼 수 있는 구역은 메시지만 남긴다)
+        static async Task ExecuteAsync(SqlConnection on, string sql)
+        {
+            await using var command = new SqlCommand(sql, on) { CommandTimeout = 60 };
+            await command.ExecuteNonQueryAsync();
+        }
     }
 
     private static IEnumerable<string> ChangedTypes(IEnumerable<Dictionary<string, object?>> rows)

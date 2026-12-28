@@ -8,6 +8,7 @@
 --     로그 백업    30분마다              uspMaintBackup LOG  (사용자 DB)          │ @EnableBackup = 1 이면 켠다
 --     무결성 검사  일요일 03:00          uspMaintIntegrityCheck (전체 DB)         ┐ 꺼진 상태로 등록한다.
 --     인덱스 정리  토요일 03:00          uspMaintIndex → uspMaintStatistics       ┘ @EnableMaintenance = 1 이면 켠다
+--     복원 테스트  일요일 06:00          uspMaintRestoreTest (사용자 DB)           꺼진 상태로 등록. @EnableRestoreTest = 1 이면 켠다
 --   ※ 다른 백업 도구를 쓰고 있으면 백업 작업을 켜지 말 것. 로그 백업을 두 곳에서 받으면 복원에 필요한 로그가 나뉜다.
 --   ※ uspMaintBackup 은 오래된 백업 파일을 지우지 않는다. 켜기 전에 보존 방법을 먼저 정할 것.
 --   같은 이름의 작업이 있으면 건너뛴다. @Replace = 1 이면 지우고 다시 만든다 (작업 이력도 지워진다).
@@ -20,7 +21,8 @@ CREATE PROCEDURE [dbo].[uspMonInstallJobs]
 	@EnableBackup		BIT				= 0,
 	@EnableMaintenance	BIT				= 0,
 	@Replace			BIT				= 0,
-	@Execute			BIT				= 0
+	@Execute			BIT				= 0,
+	@EnableRestoreTest	BIT				= 0				-- 원본 크기만큼 디스크와 I/O 를 쓴다
 AS
 BEGIN
 	SET NOCOUNT, XACT_ABORT ON;
@@ -76,10 +78,11 @@ BEGIN
 				(2, N'성능 수집',   1,                  4, 1,  15,   500,        N'15분마다',			N'EXEC dbo.uspMonCollectPerf;', NULL),
 				(3, N'일일 보고',   1,                  4, 1,  NULL, @ReportInt, N'매일 ' + CONVERT(NVARCHAR(5), @ReportTime, 108), N'EXEC dbo.uspMonNotify @Mode = ''DAILY''' + @MailArgs, NULL),
 				(4, N'이력 정리',   1,                  8, 1,  NULL, 50000,      N'일요일 05:00',		N'EXEC dbo.uspMaintCleanupHistory @Execute = 1;', NULL),
-				(5, N'전체 백업',   @EnableBackup,      4, 1,  NULL, 10000,      N'매일 01:00',			N'EXEC dbo.uspMaintBackup N''ALL_DATABASES'', ''FULL''' + @DirArg + N', @Verify = 1, @Execute = 1;', NULL),
-				(6, N'로그 백업',   @EnableBackup,      4, 1,  30,   1000,       N'30분마다',			N'EXEC dbo.uspMaintBackup N''USER_DATABASES'', ''LOG''' + @DirArg + N', @ChangeBackupType = 1, @Execute = 1;', NULL),
+				(5, N'전체 백업',   @EnableBackup,      4, 1,  NULL, 10000,      N'매일 01:00',			N'EXEC dbo.uspMaintBackup N''ALL_DATABASES, -%[_]restore[_]test'', ''FULL''' + @DirArg + N', @Verify = 1, @Execute = 1;', NULL),
+				(6, N'로그 백업',   @EnableBackup,      4, 1,  30,   1000,       N'30분마다',			N'EXEC dbo.uspMaintBackup N''USER_DATABASES, -%[_]restore[_]test'', ''LOG''' + @DirArg + N', @ChangeBackupType = 1, @Execute = 1;', NULL),
 				(7, N'무결성 검사', @EnableMaintenance, 8, 1,  NULL, 30000,      N'일요일 03:00',		N'EXEC dbo.uspMaintIntegrityCheck N''ALL_DATABASES'', @Execute = 1;', NULL),
-				(8, N'인덱스 정리', @EnableMaintenance, 8, 64, NULL, 30000,      N'토요일 03:00',		N'EXEC dbo.uspMaintIndex N''USER_DATABASES'', @Execute = 1, @TimeLimitMinutes = 180;', N'EXEC dbo.uspMaintStatistics N''USER_DATABASES'', @Execute = 1;');
+				(8, N'인덱스 정리', @EnableMaintenance, 8, 64, NULL, 30000,      N'토요일 03:00',		N'EXEC dbo.uspMaintIndex N''USER_DATABASES'', @Execute = 1, @TimeLimitMinutes = 180;', N'EXEC dbo.uspMaintStatistics N''USER_DATABASES'', @Execute = 1;'),
+				(9, N'복원 테스트', @EnableRestoreTest, 8, 1,  NULL, 60000,      N'일요일 06:00',		N'EXEC dbo.uspMaintRestoreTest @Execute = 1;', NULL);
 
 		INSERT	#MaintQueue (DatabaseName, ObjectName, Action, Detail, Command)
 		SELECT	N'msdb', n.job_name,
