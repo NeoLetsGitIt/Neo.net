@@ -1,0 +1,5 @@
+<span class="badge dba-@(Severity switch { 2 => "bad", 1 => "warn", _ => "ok" })">@(Severity switch { 2 => "위험", 1 => "주의", _ => "정상" })</span>
+
+@code {
+    [Parameter, EditorRequired] public int Severity { get; set; }
+}

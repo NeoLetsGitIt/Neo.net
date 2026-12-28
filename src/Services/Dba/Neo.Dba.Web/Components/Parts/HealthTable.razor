@@ -1,0 +1,55 @@
+@* 점검 항목 표. 항목마다 원인을 더 볼 수 있는 진단으로 연결한다. *@
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead><tr><th>수준</th><th>항목</th><th>대상</th><th>내용</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var row in Rows)
+            {
+                <tr>
+                    <td><SeverityBadge Severity="row.Severity" /></td>
+                    <td class="text-nowrap">@Label(row.Code)</td>
+                    <td>@row.Target</td>
+                    <td>@row.Verdict</td>
+                    <td class="text-nowrap text-end">
+                        @if (Next(row) is var (text, href)) { <a href="@href">@text</a> }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<HealthRow> Rows { get; set; } = [];
+    [Parameter, EditorRequired] public string Server { get; set; } = "";
+
+    private static string Label(string code) => code switch
+    {
+        "DISK" => "디스크 여유",
+        "FILE_LIMIT" => "파일 최대 크기",
+        "DB_STATE" => "DB 상태",
+        "BACKUP" or "BACKUP_FULL" => "전체 백업",
+        "BACKUP_LOG" => "로그 백업",
+        "CHECKDB" => "무결성 검사",
+        "SUSPECT_PAGE" => "손상 페이지",
+        "JOB" => "Agent 작업",
+        "MAINT" => "유지보수 실패",
+        _ => code,
+    };
+
+    private (string, string)? Next(HealthRow row)
+    {
+        if (row.Severity == 0) return null;
+        var server = Uri.EscapeDataString(Server);
+        string Plan(string name) => $"maintenance?server={server}&proc={name}&databases={Uri.EscapeDataString(row.Target)}";
+        return row.Code switch
+        {
+            "BACKUP_FULL" or "BACKUP_LOG" => ("백업 계획", Plan("uspMaintBackup") + (row.Code == "BACKUP_LOG" ? "&backupType=LOG" : "")),
+            "CHECKDB" or "SUSPECT_PAGE" => ("검사 계획", Plan("uspMaintIntegrityCheck")),
+            "DB_STATE" => ("옵션 계획", Plan("uspMaintDatabaseOption")),
+            "JOB" => ("실패 단계 보기", $"diagnostics?server={server}&proc=uspPerfHealth&section=D1"),
+            "DISK" or "FILE_LIMIT" => ("파일 증가 보기", $"diagnostics?server={server}&proc=uspPerfHealth&section=D4"),
+            _ => null,
+        };
+    }
+}

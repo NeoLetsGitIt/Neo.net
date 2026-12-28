@@ -1,0 +1,80 @@
+@using System.Text.RegularExpressions
+@* 실행 결과: 결과셋마다 표 하나. 값에 나오는 "uspPerfXxx [D1]" 은 그 진단으로 가는 링크가 된다. *@
+@if (Result.Error is not null)
+{
+    <div class="alert alert-danger" role="alert">@Result.Error</div>
+}
+<p class="text-muted small">결과 @Result.Tables.Count 개, @Result.Elapsed.TotalSeconds.ToString("0.0")초</p>
+@foreach (var table in Result.Tables)
+{
+    <section class="card mb-3">
+        <div class="card-header py-2 d-flex justify-content-between">
+            <span class="fw-semibold">@(table.Title?.Trim('=', '-', ' ') ?? "결과")</span>
+            <span class="text-muted small">@table.Rows.Count 행@(table.Truncated ? " (더 있음, 앞부분만 표시)" : "")</span>
+        </div>
+        @if (table.Rows.Count == 0)
+        {
+            <div class="card-body py-2 text-muted small">해당 없음</div>
+        }
+        else
+        {
+            var numeric = Enumerable.Range(0, table.Columns.Count).Select(i => table.Rows.All(r => r[i] is null || decimal.TryParse(r[i], System.Globalization.CultureInfo.InvariantCulture, out _))).ToArray();
+            <div class="dba-result" tabindex="0">
+                <table class="table table-sm table-hover">
+                    <thead><tr>@foreach (var column in table.Columns) { <th>@column</th> }</tr></thead>
+                    <tbody>
+                        @foreach (var row in table.Rows)
+                        {
+                            <tr>
+                                @for (var i = 0; i < row.Length; i++)
+                                {
+                                    <td class="@(numeric[i] ? "num" : row[i] is null or { Length: <= 40 } ? "short" : null)">@Cell(row[i])</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+@if (Result.Messages.Count > 0)
+{
+    <details class="mb-3">
+        <summary class="text-muted small">메시지 @Result.Messages.Count 개</summary>
+        <pre class="dba-log border rounded p-2 mt-2">@string.Join('\n', Result.Messages)</pre>
+    </details>
+}
+
+@code {
+    private const int Short = 300;
+
+    [Parameter, EditorRequired] public ExecutionResult Result { get; set; } = default!;
+    [Parameter, EditorRequired] public string Server { get; set; } = "";
+
+    // .razor 안에서는 [GeneratedRegex] 소스 생성기를 쓸 수 없다
+    private static readonly Regex Reference = new(@"(uspPerf[A-Za-z]+)(?:\s*\[([A-Z0-9]+)\])?", RegexOptions.Compiled);
+
+    private RenderFragment Cell(string? value) => value switch
+    {
+        null => @<span class="dba-null">NULL</span>,
+        { Length: > Short } => @<details><summary>@value[..Short]…</summary>@value[Short..]</details>,
+        _ => Linked(value),
+    };
+
+    private RenderFragment Linked(string value) => builder =>
+    {
+        var at = 0;
+        foreach (Match m in Reference.Matches(value))
+        {
+            builder.AddContent(0, value[at..m.Index]);
+            builder.OpenElement(1, "a");
+            builder.AddAttribute(2, "href", $"diagnostics?server={Uri.EscapeDataString(Server)}&proc={m.Groups[1].Value}" + (m.Groups[2].Success ? $"&section={m.Groups[2].Value}" : ""));
+            builder.AddContent(3, m.Value);
+            builder.CloseElement();
+            at = m.Index + m.Length;
+        }
+
+        builder.AddContent(4, value[at..]);
+    };
+}

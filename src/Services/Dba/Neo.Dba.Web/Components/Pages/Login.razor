@@ -1,0 +1,43 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject IConfiguration Configuration
+
+<PageTitle>로그인 · Neo DBA</PageTitle>
+
+<div class="mx-auto" style="max-width: 24rem">
+    <h1 class="h3 mb-3">로그인</h1>
+    @if (string.IsNullOrEmpty(Configuration[$"{SharedPasswordOptions.SectionName}:Password"]))
+    {
+        <div class="alert alert-warning">비밀번호가 설정되지 않아 들어올 수 없습니다. <code>Neo:SharedPassword:Password</code> 를 설정한 뒤 다시 시작하세요.</div>
+    }
+    <form id="login" data-return="@Target">
+        <label class="form-label" for="password">비밀번호</label>
+        <input class="form-control mb-3" id="password" type="password" autocomplete="current-password" required autofocus />
+        <div class="alert alert-danger" id="login-error" role="alert" hidden></div>
+        <button class="btn btn-primary w-100" type="submit">들어가기</button>
+    </form>
+</div>
+
+<script>
+    document.getElementById('login').addEventListener('submit', async e => {
+        e.preventDefault();
+        const box = document.getElementById('login-error');
+        box.hidden = true;
+        const answer = await fetch('api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: document.getElementById('password').value }),
+        }).catch(() => null);
+        if (answer?.ok) { location.href = e.target.dataset.return; return; }
+        const problem = await answer?.json().catch(() => null);
+        box.textContent = problem?.detail ?? problem?.title ?? '서버에 연결하지 못했습니다.';
+        box.hidden = false;
+    });
+</script>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    // 이 사이트 안의 주소로만 돌아간다
+    private string Target => ReturnUrl is ['/', not ('/' or '\\'), ..] ? ReturnUrl : "/";
+}
