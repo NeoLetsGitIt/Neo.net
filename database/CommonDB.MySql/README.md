@@ -1,6 +1,6 @@
 # CommonDB.MySql
 
-`CommonDB` (SQL Server) 를 MySQL 8.4 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Monitor · Transfer · Model).
+`CommonDB` (SQL Server) 를 MySQL 8.4 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Monitor · Security · Transfer · Model).
 구조와 작업 흐름은 [CommonDB.PostgreSQL](../CommonDB.PostgreSQL/README.md) 과 같다 — **Config 의 테이블 · CRUD 프로시저는 엔티티 XML 에서 생성, Atlas 는 테이블 변경 스크립트 생성, DbUp 은 실행**.
 
 ```
@@ -38,16 +38,20 @@ dotnet run -- "Server=localhost;Port=3306;Database=commondb;Uid=root;Pwd=<pw>;Al
 
 ### 운영용 프로시저
 
-파일 번호: 2xx System · Utility, 3xx Maintenance, 40x~42x Performance, 43x Monitor, 5xx Transfer, 6xx Model. 인자 설명은 파일 머리말에 있다.
+파일 번호: 2xx System · Utility, 3xx Maintenance, 40x~42x Performance, 43x Monitor, 44x Security (449 는 배포의 마지막에 역할의 권한을 다시 준다), 5xx Transfer, 6xx Model. 인자 설명은 파일 머리말에 있다.
 
 | SQL Server | MySQL | 다른 점 |
 |---|---|---|
 | uspLogErrorHandle · uspLogErrorPrint | usp_log_error_handle · usp_log_error_print | 오류 정보를 인자로 받는다 (`GET DIAGNOSTICS`) |
 | trLogDatabaseDDL, LogDatabase | (없음) | DDL 트리거가 없는 엔진이다. 필요하면 감사 플러그인을 쓴다 |
 | uspCreateDirectory | usp_create_directory | 폴더를 만드는 명령을 돌려준다 |
+| (없음) | usp_describe_procedure | DBA 화면이 인자와 구역을 읽는다 |
 | uspMaint* 10개 | usp_maint_* | `p_execute` 가 TRUE 가 아니면 명령만 보여 준다. 프로시저 안에서 못 하는 명령은 `status = 'MANUAL'` 과 명령 문장으로 돌려준다 (백업, MySQL 의 CHECK TABLE · PURGE BINARY LOGS) |
 | uspPerf* 15개 | usp_perf_* | 구역마다 제목 결과셋과 내용 결과셋이 온다. 구역이 실패하면 `error` 한 행이 오고 다음 구역으로 간다 |
-| uspMonCollectHealth | usp_mon_collect_health | 결과를 `log_health_check` 에 남긴다 (시각은 UTC). MySQL 에만 있는 항목(복제, undo 정리, AUTO_INCREMENT 소진, 이벤트 실패 등)을 본다. 남은 디스크 용량과 전체 백업은 서버가 알려 주지 않아 점검하지 않는다. 예약은 DBA 화면(`Neo.Dba.Web`)이 켜져 있는 동안 30분마다, 또는 이벤트로 `CALL usp_mon_collect_health(NULL, NULL, NULL, NULL)` |
+| uspMonCollectHealth | usp_mon_collect_health | 결과를 `log_health_check` 에 남긴다 (시각은 UTC). MySQL 에만 있는 항목(복제, undo 정리, AUTO_INCREMENT 소진, 이벤트 실패 등)을 본다. 남은 디스크 용량은 SQL 로 알 수 없어 점검하지 않는다. 전체 백업은 `usp_maint_backup` 이 만든 명령(`p_record`)으로 받은 것만 안다. 예약은 DBA 화면(`Neo.Dba.Web`)이 켜져 있는 동안 30분마다, 또는 이벤트로 `CALL usp_mon_collect_health(NULL, NULL, NULL, NULL, NULL, NULL)` |
+| uspMaintRestore · uspMaintRestoreTest | usp_maint_restore · usp_maint_restore_test | `mysqladmin` · `mysql` 명령을 만든다. 복원 시험은 기록된 마지막 백업을 쓰고, 개체 수가 백업 때와 같으면 기록한다 |
+| uspSecAudit | usp_sec_audit | 관리자 계정, 모든 DB 권한, 암호 없음 · 약한 암호, 암호화하지 않은 접속, DEFINER |
+| uspSecGrantAccess, DbaReader · DbaOperator | usp_sec_grant_access | 역할 `dba_reader` · `dba_operator` 를 만들고 준다. 프로시저가 만든 계정의 권한으로 돌므로 **DB 전체에 EXECUTE 를 주지 않는다** |
 | uspTransfer* 11개 | usp_transfer_* | 규칙은 같은 XML (`schema` 속성만 없다). 데이터는 JSON 문서 |
 | uspGetSchema… · uspCheckSchema… · uspCompareSchemaObject · uspCreateFullScriptFromXml | 같은 이름, `xml` → `json` | 명세가 XML 이 아니라 JSON 이다. DB 이름을 인자로 받는다 |
 | ufnTransferSplitList, ufnFormatDataType, UT_SCHEMA | usp_transfer_split_list, (없음), (없음) | 표를 돌려주는 함수가 없다. 타입은 information_schema 가 완성된 문자열로 준다 |

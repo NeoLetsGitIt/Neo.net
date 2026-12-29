@@ -1,5 +1,7 @@
 -- [Monitor] 서버 상태 점검 → log_health_check 저장   (SQL Server: dbo.uspMonCollectHealth)
 --   DB_STATE     읽기 전용인 DB, InnoDB 가 아닌 테이블이 있는 DB (장애 때 복구되지 않는다)
+--   BACKUP_FULL  마지막 전체 백업. 서버에 기록이 남지 않으므로 usp_maint_backup 이 만든 명령(p_record)으로 받은 것만 안다
+--   RESTORE_TEST 마지막 복원 시험 (백업 기록이 있는 DB 만)
 --   BACKUP_LOG   binlog 꺼짐 · 자동 정리 안 함
 --   SUSPECT_PAGE 서버 오류 로그에 남은 InnoDB 손상 (최근 7일. 오류 로그 표는 5MB 까지만 남는다)
 --   CONNECTION   연결 수 / max_connections
@@ -20,7 +22,9 @@ CREATE PROCEDURE usp_mon_collect_health(
   IN p_connection_warn_pct  DECIMAL(5,2),  -- NULL = 80
   IN p_connection_crit_pct  DECIMAL(5,2),  -- NULL = 95
   IN p_long_xact_minutes    INT,           -- 이보다 오래 열린 트랜잭션이면 주의 (NULL = 60)
-  IN p_replica_lag_minutes  INT            -- 복제가 이보다 늦으면 주의 (NULL = 5)
+  IN p_replica_lag_minutes  INT,           -- 복제가 이보다 늦으면 주의 (NULL = 5)
+  IN p_full_backup_hours    INT,           -- 마지막 전체 백업이 이보다 오래됐으면 위험 (NULL = 168)
+  IN p_restore_test_days    INT            -- 마지막 복원 시험이 이보다 오래됐으면 주의 (NULL = 90)
 )
 BEGIN
   DECLARE v_run_id  CHAR(36) DEFAULT UUID();
@@ -31,8 +35,10 @@ BEGIN
   DECLARE v_crit    DECIMAL(5,2) DEFAULT COALESCE(p_connection_crit_pct, 95);
   DECLARE v_xact    INT DEFAULT COALESCE(p_long_xact_minutes, 60);
   DECLARE v_lag     INT DEFAULT COALESCE(p_replica_lag_minutes, 5);
+  DECLARE v_backup  INT DEFAULT COALESCE(p_full_backup_hours, 168);
+  DECLARE v_test    INT DEFAULT COALESCE(p_restore_test_days, 90);
 
-  IF v_warn <= 0 OR v_warn > v_crit OR v_xact < 1 OR v_lag < 1 THEN
+  IF v_warn <= 0 OR v_warn > v_crit OR v_xact < 1 OR v_lag < 1 OR v_backup < 1 OR v_test < 1 THEN
     SIGNAL SQLSTATE 'CF002' SET MESSAGE_TEXT = '인자가 잘못되었습니다. p_connection_warn_pct <= p_connection_crit_pct, 나머지는 1 이상이어야 합니다.', MYSQL_ERRNO = 50002;
   END IF;
 
@@ -56,6 +62,21 @@ BEGIN
     FROM  (SELECT s.SCHEMA_NAME AS db, COALESCE(s.OPTIONS, '') LIKE '%READ ONLY=1%' AS locked,
                   (SELECT COUNT(*) FROM information_schema.TABLES AS t WHERE t.TABLE_SCHEMA = s.SCHEMA_NAME AND t.TABLE_TYPE = 'BASE TABLE' AND t.ENGINE <> 'InnoDB') AS n
            FROM   information_schema.SCHEMATA_EXTENSIONS AS s WHERE s.SCHEMA_NAME NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')) AS x;
+
+    SET v_code = 'BACKUP_FULL';
+    INSERT INTO log_health_check (run_id, check_time, server_name, check_code, target_name, severity, verdict, `value`)
+    SELECT v_run_id, v_now, v_server, v_code, x.db, CASE WHEN x.at IS NULL THEN 1 WHEN x.hours > v_backup THEN 2 ELSE 0 END,
+           COALESCE(CONCAT('마지막 전체 백업 ', DATE_FORMAT(x.at, '%Y-%m-%d %H:%i'), ' (UTC)'), '전체 백업 기록 없음 (usp_maint_backup 이 만든 명령으로 받은 것만 기록됨)'), x.hours
+    FROM  (SELECT s.SCHEMA_NAME AS db, MAX(m.end_time) AS at, TIMESTAMPDIFF(HOUR, MAX(m.end_time), v_now) AS hours
+           FROM   information_schema.SCHEMATA AS s LEFT JOIN log_maintenance AS m ON m.database_name = s.SCHEMA_NAME AND m.`action` = 'BACKUP_FULL' AND m.`status` = 'SUCCESS'
+           WHERE  s.SCHEMA_NAME NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema') AND RIGHT(s.SCHEMA_NAME, 13) <> '_restore_test' GROUP BY s.SCHEMA_NAME) AS x;
+
+    SET v_code = 'RESTORE_TEST';
+    INSERT INTO log_health_check (run_id, check_time, server_name, check_code, target_name, severity, verdict, `value`)
+    SELECT v_run_id, v_now, v_server, v_code, x.db, x.days IS NULL OR x.days > v_test, COALESCE(CONCAT('마지막 복원 시험 ', DATE_FORMAT(x.at, '%Y-%m-%d %H:%i'), ' (UTC)'), '백업으로 복원해 본 적이 없음'), x.days
+    FROM  (SELECT m.database_name AS db, MAX(IF(m.`action` = 'RESTORE_TEST', m.end_time, NULL)) AS at, TIMESTAMPDIFF(DAY, MAX(IF(m.`action` = 'RESTORE_TEST', m.end_time, NULL)), v_now) AS days
+           FROM   log_maintenance AS m JOIN information_schema.SCHEMATA AS s ON s.SCHEMA_NAME = m.database_name
+           WHERE  m.`action` IN ('BACKUP_FULL', 'RESTORE_TEST') AND m.`status` = 'SUCCESS' GROUP BY m.database_name) AS x;
 
     SET v_code = 'BACKUP_LOG';
     INSERT INTO log_health_check (run_id, check_time, server_name, check_code, target_name, severity, verdict)

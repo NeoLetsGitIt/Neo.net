@@ -5,7 +5,7 @@ using MySqlConnector;
 namespace Neo.Dba.Web.Dba;
 
 /// <summary>
-/// CommonDB.MySql. 인자는 information_schema 에서, 구역은 프로시저 본문에서 읽는다.
+/// CommonDB.MySql. 인자와 구역은 usp_describe_procedure 가 돌려주는 것에서 읽는다.
 /// MySQL 의 인자에는 기본값이 없다: 모두 순서대로 넘기며 NULL 이 기본값이다. 기본값이 무엇인지는 스크립트의 주석에만 있어 빌드 때 넣어 둔 것을 읽는다.
 /// </summary>
 internal sealed partial class MySqlDialect : DbaDialect
@@ -59,23 +59,22 @@ internal sealed partial class MySqlDialect : DbaDialect
         FROM   log_maintenance WHERE `status` NOT IN ('SUCCESS', 'CHECKED') AND start_time > UTC_TIMESTAMP() - INTERVAL 7 DAY ORDER BY maintenance_log_id DESC LIMIT 20;
         """;
 
-    public override string CollectCommand => "CALL usp_mon_collect_health(NULL, NULL, NULL, NULL)";
+    public override string CollectCommand => "CALL usp_mon_collect_health(NULL, NULL, NULL, NULL, NULL, NULL)";
 
-    public override string DescribeQuery => """
-        SELECT p.PARAMETER_NAME, IF(p.DTD_IDENTIFIER = 'tinyint(1)', 'boolean', p.DTD_IDENTIFIER)
-        FROM   information_schema.PARAMETERS AS p WHERE p.SPECIFIC_SCHEMA = DATABASE() AND p.SPECIFIC_NAME = @name AND p.ROUTINE_TYPE = 'PROCEDURE' ORDER BY p.ORDINAL_POSITION;
-        SELECT r.ROUTINE_DEFINITION FROM information_schema.ROUTINES AS r WHERE r.ROUTINE_SCHEMA = DATABASE() AND r.ROUTINE_NAME = @name AND r.ROUTINE_TYPE = 'PROCEDURE';
-        """;
+    public override string DescribeQuery => "CALL usp_describe_procedure(@name)";
 
     public override (IReadOnlyList<ProcedureParameter> Parameters, IReadOnlyList<ProcedureSection> Sections)? Describe(string name, IReadOnlyList<ResultTable> tables)
     {
         if (tables[1].Rows.Count == 0) return null;
 
         var script = Script(name);
-        var header = script[..Math.Max(0, script.IndexOf("\nBEGIN", StringComparison.Ordinal))];
+        // 파일 하나에 함수가 먼저 있을 수 있다
+        var start = script.IndexOf($"CREATE PROCEDURE {name}(", StringComparison.Ordinal);
+        var end = start < 0 ? -1 : script.IndexOf("\nBEGIN", start, StringComparison.Ordinal);
+        var header = end < 0 ? "" : script[start..end];
         var help = HelpComment().Matches(header).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Trim(), StringComparer.Ordinal);
         var parameters = tables[0].Rows.Select(row => new ProcedureParameter(row[0]!, row[1]!, false, "NULL", help.GetValueOrDefault(row[0]!))).ToList();
-        // 본문은 프로시저를 만든 계정이거나 SHOW_ROUTINE 권한이 있어야 보인다. 없으면 스크립트로 대신한다
+        // 배포한 계정이 본문을 볼 수 없으면 스크립트로 대신한다
         var sections = SectionTitle().Matches(tables[1].Rows[0][0] ?? script)
             .Select(m => new ProcedureSection(m.Groups[1].Value, m.Groups[2].Value.Replace("''", "'", StringComparison.Ordinal).Replace("DRILL:", "", StringComparison.Ordinal).Trim()))
             .DistinctBy(s => s.Code).ToList();
