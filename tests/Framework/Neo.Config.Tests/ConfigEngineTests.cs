@@ -135,4 +135,18 @@ public sealed class ConfigMariaDbTests
         await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MariaDbVariable, "CommonDB.MariaDB");
         await CommonProcedureScenario.MySqlAsync(db.ConnectionString);
     }
+
+    [IntegrationFact(EngineTestDatabase.MariaDbVariable)]
+    public async Task Health_check_finds_problems()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MariaDbVariable, "CommonDB.MariaDB");
+        await CommonProcedureScenario.MySqlMonitoringAsync(db.ConnectionString, mariaDb: true);
+    }
+
+    [IntegrationFact(EngineTestDatabase.MariaDbVariable)]
+    public async Task Security_audits_and_grants_least_privilege()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MariaDbVariable, "CommonDB.MariaDB");
+        await CommonProcedureScenario.MySqlSecurityAsync(db.ConnectionString, mariaDb: true);
+    }
 }

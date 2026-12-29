@@ -2,7 +2,7 @@ using System.Data.Common;
 
 namespace Neo.Dba.Web.Dba;
 
-public enum DbaEngine { SqlServer, PostgreSql, MySql }
+public enum DbaEngine { SqlServer, PostgreSql, MySql, MariaDb }
 
 /// <summary>
 /// DB 종류마다 다른 것: 연결, 프로시저 부르는 법과 인자 읽는 법, 상태 점검 기록을 읽는 쿼리.
@@ -12,13 +12,15 @@ public abstract class DbaDialect
 {
     private static readonly SqlServerDialect SqlServer = new();
     private static readonly PostgreSqlDialect PostgreSql = new();
-    private static readonly MySqlDialect MySql = new();
+    private static readonly MySqlDialect MySql = new("MySQL", "mysql", "MySql");
+    private static readonly MySqlDialect MariaDb = new("MariaDB", "mariadb", "MariaDb");
 
     public static DbaDialect Of(DbaServer server) => server.Engine switch
     {
         DbaEngine.SqlServer => SqlServer,
         DbaEngine.PostgreSql => PostgreSql,
         DbaEngine.MySql => MySql,
+        DbaEngine.MariaDb => MariaDb,
         _ => throw new ArgumentOutOfRangeException(nameof(server), server.Engine, "지원하지 않는 DB 종류입니다."),
     };
 

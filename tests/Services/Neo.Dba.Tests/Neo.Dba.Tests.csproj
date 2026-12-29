@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- DBA 화면 테스트. 실제 DB 가 필요한 것은 NEO_IT_SQLSERVER · NEO_IT_POSTGRESQL · NEO_IT_MYSQL 이 있을 때만 돈다. -->
+  <!-- DBA 화면 테스트. 실제 DB 가 필요한 것은 NEO_IT_* 가 있을 때만 돈다. -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Services\Dba\Neo.Dba.Web\Neo.Dba.Web.csproj" />
     <!-- CommonDB 를 임시 DB 에 설치하는 코드를 함께 쓴다 -->

@@ -247,10 +247,15 @@ public sealed class DbaServiceTests
     }
 
     [IntegrationFact(EngineTestDatabase.MySqlVariable)]
-    public async Task MySql_procedures_are_described_and_run()
+    public Task MySql_procedures_are_described_and_run() => MySqlProceduresAsync(DbaEngine.MySql);
+
+    [IntegrationFact(EngineTestDatabase.MariaDbVariable)]
+    public Task MariaDb_procedures_are_described_and_run() => MySqlProceduresAsync(DbaEngine.MariaDb);
+
+    private static async Task MySqlProceduresAsync(DbaEngine engine)
     {
-        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MySqlVariable, "CommonDB.MySql");
-        var (servers, catalog, _, _) = Create(db.ConnectionString, engine: DbaEngine.MySql);
+        await using var db = await CreateMySqlAsync(engine);
+        var (servers, catalog, _, _) = Create(db.ConnectionString, engine: engine);
         var server = servers.All[0];
         foreach (var (name, _) in ProcedureCatalog.List(server, ProcedureKind.Diagnostic).Concat(ProcedureCatalog.List(server, ProcedureKind.Maintenance)))
         {
@@ -295,10 +300,15 @@ public sealed class DbaServiceTests
     }
 
     [IntegrationFact(EngineTestDatabase.MySqlVariable)]
-    public async Task MySql_dashboard_and_maintenance()
+    public Task MySql_dashboard_and_maintenance() => MySqlDashboardAsync(DbaEngine.MySql);
+
+    [IntegrationFact(EngineTestDatabase.MariaDbVariable)]
+    public Task MariaDb_dashboard_and_maintenance() => MySqlDashboardAsync(DbaEngine.MariaDb);
+
+    private static async Task MySqlDashboardAsync(DbaEngine engine)
     {
-        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MySqlVariable, "CommonDB.MySql");
-        var (servers, _, runner, health) = Create(db.ConnectionString, engine: DbaEngine.MySql);
+        await using var db = await CreateMySqlAsync(engine);
+        var (servers, _, runner, health) = Create(db.ConnectionString, engine: engine);
         var server = servers.All[0];
         Assert.True(await health.ReadAsync(server) is { Error: null, MinutesAgo: null, IsStale: true, Rows.Count: 0 });
         using var collector = new HealthCollector(servers, health, NullLogger<HealthCollector>.Instance);
@@ -324,10 +334,14 @@ public sealed class DbaServiceTests
 
         var backup = (await runner.PlanAsync(server, "usp_maint_backup", new Dictionary<string, string> { ["p_directory"] = "/backup" })).Plan!;
         Assert.True(backup is { Commands: 0, ManualCommands: > 0, CanApprove: false }, backup.Result.Error);
-        Assert.Contains("mysqldump ", backup.ManualScript);
-        Assert.NotNull((await health.ReadAsync(new DbaServer { Name = "x", Engine = DbaEngine.MySql, ConnectionString = "Server=127.0.0.1;Port=1;Connection Timeout=1" })).Error);
-        Assert.NotNull((await health.ReadAsync(new DbaServer { Name = "x", Engine = DbaEngine.MySql, ConnectionString = "nonsense" })).Error);
+        Assert.Contains(engine == DbaEngine.MySql ? "mysqldump " : "mariadb-dump ", backup.ManualScript);
+        Assert.NotNull((await health.ReadAsync(new DbaServer { Name = "x", Engine = engine, ConnectionString = "Server=127.0.0.1;Port=1;Connection Timeout=1" })).Error);
+        Assert.NotNull((await health.ReadAsync(new DbaServer { Name = "x", Engine = engine, ConnectionString = "nonsense" })).Error);
     }
+
+    private static Task<EngineTestDatabase> CreateMySqlAsync(DbaEngine engine) => engine == DbaEngine.MySql
+        ? EngineTestDatabase.CreateAsync(EngineTestDatabase.MySqlVariable, "CommonDB.MySql")
+        : EngineTestDatabase.CreateAsync(EngineTestDatabase.MariaDbVariable, "CommonDB.MariaDB");
 
     private static (DbaServers Servers, ProcedureCatalog Catalog, MaintenanceRunner Runner, HealthReader Health) Create(string connectionString, TimeProvider? time = null, DbaEngine engine = DbaEngine.SqlServer)
     {
