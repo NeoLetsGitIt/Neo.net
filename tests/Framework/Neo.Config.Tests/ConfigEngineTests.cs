@@ -43,6 +43,13 @@ public sealed class ConfigPostgreSqlTests
     }
 
     [IntegrationFact(EngineTestDatabase.PostgreSqlVariable)]
+    public async Task Security_audits_and_grants_least_privilege()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.PostgreSqlVariable, "CommonDB.PostgreSQL");
+        await CommonProcedureScenario.PostgreSqlSecurityAsync(db.ConnectionString);
+    }
+
+    [IntegrationFact(EngineTestDatabase.PostgreSqlVariable)]
     public async Task Health_check_finds_problems()
     {
         await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.PostgreSqlVariable, "CommonDB.PostgreSQL");

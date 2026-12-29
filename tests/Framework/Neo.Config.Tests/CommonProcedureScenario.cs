@@ -147,11 +147,97 @@ internal static class CommonProcedureScenario
             await RunAsync(connection, $"SELECT pg_drop_replication_slot('{slot}')");
         }
 
+        // 백업: 기록이 없으면 주의, 만들어 준 명령이 남긴 기록이 있으면 정상, 오래되면 위험. 복원 시험은 백업한 DB 만 본다
+        async Task<Dictionary<string, string>> BackupAsync() => (await RunAsync(connection, "SELECT check_code, severity FROM usp_mon_collect_health() WHERE target_name = current_database() AND check_code IN ('BACKUP_FULL', 'RESTORE_TEST')"))[0]
+            .ToDictionary(r => (string)r["check_code"]!, r => $"{r["severity"]}");
+        Assert.Equal(new() { ["BACKUP_FULL"] = "1" }, await BackupAsync());
+        Assert.Equal("SKIPPED", await ScalarAsync(connection, "SELECT status FROM usp_maint_restore_test(current_database())"));
+        var backup = (string)(await ScalarAsync(connection, "SELECT command FROM usp_maint_backup(p_directory => '/backup') WHERE action = 'BACKUP_FULL'"))!;
+        Assert.Contains(" && psql ", backup);
+        await RunAsync(connection, backup.Split(" -c \"")[1].TrimEnd('"'));
+        Assert.Equal(new() { ["BACKUP_FULL"] = "0", ["RESTORE_TEST"] = "1" }, await BackupAsync());
+        var restore = (await RunAsync(connection, "SELECT * FROM usp_maint_restore_test(current_database(), p_execute => true)"))[0];
+        Assert.Equal(["CREATE_DATABASE:MANUAL", "RESTORE_TEST:MANUAL", "DROP_DATABASE:MANUAL"], restore.Select(r => $"{r["action"]}:{r["status"]}"));
+        await RunAsync(connection, ((string)restore[1]["command"]!).Split(" -c \"")[1].TrimEnd('"'));
+        Assert.Equal(new() { ["BACKUP_FULL"] = "0", ["RESTORE_TEST"] = "0" }, await BackupAsync());
+        await RunAsync(connection, "UPDATE log_maintenance SET end_time = end_time - interval '100 days' WHERE action IN ('BACKUP_FULL', 'RESTORE_TEST')");
+        Assert.Equal(new() { ["BACKUP_FULL"] = "2", ["RESTORE_TEST"] = "1" }, await BackupAsync());
+        await Assert.ThrowsAsync<PostgresException>(() => RunAsync(connection, "SELECT * FROM usp_maint_restore('/a.dump', current_database())"));   // 덮어쓰지 않는다
+        await Assert.ThrowsAsync<PostgresException>(() => RunAsync(connection, "SELECT * FROM usp_maint_restore('/a.dump\" & calc', 'x')"));
+
         // 볼 수 없는 항목은 주의로 남기고 나머지는 저장한다
         await RunAsync(connection, "ALTER TABLE cron.job_run_details RENAME COLUMN status TO state");
         Assert.Equal(1, (await CollectAsync())["JOB"]);
-        Assert.Equal(3L, await ScalarAsync(connection, "SELECT count(DISTINCT run_id) FROM log_health_check"));
         Assert.Equal("CF002", (await Assert.ThrowsAsync<PostgresException>(() => RunAsync(connection, "SELECT * FROM usp_mon_collect_health(p_connection_warn_pct => 99)"))).SqlState);
+    }
+
+    /// <summary>권한: 심어 둔 문제를 점검이 찾고, READER 는 진단을 돌리되 데이터와 기록 변경은 막히며, OPERATOR 는 점검을 저장할 수 있다.</summary>
+    public static async Task PostgreSqlSecurityAsync(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        var tag = connection.Database![^8..];
+        var (reader, oper, weak, strong) = ($"it_r_{tag}", $"it_o_{tag}", $"it_w_{tag}", $"it_s_{tag}");
+        var password = $"It!{Guid.NewGuid():N}";
+        var roles = await ScalarAsync(connection, "SELECT to_regrole('dba_reader')::text") is string;
+        NpgsqlConnection As(string role) => new(new NpgsqlConnectionStringBuilder(connectionString) { Username = role, Password = password, Pooling = false }.ConnectionString);
+        try
+        {
+            await RunAsync(connection, $"""
+                CREATE ROLE {reader} LOGIN PASSWORD '{password}'; CREATE ROLE {oper} LOGIN PASSWORD '{password}'; CREATE ROLE {strong} LOGIN PASSWORD '{password}' BYPASSRLS;
+                CREATE ROLE {weak} LOGIN PASSWORD '{weak}'; GRANT pg_execute_server_program TO {weak};
+                CREATE TABLE it_secret (id int); GRANT SELECT ON it_secret TO PUBLIC;
+                CREATE FUNCTION it_definer() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';
+                """);
+            var audit = (await RunAsync(connection, "SELECT * FROM usp_sec_audit(1)"))[0];
+            string[] Found(string code) => [.. audit.Where(r => (string)r["check_code"]! == code).Select(r => $"{r["principal_name"]}:{r["severity"]}")];
+            Assert.Contains($"{weak}:2", Found("LOGIN_PWD"));
+            Assert.DoesNotContain(Found("LOGIN_PWD"), f => f.StartsWith(strong, StringComparison.Ordinal));
+            Assert.Contains($"{weak}:2", Found("ROLE_MEMBER"));
+            Assert.Contains($"{strong}:1", Found("ROLE_ATTR"));
+            Assert.Equal(["PUBLIC:1"], Found("PUBLIC_PERM"));
+            Assert.Single(Found("SECDEF"));
+            Assert.All(audit, r => Assert.False(string.IsNullOrWhiteSpace((string?)r["verdict"])));
+            await RunAsync(connection, "REVOKE SELECT ON it_secret FROM PUBLIC");
+
+            // 기본은 계획만. 두 번 실행해도 같다
+            await RunAsync(connection, $"SELECT * FROM usp_sec_grant_access('{reader}')");
+            Assert.Equal(false, await ScalarAsync(connection, $"SELECT pg_has_role('{reader}', 'pg_monitor', 'MEMBER')"));
+            for (var i = 0; i < 2; i++)
+            {
+                var granted = await RunAsync(connection, $"SELECT * FROM usp_sec_grant_access('{reader}', p_execute => true) UNION ALL SELECT * FROM usp_sec_grant_access('{oper}', 'OPERATOR', true)");
+                Assert.All(granted[0], r => Assert.True((string)r["status"]! is "SUCCESS" or "SKIPPED", $"{r["command"]}: {r["error_message"]}"));
+            }
+
+            await using (var login = As(reader))
+            {
+                await login.OpenAsync();
+                foreach (var name in PerformanceNames.Where(n => n is not ("waits" or "snapshot_delta")))
+                    await RunAsync(login, $"SELECT * FROM usp_perf_{name}()");
+                await RunAsync(login, "SELECT * FROM log_health_check");
+                Assert.Equal(1L, await ScalarAsync(login, "SELECT count(*) FROM usp_sec_audit() WHERE check_code = 'INCOMPLETE'"));
+                foreach (var denied in new[] { "SELECT * FROM it_secret", "DELETE FROM log_maintenance", "SELECT * FROM usp_mon_collect_health()" })
+                    Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => RunAsync(login, denied))).SqlState);
+            }
+
+            await using (var login = As(oper))
+            {
+                await login.OpenAsync();
+                Assert.DoesNotContain((await RunAsync(login, "SELECT * FROM usp_mon_collect_health()"))[0], r => ((string)r["verdict"]!).Contains("점검하지 못함", StringComparison.Ordinal));
+                Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => RunAsync(login, "SELECT * FROM it_secret"))).SqlState);
+                Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => RunAsync(login, "DELETE FROM log_maintenance"))).SqlState);
+            }
+        }
+        finally
+        {
+            await RunAsync(connection, "DROP FUNCTION IF EXISTS it_definer()");
+            foreach (var role in new[] { reader, oper, weak, strong }) await RunAsync(connection, $"DROP ROLE IF EXISTS {role}");
+            if (!roles)
+            {
+                foreach (var role in new[] { "dba_operator", "dba_reader" })
+                    if (await ScalarAsync(connection, $"SELECT to_regrole('{role}')::text") is string) await RunAsync(connection, $"DROP OWNED BY {role}; DROP ROLE {role}");
+            }
+        }
     }
 
     public static async Task MySqlAsync(string connectionString)

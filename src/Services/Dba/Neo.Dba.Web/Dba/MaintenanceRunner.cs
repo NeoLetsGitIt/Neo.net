@@ -11,6 +11,10 @@ public sealed record MaintenancePlan(Guid Id, string Server, ProcedureInfo Info,
     /// <summary>프로시저 안에서 실행할 수 없어 사람이 직접 실행할 명령 수 (status = MANUAL).</summary>
     public int ManualCommands => Count("MANUAL");
 
+    /// <summary>직접 실행할 명령을 한 줄에 하나씩. 표에서는 긴 명령이 접히므로 복사하기 쉽게 따로 보여 준다.</summary>
+    public string ManualScript => string.Join('\n', Result.Tables.Where(t => t.IndexOf("command") >= 0 && t.IndexOf("status") >= 0)
+        .SelectMany(t => t.Rows.Where(r => r[t.IndexOf("status")] == "MANUAL").Select(r => r[t.IndexOf("command")])));
+
     public bool CanApprove => Result.Error is null && Commands > 0;
 
     private int Count(string status) => Result.Tables.Sum(t => t.IndexOf("command") >= 0 && t.IndexOf("status") is >= 0 and var i ? t.Rows.Count(r => r[i] == status) : 0);

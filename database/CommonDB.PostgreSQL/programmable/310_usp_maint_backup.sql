@@ -3,6 +3,8 @@
 --     FULL : DB 마다 pg_dump --format=custom → {p_directory}/{DB}/{DB}_FULL_{시각}.dump,  p_verify 면 pg_restore --list 도
 --     DIFF : 서버 전체의 증분 백업 pg_basebackup --incremental (17+, summarize_wal = on, 기준 전체 백업의 backup_manifest 필요)
 --     LOG  : pg_switch_wal() 로 지금까지의 WAL 을 보관소로 넘긴다. 이것만 p_execute = true 로 실행된다 (archive_mode = on 필요)
+--   p_record : pg_dump 가 성공하면 usp_maint_record 로 기록한다 (마지막 백업 점검과 복원 시험이 이 기록을 쓴다). 명령을 && 로 이으므로 cmd 나 bash 에서 실행한다
+--              (Windows PowerShell 5 는 && 를 모른다 → false 로 만들거나 cmd 를 쓴다).
 --   비밀번호는 명령에 넣지 않는다 (pgpass.conf 또는 PGPASSWORD).
 --   오류: CF002 잘못된 인자
 CREATE OR REPLACE FUNCTION usp_maint_backup(
@@ -12,6 +14,7 @@ CREATE OR REPLACE FUNCTION usp_maint_backup(
   p_sub_directory_per_db boolean DEFAULT true,
   p_compress             boolean DEFAULT NULL,      -- NULL = pg_dump 기본값, true = 최대 압축, false = 압축 안 함
   p_verify               boolean DEFAULT false,
+  p_record               boolean DEFAULT true,       -- 성공하면 log_maintenance 에 기록
   p_execute              boolean DEFAULT false
 )
 RETURNS TABLE (
@@ -73,9 +76,11 @@ BEGIN
       INSERT INTO tmp_maint_queue (database_name, object_name, action, detail, command, manual)
       VALUES (d.database_name, format('%s/%s_FULL_%s.dump', v_path, v_file, v_stamp), 'BACKUP_FULL',
               'DB 크기 ' || coalesce(pg_size_pretty(d.size_bytes), '?'),
-              format('pg_dump %s --format=custom%s --file="%s/%s_FULL_%s.dump" "%s"', v_conn,
+              format('pg_dump %s --format=custom%s --file="%s/%s_FULL_%s.dump" "%s"%s', v_conn,
                      CASE WHEN p_compress THEN ' --compress=9' WHEN NOT p_compress THEN ' --compress=0' ELSE '' END,
-                     v_path, v_file, v_stamp, d.database_name), true)
+                     v_path, v_file, v_stamp, d.database_name,
+                     CASE WHEN p_record THEN format(' && psql %s -d "%s" -c "SELECT usp_maint_record(''BACKUP_FULL'', %L, %L)"', v_conn, current_database(), d.database_name,
+                                                    format('%s/%s_FULL_%s.dump', v_path, v_file, v_stamp)) ELSE '' END), true)
       RETURNING seq INTO v_seq;
 
       IF p_verify THEN

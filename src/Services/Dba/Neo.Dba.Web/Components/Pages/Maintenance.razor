@@ -28,7 +28,7 @@ else
             <div class="card-body">
                 @if (_plan.Result.Error is not null) { <p class="mb-0">계획에 오류가 있어 실행할 수 없습니다.</p> }
                 else if (_plan.Commands == 0 && _plan.ManualCommands == 0) { <p class="mb-0">실행할 것이 없습니다.</p> }
-                else if (_plan.Commands == 0) { <p class="mb-0">화면에서 실행할 수 없는 명령만 @_plan.ManualCommands 개 있습니다 (status = MANUAL). 위 표의 command 를 터미널이나 psql 에서 직접 실행하세요.</p> }
+                else if (_plan.Commands == 0) { <p class="mb-0">화면에서 실행할 수 없는 명령만 @_plan.ManualCommands 개 있습니다 (status = MANUAL). 아래 명령을 차례로 직접 실행하세요. SQL 은 psql 에서, 나머지는 cmd 나 bash 에서 실행합니다.</p> }
                 else if (!_server!.AllowExecute) { <p class="mb-0">이 서버는 계획만 볼 수 있습니다. 실행하려면 서버 설정의 <code>AllowExecute</code> 를 켜세요.</p> }
                 else
                 {
@@ -40,6 +40,7 @@ else
                     <button class="btn btn-danger" disabled="@(!_approved)" @onclick="Approve">승인하고 실행</button>
                     <p class="form-text mb-0">같은 인자로 실행합니다. 그사이 서버 상태가 바뀌었으면 명령이 조금 달라질 수 있습니다. 계획은 10분 동안 쓸 수 있습니다.</p>
                 }
+                @if (_plan.ManualCommands > 0) { <pre class="dba-log border rounded p-2 mt-2 mb-0">@_plan.ManualScript</pre> }
             </div>
         </div>
     }

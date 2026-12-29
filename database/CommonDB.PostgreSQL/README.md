@@ -1,6 +1,6 @@
 # CommonDB.PostgreSQL
 
-`CommonDB` (SQL Server, SSDT) 를 PostgreSQL 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Monitor · Transfer · Model).
+`CommonDB` (SQL Server, SSDT) 를 PostgreSQL 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Monitor · Security · Transfer · Model).
 **Config 의 테이블과 CRUD 함수는 엔티티 XML 에서 생성**하고 (`model/CommonDB/Config`, docs/ENTITY_CODEGEN.md), **Atlas 는 테이블 변경 스크립트를 만들기만 하고, 실행과 함수 관리는 DbUp** 이 맡는다.
 
 ```
@@ -64,7 +64,7 @@ CommonDB.PostgreSQL/
 
 ### 운영용 프로시저
 
-파일 번호: 2xx System · Utility, 3xx Maintenance, 40x~42x Performance, 43x Monitor, 5xx Transfer, 6xx Model. 함수마다 인자 설명은 파일 머리말에 있다.
+파일 번호: 2xx System · Utility, 3xx Maintenance, 40x~42x Performance, 43x Monitor, 44x Security, 5xx Transfer, 6xx Model. 함수마다 인자 설명은 파일 머리말에 있다.
 
 | SQL Server | PostgreSQL | 다른 점 |
 |---|---|---|
@@ -73,7 +73,10 @@ CommonDB.PostgreSQL/
 | uspCreateDirectory | usp_create_directory | 폴더를 만드는 명령을 돌려준다 |
 | uspMaint* 10개 | usp_maint_* | **`p_execute = false` 가 기본** (명령만 보여 준다). 함수 안에서 못 하는 명령(VACUUM, CREATE INDEX CONCURRENTLY, pg_dump …)은 `status = 'MANUAL'` 과 명령 문장으로 돌려준다 |
 | uspPerf* 15개 | usp_perf_* | 결과가 한 형식이다: `(section, title, row_no, data json)`. 구역 이름은 SQL Server 판과 같다. 문장 통계는 `pg_stat_statements` 가 있어야 나온다 (없으면 그 구역만 안내) |
-| uspMonCollectHealth | usp_mon_collect_health | 결과를 `log_health_check` 에 남긴다. PostgreSQL 에만 있는 항목(트랜잭션 ID 소진, 복제 슬롯, 시퀀스 등)을 본다. 남은 디스크 용량과 전체 백업은 서버가 알려 주지 않아 점검하지 않는다. 예약은 DBA 화면(`Neo.Dba.Web`)이 켜져 있는 동안 30분마다, 또는 pg_cron 으로 `SELECT usp_mon_collect_health()` |
+| uspMonCollectHealth | usp_mon_collect_health | 결과를 `log_health_check` 에 남긴다. PostgreSQL 에만 있는 항목(트랜잭션 ID 소진, 복제 슬롯, 시퀀스 등)을 본다. 남은 디스크 용량은 SQL 로 알 수 없어 점검하지 않는다. 전체 백업은 `usp_maint_backup` 이 만든 명령(`p_record`)으로 받은 것만 안다. 예약은 DBA 화면(`Neo.Dba.Web`)이 켜져 있는 동안 30분마다, 또는 pg_cron 으로 `SELECT usp_mon_collect_health()` |
+| uspMaintRestore · uspMaintRestoreTest | usp_maint_restore · usp_maint_restore_test | `createdb` · `pg_restore` · `pg_amcheck` · `dropdb` 명령을 만든다. 복원 시험은 기록된 마지막 백업을 쓰고 성공하면 기록한다. 특정 시점 복원은 없다 (WAL 로 서버 전체를 따로 띄워야 함) |
+| uspSecAudit | usp_sec_audit | 역할 속성 · 구성원, 약한 암호, `pg_hba.conf`, PUBLIC 권한, SECURITY DEFINER. 슈퍼유저가 아니면 일부만 |
+| uspSecGrantAccess, DbaReader · DbaOperator | usp_sec_grant_access | 역할 `dba_reader` · `dba_operator` 를 만들고 준다 |
 | uspTransfer* 11개 | usp_transfer_* | 규칙은 같은 XML. 데이터는 JSON 문서 |
 | uspGetSchema… · uspCheckSchema… · uspCompareSchemaObject · uspCreateFullScriptFromXml | 같은 이름, `xml` → `json` | 명세가 XML 이 아니라 JSON 이다. 다른 DB 에 만들려면 `dblink` 확장이 필요하다 |
 | ufnFormatDataType, UT_SCHEMA | (없음) | `format_type()` 과 json 인자가 대신한다 |

@@ -56,7 +56,7 @@ public sealed class ProcedureCatalog(DbaServers servers)
 
     // SQL Server 에만 있는 것
     private static readonly string[] SqlServerOnly =
-        ["uspMonComparePerf", "uspSecAudit", "uspMaintRestoreTest", "uspMaintRestore", "uspMonInstallJobs", "uspSecGrantAccess"];
+        ["uspMonComparePerf", "uspMonInstallJobs"];
 
     // 같은 자리를 다른 기능이 맡는 것
     private static readonly Dictionary<string, string> PostgreSqlTitles = new()
@@ -66,6 +66,9 @@ public sealed class ProcedureCatalog(DbaServers servers)
         ["uspPerfTransactionLog"] = "트랜잭션 / WAL",
         ["uspPerfTempDb"] = "임시 공간",
         ["uspMaintBackup"] = "백업 (pg_dump 명령 만들기)",
+        ["uspMaintRestoreTest"] = "복원 시험 (명령 만들기)",
+        ["uspMaintRestore"] = "다른 이름으로 복원 (명령 만들기)",
+        ["uspSecAudit"] = "권한 점검",
         ["uspMaintIntegrityCheck"] = "무결성 검사 (amcheck)",
         ["uspMaintLogFile"] = "WAL 정리",
         ["uspMaintDatabaseOption"] = "서버 · DB 설정",

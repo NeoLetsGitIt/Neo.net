@@ -86,12 +86,16 @@ internal sealed partial class PostgreSqlDialect : DbaDialect
     private static Dictionary<string, string> Help(string name)
     {
         var assembly = typeof(PostgreSqlDialect).Assembly;
-        var resource = assembly.GetManifestResourceNames().FirstOrDefault(r => r.StartsWith("PostgreSql/", StringComparison.Ordinal) && r.EndsWith($"_{name}.sql", StringComparison.Ordinal));
+        // usp_maint_restore_test 는 usp_maint_restore 와 같은 파일에 있다
+        var file = name == "usp_maint_restore_test" ? "usp_maint_restore" : name;
+        var resource = assembly.GetManifestResourceNames().FirstOrDefault(r => r.StartsWith("PostgreSql/", StringComparison.Ordinal) && r.EndsWith($"_{file}.sql", StringComparison.Ordinal));
         if (resource is null) return [];
         using var reader = new StreamReader(assembly.GetManifestResourceStream(resource)!);
         var source = reader.ReadToEnd();
-        var end = source.IndexOf("\nRETURNS", StringComparison.Ordinal);
-        return HelpComment().Matches(end < 0 ? "" : source[..end]).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Trim(), StringComparer.Ordinal);
+        // 파일 하나에 함수가 여럿 있을 수 있다
+        var start = source.IndexOf($"FUNCTION {name}(", StringComparison.Ordinal);
+        var end = start < 0 ? -1 : source.IndexOf("\nRETURNS", start, StringComparison.Ordinal);
+        return HelpComment().Matches(end < 0 ? "" : source[start..end]).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Trim(), StringComparer.Ordinal);
     }
 
     [GeneratedRegex("[A-Z]")]
