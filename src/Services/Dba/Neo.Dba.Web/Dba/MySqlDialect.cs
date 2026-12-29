@@ -5,14 +5,15 @@ using MySqlConnector;
 namespace Neo.Dba.Web.Dba;
 
 /// <summary>
-/// CommonDB.MySql. 인자와 구역은 usp_describe_procedure 가 돌려주는 것에서 읽는다.
-/// MySQL 의 인자에는 기본값이 없다: 모두 순서대로 넘기며 NULL 이 기본값이다. 기본값이 무엇인지는 스크립트의 주석에만 있어 빌드 때 넣어 둔 것을 읽는다.
+/// CommonDB.MySql 과 CommonDB.MariaDB (프로시저의 이름 · 인자 · 결과 모양이 같다). 인자와 구역은 usp_describe_procedure 가 돌려주는 것에서 읽는다.
+/// 두 DB 의 인자에는 기본값이 없다: 모두 순서대로 넘기며 NULL 이 기본값이다. 기본값이 무엇인지는 스크립트의 주석에만 있어 빌드 때 넣어 둔 것을 읽는다.
 /// </summary>
-internal sealed partial class MySqlDialect : DbaDialect
+/// <param name="scripts">빌드 때 넣어 둔 스크립트의 리소스 폴더.</param>
+internal sealed partial class MySqlDialect(string displayName, string client, string scripts) : DbaDialect
 {
-    public override string DisplayName => "MySQL";
+    public override string DisplayName => displayName;
 
-    public override string Client => "mysql";
+    public override string Client => client;
 
     public override int DefaultCollectMinutes => 30;
 
@@ -69,7 +70,7 @@ internal sealed partial class MySqlDialect : DbaDialect
 
         var script = Script(name);
         // 파일 하나에 함수가 먼저 있을 수 있다
-        var start = script.IndexOf($"CREATE PROCEDURE {name}(", StringComparison.Ordinal);
+        var start = script.IndexOf($"PROCEDURE {name}(", StringComparison.Ordinal);
         var end = start < 0 ? -1 : script.IndexOf("\nBEGIN", start, StringComparison.Ordinal);
         var header = end < 0 ? "" : script[start..end];
         var help = HelpComment().Matches(header).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Trim(), StringComparer.Ordinal);
@@ -81,10 +82,10 @@ internal sealed partial class MySqlDialect : DbaDialect
         return (parameters, sections);
     }
 
-    private static string Script(string name)
+    private string Script(string name)
     {
         var assembly = typeof(MySqlDialect).Assembly;
-        var resource = assembly.GetManifestResourceNames().FirstOrDefault(r => r.StartsWith("MySql/", StringComparison.Ordinal) && r.EndsWith($"_{name}.sql", StringComparison.Ordinal));
+        var resource = assembly.GetManifestResourceNames().FirstOrDefault(r => r.StartsWith(scripts + "/", StringComparison.Ordinal) && r.EndsWith($"_{name}.sql", StringComparison.Ordinal));
         if (resource is null) return "";
         using var reader = new StreamReader(assembly.GetManifestResourceStream(resource)!);
         return reader.ReadToEnd();

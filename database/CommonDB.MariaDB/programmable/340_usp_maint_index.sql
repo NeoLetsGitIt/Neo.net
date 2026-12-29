@@ -6,12 +6,12 @@ DELIMITER //
 --   테이블 크기만큼 여유 디스크가 필요하다. InnoDB 는 빈 익스텐트를 몇 MB 남겨 두므로 p_min_free_mb 보다 작으면 뺀다.
 --   인자: NULL = 기본값 (현재 DB, 30%, 1000 페이지(16KB 기준), 10MB, 온라인)   오류: CF002 잘못된 인자
 CREATE OR REPLACE PROCEDURE usp_maint_index(
-  IN p_databases           VARCHAR(2000),
-  IN p_fragmentation_high  DECIMAL(5,2),
-  IN p_min_page_count      BIGINT,
-  IN p_min_free_mb         INT,
+  IN p_databases           VARCHAR(2000),  -- 이름 · LIKE 패턴 · USER_DATABASES · -제외, 쉼표로 나열 (NULL = 현재 DB)
+  IN p_fragmentation_high  DECIMAL(5,2),  -- 빈 공간이 이 비율(%) 이상 (NULL = 30)
+  IN p_min_page_count      BIGINT,  -- 이보다 작은 테이블은 제외, 16KB 페이지 수 (NULL = 1000)
+  IN p_min_free_mb         INT,  -- 빈 공간이 이보다 작으면 제외 (NULL = 10)
   IN p_table_filter        VARCHAR(200),     -- 'db.table' LIKE 패턴
-  IN p_online              BOOLEAN,
+  IN p_online              BOOLEAN,  -- 쓰기를 막지 않고 다시 만든다 (NULL = TRUE)
   IN p_execute             BOOLEAN,
   IN p_time_limit_minutes  INT
 )

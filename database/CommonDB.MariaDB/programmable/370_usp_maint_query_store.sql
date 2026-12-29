@@ -3,7 +3,10 @@ DELIMITER //
 --   Query Store 자리는 performance_schema 의 문장 요약(events_statements_summary_by_digest)이다. 한 문장씩 지울 수 없어서,
 --   p_max_used_pct 이상 찼을 때(차면 새 문장이 '기타' 한 행에 모인다) 통째로 비운다. 비우면 usp_perf_query_store 의 누적값이 0 부터 다시 쌓인다.
 --   인자: p_max_used_pct NULL = 90   오류: CF002 잘못된 인자
-CREATE OR REPLACE PROCEDURE usp_maint_query_store(IN p_max_used_pct INT, IN p_execute BOOLEAN)
+CREATE OR REPLACE PROCEDURE usp_maint_query_store(
+  IN p_max_used_pct  INT,     -- 통계 표가 이 비율(%) 이상 찼을 때 비운다 (NULL = 90)
+  IN p_execute       BOOLEAN
+)
 BEGIN
   DECLARE v_used  BIGINT DEFAULT 0;
 

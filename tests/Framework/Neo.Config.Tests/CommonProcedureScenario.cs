@@ -241,7 +241,7 @@ internal static class CommonProcedureScenario
     }
 
     /// <summary>상태 점검이 문제를 찾아 저장하고, 권한이 모자라 못 보는 항목이 있어도 나머지를 계속하는지.</summary>
-    public static async Task MySqlMonitoringAsync(string connectionString)
+    public static async Task MySqlMonitoringAsync(string connectionString, bool mariaDb = false)
     {
         await using var connection = new MySqlConnection(connectionString);
         await connection.OpenAsync();
@@ -255,7 +255,8 @@ internal static class CommonProcedureScenario
         }
 
         var clean = await CollectAsync();
-        Assert.Equal(["BACKUP_FULL", "BACKUP_LOG", "CONNECTION", "DB_STATE", "PURGE", "SUSPECT_PAGE"], clean.Keys.Order());
+        string[] always = ["BACKUP_FULL", "BACKUP_LOG", "CONNECTION", "DB_STATE", "PURGE"];
+        Assert.Equal(mariaDb ? always : [.. always, "SUSPECT_PAGE"], clean.Keys.Order());   // MariaDB 는 오류 로그를 SQL 로 볼 수 없다
         Assert.Equal(0, clean["DB_STATE"]);
 
         await RunAsync(connection,
@@ -278,10 +279,10 @@ internal static class CommonProcedureScenario
         Assert.Equal(1, found["DB_STATE"]);
         Assert.Equal(1, found["LONG_XACT"]);
         Assert.Equal(2, found["AUTO_INC"]);
-        Assert.Equal(2, found["JOB"]);
+        Assert.Equal(mariaDb ? (string?)await ScalarAsync(connection, "SELECT @@global.event_scheduler") == "ON" ? 0 : 1 : 2, found["JOB"]);
         Assert.Equal(2, found["MAINT"]);
         Assert.Equal(2L, await ScalarAsync(connection, "SELECT COUNT(DISTINCT run_id) FROM log_health_check"));
-        Assert.Equal(86400L, Convert.ToInt64(await ScalarAsync(connection, "SELECT @@session.information_schema_stats_expiry")));
+        if (!mariaDb) Assert.Equal(86400L, Convert.ToInt64(await ScalarAsync(connection, "SELECT @@session.information_schema_stats_expiry")));
 
         // 백업: 기록이 없으면 주의, 만들어 준 명령이 남긴 기록이 있으면 정상, 오래되면 위험. 복원 시험은 백업한 DB 만 본다
         var name = connection.Database;
@@ -318,7 +319,7 @@ internal static class CommonProcedureScenario
     }
 
     /// <summary>권한 점검이 약한 계정을 찾고, 역할을 받은 계정이 필요한 것만 할 수 있는지.</summary>
-    public static async Task MySqlSecurityAsync(string connectionString)
+    public static async Task MySqlSecurityAsync(string connectionString, bool mariaDb = false)
     {
         await using var connection = new MySqlConnection(connectionString);
         await connection.OpenAsync();
@@ -353,7 +354,7 @@ internal static class CommonProcedureScenario
 
             // 기본은 계획만. 두 번 실행해도 같다
             await RunAsync(connection, $"CALL usp_sec_grant_access('{reader}', NULL, NULL)");
-            Assert.Equal(0L, await ScalarAsync(connection, $"SELECT COUNT(*) FROM mysql.default_roles WHERE USER = '{reader}'"));
+            Assert.Equal(0L, await ScalarAsync(connection, mariaDb ? $"SELECT COUNT(*) FROM mysql.roles_mapping WHERE User = '{reader}'" : $"SELECT COUNT(*) FROM mysql.default_roles WHERE USER = '{reader}'"));
             for (var i = 0; i < 2; i++)
             {
                 foreach (var call in new[] { $"('{reader}', NULL, TRUE)", $"('{oper}@%', 'OPERATOR', TRUE)" })
@@ -383,7 +384,7 @@ internal static class CommonProcedureScenario
         finally
         {
             await RunAsync(connection, $"DROP USER IF EXISTS {reader}, {oper}, {weak}, {old}");
-            if (!roles) await RunAsync(connection, "DROP USER IF EXISTS dba_reader, dba_operator");
+            if (!roles) await RunAsync(connection, "DROP ROLE IF EXISTS dba_reader, dba_operator");
         }
     }
 
@@ -404,7 +405,7 @@ internal static class CommonProcedureScenario
         await RunAsync(connection, "CALL usp_log_error_handle(1062, '23000', 'dup', 'test', @id)");
         Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM log_error"));
 
-        // Maintenance (명령만, 이 DB 만). 백업과 이력 정리는 MySQL 쪽 인자가 하나 더 많다
+        // Maintenance (명령만, 이 DB 만)
         var backup = await MySqlCallAsync(connection, "usp_maint_backup", ("p_directory", "'/backup'"));
         var cleanup = await MySqlCallAsync(connection, "usp_maint_cleanup_history");
         foreach (var call in new[]

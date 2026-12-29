@@ -4,9 +4,9 @@ DELIMITER //
 --   실행하면 테이블마다 결과셋이 하나씩 나온다. 손상이 있어도 오류가 나지 않으므로 Msg_text 가 OK 인지 본다 (status 는 CHECKED).
 --   오류: CF002 잘못된 인자
 CREATE OR REPLACE PROCEDURE usp_maint_integrity_check(
-  IN p_databases           VARCHAR(2000),
-  IN p_check_option        VARCHAR(10),
-  IN p_table_filter        VARCHAR(200),
+  IN p_databases           VARCHAR(2000),  -- 이름 · LIKE 패턴 · USER_DATABASES · -제외, 쉼표로 나열 (NULL = 현재 DB)
+  IN p_check_option        VARCHAR(10),  -- QUICK / MEDIUM / EXTENDED (NULL = MEDIUM)
+  IN p_table_filter        VARCHAR(200),  -- 'db.table' LIKE 패턴 (NULL = 전부)
   IN p_execute             BOOLEAN,
   IN p_time_limit_minutes  INT
 )

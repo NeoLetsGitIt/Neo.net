@@ -98,6 +98,8 @@ public sealed class ProcedureCatalog(DbaServers servers)
         ["uspMaintQueryStore"] = "문장 통계 비우기 (performance_schema)",
     };
 
+    private static readonly Dictionary<string, string> MariaDbTitles = new(MySqlTitles) { ["uspMaintBackup"] = "백업 (mariadb-dump 명령 만들기)" };
+
     /// <summary>이 종류의 DB 에서 부를 수 있는 프로시저 (그 DB 의 이름).</summary>
     public static IEnumerable<(string Name, string Title)> List(DbaServer server, ProcedureKind kind)
         => For(server).Where(p => p.Kind == kind).Select(p => (p.Name, p.Title));
@@ -114,6 +116,7 @@ public sealed class ProcedureCatalog(DbaServers servers)
         DbaEngine.SqlServer => Known,
         DbaEngine.PostgreSql => For(server, PostgreSqlTitles),
         DbaEngine.MySql => For(server, MySqlTitles),
+        DbaEngine.MariaDb => For(server, MariaDbTitles),
         _ => throw new ArgumentOutOfRangeException(nameof(server), server.Engine, "지원하지 않는 DB 종류입니다."),
     };
 

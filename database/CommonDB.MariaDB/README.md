@@ -1,6 +1,6 @@
 # CommonDB.MariaDB
 
-`CommonDB` (SQL Server) 를 MariaDB 11.4 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Transfer · Model).
+`CommonDB` (SQL Server) 를 MariaDB 11.4 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Monitor · Security · Transfer · Model).
 [CommonDB.MySql](../CommonDB.MySql/README.md) 을 바탕으로 MariaDB 에 맞게 고쳤다 — 구조·인자·오류 코드는 같다. 운영용 프로시저의 대응표와 사용법은 MySQL 판 README 에 있다. Config 의 테이블(`schema/*.g.sql`) 과 CRUD 프로시저(`programmable/*.g.sql`) 는 엔티티 XML 에서 생성한다 (기본 정렬 `utf8mb4_uca1400_ai_ci`, `CREATE OR REPLACE PROCEDURE`).
 
 ```powershell
@@ -26,6 +26,9 @@ dotnet run -- "Server=localhost;Port=3307;Database=commondb;Uid=root;Pwd=<pw>;Ss
 | DELIMITER | 앞에 `DROP ...;` 가 있어 문제없음 | 각 파일 **첫 줄**에 `DELIMITER //` (DbUp 이 주석 뒤의 DELIMITER 를 못 알아본다) |
 | CHECK TABLE · PURGE BINARY LOGS | 프로시저 안에서 못 한다 → MANUAL | `p_execute = TRUE` 면 실행한다 |
 | 차등 백업 | SKIPPED | `mariadb-backup` 명령을 돌려준다 |
+| 상태 점검 (usp_mon_collect_health) | 손상 기록과 이벤트 실패도 본다 (`performance_schema.error_log`) | 그 표가 없어 **보지 못한다** → 서버의 오류 로그 파일을 본다. 복제는 복제 스레드로 판단한다 |
+| 권한 점검 (usp_sec_audit) | 약한 방식(mysql_native_password)도 알린다 | 기본 방식이 mysql_native_password 라 알리지 않는다. PUBLIC 권한을 본다 |
+| 역할 (usp_sec_grant_access) | 배포가 EXECUTE 를 지워 449 가 다시 준다 | 권한이 남는다. 계정마다 기본 역할이 하나뿐이라 이미 있으면 바꾸지 않는다 |
 | 모델: 프로시저 · 함수 · 이벤트의 원문 | information_schema 에 원문이 없다 → `mysqldump` | `mysql.proc` · `mysql.event` 에서 읽는다 (SELECT 권한 필요). 본문에 역슬래시가 있는 트리거만 MANUAL |
 | 모델: 대상 DB 에 만들기 | 테이블 · 뷰 · 제약만 | 프로시저 · 함수 · 트리거 · 이벤트 · 시퀀스까지 |
 | performance_schema | 기본 켜짐 | **기본 꺼짐** → 문장 · 대기 통계를 보려면 `performance_schema = ON` 으로 재시작 |
