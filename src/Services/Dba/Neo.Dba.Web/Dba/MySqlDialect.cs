@@ -8,8 +8,7 @@ namespace Neo.Dba.Web.Dba;
 /// CommonDB.MySql 과 CommonDB.MariaDB (프로시저의 이름 · 인자 · 결과 모양이 같다). 인자와 구역은 usp_describe_procedure 가 돌려주는 것에서 읽는다.
 /// 두 DB 의 인자에는 기본값이 없다: 모두 순서대로 넘기며 NULL 이 기본값이다. 기본값이 무엇인지는 스크립트의 주석에만 있어 빌드 때 넣어 둔 것을 읽는다.
 /// </summary>
-/// <param name="scripts">빌드 때 넣어 둔 스크립트의 리소스 폴더.</param>
-internal sealed partial class MySqlDialect(string displayName, string client, string scripts) : DbaDialect
+internal sealed partial class MySqlDialect(string displayName, string client, DbaEngine engine) : DbaDialect
 {
     public override string DisplayName => displayName;
 
@@ -68,32 +67,30 @@ internal sealed partial class MySqlDialect(string displayName, string client, st
     {
         if (tables[1].Rows.Count == 0) return null;
 
-        var script = Script(name);
-        // 파일 하나에 함수가 먼저 있을 수 있다
-        var start = script.IndexOf($"PROCEDURE {name}(", StringComparison.Ordinal);
-        var end = start < 0 ? -1 : script.IndexOf("\nBEGIN", start, StringComparison.Ordinal);
-        var header = end < 0 ? "" : script[start..end];
-        var help = HelpComment().Matches(header).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Trim(), StringComparer.Ordinal);
+        var script = ScriptLibrary.Of(engine).Find(name)?.Source ?? "";
+        var help = Declarations(script).ToDictionary(p => p.Name, p => p.Help, StringComparer.Ordinal);
         var parameters = tables[0].Rows.Select(row => new ProcedureParameter(row[0]!, row[1]!, false, "NULL", help.GetValueOrDefault(row[0]!))).ToList();
         // 배포한 계정이 본문을 볼 수 없으면 스크립트로 대신한다
-        var sections = SectionTitle().Matches(tables[1].Rows[0][0] ?? script)
-            .Select(m => new ProcedureSection(m.Groups[1].Value, m.Groups[2].Value.Replace("''", "'", StringComparison.Ordinal).Replace("DRILL:", "", StringComparison.Ordinal).Trim()))
-            .DistinctBy(s => s.Code).ToList();
-        return (parameters, sections);
+        return (parameters, Sections(tables[1].Rows[0][0] ?? script));
     }
 
-    private string Script(string name)
-    {
-        var assembly = typeof(MySqlDialect).Assembly;
-        var resource = assembly.GetManifestResourceNames().FirstOrDefault(r => r.StartsWith(scripts + "/", StringComparison.Ordinal) && r.EndsWith($"_{name}.sql", StringComparison.Ordinal));
-        if (resource is null) return "";
-        using var reader = new StreamReader(assembly.GetManifestResourceStream(resource)!);
-        return reader.ReadToEnd();
-    }
+    public override (IReadOnlyList<ProcedureParameter> Parameters, IReadOnlyList<ProcedureSection> Sections) Describe(ScriptObject script)
+        => ([.. Declarations(script.Source)], Sections(script.Source));
+
+    private static IEnumerable<ProcedureParameter> Declarations(string script)
+        => script.IndexOf("\nBEGIN", StringComparison.Ordinal) is var end and > 0
+            ? Declaration().Matches(script[..end]).Select(m => new ProcedureParameter(
+                m.Groups["name"].Value, m.Groups["type"].Value.Trim().TrimEnd(',', ')').ToLowerInvariant(), false, "NULL", m.Groups["help"].Success ? m.Groups["help"].Value.Trim() : null))
+            : [];
+
+    private static List<ProcedureSection> Sections(string source)
+        => SectionTitle().Matches(source)
+            .Select(m => new ProcedureSection(m.Groups[1].Value, m.Groups[2].Value.Replace("''", "'", StringComparison.Ordinal).Replace("DRILL:", "", StringComparison.Ordinal).Trim()))
+            .DistinctBy(s => s.Code).ToList();
 
     [GeneratedRegex(@"ufn_perf_section_enabled\(p_section, '([^']+)'\) THEN\s+SELECT '[^']+' AS section, '((?:[^']|'')*)' AS title")]
     private static partial Regex SectionTitle();
 
-    [GeneratedRegex(@"^[ \t]*IN[ \t]+(p_\w+)[ \t][^\r\n]*?--([^\r\n]+)", RegexOptions.Multiline)]
-    private static partial Regex HelpComment();
+    [GeneratedRegex(@"(?:^|\()[ \t]*IN[ \t]+(?<name>p_\w+)[ \t]+(?<type>\w+(?:\([^)]*\))?)[^\r\n]*?(?:--(?<help>[^\r\n]+))?\r?$", RegexOptions.Multiline)]
+    private static partial Regex Declaration();
 }

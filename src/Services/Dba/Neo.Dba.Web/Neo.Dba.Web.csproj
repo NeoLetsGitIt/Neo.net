@@ -17,14 +17,30 @@
     <PackageReference Include="Npgsql" />
   </ItemGroup>
 
-  <!-- PostgreSQL · MySQL · MariaDB 서버에는 인자 설명(주석)이 남지 않아 스크립트에서 읽는다 -->
+  <!--
+    CommonDB 가 없는 서버에서도 실행할 수 있는 쿼리(Query)와 배경지식(Background)을 보여 주려고 스크립트를 넣어 둔다 (ScriptLibrary).
+    PostgreSQL · MySQL · MariaDB 서버에는 인자 설명(주석)이 남지 않아 그것도 여기서 읽는다.
+  -->
   <ItemGroup>
-    <EmbeddedResource Include="..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_maint_*.sql;..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_perf_*.sql;..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_sec_*.sql"
+    <EmbeddedResource Include="..\..\..\..\database\CommonDB.SQLServer\Performance\*.sql;..\..\..\..\database\CommonDB.SQLServer\Maintenance\usp*.sql;..\..\..\..\database\CommonDB.SQLServer\Monitor\usp*.sql;..\..\..\..\database\CommonDB.SQLServer\Security\usp*.sql"
+                      LogicalName="SqlServer/%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_m*.sql;..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_perf_*.sql;..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_sec_*.sql;..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_ufn_*.sql"
                       LogicalName="PostgreSql/%(Filename)%(Extension)" Visible="false" />
-    <EmbeddedResource Include="..\..\..\..\database\CommonDB.MySql\programmable\*_usp_maint_*.sql;..\..\..\..\database\CommonDB.MySql\programmable\*_usp_perf_*.sql;..\..\..\..\database\CommonDB.MySql\programmable\*_usp_sec_*.sql"
+    <EmbeddedResource Include="..\..\..\..\database\CommonDB.PostgreSQL\schema\log_maintenance.sql;..\..\..\..\database\CommonDB.PostgreSQL\schema\log_health_check.sql"
+                      LogicalName="PostgreSql/schema/%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="..\..\..\..\database\CommonDB.MySql\programmable\*_usp_m*.sql;..\..\..\..\database\CommonDB.MySql\programmable\*_usp_perf_*.sql;..\..\..\..\database\CommonDB.MySql\programmable\*_usp_sec_*.sql;..\..\..\..\database\CommonDB.MySql\programmable\*_ufn_*.sql"
                       LogicalName="MySql/%(Filename)%(Extension)" Visible="false" />
-    <EmbeddedResource Include="..\..\..\..\database\CommonDB.MariaDB\programmable\*_usp_maint_*.sql;..\..\..\..\database\CommonDB.MariaDB\programmable\*_usp_perf_*.sql;..\..\..\..\database\CommonDB.MariaDB\programmable\*_usp_sec_*.sql"
+    <EmbeddedResource Include="..\..\..\..\database\CommonDB.MySql\schema\log_maintenance.sql;..\..\..\..\database\CommonDB.MySql\schema\log_health_check.sql"
+                      LogicalName="MySql/schema/%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="..\..\..\..\database\CommonDB.MariaDB\programmable\*_usp_m*.sql;..\..\..\..\database\CommonDB.MariaDB\programmable\*_usp_perf_*.sql;..\..\..\..\database\CommonDB.MariaDB\programmable\*_usp_sec_*.sql;..\..\..\..\database\CommonDB.MariaDB\programmable\*_ufn_*.sql"
                       LogicalName="MariaDb/%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="..\..\..\..\database\CommonDB.MariaDB\schema\log_maintenance.sql;..\..\..\..\database\CommonDB.MariaDB\schema\log_health_check.sql"
+                      LogicalName="MariaDb/schema/%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="Dba\Standalone\SqlServer\*.sql" LogicalName="Standalone/SqlServer/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Dba\Standalone\PostgreSql\*.sql" LogicalName="Standalone/PostgreSql/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Dba\Standalone\MySql\*.sql" LogicalName="Standalone/MySql/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Dba\Standalone\MariaDb\*.sql" LogicalName="Standalone/MariaDb/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Dba\Background\*.md" LogicalName="Background/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

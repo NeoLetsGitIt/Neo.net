@@ -71,9 +71,14 @@ internal sealed partial class SqlServerDialect : DbaDialect
         var parameters = tables[0].Rows
             .Select(row => described.GetValueOrDefault(row[0]!) is { } d ? d with { Name = row[0]!, Type = row[1]! } : new ProcedureParameter(row[0]!, row[1]!, false, null, null))
             .ToList();
-        var sections = SectionTitle().Matches(source).Select(m => new ProcedureSection(m.Groups[1].Value, Tidy(m.Groups[2].Value))).DistinctBy(s => s.Code).ToList();
-        return (parameters, sections);
+        return (parameters, Sections(source));
     }
+
+    public override (IReadOnlyList<ProcedureParameter> Parameters, IReadOnlyList<ProcedureSection> Sections) Describe(ScriptObject script)
+        => ([.. DescribeHeader(script.Source).Values.Select(p => p with { Type = p.Type.Split('(')[0].ToLowerInvariant() })], Sections(script.Source));
+
+    private static List<ProcedureSection> Sections(string source)
+        => SectionTitle().Matches(source).Select(m => new ProcedureSection(m.Groups[1].Value, Tidy(m.Groups[2].Value))).DistinctBy(s => s.Code).ToList();
 
     // 제목 뒤에 변수가 이어 붙는 PRINT 는 괄호가 닫히기 전에 끊긴다: "Query Store 상위 (최근 " → "Query Store 상위"
     private static string Tidy(string title)

@@ -18,3 +18,12 @@ h1:focus { outline: none; }
 .badge.dba-warn { background: #f5b942; color: #1f1600; }
 .badge.dba-ok { background: #1a7f4b; color: #fff; }
 .badge.dba-info { background: #475467; color: #fff; }
+
+/* Query · Background */
+.dba-query { max-height: 32rem; overflow: auto; padding: .75rem 1rem; font-size: .8rem; tab-size: 4; }
+.dba-background { max-width: 52rem; }
+.dba-background h2 { margin: 1.25rem 0 .4rem; font-weight: 600; }
+.dba-background h2:first-child { margin-top: 0; }
+.dba-background p { margin-bottom: .4rem; }
+.dba-background .dba-bullet { position: relative; padding-left: 1rem; margin-bottom: .3rem; }
+.dba-background .dba-bullet::before { content: "•"; position: absolute; left: 0; }

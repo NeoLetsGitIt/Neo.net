@@ -7,8 +7,15 @@
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h1 class="h3 mb-0">@Name @if (_server is not null) { <small class="text-muted fs-6 ms-2">@DbaDialect.Of(_server).DisplayName</small> }</h1>
-    <button class="btn btn-primary" disabled="@(_busy || _server is null)" @onclick="CollectAsync">@(_busy ? "점검 중" : "지금 점검")</button>
 </div>
+
+@if (_server is not null && ProcedureCatalog.Offline(_server, DbaDialect.Of(_server).Name(ProcedureCatalog.CollectHealth)) is { } check)
+{
+    <ReferencePanel Server="_server" Info="check">
+        <ChildContent><button class="btn btn-primary" disabled="@_busy" @onclick="CollectAsync">@(_busy ? "점검 중" : "Execute")</button></ChildContent>
+        <Hint><span class="text-muted">지금 상태를 점검합니다.</span></Hint>
+    </ReferencePanel>
+}
 
 <ResultAlert Message="@_error" OnDismiss="() => _error = null" />
 
@@ -37,7 +44,7 @@ else
             }
             else if (HealthCollector.Minutes(_server) > 0)
             {
-                <text>이 화면이 켜져 있는 동안 @HealthCollector.Minutes(_server)분마다 점검합니다. 곧 기록이 생기지 않으면 "지금 점검"을 눌러 오류를 확인하세요.</text>
+                <text>이 화면이 켜져 있는 동안 @HealthCollector.Minutes(_server)분마다 점검합니다. 곧 기록이 생기지 않으면 Execute 를 눌러 오류를 확인하세요.</text>
             }
             else
             {
