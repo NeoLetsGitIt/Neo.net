@@ -6,7 +6,7 @@
 <PageTitle>@Name · Neo DBA</PageTitle>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
-    <h1 class="h3 mb-0">@Name @if (_server is not null) { <small class="text-muted fs-6">@DbaDialect.Of(_server).DisplayName</small> }</h1>
+    <h1 class="h3 mb-0">@Name @if (_server is not null) { <small class="text-muted fs-6 ms-2">@DbaDialect.Of(_server).DisplayName</small> }</h1>
     <button class="btn btn-primary" disabled="@(_busy || _server is null)" @onclick="CollectAsync">@(_busy ? "점검 중" : "지금 점검")</button>
 </div>
 
@@ -50,8 +50,8 @@ else
     @if (_health.Problems.Any()) { <HealthTable Rows="_health.Problems" Server="@Name" /> }
     else { <p>@(_health.Rows.Count > 0 ? "문제가 없습니다." : "점검한 적이 없습니다.")</p> }
 
-    <h2 class="h5 mt-4">마지막 백업</h2>
-    <HealthTable Rows="@_health.Of("BACKUP_FULL", "BACKUP_LOG")" Server="@Name" />
+    <h2 class="h5 mt-4">마지막 백업과 복원 시험</h2>
+    <HealthTable Rows="@_health.Of("BACKUP_FULL", "BACKUP_LOG", "RESTORE_TEST")" Server="@Name" />
 
     <h2 class="h5 mt-4">최근 7일 유지보수 실패와 실행 중</h2>
     @if (_health.Maintenance.Count == 0) { <p>없습니다.</p> }

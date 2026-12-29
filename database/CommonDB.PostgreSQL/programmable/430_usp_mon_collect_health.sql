@@ -1,7 +1,9 @@
 -- [Monitor] 서버 상태 점검 → log_health_check 저장   (SQL Server: dbo.uspMonCollectHealth)
 --   DB_STATE     손상된 DB, 접속이 막힌 DB
 --   XID          트랜잭션 ID · 멀티트랜잭션 ID 소진 (100% 가 되면 쓰기가 멈춘다)
---   BACKUP_LOG   WAL 보관(archive) 실패 · 꺼짐.  pg_dump / pg_basebackup 은 서버에 기록을 남기지 않아 전체 백업은 점검할 수 없다
+--   BACKUP_FULL  마지막 전체 백업. pg_dump 는 서버에 기록을 남기지 않으므로 usp_maint_backup 이 만든 명령(p_record)으로 받은 것만 안다
+--   RESTORE_TEST 마지막 복원 시험 (백업 기록이 있는 DB 만)
+--   BACKUP_LOG   WAL 보관(archive) 실패 · 꺼짐
 --   SUSPECT_PAGE 데이터 체크섬 오류
 --   CONNECTION   연결 수 / max_connections
 --   LONG_XACT    오래 열린 트랜잭션 · 준비된 트랜잭션 (VACUUM 을 막는다. 문제 있는 것만)
@@ -18,7 +20,9 @@ CREATE OR REPLACE FUNCTION usp_mon_collect_health(
   p_connection_crit_pct  numeric DEFAULT 95,
   p_long_xact_minutes    integer DEFAULT 60,    -- 이보다 오래 열린 트랜잭션이면 주의
   p_slot_retained_gb     numeric DEFAULT 10,    -- 슬롯이 붙잡은 WAL 이 이보다 많으면 주의
-  p_replica_lag_minutes  integer DEFAULT 5      -- 복제가 이보다 늦으면 주의
+  p_replica_lag_minutes  integer DEFAULT 5,     -- 복제가 이보다 늦으면 주의
+  p_full_backup_hours    integer DEFAULT 168,   -- 마지막 전체 백업이 이보다 오래됐으면 위험
+  p_restore_test_days    integer DEFAULT 90     -- 마지막 복원 시험이 이보다 오래됐으면 주의
 )
 RETURNS TABLE (check_code text, target_name text, severity smallint, verdict text, value numeric)
 LANGUAGE plpgsql
@@ -31,11 +35,12 @@ DECLARE
   c         record;
 BEGIN
   IF p_connection_warn_pct IS NULL OR p_connection_crit_pct IS NULL OR p_connection_warn_pct > p_connection_crit_pct
-     OR coalesce(p_long_xact_minutes, 0) < 1 OR coalesce(p_slot_retained_gb, 0) <= 0 OR coalesce(p_replica_lag_minutes, 0) < 1 THEN
+     OR coalesce(p_long_xact_minutes, 0) < 1 OR coalesce(p_slot_retained_gb, 0) <= 0 OR coalesce(p_replica_lag_minutes, 0) < 1
+     OR coalesce(p_full_backup_hours, 0) < 1 OR coalesce(p_restore_test_days, 0) < 1 THEN
     RAISE EXCEPTION '인자가 잘못되었습니다. p_connection_warn_pct <= p_connection_crit_pct, 나머지는 0 보다 커야 합니다.' USING ERRCODE = 'CF002';
   END IF;
 
-  -- 조회마다 (대상, 심각도, 판정, 값). $1 = 연결 주의 %, $2 = 연결 위험 %, $3 = 트랜잭션 분, $4 = 슬롯 GB, $5 = 복제 지연 분
+  -- 조회마다 (대상, 심각도, 판정, 값). $1 = 연결 주의 %, $2 = 연결 위험 %, $3 = 트랜잭션 분, $4 = 슬롯 GB, $5 = 복제 지연 분, $6 = 전체 백업 시간, $7 = 복원 시험 일
   FOR c IN SELECT * FROM (VALUES
     ('DB_STATE', $q$
       SELECT d.datname::text, CASE WHEN d.datconnlimit = -2 THEN 2 WHEN NOT d.datallowconn AND NOT d.datistemplate THEN 1 ELSE 0 END,
@@ -51,6 +56,22 @@ BEGIN
                     age(d.datfrozenxid) > 1.5 * current_setting('autovacuum_freeze_max_age')::bigint
                     OR mxid_age(d.datminmxid) > 1.5 * current_setting('autovacuum_multixact_freeze_max_age')::bigint AS behind
              FROM   pg_database AS d) AS x
+    $q$),
+    ('BACKUP_FULL', $q$
+      SELECT d.database_name, CASE WHEN b.at IS NULL THEN 1 WHEN x.hours > $6 THEN 2 ELSE 0 END,
+             coalesce('마지막 전체 백업 ' || to_char(b.at, 'YYYY-MM-DD HH24:MI'), '전체 백업 기록 없음 (usp_maint_backup 이 만든 명령으로 받은 것만 기록됨)'), x.hours
+      FROM   usp_maint_database_list('USER_DATABASES') AS d
+      LEFT JOIN LATERAL (SELECT max(m.end_time) AS at FROM log_maintenance AS m WHERE m.action = 'BACKUP_FULL' AND m.status = 'SUCCESS' AND m.database_name = d.database_name) AS b ON true
+      CROSS JOIN LATERAL (SELECT floor(extract(epoch FROM clock_timestamp() - b.at) / 3600) AS hours) AS x
+      WHERE  d.database_name NOT LIKE '%\_restore\_test'
+    $q$),
+    ('RESTORE_TEST', $q$
+      SELECT d.database_name, CASE WHEN x.days IS NULL OR x.days > $7 THEN 1 ELSE 0 END,
+             coalesce('마지막 복원 시험 ' || to_char(b.tested, 'YYYY-MM-DD HH24:MI'), '백업으로 복원해 본 적이 없음'), x.days
+      FROM   usp_maint_database_list('USER_DATABASES') AS d
+      JOIN   (SELECT m.database_name, max(m.end_time) FILTER (WHERE m.action = 'RESTORE_TEST') AS tested FROM log_maintenance AS m
+              WHERE  m.action IN ('BACKUP_FULL', 'RESTORE_TEST') AND m.status = 'SUCCESS' GROUP BY m.database_name) AS b ON b.database_name = d.database_name
+      CROSS JOIN LATERAL (SELECT floor(extract(epoch FROM clock_timestamp() - b.tested) / 86400) AS days) AS x
     $q$),
     ('BACKUP_LOG', $q$
       SELECT '(서버 전체)', CASE WHEN current_setting('archive_mode') = 'off' THEN 1 WHEN a.last_failed_time > coalesce(a.last_archived_time, '-infinity') THEN 2 WHEN a.last_archived_time IS NULL THEN 1 ELSE 0 END,
@@ -112,7 +133,7 @@ BEGIN
     BEGIN
       EXECUTE format('INSERT INTO log_health_check (run_id, check_time, server_name, check_code, target_name, severity, verdict, value)
                       SELECT %L, %L, %L, %L, q.* FROM (%s) AS q', v_run_id, v_now, v_server, c.code, c.query)
-      USING  p_connection_warn_pct, p_connection_crit_pct, p_long_xact_minutes, p_slot_retained_gb, p_replica_lag_minutes;
+      USING  p_connection_warn_pct, p_connection_crit_pct, p_long_xact_minutes, p_slot_retained_gb, p_replica_lag_minutes, p_full_backup_hours, p_restore_test_days;
     EXCEPTION WHEN OTHERS THEN
       INSERT INTO log_health_check (run_id, check_time, server_name, check_code, target_name, severity, verdict)
       VALUES (v_run_id, v_now, v_server, c.code, '(점검 실패)', 1, '점검하지 못함: ' || SQLERRM);

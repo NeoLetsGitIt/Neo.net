@@ -1,7 +1,8 @@
-h1:QeJBlL/z5mlHhIqeyvObK3SOP9WVmk7IiYPItmtXRL0=
+h1:OAyGmTKi3drX2oUN5erYv7e6Oc14/1rLyhZfImEbIrQ=
 20261204000000_init.sql h1:Xc4fEIcyq7/qX4mN8kP7VIPCaCKHXees98Jh1NVh78k=
 20261208025759_codegen_checks_comments.sql h1:2eoDYN4yrY2yMUjCQBnrkDPTN47OkubDjTS4i+rpFQM=
 20261208084401_secret_type.sql h1:5u2xPZivLHJZ+1H6B99/zOycIIjZGTy8IQ/8HMCHVHU=
 20261208100443_row_version.sql h1:E9Ga38c1l1C71JLVkLfbhQ9G3uMvzVCizF0NS9Z/mBE=
 20261228030348_system_transfer_tables.sql h1:c8lEZ90YS8GJWrf6bqrJ2NO7OYA8dX9iNRy3a+tWf44=
 20261229014229_monitor_tables.sql h1:wPH1j81udUl/6/djjJyI98d3BW+vz0zMpW5YdBBs0uo=
+20261229023000_restore_security.sql h1:IVoKlocZ0+/7NnESFCziSGGpbhq25lNqR+PfCKNvz1U=

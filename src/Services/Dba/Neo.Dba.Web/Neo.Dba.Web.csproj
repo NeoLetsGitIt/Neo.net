@@ -18,7 +18,7 @@
 
   <!-- PostgreSQL 서버에는 인자 설명(주석)이 남지 않아 스크립트에서 읽는다 -->
   <ItemGroup>
-    <EmbeddedResource Include="..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_maint_*.sql;..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_perf_*.sql"
+    <EmbeddedResource Include="..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_maint_*.sql;..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_perf_*.sql;..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_sec_*.sql"
                       LogicalName="PostgreSql/%(Filename)%(Extension)" Visible="false" />
   </ItemGroup>
 

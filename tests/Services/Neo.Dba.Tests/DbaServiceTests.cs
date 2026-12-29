@@ -136,7 +136,7 @@ public sealed class DbaServiceTests
         var (ms, pg) = (new DbaServer(), new DbaServer { Engine = DbaEngine.PostgreSql });
         Assert.Equal(postgreSql, ProcedureCatalog.Translate(ms, pg, sqlServer));
         Assert.Equal(sqlServer, ProcedureCatalog.Translate(pg, ms, postgreSql));
-        Assert.Null(ProcedureCatalog.Translate(ms, pg, "uspMaintRestore"));   // PostgreSQL 에 없는 작업
+        Assert.Null(ProcedureCatalog.Translate(ms, pg, "uspMonInstallJobs"));   // PostgreSQL 에 없는 작업
         Assert.Null(ProcedureCatalog.Translate(ms, pg, null));
     }
 
@@ -151,13 +151,15 @@ public sealed class DbaServiceTests
             var (info, error) = await catalog.GetAsync(server, name);
             Assert.True(info is not null, $"{name}: {error}");
             Assert.DoesNotContain(info.Parameters, p => p.Name == "p_execute");
-            Assert.All(info.Parameters, p => Assert.False(p.Required, $"{name} {p.Name}"));
             if (info.Parameters.Any(p => p.Name == "p_section")) Assert.NotEmpty(info.Sections);
         }
 
         var backup = (await catalog.GetAsync(server, "usp_maint_backup")).Info!;
         Assert.Equal(new ProcedureParameter("p_backup_type", "text", false, "'FULL'", null), backup.Parameters[1]);
         Assert.Contains("FULL / DIFF 에 필요", backup.Parameters.Single(p => p.Name == "p_directory").Help);
+        var restore = (await catalog.GetAsync(server, "usp_maint_restore")).Info!;
+        Assert.All(restore.Parameters, p => Assert.True(p is { Required: true, Help: not null }, p.Name));
+        Assert.Equal(["p_databases"], (await catalog.GetAsync(server, "usp_maint_restore_test")).Info!.Parameters.Select(p => p.Name));
         Assert.NotNull((await catalog.GetAsync(server, "usp_log_error_handle")).Error);
         Assert.NotNull((await catalog.GetAsync(server, "uspPerfCpu")).Error);
     }
@@ -241,6 +243,7 @@ public sealed class DbaServiceTests
         // 백업은 서버 밖에서 실행할 명령만 만든다
         var backup = (await runner.PlanAsync(server, "usp_maint_backup", new Dictionary<string, string> { ["p_directory"] = "/backup" })).Plan!;
         Assert.True(backup is { Commands: 0, ManualCommands: > 0, CanApprove: false }, backup.Result.Error);
+        Assert.Contains("pg_dump ", backup.ManualScript);
     }
 
     private static (DbaServers Servers, ProcedureCatalog Catalog, MaintenanceRunner Runner, HealthReader Health) Create(string connectionString, TimeProvider? time = null, DbaEngine engine = DbaEngine.SqlServer)
