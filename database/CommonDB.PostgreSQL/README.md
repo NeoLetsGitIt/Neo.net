@@ -1,5 +1,7 @@
 # CommonDB.PostgreSQL
 
+> 게시하면 DB 배포까지 자동으로 실행된다. 연결 문자열 저장과 사용법은 [database/README.md](../README.md).
+
 `CommonDB` (SQL Server, SSDT) 를 PostgreSQL 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Monitor · Security · Transfer · Model).
 **Config 의 테이블과 CRUD 함수는 엔티티 XML 에서 생성**하고 (`model/CommonDB/Config`, docs/ENTITY_CODEGEN.md), **Atlas 는 테이블 변경 스크립트를 만들기만 하고, 실행과 함수 관리는 DbUp** 이 맡는다.
 

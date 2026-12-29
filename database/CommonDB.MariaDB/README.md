@@ -1,5 +1,7 @@
 # CommonDB.MariaDB
 
+> 게시하면 DB 배포까지 자동으로 실행된다. 연결 문자열 저장과 사용법은 [database/README.md](../README.md).
+
 `CommonDB` (SQL Server) 를 MariaDB 11.4 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Monitor · Security · Transfer · Model).
 [CommonDB.MySql](../CommonDB.MySql/README.md) 을 바탕으로 MariaDB 에 맞게 고쳤다 — 구조·인자·오류 코드는 같다. 운영용 프로시저의 대응표와 사용법은 MySQL 판 README 에 있다. Config 의 테이블(`schema/*.g.sql`) 과 CRUD 프로시저(`programmable/*.g.sql`) 는 엔티티 XML 에서 생성한다 (기본 정렬 `utf8mb4_uca1400_ai_ci`, `CREATE OR REPLACE PROCEDURE`).
 

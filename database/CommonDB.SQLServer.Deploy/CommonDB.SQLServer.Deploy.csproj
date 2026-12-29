@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- CommonDB SQL Server 배포 도구 (DacFx, SSDT 게시와 같은 엔진). SQL 원본은 ../CommonDB.SQLServer 이고 여기에는 두지 않는다. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>CommonDB.SQLServer.Deploy</RootNamespace>
+    <UserSecretsId>commondb-sqlserver-deploy</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.SqlServer.DacFx" Version="170.6.60" />
+  </ItemGroup>
+
+  <!-- 배포할 파일 목록은 실행할 때 .sqlproj 의 Build 항목에서 읽는다 -->
+  <ItemGroup>
+    <None Include="..\CommonDB.SQLServer\**\*.sql;..\CommonDB.SQLServer\**\*.xsd;..\CommonDB.SQLServer\CommonDB.SQLServer.sqlproj"
+          Exclude="..\CommonDB.SQLServer\bin\**;..\CommonDB.SQLServer\obj\**"
+          Link="source\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Import Project="..\CommonDB.Deploy.targets" />
+
+</Project>

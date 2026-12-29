@@ -191,6 +191,25 @@ jobs:
           # 하나라도 건너뛰면(환경 변수 누락) 실패로 본다
           if grep -q 'outcome="NotExecuted"' TestResults/*.trx; then echo "::error::건너뛴 통합 테스트가 있습니다."; exit 1; fi
 
+      - name: CommonDB deploy on publish (4 engines, twice)
+        # 게시하면 사용자 비밀의 연결 문자열로 배포된다. 두 번째는 이미 있는 DB 에 다시 배포.
+        working-directory: database
+        run: |
+          source <(sed 's/^/export /' ../.env | grep -E '^export [A-Z_]+_PASSWORD=')
+          secret() { dotnet user-secrets set ConnectionString "$2" --project "$1" > /dev/null; }
+          for p in CommonDB.SQLServer.Deploy CommonDB.PostgreSQL CommonDB.MySql CommonDB.MariaDB; do
+            dotnet publish "$p" | tee publish.log; grep -q "건너뜁니다" publish.log
+          done
+          secret CommonDB.SQLServer.Deploy "Server=localhost,1433;Database=commondb_publish;User Id=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=true"
+          secret CommonDB.PostgreSQL "Host=localhost;Port=5432;Database=commondb_publish;Username=postgres;Password=${POSTGRES_PASSWORD}"
+          secret CommonDB.MySql "Server=localhost;Port=3307;Database=commondb_publish;Uid=root;Pwd=${MYSQL_ROOT_PASSWORD}"
+          secret CommonDB.MariaDB "Server=localhost;Port=3306;Database=commondb_publish;Uid=root;Pwd=${MARIADB_ROOT_PASSWORD}"
+          for round in 1 2; do
+            for p in CommonDB.SQLServer.Deploy CommonDB.PostgreSQL CommonDB.MySql CommonDB.MariaDB; do
+              dotnet publish "$p" | tee publish.log; grep -q "완료" publish.log
+            done
+          done
+
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4

@@ -4,6 +4,7 @@
 //
 // 사용:  dotnet run -- "<연결 문자열>" [--list]
 //        연결 문자열을 생략하면 환경 변수 COMMONDB_MYSQL 을 쓴다.
+//        --publish : 게시할 때 자동 배포 (연결 문자열은 사용자 비밀, 없으면 건너뜀)
 //        예) Server=localhost;Port=3306;Database=commondb;Uid=root;Pwd=...;AllowPublicKeyRetrieval=true;SslMode=None
 //
 // MySQL 은 DDL 이 자동 커밋되므로 트랜잭션을 쓰지 않는다 (함수 교체 중 잠깐 객체가 없는 순간이 있다).
@@ -16,14 +17,9 @@ using DbUp.ScriptProviders;
 using MySqlConnector;
 
 var listOnly = args.Contains("--list", StringComparer.OrdinalIgnoreCase);
-var connectionString = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal))
-                       ?? Environment.GetEnvironmentVariable("COMMONDB_MYSQL");
-
-if (string.IsNullOrWhiteSpace(connectionString))
-{
-    Console.Error.WriteLine("연결 문자열이 필요합니다 (인자 또는 환경 변수 COMMONDB_MYSQL).");
-    return 2;
-}
+var connectionString = DeployOptions.Resolve(args, "COMMONDB_MYSQL",
+    "Server=localhost;Port=3306;Database=commondb;Uid=root;Pwd=...", out var exitCode);
+if (connectionString is null) return exitCode;
 
 // 프로시저 본문이 사용자 변수(@neo_…)를 쓴다. 이 설정이 없으면 드라이버가 매개 변수로 보고 거부한다.
 string cs = new MySqlConnectionStringBuilder(connectionString) { AllowUserVariables = true }.ConnectionString;
