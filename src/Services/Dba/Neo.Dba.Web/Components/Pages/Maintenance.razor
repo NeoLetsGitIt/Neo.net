@@ -27,7 +27,8 @@ else
         <div class="card border-warning mb-4">
             <div class="card-body">
                 @if (_plan.Result.Error is not null) { <p class="mb-0">계획에 오류가 있어 실행할 수 없습니다.</p> }
-                else if (_plan.Commands == 0) { <p class="mb-0">실행할 것이 없습니다.</p> }
+                else if (_plan.Commands == 0 && _plan.ManualCommands == 0) { <p class="mb-0">실행할 것이 없습니다.</p> }
+                else if (_plan.Commands == 0) { <p class="mb-0">화면에서 실행할 수 없는 명령만 @_plan.ManualCommands 개 있습니다 (status = MANUAL). 위 표의 command 를 터미널이나 psql 에서 직접 실행하세요.</p> }
                 else if (!_server!.AllowExecute) { <p class="mb-0">이 서버는 계획만 볼 수 있습니다. 실행하려면 서버 설정의 <code>AllowExecute</code> 를 켜세요.</p> }
                 else
                 {
@@ -35,6 +36,7 @@ else
                         <input class="form-check-input" type="checkbox" id="approve" @bind="_approved" />
                         <label class="form-check-label" for="approve">명령 @_plan.Commands 개를 확인했고 <strong>@_plan.Server</strong> 에서 실행합니다.</label>
                     </div>
+                    @if (_plan.ManualCommands > 0) { <p>MANUAL 인 명령 @_plan.ManualCommands 개는 실행되지 않습니다. 직접 실행하세요.</p> }
                     <button class="btn btn-danger" disabled="@(!_approved)" @onclick="Approve">승인하고 실행</button>
                     <p class="form-text mb-0">같은 인자로 실행합니다. 그사이 서버 상태가 바뀌었으면 명령이 조금 달라질 수 있습니다. 계획은 10분 동안 쓸 수 있습니다.</p>
                 }
@@ -92,8 +94,11 @@ else
         if (server != _server || proc != Proc) return;   // 그사이 다른 것을 골랐다
         if (info is { Kind: not ProcedureKind.Maintenance }) (info, error) = (null, "유지보수 프로시저가 아닙니다.");
         (_info, _error) = (info, error);
-        foreach (var (name, value) in new[] { ("@Databases", Databases), ("@BackupType", BackupType) })
+        foreach (var (canonical, value) in new[] { ("Databases", Databases), ("BackupType", BackupType) })
+        {
+            var name = DbaDialect.Of(server).Parameter(canonical);
             if (!string.IsNullOrEmpty(value) && info?.Parameters.Any(p => p.Name == name) == true) _values[name] = value;
+        }
     }
 
     protected override void OnAfterRender(bool firstRender)

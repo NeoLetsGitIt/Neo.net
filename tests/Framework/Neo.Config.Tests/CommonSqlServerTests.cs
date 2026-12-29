@@ -1,6 +1,7 @@
 namespace Neo.Config.Tests;
 
 /// <summary>CommonDB.SQLServer 프로젝트 전체를 임시 DB 에 만들고 운영용 SP 를 부른다 (다른 엔진의 Common_procedures_run 과 같은 시나리오).</summary>
+[Collection(ConfigTestDatabase.Collection)]
 public sealed class CommonSqlServerTests
 {
     [IntegrationFact(ConfigTestDatabase.Variable)]

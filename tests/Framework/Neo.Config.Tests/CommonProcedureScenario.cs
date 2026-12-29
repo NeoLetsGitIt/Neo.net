@@ -102,6 +102,58 @@ internal static class CommonProcedureScenario
         Assert.Equal(["ALIAS_TYPE", "CHECK_CONSTRAINT", "DATABASE_TRIGGER", "FOREIGN_KEY", "INDEX", "SCHEMA", "SEQUENCE", "TYPE_COLUMN", "VIEW"], ChangedTypes(changed[0]));
     }
 
+    /// <summary>상태 점검이 문제를 찾아 저장하고, 항목 하나를 볼 수 없어도 나머지를 계속하는지.</summary>
+    public static async Task PostgreSqlMonitoringAsync(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        var slot = $"neo_it_{Guid.NewGuid():N}";
+        async Task<Dictionary<string, short>> CollectAsync()
+        {
+            var rows = (await RunAsync(connection, "SELECT * FROM usp_mon_collect_health(p_slot_retained_gb => 0.001)"))[0];
+            Assert.DoesNotContain(rows, r => ((string)r["verdict"]!).Contains("점검하지 못함", StringComparison.Ordinal) && (string)r["check_code"]! != "JOB");
+            return rows.GroupBy(r => (string)r["check_code"]!).ToDictionary(g => g.Key, g => g.Max(r => (short)r["severity"]!));
+        }
+
+        var clean = await CollectAsync();
+        Assert.Superset(new HashSet<string> { "DB_STATE", "XID", "BACKUP_LOG", "SUSPECT_PAGE", "CONNECTION" }, clean.Keys.ToHashSet());
+        Assert.DoesNotContain("SEQUENCE", clean.Keys);
+        Assert.DoesNotContain("MAINT", clean.Keys);
+        Assert.DoesNotContain("JOB", clean.Keys);
+
+        // pg_cron 은 시험 서버에 없어 같은 모양의 표로 대신한다
+        await RunAsync(connection,
+            """
+            CREATE SEQUENCE it_seq MAXVALUE 10; SELECT setval('it_seq', 9);
+            INSERT INTO log_maintenance (run_id, procedure_name, database_name, action, command, status, error_message) VALUES (gen_random_uuid(), 'it', current_database(), 'X', 'x', 'FAILED', 'boom');
+            CREATE SCHEMA cron;
+            CREATE TABLE cron.job (jobid bigint, command text, active boolean);
+            CREATE TABLE cron.job_run_details (jobid bigint, runid bigint, status text, return_message text);
+            INSERT INTO cron.job VALUES (1, 'SELECT 1', true), (2, 'SELECT 2', false);
+            INSERT INTO cron.job_run_details VALUES (1, 1, 'succeeded', ''), (1, 2, 'failed', 'boom'), (2, 1, 'failed', 'off');
+            """);
+        await RunAsync(connection, $"SELECT pg_create_physical_replication_slot('{slot}', true)");
+        try
+        {
+            await RunAsync(connection, "CREATE TABLE it_wal AS SELECT repeat('x', 1000) AS t FROM generate_series(1, 5000)");
+            var found = await CollectAsync();
+            Assert.Equal(2, found["SEQUENCE"]);
+            Assert.Equal(2, found["MAINT"]);
+            Assert.Equal(2, found["JOB"]);
+            Assert.Equal(1, found["REPL_SLOT"]);
+        }
+        finally
+        {
+            await RunAsync(connection, $"SELECT pg_drop_replication_slot('{slot}')");
+        }
+
+        // 볼 수 없는 항목은 주의로 남기고 나머지는 저장한다
+        await RunAsync(connection, "ALTER TABLE cron.job_run_details RENAME COLUMN status TO state");
+        Assert.Equal(1, (await CollectAsync())["JOB"]);
+        Assert.Equal(3L, await ScalarAsync(connection, "SELECT count(DISTINCT run_id) FROM log_health_check"));
+        Assert.Equal("CF002", (await Assert.ThrowsAsync<PostgresException>(() => RunAsync(connection, "SELECT * FROM usp_mon_collect_health(p_connection_warn_pct => 99)"))).SqlState);
+    }
+
     public static async Task MySqlAsync(string connectionString)
     {
         await using var connection = new MySqlConnection(connectionString);
@@ -353,7 +405,8 @@ internal static class CommonProcedureScenario
         await RunAsync(connection, "EXEC dbo.uspMonCollectPerf");
         Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric"));
         var first = (DateTime)(await ScalarAsync(connection, "SELECT CollectTime FROM dbo.PerfMetricState WHERE Category = 'SNAPSHOT'"))!;
-        await RunAsync(connection, "UPDATE dbo.PerfMetricState SET MetricCount = 9000000000000000 WHERE MetricName = N'Transactions/sec'; WAITFOR DELAY '00:00:01'; EXEC dbo.uspMonCollectPerf");
+        await RunAsync(connection, "UPDATE dbo.PerfMetricState SET MetricCount = 9000000000000000 WHERE MetricName = N'Transactions/sec'");
+        await RunAsync(connection, $"{Wait(1)} EXEC dbo.uspMonCollectPerf");
         // 구간 길이는 두 수집 시각의 차이와 같아야 한다. 서버 시계가 보정되면 1초를 기다려도 1초보다 짧게 찍힐 수 있어 1초 이상인지는 보지 않는다
         var snapshots = (await RunAsync(connection, "SELECT CollectTime, ElapsedSec FROM dbo.LogPerfMetric WHERE Category = 'SNAPSHOT'"))[^1];
         var second = (DateTime)(await ScalarAsync(connection, "SELECT CollectTime FROM dbo.PerfMetricState WHERE Category = 'SNAPSHOT'"))!;
@@ -406,8 +459,8 @@ internal static class CommonProcedureScenario
 
             await RunAsync(connection, $"ALTER DATABASE [{db}] SET RECOVERY FULL; CREATE TABLE it_restore (id int, at datetime2 DEFAULT SYSDATETIME());");
             await RunAsync(connection, $"INSERT it_restore (id) VALUES (1); {Backup("FULL", 1)} INSERT it_restore (id) VALUES (2); {Backup("LOG", 2)} INSERT it_restore (id) VALUES (3); {Backup("DIFF", 3)} INSERT it_restore (id) VALUES (4);");
-            await RunAsync(connection, $"DECLARE @p nvarchar(500) = CONVERT(nvarchar(400), SERVERPROPERTY('InstanceDefaultDataPath')) + N'{db}_x.ndf'; EXEC (N'ALTER DATABASE [{db}] ADD FILE (NAME = N''it''''x'', FILENAME = N''' + @p + N''', SIZE = 8MB)'); WAITFOR DELAY '00:00:02';");
-            await RunAsync(connection, $"INSERT it_restore (id) VALUES (5); WAITFOR DELAY '00:00:01'; {Backup("LOG", 4)}");
+            await RunAsync(connection, $"DECLARE @p nvarchar(500) = CONVERT(nvarchar(400), SERVERPROPERTY('InstanceDefaultDataPath')) + N'{db}_x.ndf'; EXEC (N'ALTER DATABASE [{db}] ADD FILE (NAME = N''it''''x'', FILENAME = N''' + @p + N''', SIZE = 8MB)'); {Wait(2)}");
+            await RunAsync(connection, $"INSERT it_restore (id) VALUES (5); {Wait(1)} {Backup("LOG", 4)}");
 
             // 차등 백업이 있으면 그 앞의 로그 백업은 쓰지 않는다
             var plan = (await RunAsync(connection, $"EXEC dbo.uspMaintRestore N'{db}'"))[^1];
@@ -548,6 +601,10 @@ internal static class CommonProcedureScenario
 
     private static async Task<object?> ScalarAsync(DbConnection connection, string sql)
         => (await RunAsync(connection, sql))[0][0].Values.First();
+
+    /// <summary>SQL Server 시계가 실제로 그만큼 지날 때까지 기다린다. 바쁜 서버에서 WAITFOR DELAY 하나는 SYSDATETIME() 기준으로 일찍 끝난 적이 있다.</summary>
+    private static string Wait(int seconds)
+        => $"DECLARE @until datetime2 = DATEADD(SECOND, {seconds}, SYSDATETIME()); WHILE SYSDATETIME() < @until WAITFOR DELAY '00:00:00.100';";
 
     /// <summary>모든 결과셋을 읽는다. 진단 구역이 실패하면 예외 대신 <c>error</c> 열로 알려 주므로 그것도 실패로 본다.</summary>
     private static async Task<List<List<Dictionary<string, object?>>>> RunAsync(DbConnection connection, string sql)

@@ -5,7 +5,7 @@
 <div class="row g-2 mb-3">
     <div class="col-md-3">
         <label class="form-label mb-1" for="server">서버</label>
-        <select class="form-select" id="server" value="@Server" disabled="@Disabled" @onchange="@(e => Go(e.Value?.ToString(), Procedure))">
+        <select class="form-select" id="server" value="@Server" disabled="@Disabled" @onchange="@(e => ChangeServer(e.Value?.ToString()))">
             @foreach (var s in Servers.All) { <option value="@s.Name">@s.Name</option> }
         </select>
     </div>
@@ -13,7 +13,7 @@
         <label class="form-label mb-1" for="proc">작업</label>
         <select class="form-select" id="proc" value="@(Procedure ?? "")" disabled="@Disabled" @onchange="@(e => Go(Server, e.Value?.ToString()))">
             <option value="">고르세요</option>
-            @foreach (var (name, title) in ProcedureCatalog.List(Kind)) { <option value="@name">@title</option> }
+            @foreach (var (name, title) in Servers.Find(Server) is { } chosen ? ProcedureCatalog.List(chosen, Kind) : []) { <option value="@name">@title</option> }
         </select>
     </div>
 </div>
@@ -23,6 +23,10 @@
     [Parameter] public string? Server { get; set; }
     [Parameter] public string? Procedure { get; set; }
     [Parameter] public bool Disabled { get; set; }
+
+    // 다른 종류의 DB 로 바꾸면 같은 작업의 그 DB 이름으로 바꾼다. 그 DB 에 없는 작업이면 고르지 않은 상태로 둔다
+    private void ChangeServer(string? server)
+        => Go(server, Servers.Find(server) is { } next && Servers.Find(Server) is { } now ? ProcedureCatalog.Translate(now, next, Procedure) : null);
 
     private void Go(string? server, string? procedure)
         => Navigation.NavigateTo((Kind == ProcedureKind.Diagnostic ? "diagnostics" : "maintenance") + $"?server={Uri.EscapeDataString(server ?? "")}&proc={procedure}");

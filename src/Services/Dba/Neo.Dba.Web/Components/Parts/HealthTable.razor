@@ -1,3 +1,4 @@
+@inject DbaServers Servers
 @* 점검 항목 표. 항목마다 원인을 더 볼 수 있는 진단으로 연결한다. *@
 <div class="table-responsive">
     <table class="table table-sm align-middle">
@@ -32,23 +33,39 @@
         "BACKUP_LOG" => "로그 백업",
         "CHECKDB" => "무결성 검사",
         "SUSPECT_PAGE" => "손상 페이지",
-        "JOB" => "Agent 작업",
+        "JOB" => "예약 작업",
         "MAINT" => "유지보수 실패",
+        "XID" => "트랜잭션 ID 여유",
+        "SEQUENCE" => "시퀀스 여유",
+        "CONNECTION" => "연결 수",
+        "LONG_XACT" => "오래된 트랜잭션",
+        "REPLICATION" => "복제 지연",
+        "REPL_SLOT" => "복제 슬롯",
         _ => code,
     };
 
     private (string, string)? Next(HealthRow row)
     {
-        if (row.Severity == 0) return null;
-        var server = Uri.EscapeDataString(Server);
-        string Plan(string name) => $"maintenance?server={server}&proc={name}&databases={Uri.EscapeDataString(row.Target)}";
-        return row.Code switch
+        if (row.Severity == 0 || Servers.Find(Server) is not { } server) return null;
+        var dialect = DbaDialect.Of(server);
+        string Link(string page, string canonical) => $"{page}?server={Uri.EscapeDataString(Server)}&proc={dialect.Name(canonical)}";
+        string Plan(string canonical) => $"{Link("maintenance", canonical)}&databases={Uri.EscapeDataString(row.Target)}";
+        string See(string canonical, string? section = null) => Link("diagnostics", canonical) + (section is null ? "" : $"&section={section}");
+        return (server.Engine, row.Code) switch
         {
-            "BACKUP_FULL" or "BACKUP_LOG" => ("백업 계획", Plan("uspMaintBackup") + (row.Code == "BACKUP_LOG" ? "&backupType=LOG" : "")),
-            "CHECKDB" or "SUSPECT_PAGE" => ("검사 계획", Plan("uspMaintIntegrityCheck")),
-            "DB_STATE" => ("옵션 계획", Plan("uspMaintDatabaseOption")),
-            "JOB" => ("실패 단계 보기", $"diagnostics?server={server}&proc=uspPerfHealth&section=D1"),
-            "DISK" or "FILE_LIMIT" => ("파일 증가 보기", $"diagnostics?server={server}&proc=uspPerfHealth&section=D4"),
+            (DbaEngine.PostgreSql, "BACKUP_LOG") => ("WAL 보관 보기", See("uspPerfHealth", "C")),
+            (DbaEngine.PostgreSql, "DB_STATE") => ("DB 상태 보기", See("uspPerfHealth", "B")),
+            (DbaEngine.PostgreSql, "SUSPECT_PAGE") => ("검사 계획", Link("maintenance", "uspMaintIntegrityCheck")),
+            (DbaEngine.PostgreSql, "XID" or "SEQUENCE") => ("자세히 보기", See("uspPerfHealth", "D4")),
+            (DbaEngine.PostgreSql, "REPLICATION") => ("복제 상태 보기", See("uspPerfHealth", "F")),
+            (DbaEngine.PostgreSql, "REPL_SLOT") => ("WAL 정리 계획", Link("maintenance", "uspMaintLogFile")),
+            (_, "CONNECTION") => ("세션 보기", See("uspPerfSession")),
+            (_, "LONG_XACT") => ("트랜잭션 보기", See("uspPerfTransactionLog", "D1")),
+            (_, "BACKUP_FULL" or "BACKUP_LOG") => ("백업 계획", Plan("uspMaintBackup") + (row.Code == "BACKUP_LOG" ? "&backupType=LOG" : "")),
+            (_, "CHECKDB" or "SUSPECT_PAGE") => ("검사 계획", Plan("uspMaintIntegrityCheck")),
+            (_, "DB_STATE") => ("옵션 계획", Plan("uspMaintDatabaseOption")),
+            (_, "JOB") => ("실패 단계 보기", See("uspPerfHealth", "D1")),
+            (_, "DISK" or "FILE_LIMIT") => ("파일 증가 보기", See("uspPerfHealth", "D4")),
             _ => null,
         };
     }

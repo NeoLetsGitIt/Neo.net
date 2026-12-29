@@ -22,6 +22,12 @@ internal sealed partial class ConfigTestDatabase : IAsyncDisposable
 {
     public const string Variable = "NEO_IT_SQLSERVER";
 
+    /// <summary>
+    /// SQL Server 를 쓰는 테스트 클래스는 나란히 돌리지 않는다. 진단 SP 는 서버의 모든 DB 를 보므로,
+    /// 다른 클래스가 임시 DB 를 지우는 순간과 겹치면 "Database … is in transition" 으로 실패한다.
+    /// </summary>
+    public const string Collection = "SQL Server";
+
     private readonly string _master;
     private readonly string _name;
 

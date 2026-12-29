@@ -8,6 +8,7 @@ namespace Neo.Config.Tests;
 /// 임시 DB 에 database/CommonDB.SQLServer/Config/Generated 의 ConfigServer 스크립트를 실행하고, 끝나면 DB 를 지운다.
 /// 시나리오는 다른 엔진과 같다 (<see cref="ConfigScenarios"/>).
 /// </summary>
+[Collection(ConfigTestDatabase.Collection)]
 public sealed class ConfigServerSqlServerTests
 {
     [IntegrationFact(ConfigTestDatabase.Variable)]

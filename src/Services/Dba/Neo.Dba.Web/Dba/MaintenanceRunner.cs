@@ -1,15 +1,19 @@
 using System.Collections.Concurrent;
-using System.Data;
 
 namespace Neo.Dba.Web.Dba;
 
 /// <summary>실행하지 않고 만든 계획. 승인은 이 계획에 대해서만 할 수 있다.</summary>
-public sealed record MaintenancePlan(Guid Id, string Server, string Procedure, IReadOnlyDictionary<string, string> Values, ExecutionResult Result, DateTimeOffset CreatedAt)
+public sealed record MaintenancePlan(Guid Id, string Server, ProcedureInfo Info, IReadOnlyDictionary<string, string> Values, ExecutionResult Result, DateTimeOffset CreatedAt)
 {
     /// <summary>실행될 명령 수 (status = PLANNED).</summary>
-    public int Commands => Result.Tables.Sum(t => t.IndexOf("command") >= 0 && t.IndexOf("status") is >= 0 and var i ? t.Rows.Count(r => r[i] == "PLANNED") : 0);
+    public int Commands => Count("PLANNED");
+
+    /// <summary>프로시저 안에서 실행할 수 없어 사람이 직접 실행할 명령 수 (status = MANUAL).</summary>
+    public int ManualCommands => Count("MANUAL");
 
     public bool CanApprove => Result.Error is null && Commands > 0;
+
+    private int Count(string status) => Result.Tables.Sum(t => t.IndexOf("command") >= 0 && t.IndexOf("status") is >= 0 and var i ? t.Rows.Count(r => r[i] == status) : 0);
 }
 
 /// <summary>승인해서 시작한 실행. 브라우저를 닫아도 계속되며, 다시 들어오면 이어서 볼 수 있다.</summary>
@@ -19,7 +23,7 @@ public sealed class MaintenanceRun(MaintenancePlan plan)
 
     public Guid Id { get; } = Guid.NewGuid();
     public string Server => plan.Server;
-    public string Procedure => plan.Procedure;
+    public string Procedure => plan.Info.Name;
     public IReadOnlyDictionary<string, string> Values => plan.Values;
     public DateTimeOffset StartedAt { get; } = DateTimeOffset.Now;
     public ExecutionResult? Result { get; private set; }
@@ -32,7 +36,7 @@ public sealed class MaintenanceRun(MaintenancePlan plan)
 }
 
 /// <summary>
-/// 유지보수 프로시저를 계획(@Execute = 0) → 승인 → 실행(@Execute = 1) 순서로만 부른다.
+/// 유지보수 프로시저를 계획(실행 인자 = 0) → 승인 → 실행(실행 인자 = 1) 순서로만 부른다.
 /// 실행은 승인한 계획의 인자를 그대로 쓰며, 화면이 인자를 다시 보내지 않는다. 계획은 한 번만, 10분 안에만 쓸 수 있다.
 /// </summary>
 public sealed class MaintenanceRunner(DbaServers servers, ProcedureCatalog catalog, ILogger<MaintenanceRunner> logger, TimeProvider? time = null)
@@ -57,13 +61,13 @@ public sealed class MaintenanceRunner(DbaServers servers, ProcedureCatalog catal
         var (info, error) = await catalog.GetAsync(server, procedure, cancellationToken).ConfigureAwait(false);
         if (info is null) return (null, error);
         if (info.Kind != ProcedureKind.Maintenance) return (null, $"유지보수 프로시저가 아닙니다: {info.Name}");
-        // 프로시저에 있는 인자만 넘긴다. @Execute 는 목록에서 빠져 있으므로 화면에서 끼워 넣을 수 없다
+        // 프로시저에 있는 인자만 넘긴다. 실행 인자는 목록에서 빠져 있으므로 화면에서 끼워 넣을 수 없다
         if (values.Keys.FirstOrDefault(k => !info.Parameters.Any(p => string.Equals(p.Name, k, StringComparison.OrdinalIgnoreCase))) is { } unknown)
             return (null, $"없는 인자입니다: {unknown}");
 
         var copy = new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase);
-        var result = await ExecuteAsync(server, info.Name, copy, execute: false, null, null, cancellationToken).ConfigureAwait(false);
-        var plan = new MaintenancePlan(Guid.NewGuid(), server.Name, info.Name, copy, result, _time.GetUtcNow());
+        var result = await ExecuteAsync(server, info, copy, execute: false, null, null, cancellationToken).ConfigureAwait(false);
+        var plan = new MaintenancePlan(Guid.NewGuid(), server.Name, info, copy, result, _time.GetUtcNow());
         foreach (var old in _plans.Values.Where(IsExpired)) _plans.TryRemove(old.Id, out _);
         if (plan.CanApprove) _plans[plan.Id] = plan;
         return (plan, null);
@@ -73,6 +77,7 @@ public sealed class MaintenanceRunner(DbaServers servers, ProcedureCatalog catal
     public (MaintenanceRun? Run, string? Error) Approve(Guid planId)
     {
         MaintenanceRun run;
+        ProcedureInfo info;
         DbaServer server;
         lock (_gate)
         {
@@ -83,6 +88,7 @@ public sealed class MaintenanceRunner(DbaServers servers, ProcedureCatalog catal
 
             _plans.TryRemove(planId, out _);
             server = found;
+            info = plan.Info;
             run = new MaintenanceRun(plan);
             _runs.Add(run);
             if (_runs.Count > KeepRuns) _runs.Remove(_runs.First(r => !r.IsRunning));
@@ -94,7 +100,8 @@ public sealed class MaintenanceRunner(DbaServers servers, ProcedureCatalog catal
             ExecutionResult result;
             try
             {
-                result = await ExecuteAsync(server, run.Procedure, run.Values, execute: true, 0, run.Add, CancellationToken.None).ConfigureAwait(false);
+                result = await ExecuteAsync(server, info, run.Values, execute: true, 0, run.Add, CancellationToken.None).ConfigureAwait(false);
+                if (result.Error is null && Failed(result) is > 0 and var failed) result = result with { Error = $"{failed}건이 실패했습니다. 결과의 error_message 를 확인하세요." };
             }
             catch (Exception e)
             {
@@ -108,8 +115,11 @@ public sealed class MaintenanceRunner(DbaServers servers, ProcedureCatalog catal
         return (run, null);
     }
 
+    // PostgreSQL 은 일부가 실패해도 오류를 던지지 않는다 (던지면 성공한 작업과 기록까지 되돌려진다)
+    private static int Failed(ExecutionResult result) => result.Tables.Sum(t => t.IndexOf("status") is >= 0 and var i ? t.Rows.Count(r => r[i] == "FAILED") : 0);
+
     private bool IsExpired(MaintenancePlan plan) => _time.GetUtcNow() - plan.CreatedAt > PlanLifetime;
 
-    private Task<ExecutionResult> ExecuteAsync(DbaServer server, string procedure, IReadOnlyDictionary<string, string> values, bool execute, int? timeout, Action<string>? onMessage, CancellationToken cancellationToken)
-        => servers.ExecuteAsync(server, "dbo." + procedure, CommandType.StoredProcedure, [.. values, new("@Execute", execute ? "1" : "0")], timeout, onMessage, cancellationToken);
+    private Task<ExecutionResult> ExecuteAsync(DbaServer server, ProcedureInfo procedure, IReadOnlyDictionary<string, string> values, bool execute, int? timeout, Action<string>? onMessage, CancellationToken cancellationToken)
+        => servers.CallAsync(server, procedure, [.. values, new(DbaDialect.Of(server).ExecuteParameter, execute ? "1" : "0")], timeout, onMessage, cancellationToken);
 }

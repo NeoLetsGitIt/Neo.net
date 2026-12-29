@@ -7,6 +7,7 @@ namespace Neo.Config.Tests;
 /// 결과 코드: RAISERROR(…, 16) 뒤 RETURN n 인 SP 도 예외가 아니라 코드로 매핑되어야 한다 (2 → 400, 3 → 404, 4 → 409).
 /// 시나리오는 다른 엔진과 같다 (<see cref="ConfigScenarios"/>).
 /// </summary>
+[Collection(ConfigTestDatabase.Collection)]
 public sealed class ConfigValuesSqlServerTests
 {
     [IntegrationFact(ConfigTestDatabase.Variable)]

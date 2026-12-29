@@ -8,6 +8,7 @@ CREATE OR REPLACE FUNCTION usp_maint_cleanup_history(
   p_database_log_days        integer DEFAULT NULL,
   p_config_request_log_days  integer DEFAULT NULL,
   p_transfer_data_days       integer DEFAULT NULL,
+  p_health_log_days          integer DEFAULT 180,
   p_execute                  boolean DEFAULT false
 )
 RETURNS TABLE (
@@ -18,7 +19,7 @@ LANGUAGE plpgsql
 AS $$
 #variable_conflict use_column
 BEGIN
-  IF least(p_job_history_days, p_maintenance_log_days, p_error_log_days, p_database_log_days, p_config_request_log_days, p_transfer_data_days) < 1 THEN
+  IF least(p_job_history_days, p_maintenance_log_days, p_error_log_days, p_database_log_days, p_config_request_log_days, p_transfer_data_days, p_health_log_days) < 1 THEN
     RAISE EXCEPTION '보존 일수는 1 이상이어야 합니다 (NULL = 정리 안 함).' USING ERRCODE = 'CF002';
   END IF;
 
@@ -33,7 +34,8 @@ BEGIN
                 (3, 'LOG_ERROR',          'log_error',            'error_time',   p_error_log_days),
                 (4, 'LOG_DATABASE',       'log_database',         'post_time',    p_database_log_days),
                 (5, 'LOG_CONFIG_REQUEST', 'log_config_request',   'requested_at', p_config_request_log_days),
-                (6, 'TRANSFER_DATA',      'transfer_data',        'registered',   p_transfer_data_days)) AS v(ord, item, tbl, col, days)
+                (6, 'TRANSFER_DATA',      'transfer_data',        'registered',   p_transfer_data_days),
+                (7, 'LOG_HEALTH',         'log_health_check',     'check_time',   p_health_log_days)) AS v(ord, item, tbl, col, days)
   WHERE  v.days IS NOT NULL
   ORDER  BY v.ord;
 

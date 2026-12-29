@@ -5,7 +5,7 @@
         var id = "p" + p.Name.TrimStart('@');
         <div class="col-md-6 col-xl-4">
             <label class="form-label mb-1" for="@id"><code>@p.Name</code>@if (p.Required) { <span class="text-danger"> 필수</span> }</label>
-            @if (p.Type == "bit")
+            @if (p.Type is "bit" or "boolean")
             {
                 <select class="form-select form-select-sm" id="@id" disabled="@Disabled" value="@Values.GetValueOrDefault(p.Name)" @onchange="e => SetAsync(p.Name, e)">
                     <option value="">기본값 (@(p.Default ?? "없음"))</option>
