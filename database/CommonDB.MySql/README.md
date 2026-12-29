@@ -1,5 +1,7 @@
 # CommonDB.MySql
 
+> 게시하면 DB 배포까지 자동으로 실행된다. 연결 문자열 저장과 사용법은 [database/README.md](../README.md).
+
 `CommonDB` (SQL Server) 를 MySQL 8.4 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Monitor · Security · Transfer · Model).
 구조와 작업 흐름은 [CommonDB.PostgreSQL](../CommonDB.PostgreSQL/README.md) 과 같다 — **Config 의 테이블 · CRUD 프로시저는 엔티티 XML 에서 생성, Atlas 는 테이블 변경 스크립트 생성, DbUp 은 실행**.
 

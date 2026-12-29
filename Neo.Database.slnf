@@ -4,7 +4,8 @@
         "projects": [
             "database\\CommonDB.MariaDB\\CommonDB.MariaDB.csproj",
             "database\\CommonDB.MySql\\CommonDB.MySql.csproj",
-            "database\\CommonDB.PostgreSQL\\CommonDB.PostgreSQL.csproj"
+            "database\\CommonDB.PostgreSQL\\CommonDB.PostgreSQL.csproj",
+            "database\\CommonDB.SQLServer.Deploy\\CommonDB.SQLServer.Deploy.csproj"
         ]
     }
 }

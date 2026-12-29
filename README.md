@@ -99,4 +99,4 @@ dotnet run --project src/Services/WideWorldImporters/Neo.WideWorldImporters.Web 
   - 쿠버네티스: 저장소 변수 `DEPLOY_TARGET=kubernetes` → `deploy/k8s` + `deploy-k8s.yml` (§9.5)
 - 앱 스토어: `app-v*` 태그 → `.github/workflows/mobile-release.yml` (§9.4). iOS/macOS 빌드는 Mac 필요 (Windows 에서 컴파일 확인만: `-p:NeoAppleTargets=true`)
 - Expo 앱: `expo-<앱>-v*` 태그 (예 `expo-heroes-mobile-v1.0.0`) → `.github/workflows/expo-release.yml` → EAS Build·Submit (§9.4.1, 처음 설정은 `docs/DISTRIBUTION.md` §3)
-- `database/CommonDB` 는 SQL Server 데이터베이스 프로젝트(.sqlproj)로 Visual Studio(SSDT)에서 빌드합니다 (`dotnet build Neo.net.sln` 은 이 프로젝트에서 실패 — VS 또는 VS MSBuild 사용). PostgreSQL·MySQL·MariaDB 판은 `dotnet` 만으로 빌드·배포합니다 (각 폴더 README)
+- `database/CommonDB` 는 SQL Server 데이터베이스 프로젝트(.sqlproj)로 Visual Studio(SSDT)에서 빌드합니다 (`dotnet build Neo.net.sln` 은 이 프로젝트에서 실패 — VS 또는 VS MSBuild 사용). PostgreSQL·MySQL·MariaDB 판은 `dotnet` 만으로 빌드·배포합니다 (각 폴더 README). 네 DB 모두 게시하면 DB 까지 자동 배포됩니다 ([database/README.md](database/README.md))

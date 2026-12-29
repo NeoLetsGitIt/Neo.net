@@ -5,6 +5,7 @@
 //
 // 사용:  dotnet run -- "<연결 문자열>" [--list]
 //        연결 문자열을 생략하면 환경 변수 COMMONDB_PG 를 쓴다.
+//        --publish : 게시할 때 자동 배포 (연결 문자열은 사용자 비밀, 없으면 건너뜀)
 //        --list : 실행할 스크립트만 보여 주고 아무것도 바꾸지 않는다.
 //
 // 주의: DbUp 의 $변수$ 치환은 끈다 (PL/pgSQL 의 $tag$ 달러 인용과 충돌하므로).
@@ -15,15 +16,9 @@ using DbUp.Helpers;
 using DbUp.ScriptProviders;
 
 var listOnly = args.Contains("--list", StringComparer.OrdinalIgnoreCase);
-var connectionString = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal))
-                       ?? Environment.GetEnvironmentVariable("COMMONDB_PG");
-
-if (string.IsNullOrWhiteSpace(connectionString))
-{
-    Console.Error.WriteLine("연결 문자열이 필요합니다 (인자 또는 환경 변수 COMMONDB_PG).");
-    Console.Error.WriteLine("  예) Host=localhost;Port=5432;Database=commondb;Username=postgres;Password=...");
-    return 2;
-}
+var connectionString = DeployOptions.Resolve(args, "COMMONDB_PG",
+    "Host=localhost;Port=5432;Database=commondb;Username=postgres;Password=...", out var exitCode);
+if (connectionString is null) return exitCode;
 
 string cs = connectionString;
 var root = AppContext.BaseDirectory;

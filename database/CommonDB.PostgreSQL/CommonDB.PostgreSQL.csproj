@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>CommonDB.PostgreSQL</RootNamespace>
+    <UserSecretsId>commondb-postgresql</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,5 +18,8 @@
   <ItemGroup>
     <None Update="migrations\**\*.sql;programmable\**\*.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- 게시하면 DB 자동 배포 -->
+  <Import Project="..\CommonDB.Deploy.targets" />
 
 </Project>

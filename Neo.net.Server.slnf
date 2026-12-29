@@ -5,6 +5,7 @@
             "database\\CommonDB.MariaDB\\CommonDB.MariaDB.csproj",
             "database\\CommonDB.MySql\\CommonDB.MySql.csproj",
             "database\\CommonDB.PostgreSQL\\CommonDB.PostgreSQL.csproj",
+            "database\\CommonDB.SQLServer.Deploy\\CommonDB.SQLServer.Deploy.csproj",
             "samples\\Board\\Neo.Board.Games\\Neo.Board.Games.csproj",
             "samples\\Board\\Neo.Board.Server\\Neo.Board.Server.csproj",
             "samples\\Chess\\Neo.Chess.Server\\Neo.Chess.Server.csproj",
