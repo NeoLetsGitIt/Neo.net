@@ -405,7 +405,8 @@ internal static class CommonProcedureScenario
         await RunAsync(connection, "EXEC dbo.uspMonCollectPerf");
         Assert.Equal(0, await ScalarAsync(connection, "SELECT COUNT(*) FROM dbo.LogPerfMetric"));
         var first = (DateTime)(await ScalarAsync(connection, "SELECT CollectTime FROM dbo.PerfMetricState WHERE Category = 'SNAPSHOT'"))!;
-        await RunAsync(connection, "UPDATE dbo.PerfMetricState SET MetricCount = 9000000000000000 WHERE MetricName = N'Transactions/sec'; WAITFOR DELAY '00:00:01'; EXEC dbo.uspMonCollectPerf");
+        await RunAsync(connection, "UPDATE dbo.PerfMetricState SET MetricCount = 9000000000000000 WHERE MetricName = N'Transactions/sec'");
+        await RunAsync(connection, $"{Wait(1)} EXEC dbo.uspMonCollectPerf");
         // 구간 길이는 두 수집 시각의 차이와 같아야 한다. 서버 시계가 보정되면 1초를 기다려도 1초보다 짧게 찍힐 수 있어 1초 이상인지는 보지 않는다
         var snapshots = (await RunAsync(connection, "SELECT CollectTime, ElapsedSec FROM dbo.LogPerfMetric WHERE Category = 'SNAPSHOT'"))[^1];
         var second = (DateTime)(await ScalarAsync(connection, "SELECT CollectTime FROM dbo.PerfMetricState WHERE Category = 'SNAPSHOT'"))!;
@@ -458,8 +459,8 @@ internal static class CommonProcedureScenario
 
             await RunAsync(connection, $"ALTER DATABASE [{db}] SET RECOVERY FULL; CREATE TABLE it_restore (id int, at datetime2 DEFAULT SYSDATETIME());");
             await RunAsync(connection, $"INSERT it_restore (id) VALUES (1); {Backup("FULL", 1)} INSERT it_restore (id) VALUES (2); {Backup("LOG", 2)} INSERT it_restore (id) VALUES (3); {Backup("DIFF", 3)} INSERT it_restore (id) VALUES (4);");
-            await RunAsync(connection, $"DECLARE @p nvarchar(500) = CONVERT(nvarchar(400), SERVERPROPERTY('InstanceDefaultDataPath')) + N'{db}_x.ndf'; EXEC (N'ALTER DATABASE [{db}] ADD FILE (NAME = N''it''''x'', FILENAME = N''' + @p + N''', SIZE = 8MB)'); WAITFOR DELAY '00:00:02';");
-            await RunAsync(connection, $"INSERT it_restore (id) VALUES (5); WAITFOR DELAY '00:00:01'; {Backup("LOG", 4)}");
+            await RunAsync(connection, $"DECLARE @p nvarchar(500) = CONVERT(nvarchar(400), SERVERPROPERTY('InstanceDefaultDataPath')) + N'{db}_x.ndf'; EXEC (N'ALTER DATABASE [{db}] ADD FILE (NAME = N''it''''x'', FILENAME = N''' + @p + N''', SIZE = 8MB)'); {Wait(2)}");
+            await RunAsync(connection, $"INSERT it_restore (id) VALUES (5); {Wait(1)} {Backup("LOG", 4)}");
 
             // 차등 백업이 있으면 그 앞의 로그 백업은 쓰지 않는다
             var plan = (await RunAsync(connection, $"EXEC dbo.uspMaintRestore N'{db}'"))[^1];
@@ -600,6 +601,10 @@ internal static class CommonProcedureScenario
 
     private static async Task<object?> ScalarAsync(DbConnection connection, string sql)
         => (await RunAsync(connection, sql))[0][0].Values.First();
+
+    /// <summary>SQL Server 시계가 실제로 그만큼 지날 때까지 기다린다. 바쁜 서버에서 WAITFOR DELAY 하나는 SYSDATETIME() 기준으로 일찍 끝난 적이 있다.</summary>
+    private static string Wait(int seconds)
+        => $"DECLARE @until datetime2 = DATEADD(SECOND, {seconds}, SYSDATETIME()); WHILE SYSDATETIME() < @until WAITFOR DELAY '00:00:00.100';";
 
     /// <summary>모든 결과셋을 읽는다. 진단 구역이 실패하면 예외 대신 <c>error</c> 열로 알려 주므로 그것도 실패로 본다.</summary>
     private static async Task<List<List<Dictionary<string, object?>>>> RunAsync(DbConnection connection, string sql)
