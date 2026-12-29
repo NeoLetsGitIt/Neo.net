@@ -79,9 +79,6 @@ public sealed class ProcedureCatalog(DbaServers servers)
         ["uspMaintQueryStore"] = "쿼리 통계 정리 (pg_stat_statements)",
     };
 
-    // CommonDB.MySql 에 아직 없는 것
-    private static readonly string[] NotInMySql = [.. SqlServerOnly, "uspMaintRestoreTest", "uspMaintRestore", "uspSecAudit", "uspSecGrantAccess"];
-
     private static readonly Dictionary<string, string> MySqlTitles = new()
     {
         ["uspPerfHealth"] = "서버 상태 / 오류 / 복제",
@@ -91,6 +88,9 @@ public sealed class ProcedureCatalog(DbaServers servers)
         ["uspPerfTransactionLog"] = "트랜잭션 / redo log / binlog",
         ["uspPerfTempDb"] = "임시 테이블",
         ["uspMaintBackup"] = "백업 (mysqldump 명령 만들기)",
+        ["uspMaintRestoreTest"] = "복원 시험 (명령 만들기)",
+        ["uspMaintRestore"] = "다른 이름으로 복원 (명령 만들기)",
+        ["uspSecAudit"] = "권한 점검",
         ["uspMaintIntegrityCheck"] = "무결성 검사 (CHECK TABLE)",
         ["uspMaintIndex"] = "테이블 다시 만들기 (빈 공간 정리)",
         ["uspMaintLogFile"] = "binlog 정리",
@@ -112,13 +112,13 @@ public sealed class ProcedureCatalog(DbaServers servers)
     private static IEnumerable<(string Name, ProcedureKind Kind, string Title)> For(DbaServer server) => server.Engine switch
     {
         DbaEngine.SqlServer => Known,
-        DbaEngine.PostgreSql => For(server, SqlServerOnly, PostgreSqlTitles),
-        DbaEngine.MySql => For(server, NotInMySql, MySqlTitles),
+        DbaEngine.PostgreSql => For(server, PostgreSqlTitles),
+        DbaEngine.MySql => For(server, MySqlTitles),
         _ => throw new ArgumentOutOfRangeException(nameof(server), server.Engine, "지원하지 않는 DB 종류입니다."),
     };
 
-    private static IEnumerable<(string Name, ProcedureKind Kind, string Title)> For(DbaServer server, string[] missing, Dictionary<string, string> titles)
-        => Known.Where(p => !missing.Contains(p.Name)).Select(p => (DbaDialect.Of(server).Name(p.Name), p.Kind, titles.GetValueOrDefault(p.Name, p.Title)));
+    private static IEnumerable<(string Name, ProcedureKind Kind, string Title)> For(DbaServer server, Dictionary<string, string> titles)
+        => Known.Where(p => !SqlServerOnly.Contains(p.Name)).Select(p => (DbaDialect.Of(server).Name(p.Name), p.Kind, titles.GetValueOrDefault(p.Name, p.Title)));
 
     /// <summary>프로시저의 인자를 읽는다. 목록에 없는 이름이거나 서버에 없으면 Error 를 돌려준다.</summary>
     public async Task<(ProcedureInfo? Info, string? Error)> GetAsync(DbaServer server, string name, CancellationToken cancellationToken = default)

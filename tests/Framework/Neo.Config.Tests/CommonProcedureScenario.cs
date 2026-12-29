@@ -247,7 +247,7 @@ internal static class CommonProcedureScenario
         await connection.OpenAsync();
         async Task<Dictionary<string, int>> CollectAsync()
         {
-            var rows = (await RunAsync(connection, "CALL usp_mon_collect_health(NULL, NULL, 1, NULL)"))[0];
+            var rows = (await RunAsync(connection, "CALL usp_mon_collect_health(NULL, NULL, 1, NULL, NULL, NULL)"))[0];
             Assert.DoesNotContain(rows, r => ((string)r["verdict"]!).Contains("점검하지 못함", StringComparison.Ordinal));
             // 다른 시험의 DB 도 같은 서버에 있다. 이 DB 와 서버 전체의 것만 본다
             return rows.Where(r => (string)r["target_name"]! is var t && (t == "(서버 전체)" || t.Contains(connection.Database, StringComparison.Ordinal)))
@@ -255,7 +255,7 @@ internal static class CommonProcedureScenario
         }
 
         var clean = await CollectAsync();
-        Assert.Equal(["BACKUP_LOG", "CONNECTION", "DB_STATE", "PURGE", "SUSPECT_PAGE"], clean.Keys.Order());
+        Assert.Equal(["BACKUP_FULL", "BACKUP_LOG", "CONNECTION", "DB_STATE", "PURGE", "SUSPECT_PAGE"], clean.Keys.Order());
         Assert.Equal(0, clean["DB_STATE"]);
 
         await RunAsync(connection,
@@ -283,14 +283,115 @@ internal static class CommonProcedureScenario
         Assert.Equal(2L, await ScalarAsync(connection, "SELECT COUNT(DISTINCT run_id) FROM log_health_check"));
         Assert.Equal(86400L, Convert.ToInt64(await ScalarAsync(connection, "SELECT @@session.information_schema_stats_expiry")));
 
+        // 백업: 기록이 없으면 주의, 만들어 준 명령이 남긴 기록이 있으면 정상, 오래되면 위험. 복원 시험은 백업한 DB 만 본다
+        var name = connection.Database;
+        async Task<Dictionary<string, string>> BackupAsync() => (await RunAsync(connection, "CALL usp_mon_collect_health(NULL, NULL, NULL, NULL, NULL, NULL)"))[0]
+            .Where(r => (string)r["target_name"]! == name && (string)r["check_code"]! is ("BACKUP_FULL" or "RESTORE_TEST")).ToDictionary(r => (string)r["check_code"]!, r => $"{r["severity"]}");
+        static string Record(object? command) => ((string)command!).Split(" -e \"")[1].TrimEnd('"');
+        Assert.Equal(new() { ["BACKUP_FULL"] = "1" }, await BackupAsync());
+        Assert.Equal("SKIPPED", (await RunAsync(connection, "CALL usp_maint_restore_test(DATABASE(), FALSE)"))[0].Single()["status"]);
+        var backup = (await RunAsync(connection, $"CALL {await MySqlCallAsync(connection, "usp_maint_backup", ("p_directory", "'C:\\\\backup\\\\'"))}"))[0].Single(r => (string)r["action"]! == "BACKUP_FULL");
+        Assert.DoesNotContain("--databases", (string)backup["command"]!);   // 있으면 다른 이름으로 복원할 때 원본에 쓴다
+        Assert.StartsWith($"C:/backup/{name}/", (string)backup["object_name"]!);
+        await RunAsync(connection, Record(backup["command"]));
+        Assert.Equal(new() { ["BACKUP_FULL"] = "0", ["RESTORE_TEST"] = "1" }, await BackupAsync());
+        var restore = (await RunAsync(connection, "CALL usp_maint_restore_test(DATABASE(), TRUE)"))[0];
+        Assert.Equal(["CREATE_DATABASE:MANUAL", "RESTORE_TEST:MANUAL", "DROP_DATABASE:MANUAL"], restore.Select(r => $"{r["action"]}:{r["status"]}"));
+        // 복원한 DB 가 없으면(개체 수가 다르면) 기록하지 않는다
+        await Assert.ThrowsAsync<MySqlException>(() => RunAsync(connection, Record(restore[1]["command"])));
+        await RunAsync(connection, "UPDATE log_maintenance SET detail = ufn_maint_object_count('it_nope') WHERE `action` = 'BACKUP_FULL'");
+        await RunAsync(connection, Record(restore[1]["command"]));
+        Assert.Equal(new() { ["BACKUP_FULL"] = "0", ["RESTORE_TEST"] = "0" }, await BackupAsync());
+        await RunAsync(connection, "UPDATE log_maintenance SET end_time = end_time - INTERVAL 100 DAY WHERE `action` IN ('BACKUP_FULL', 'RESTORE_TEST')");
+        Assert.Equal(new() { ["BACKUP_FULL"] = "2", ["RESTORE_TEST"] = "1" }, await BackupAsync());
+        await Assert.ThrowsAsync<MySqlException>(() => RunAsync(connection, "CALL usp_maint_restore('/a.sql', DATABASE(), NULL)"));   // 덮어쓰지 않는다
+        await Assert.ThrowsAsync<MySqlException>(() => RunAsync(connection, "CALL usp_maint_restore('/a.sql\" & calc', 'x', NULL)"));
+
         // 항목 하나를 못 봐도 계속한다
         await RunAsync(connection, "RENAME TABLE log_maintenance TO it_hidden");
-        var partial = (await RunAsync(connection, "CALL usp_mon_collect_health(NULL, NULL, NULL, NULL)"))[0];
-        Assert.Equal(["MAINT"], partial.Where(r => (string)r["target_name"]! == "(점검 실패)").Select(r => (string)r["check_code"]!));
+        var partial = (await RunAsync(connection, "CALL usp_mon_collect_health(NULL, NULL, NULL, NULL, NULL, NULL)"))[0];
+        Assert.Equal(["BACKUP_FULL", "MAINT", "RESTORE_TEST"], partial.Where(r => (string)r["target_name"]! == "(점검 실패)").Select(r => (string)r["check_code"]!).Order());
         Assert.Contains(partial, r => (string)r["check_code"]! == "CONNECTION");
 
-        var error = await Assert.ThrowsAsync<MySqlException>(() => RunAsync(connection, "CALL usp_mon_collect_health(95, 80, NULL, NULL)"));
+        var error = await Assert.ThrowsAsync<MySqlException>(() => RunAsync(connection, "CALL usp_mon_collect_health(95, 80, NULL, NULL, NULL, NULL)"));
         Assert.Equal("CF002", error.SqlState);
+    }
+
+    /// <summary>권한 점검이 약한 계정을 찾고, 역할을 받은 계정이 필요한 것만 할 수 있는지.</summary>
+    public static async Task MySqlSecurityAsync(string connectionString)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync();
+        var db = connection.Database;
+        var tag = db[^8..];
+        var (reader, oper, weak, old) = ($"it_r_{tag}", $"it_o_{tag}", $"it_w_{tag}", $"it_n_{tag}");
+        var password = $"It!{Guid.NewGuid():N}";
+        var roles = (long)(await ScalarAsync(connection, "SELECT COUNT(*) FROM mysql.user WHERE User = 'dba_reader'"))! > 0;
+        MySqlConnection As(string user) => new(new MySqlConnectionStringBuilder(connectionString) { UserID = user, Password = password, Pooling = false }.ConnectionString);
+        async Task DeniedAsync(MySqlConnection login, params string[] statements)
+        {
+            foreach (var sql in statements)
+                Assert.Equal("42000", (await Assert.ThrowsAsync<MySqlException>(() => RunAsync(login, sql))).SqlState);
+        }
+
+        try
+        {
+            await RunAsync(connection, $"""
+                CREATE USER {reader} IDENTIFIED BY '{password}', {oper} IDENTIFIED BY '{password}', {weak} IDENTIFIED BY '{weak}', {old};
+                GRANT FILE, SELECT ON *.* TO {weak}; GRANT EXECUTE ON {db}.* TO {old};
+                CREATE DEFINER = it_gone@localhost PROCEDURE it_orphan() SELECT 1;
+                """);
+            var audit = (await RunAsync(connection, "CALL usp_sec_audit(1)"))[0];
+            string[] Found(string code) => [.. audit.Where(r => (string)r["check_code"]! == code).Select(r => $"{r["principal_name"]}:{r["severity"]}")];
+            Assert.Contains($"'{weak}'@'%':2", Found("LOGIN_PWD"));
+            Assert.Contains($"'{old}'@'%':2", Found("LOGIN_PWD"));   // 암호 없음
+            Assert.DoesNotContain(Found("LOGIN_PWD"), f => f.Contains(reader, StringComparison.Ordinal));
+            Assert.Contains($"'{weak}'@'%':1", Found("GLOBAL_PERM"));
+            Assert.Contains(Found("FILE_PERM").Concat((await RunAsync(connection, "CALL usp_sec_audit(NULL)"))[0].Select(r => $"{r["principal_name"]}:{r["check_code"]}")), f => f.StartsWith($"'{weak}'@'%':", StringComparison.Ordinal));
+            Assert.Contains($"'{old}'@'%':1", Found("DEFINER"));
+            Assert.Contains("it_gone@localhost:1", Found("DEFINER"));
+
+            // 기본은 계획만. 두 번 실행해도 같다
+            await RunAsync(connection, $"CALL usp_sec_grant_access('{reader}', NULL, NULL)");
+            Assert.Equal(0L, await ScalarAsync(connection, $"SELECT COUNT(*) FROM mysql.default_roles WHERE USER = '{reader}'"));
+            for (var i = 0; i < 2; i++)
+            {
+                foreach (var call in new[] { $"('{reader}', NULL, TRUE)", $"('{oper}@%', 'OPERATOR', TRUE)" })
+                    Assert.All((await RunAsync(connection, $"CALL usp_sec_grant_access{call}"))[0], r => Assert.True((string)r["status"]! is "SUCCESS" or "SKIPPED", $"{r["command"]}: {r["error_message"]}"));
+            }
+
+            await using (var login = As(reader))
+            {
+                await login.OpenAsync();
+                foreach (var name in PerformanceNames.Where(n => n is not ("waits" or "snapshot_delta")))
+                    await RunAsync(login, $"CALL {await MySqlCallAsync(connection, $"usp_perf_{name}")}");
+                await RunAsync(login, "SELECT * FROM log_health_check");
+                Assert.Equal(2, (await RunAsync(login, "CALL usp_describe_procedure('usp_perf_cpu')"))[0].Count);   // 역할만으로는 information_schema 에 보이지 않는다
+                await DeniedAsync(login, "SELECT * FROM config_server", "DELETE FROM log_maintenance", "CALL usp_mon_collect_health(NULL, NULL, NULL, NULL, NULL, NULL)", "CALL usp_sec_audit(NULL)");
+            }
+
+            await using (var login = As(oper))
+            {
+                await login.OpenAsync();
+                Assert.DoesNotContain((await RunAsync(login, "CALL usp_mon_collect_health(NULL, NULL, NULL, NULL, NULL, NULL)"))[0], r => ((string)r["verdict"]!).Contains("점검하지 못함", StringComparison.Ordinal));
+                await RunAsync(login, "CALL usp_maint_statistics(NULL, NULL, NULL, NULL, NULL, FALSE, NULL)");
+                // 큐를 직접 부를 수 있으면 아무 SQL 이나 관리자로 실행하게 된다
+                await DeniedAsync(login, "SELECT * FROM config_server", "DELETE FROM log_maintenance", "CALL usp_maint_queue_create()", "CALL usp_maint_run_queue('x', TRUE, NULL, NULL)",
+                    "CALL usp_maint_cleanup_history(1, 1, 1, 1, 1, TRUE)", "CALL usp_maint_database_option(NULL, NULL, NULL, TRUE)", "CREATE TEMPORARY TABLE tmp_maint_queue (id INT)");
+            }
+        }
+        finally
+        {
+            await RunAsync(connection, $"DROP USER IF EXISTS {reader}, {oper}, {weak}, {old}");
+            if (!roles) await RunAsync(connection, "DROP USER IF EXISTS dba_reader, dba_operator");
+        }
+    }
+
+    /// <summary>MySQL · MariaDB 의 인자에는 기본값이 없다. 주지 않은 인자를 NULL 로 채운 호출문을 만든다 (p_execute 도 NULL = 계획만).</summary>
+    private static async Task<string> MySqlCallAsync(MySqlConnection connection, string procedure, params (string Name, string Value)[] values)
+    {
+        var parameters = (await RunAsync(connection, $"SELECT PARAMETER_NAME AS name FROM information_schema.PARAMETERS WHERE SPECIFIC_SCHEMA = DATABASE() AND SPECIFIC_NAME = '{procedure}' ORDER BY ORDINAL_POSITION"))[0];
+        return $"{procedure}({string.Join(", ", parameters.Select(p => values.FirstOrDefault(v => v.Name == (string)p["name"]!).Value ?? "NULL"))})";
     }
 
     public static async Task MySqlAsync(string connectionString)
@@ -303,12 +404,12 @@ internal static class CommonProcedureScenario
         await RunAsync(connection, "CALL usp_log_error_handle(1062, '23000', 'dup', 'test', @id)");
         Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM log_error"));
 
-        // Maintenance (명령만, 이 DB 만). MySQL 의 이력 정리에는 상태 점검 기록이 더 있다
-        var days = (long)(await ScalarAsync(connection, "SELECT COUNT(*) - 1 FROM information_schema.PARAMETERS WHERE SPECIFIC_SCHEMA = DATABASE() AND SPECIFIC_NAME = 'usp_maint_cleanup_history'"))!;
-        var cleanup = $"usp_maint_cleanup_history({string.Concat(Enumerable.Repeat("NULL, ", (int)days))}FALSE)";
+        // Maintenance (명령만, 이 DB 만). 백업과 이력 정리는 MySQL 쪽 인자가 하나 더 많다
+        var backup = await MySqlCallAsync(connection, "usp_maint_backup", ("p_directory", "'/backup'"));
+        var cleanup = await MySqlCallAsync(connection, "usp_maint_cleanup_history");
         foreach (var call in new[]
         {
-            "usp_maint_database_list(NULL, TRUE)", "usp_maint_backup(DATABASE(), NULL, '/backup', NULL, NULL, FALSE)", cleanup,
+            "usp_maint_database_list(NULL, TRUE)", backup, cleanup,
             "usp_maint_database_option(DATABASE(), NULL, NULL, FALSE)", "usp_maint_index(DATABASE(), 0, 0, 0, NULL, NULL, FALSE, NULL)", "usp_maint_integrity_check(DATABASE(), 'quick', NULL, FALSE, NULL)",
             "usp_maint_log_file(NULL, FALSE)", "usp_maint_query_store(NULL, FALSE)", "usp_maint_statistics(DATABASE(), NULL, NULL, NULL, NULL, FALSE, NULL)",
         })

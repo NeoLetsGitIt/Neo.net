@@ -265,6 +265,12 @@ public sealed class DbaServiceTests
 
             // 구역마다 제목이 붙은 표가 하나씩 나온다
             Assert.All(info.Parameters, p => Assert.False(string.IsNullOrEmpty(p.Help), $"{name}.{p.Name}"));
+            if (info.Parameters.All(p => p.Name != "p_section"))
+            {
+                Assert.Null((await servers.CallAsync(server, info, [])).Error);
+                continue;
+            }
+
             var values = new Dictionary<string, string> { ["p_section"] = "ALL" };
             if (info.Parameters.Any(p => p.Name == "p_sample_seconds")) values["p_sample_seconds"] = "1";
             var result = await servers.CallAsync(server, info, values);
@@ -277,7 +283,9 @@ public sealed class DbaServiceTests
         var backup = (await catalog.GetAsync(server, "usp_maint_backup")).Info!;
         Assert.Contains("NULL = FULL", backup.Parameters.Single(p => p.Name == "p_backup_type").Help);
         Assert.Equal("boolean", backup.Parameters.Single(p => p.Name == "p_compress").Type);
-        Assert.NotNull((await catalog.GetAsync(server, "usp_maint_restore")).Error);
+        Assert.All((await catalog.GetAsync(server, "usp_maint_restore")).Info!.Parameters, p => Assert.NotNull(p.Help));
+        Assert.All((await catalog.GetAsync(server, "usp_sec_grant_access")).Info!.Parameters, p => Assert.NotNull(p.Help));
+        Assert.NotNull((await catalog.GetAsync(server, "usp_maint_run_queue")).Error);
 
         // 형이 맞지 않는 값과 없는 인자는 오류로 보이고, 값은 문장에 섞이지 않는다
         var delta = (await catalog.GetAsync(server, "usp_perf_snapshot_delta")).Info!;
