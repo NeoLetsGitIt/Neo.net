@@ -6,7 +6,10 @@
 DROP PROCEDURE IF EXISTS usp_maint_log_file;
 
 DELIMITER //
-CREATE PROCEDURE usp_maint_log_file(IN p_keep_days INT, IN p_execute BOOLEAN)
+CREATE PROCEDURE usp_maint_log_file(
+  IN p_keep_days  INT,     -- 이보다 오래된 binlog 를 지운다 (NULL = 7)
+  IN p_execute    BOOLEAN
+)
 BEGIN
   DECLARE v_before  DATETIME DEFAULT NOW() - INTERVAL COALESCE(p_keep_days, 7) DAY;
 

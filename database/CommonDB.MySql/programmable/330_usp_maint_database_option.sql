@@ -8,9 +8,9 @@ DROP PROCEDURE IF EXISTS usp_maint_database_option;
 
 DELIMITER //
 CREATE PROCEDURE usp_maint_database_option(
-  IN p_databases            VARCHAR(2000),
-  IN p_fix_server_settings  BOOLEAN,
-  IN p_fix_auto_stats       BOOLEAN,
+  IN p_databases            VARCHAR(2000),  -- 이름 · LIKE 패턴 · USER_DATABASES · -제외, 쉼표로 나열 (NULL = 현재 DB)
+  IN p_fix_server_settings  BOOLEAN,  -- 커밋한 데이터를 잃을 수 있는 서버 설정 (NULL = TRUE)
+  IN p_fix_auto_stats       BOOLEAN,  -- 자동 통계 갱신을 꺼 둔 테이블 (NULL = TRUE)
   IN p_execute              BOOLEAN
 )
 BEGIN

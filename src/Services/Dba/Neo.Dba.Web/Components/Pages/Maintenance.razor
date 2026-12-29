@@ -28,7 +28,7 @@ else
             <div class="card-body">
                 @if (_plan.Result.Error is not null) { <p class="mb-0">계획에 오류가 있어 실행할 수 없습니다.</p> }
                 else if (_plan.Commands == 0 && _plan.ManualCommands == 0) { <p class="mb-0">실행할 것이 없습니다.</p> }
-                else if (_plan.Commands == 0) { <p class="mb-0">화면에서 실행할 수 없는 명령만 @_plan.ManualCommands 개 있습니다 (status = MANUAL). 아래 명령을 차례로 직접 실행하세요. SQL 은 psql 에서, 나머지는 cmd 나 bash 에서 실행합니다.</p> }
+                else if (_plan.Commands == 0) { <p class="mb-0">화면에서 실행할 수 없는 명령만 @_plan.ManualCommands 개 있습니다 (status = MANUAL). 아래 명령을 차례로 직접 실행하세요. SQL 은 @DbaDialect.Of(_server!).Client 에서, 나머지는 cmd 나 bash 에서 실행합니다.</p> }
                 else if (!_server!.AllowExecute) { <p class="mb-0">이 서버는 계획만 볼 수 있습니다. 실행하려면 서버 설정의 <code>AllowExecute</code> 를 켜세요.</p> }
                 else
                 {

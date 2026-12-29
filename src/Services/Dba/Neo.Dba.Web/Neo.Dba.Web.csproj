@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <Description>DBA 화면: CommonDB(SQL Server · PostgreSQL)의 점검 · 진단(uspPerf*) · 유지보수(uspMaint*) 프로시저를 웹에서 실행한다 (Blazor, Interactive Server)</Description>
+    <Description>DBA 화면: CommonDB(SQL Server · PostgreSQL · MySQL)의 점검 · 진단(uspPerf*) · 유지보수(uspMaint*) 프로시저를 웹에서 실행한다 (Blazor, Interactive Server)</Description>
     <!-- 비밀번호 · 연결 문자열은 저장소 밖(user-secrets)에 둔다 -->
     <UserSecretsId>neo-dba-web</UserSecretsId>
   </PropertyGroup>
@@ -13,13 +13,16 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="MySqlConnector" />
     <PackageReference Include="Npgsql" />
   </ItemGroup>
 
-  <!-- PostgreSQL 서버에는 인자 설명(주석)이 남지 않아 스크립트에서 읽는다 -->
+  <!-- PostgreSQL · MySQL 서버에는 인자 설명(주석)이 남지 않아 스크립트에서 읽는다 -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_maint_*.sql;..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_perf_*.sql;..\..\..\..\database\CommonDB.PostgreSQL\programmable\*_usp_sec_*.sql"
                       LogicalName="PostgreSql/%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="..\..\..\..\database\CommonDB.MySql\programmable\*_usp_maint_*.sql;..\..\..\..\database\CommonDB.MySql\programmable\*_usp_perf_*.sql"
+                      LogicalName="MySql/%(Filename)%(Extension)" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

@@ -246,6 +246,81 @@ public sealed class DbaServiceTests
         Assert.Contains("pg_dump ", backup.ManualScript);
     }
 
+    [IntegrationFact(EngineTestDatabase.MySqlVariable)]
+    public async Task MySql_procedures_are_described_and_run()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MySqlVariable, "CommonDB.MySql");
+        var (servers, catalog, _, _) = Create(db.ConnectionString, engine: DbaEngine.MySql);
+        var server = servers.All[0];
+        foreach (var (name, _) in ProcedureCatalog.List(server, ProcedureKind.Diagnostic).Concat(ProcedureCatalog.List(server, ProcedureKind.Maintenance)))
+        {
+            var (info, error) = await catalog.GetAsync(server, name);
+            Assert.True(info is not null, $"{name}: {error}");
+            Assert.DoesNotContain(info.Parameters, p => p.Name == "p_execute");
+            if (info.Kind == ProcedureKind.Maintenance)
+            {
+                Assert.Contains("p_execute", info.Arguments);
+                continue;
+            }
+
+            // 구역마다 제목이 붙은 표가 하나씩 나온다
+            Assert.All(info.Parameters, p => Assert.False(string.IsNullOrEmpty(p.Help), $"{name}.{p.Name}"));
+            var values = new Dictionary<string, string> { ["p_section"] = "ALL" };
+            if (info.Parameters.Any(p => p.Name == "p_sample_seconds")) values["p_sample_seconds"] = "1";
+            var result = await servers.CallAsync(server, info, values);
+            Assert.True(result.Error is null, $"{name}: {result.Error}");
+            var codes = result.Tables.Where(t => t.Title is not null).Select(t => t.Title![1..t.Title!.IndexOf(']')].Split('-')[0]).ToHashSet();
+            Assert.Superset(info.Sections.Select(s => s.Code).ToHashSet(), codes);
+            Assert.DoesNotContain(result.Tables, t => t.IndexOf("section") >= 0);
+        }
+
+        var backup = (await catalog.GetAsync(server, "usp_maint_backup")).Info!;
+        Assert.Contains("NULL = FULL", backup.Parameters.Single(p => p.Name == "p_backup_type").Help);
+        Assert.Equal("boolean", backup.Parameters.Single(p => p.Name == "p_compress").Type);
+        Assert.NotNull((await catalog.GetAsync(server, "usp_maint_restore")).Error);
+
+        // 형이 맞지 않는 값과 없는 인자는 오류로 보이고, 값은 문장에 섞이지 않는다
+        var delta = (await catalog.GetAsync(server, "usp_perf_snapshot_delta")).Info!;
+        Assert.NotNull((await servers.CallAsync(server, delta, new Dictionary<string, string> { ["p_sample_seconds"] = "1); DROP TABLE log_error; --" })).Error);
+        Assert.NotNull((await servers.CallAsync(server, delta, new Dictionary<string, string> { ["p_nope"] = "1" })).Error);
+        Assert.Null((await servers.ExecuteAsync(server, "SELECT 1 FROM log_error")).Error);
+    }
+
+    [IntegrationFact(EngineTestDatabase.MySqlVariable)]
+    public async Task MySql_dashboard_and_maintenance()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MySqlVariable, "CommonDB.MySql");
+        var (servers, _, runner, health) = Create(db.ConnectionString, engine: DbaEngine.MySql);
+        var server = servers.All[0];
+        Assert.True(await health.ReadAsync(server) is { Error: null, MinutesAgo: null, IsStale: true, Rows.Count: 0 });
+        using var collector = new HealthCollector(servers, health, NullLogger<HealthCollector>.Instance);
+        await collector.CollectDueAsync(default);
+        // 복제 원본에서 넘어온 기록은 이 서버의 상태가 아니다
+        await servers.ExecuteAsync(server, "INSERT INTO log_health_check (run_id, check_time, server_name, check_code, target_name, severity, verdict) VALUES (UUID(), UTC_TIMESTAMP(3) + INTERVAL 1 SECOND, 'source:1', 'X', 'source', 2, 'v'), (UUID(), UTC_TIMESTAMP(3) - INTERVAL 300 DAY, 's', 'X', 't', 0, 'v')");
+        var after = await health.ReadAsync(server);
+        Assert.False(after.IsStale);
+        Assert.Equal(0, after.MinutesAgo);
+        Assert.Single(after.Of("BACKUP_LOG"));
+        Assert.Empty(after.Of("X"));
+
+        Assert.Null((await servers.ExecuteAsync(server, "INSERT INTO log_error (error_time, sql_state, error_number, error_message, user_name) VALUES (UTC_TIMESTAMP() - INTERVAL 300 DAY, '00000', 0, 'old', 'it')")).Error);
+        Assert.Null((await servers.ExecuteAsync(server, "CREATE TRIGGER it_refuse BEFORE DELETE ON log_error FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '지울 수 없음'")).Error);
+        async Task<string?> OldAsync() => (await servers.ExecuteAsync(server, "SELECT COUNT(*) FROM log_health_check WHERE target_name = 't'")).Tables[0].Rows[0][0];
+        var (plan, error) = await runner.PlanAsync(server, "usp_maint_cleanup_history", new Dictionary<string, string> { ["p_health_log_days"] = "100", ["p_error_log_days"] = "100" });
+        Assert.True(plan is { Commands: 2, CanApprove: true }, error ?? plan?.Result.Error);
+        Assert.Equal("1", await OldAsync());   // 계획만으로는 바뀌지 않는다
+        var run = runner.Approve(plan!.Id).Run!;
+        for (var i = 0; i < 300 && run.IsRunning; i++) await Task.Delay(100);
+        Assert.StartsWith("1건이 실패했습니다", run.Result!.Error);
+        Assert.Equal("0", await OldAsync());
+
+        var backup = (await runner.PlanAsync(server, "usp_maint_backup", new Dictionary<string, string> { ["p_directory"] = "/backup" })).Plan!;
+        Assert.True(backup is { Commands: 0, ManualCommands: > 0, CanApprove: false }, backup.Result.Error);
+        Assert.Contains("mysqldump ", backup.ManualScript);
+        Assert.NotNull((await health.ReadAsync(new DbaServer { Name = "x", Engine = DbaEngine.MySql, ConnectionString = "Server=127.0.0.1;Port=1;Connection Timeout=1" })).Error);
+        Assert.NotNull((await health.ReadAsync(new DbaServer { Name = "x", Engine = DbaEngine.MySql, ConnectionString = "nonsense" })).Error);
+    }
+
     private static (DbaServers Servers, ProcedureCatalog Catalog, MaintenanceRunner Runner, HealthReader Health) Create(string connectionString, TimeProvider? time = null, DbaEngine engine = DbaEngine.SqlServer)
     {
         var servers = new DbaServers(new Monitor(new DbaOptions { Servers = [new DbaServer { Name = "it", Engine = engine, ConnectionString = connectionString, AllowExecute = true }] }));

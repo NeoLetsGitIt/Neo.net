@@ -1,11 +1,11 @@
 # CommonDB.MySql
 
-`CommonDB` (SQL Server) 를 MySQL 8.4 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Transfer · Model).
+`CommonDB` (SQL Server) 를 MySQL 8.4 로 옮긴 것 — Config, 그리고 운영용 프로시저(System · Utility · Maintenance · Performance · Monitor · Transfer · Model).
 구조와 작업 흐름은 [CommonDB.PostgreSQL](../CommonDB.PostgreSQL/README.md) 과 같다 — **Config 의 테이블 · CRUD 프로시저는 엔티티 XML 에서 생성, Atlas 는 테이블 변경 스크립트 생성, DbUp 은 실행**.
 
 ```
 schema/*.g.sql        테이블 최종 모습 — 생성기 출력 (Atlas 비교 기준)
-schema/*.sql          손으로 쓴 테이블 (log_error · log_maintenance · transfer_*)
+schema/*.sql          손으로 쓴 테이블 (log_error · log_maintenance · log_health_check · transfer_*)
 migrations/           테이블 변경 스크립트 (Atlas 생성, 이름 변경은 생성기의 *_neo_rename.sql) + atlas.sum   → DbUp 1단계, 한 번만 (schemaversions)
 programmable/*.sql    손으로 쓴 DROP + CREATE PROCEDURE/FUNCTION     → DbUp 2단계, 매번 전부
 programmable/*.g.sql  생성 CRUD 프로시저 (CALL usp_config_get_server(…)) → 같은 2단계
@@ -38,7 +38,7 @@ dotnet run -- "Server=localhost;Port=3306;Database=commondb;Uid=root;Pwd=<pw>;Al
 
 ### 운영용 프로시저
 
-파일 번호: 2xx System · Utility, 3xx Maintenance, 4xx Performance, 5xx Transfer, 6xx Model. 인자 설명은 파일 머리말에 있다.
+파일 번호: 2xx System · Utility, 3xx Maintenance, 40x~42x Performance, 43x Monitor, 5xx Transfer, 6xx Model. 인자 설명은 파일 머리말에 있다.
 
 | SQL Server | MySQL | 다른 점 |
 |---|---|---|
@@ -47,6 +47,7 @@ dotnet run -- "Server=localhost;Port=3306;Database=commondb;Uid=root;Pwd=<pw>;Al
 | uspCreateDirectory | usp_create_directory | 폴더를 만드는 명령을 돌려준다 |
 | uspMaint* 10개 | usp_maint_* | `p_execute` 가 TRUE 가 아니면 명령만 보여 준다. 프로시저 안에서 못 하는 명령은 `status = 'MANUAL'` 과 명령 문장으로 돌려준다 (백업, MySQL 의 CHECK TABLE · PURGE BINARY LOGS) |
 | uspPerf* 15개 | usp_perf_* | 구역마다 제목 결과셋과 내용 결과셋이 온다. 구역이 실패하면 `error` 한 행이 오고 다음 구역으로 간다 |
+| uspMonCollectHealth | usp_mon_collect_health | 결과를 `log_health_check` 에 남긴다 (시각은 UTC). MySQL 에만 있는 항목(복제, undo 정리, AUTO_INCREMENT 소진, 이벤트 실패 등)을 본다. 남은 디스크 용량과 전체 백업은 서버가 알려 주지 않아 점검하지 않는다. 예약은 DBA 화면(`Neo.Dba.Web`)이 켜져 있는 동안 30분마다, 또는 이벤트로 `CALL usp_mon_collect_health(NULL, NULL, NULL, NULL)` |
 | uspTransfer* 11개 | usp_transfer_* | 규칙은 같은 XML (`schema` 속성만 없다). 데이터는 JSON 문서 |
 | uspGetSchema… · uspCheckSchema… · uspCompareSchemaObject · uspCreateFullScriptFromXml | 같은 이름, `xml` → `json` | 명세가 XML 이 아니라 JSON 이다. DB 이름을 인자로 받는다 |
 | ufnTransferSplitList, ufnFormatDataType, UT_SCHEMA | usp_transfer_split_list, (없음), (없음) | 표를 돌려주는 함수가 없다. 타입은 information_schema 가 완성된 문자열로 준다 |

@@ -42,6 +42,8 @@
         "LONG_XACT" => "오래된 트랜잭션",
         "REPLICATION" => "복제 지연",
         "REPL_SLOT" => "복제 슬롯",
+        "AUTO_INC" => "AUTO_INCREMENT 여유",
+        "PURGE" => "undo 정리 지연",
         _ => code,
     };
 
@@ -60,6 +62,13 @@
             (DbaEngine.PostgreSql, "XID" or "SEQUENCE") => ("자세히 보기", See("uspPerfHealth", "D4")),
             (DbaEngine.PostgreSql, "REPLICATION") => ("복제 상태 보기", See("uspPerfHealth", "F")),
             (DbaEngine.PostgreSql, "REPL_SLOT") => ("WAL 정리 계획", Link("maintenance", "uspMaintLogFile")),
+            (DbaEngine.MySql, "BACKUP_LOG") => ("binlog 보기", See("uspPerfHealth", "C")),
+            (DbaEngine.MySql, "DB_STATE") => ("테이블 보기", See("uspPerfHealth", "B")),
+            (DbaEngine.MySql, "SUSPECT_PAGE") => ("검사 계획", Link("maintenance", "uspMaintIntegrityCheck") + "&databases=USER_DATABASES"),
+            (DbaEngine.MySql, "JOB") => ("이벤트 보기", See("uspPerfHealth", "E,D2")),
+            (DbaEngine.MySql, "AUTO_INC") => ("자세히 보기", See("uspPerfHealth", "D4")),
+            (DbaEngine.MySql, "PURGE") => ("트랜잭션 보기", See("uspPerfTransactionLog")),
+            (DbaEngine.MySql, "REPLICATION") => ("복제 상태 보기", See("uspPerfHealth", "F")),
             (_, "CONNECTION") => ("세션 보기", See("uspPerfSession")),
             (_, "LONG_XACT") => ("트랜잭션 보기", See("uspPerfTransactionLog", "D1")),
             (_, "RESTORE_TEST") => ("복원 시험 계획", Plan("uspMaintRestoreTest")),

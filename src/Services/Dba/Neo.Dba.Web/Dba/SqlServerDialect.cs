@@ -10,6 +10,8 @@ internal sealed partial class SqlServerDialect : DbaDialect
 {
     public override string DisplayName => "SQL Server";
 
+    public override string Client => "SSMS 나 sqlcmd";
+
     public override int DefaultCollectMinutes => 0;   // Agent 작업(uspMonInstallJobs)이 점검한다
 
     public override string Name(string canonical) => canonical;

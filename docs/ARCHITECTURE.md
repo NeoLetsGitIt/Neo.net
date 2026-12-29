@@ -101,7 +101,7 @@ Neo.net/
 │     │  ├─ Neo.Heroes.Web             # Blazor Web App + REST API (진입점)
 │     │  ├─ Neo.Heroes.App             # 앱 공통 로직: API 클라이언트 + ViewModel (net10.0, 테스트 가능)
 │     │  └─ Neo.Heroes.Maui            # MAUI 앱 (Android/Windows/iOS/macOS) — 화면과 플랫폼 구현만
-│     ├─ Dba/                      # DBA 화면: CommonDB(SQL Server · PostgreSQL)의 점검 · 진단 · 유지보수 SP 를 웹에서 실행
+│     ├─ Dba/                      # DBA 화면: CommonDB(SQL Server · PostgreSQL · MySQL)의 점검 · 진단 · 유지보수 SP 를 웹에서 실행
 │     │  └─ Neo.Dba.Web                # Blazor (Interactive Server). 유지보수는 계획 → 승인 → 실행만 된다
 │     ├─ AdventureWorks/ · WideWorldImporters/   # 기존 DB 위에 올린 샘플 (§10.1)
 │     └─ Samples.Common/           # 기존 DB 샘플 두 개가 함께 쓰는 코드
@@ -133,7 +133,7 @@ Neo.net/
 │  │  └─ Neo.Integration.Tests     # 실제 서버 테스트 (SQL Server, MariaDB, PostgreSQL, MySQL, Redis, RabbitMQ, MinIO, Azurite, Mailpit) — 환경 변수 없으면 건너뜀. Redis 는 실시간(서버 두 대) · 월드 백플레인(입장 · 파티 · 저장 · 길드 · 창고 · 거래 · 우편 · 경매)까지
 │  └─ Services/                    # ── 서비스별 (tests/Services/Neo.<서비스>.Tests — new-service.ps1 이 만듦) ──
 │     ├─ Neo.Sample.Web.Tests      # Sample API/화면 통합 테스트
-│     ├─ Neo.Dba.Tests             # DBA 화면 잠금 · 프로시저 읽기 · 승인 규칙 (+ 실제 SQL Server · PostgreSQL, NEO_IT_SQLSERVER · NEO_IT_POSTGRESQL 있을 때)
+│     ├─ Neo.Dba.Tests             # DBA 화면 잠금 · 프로시저 읽기 · 승인 규칙 (+ 실제 SQL Server · PostgreSQL · MySQL, NEO_IT_SQLSERVER · NEO_IT_POSTGRESQL · NEO_IT_MYSQL 있을 때)
 │     └─ Neo.Heroes.Tests          # Heroes 화면·API·OpenAPI 계약·마이그레이션(+ 실제 DB, Category=Integration) + 앱 ViewModel ↔ 서버
 │
 ├─ templates/neo-service/          # dotnet new neo-service — 새 서비스 템플릿 (웹: react/blazor/none, 앱: expo/none) §11

@@ -6,9 +6,9 @@ DROP PROCEDURE IF EXISTS usp_maint_integrity_check;
 
 DELIMITER //
 CREATE PROCEDURE usp_maint_integrity_check(
-  IN p_databases           VARCHAR(2000),
-  IN p_check_option        VARCHAR(10),
-  IN p_table_filter        VARCHAR(200),
+  IN p_databases           VARCHAR(2000),  -- 이름 · LIKE 패턴 · USER_DATABASES · -제외, 쉼표로 나열 (NULL = 현재 DB)
+  IN p_check_option        VARCHAR(10),  -- QUICK / MEDIUM / EXTENDED (NULL = MEDIUM)
+  IN p_table_filter        VARCHAR(200),  -- 'db.table' LIKE 패턴 (NULL = 전부)
   IN p_execute             BOOLEAN,
   IN p_time_limit_minutes  INT
 )

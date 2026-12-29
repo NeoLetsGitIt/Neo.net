@@ -12,7 +12,11 @@ public sealed record ProcedureSection(string Code, string Title)
     public bool IsDrill => Code is ['D', >= '0' and <= '9', ..];
 }
 
-public sealed record ProcedureInfo(string Name, string Title, ProcedureKind Kind, IReadOnlyList<ProcedureParameter> Parameters, IReadOnlyList<ProcedureSection> Sections);
+public sealed record ProcedureInfo(string Name, string Title, ProcedureKind Kind, IReadOnlyList<ProcedureParameter> Parameters, IReadOnlyList<ProcedureSection> Sections)
+{
+    /// <summary>서버에 선언된 순서대로 모든 인자의 이름. <see cref="Parameters"/> 에서 빠진 실행 여부 인자도 있다.</summary>
+    public IReadOnlyList<string> Arguments { get; init; } = [];
+}
 
 /// <summary>
 /// 화면에서 부를 수 있는 프로시저 목록. 이름은 아래 목록에 있는 것만 허용하고,
@@ -75,6 +79,25 @@ public sealed class ProcedureCatalog(DbaServers servers)
         ["uspMaintQueryStore"] = "쿼리 통계 정리 (pg_stat_statements)",
     };
 
+    // CommonDB.MySql 에 아직 없는 것
+    private static readonly string[] NotInMySql = [.. SqlServerOnly, "uspMaintRestoreTest", "uspMaintRestore", "uspSecAudit", "uspSecGrantAccess"];
+
+    private static readonly Dictionary<string, string> MySqlTitles = new()
+    {
+        ["uspPerfHealth"] = "서버 상태 / 오류 / 복제",
+        ["uspPerfMemory"] = "메모리 / 버퍼 풀",
+        ["uspPerfQueryPlan"] = "문장 / 프로시저 통계",
+        ["uspPerfQueryStore"] = "문장 통계 분석 (performance_schema)",
+        ["uspPerfTransactionLog"] = "트랜잭션 / redo log / binlog",
+        ["uspPerfTempDb"] = "임시 테이블",
+        ["uspMaintBackup"] = "백업 (mysqldump 명령 만들기)",
+        ["uspMaintIntegrityCheck"] = "무결성 검사 (CHECK TABLE)",
+        ["uspMaintIndex"] = "테이블 다시 만들기 (빈 공간 정리)",
+        ["uspMaintLogFile"] = "binlog 정리",
+        ["uspMaintDatabaseOption"] = "서버 설정",
+        ["uspMaintQueryStore"] = "문장 통계 비우기 (performance_schema)",
+    };
+
     /// <summary>이 종류의 DB 에서 부를 수 있는 프로시저 (그 DB 의 이름).</summary>
     public static IEnumerable<(string Name, string Title)> List(DbaServer server, ProcedureKind kind)
         => For(server).Where(p => p.Kind == kind).Select(p => (p.Name, p.Title));
@@ -89,8 +112,13 @@ public sealed class ProcedureCatalog(DbaServers servers)
     private static IEnumerable<(string Name, ProcedureKind Kind, string Title)> For(DbaServer server) => server.Engine switch
     {
         DbaEngine.SqlServer => Known,
-        _ => Known.Where(p => !SqlServerOnly.Contains(p.Name)).Select(p => (DbaDialect.Of(server).Name(p.Name), p.Kind, PostgreSqlTitles.GetValueOrDefault(p.Name, p.Title))),
+        DbaEngine.PostgreSql => For(server, SqlServerOnly, PostgreSqlTitles),
+        DbaEngine.MySql => For(server, NotInMySql, MySqlTitles),
+        _ => throw new ArgumentOutOfRangeException(nameof(server), server.Engine, "지원하지 않는 DB 종류입니다."),
     };
+
+    private static IEnumerable<(string Name, ProcedureKind Kind, string Title)> For(DbaServer server, string[] missing, Dictionary<string, string> titles)
+        => Known.Where(p => !missing.Contains(p.Name)).Select(p => (DbaDialect.Of(server).Name(p.Name), p.Kind, titles.GetValueOrDefault(p.Name, p.Title)));
 
     /// <summary>프로시저의 인자를 읽는다. 목록에 없는 이름이거나 서버에 없으면 Error 를 돌려준다.</summary>
     public async Task<(ProcedureInfo? Info, string? Error)> GetAsync(DbaServer server, string name, CancellationToken cancellationToken = default)
@@ -104,8 +132,9 @@ public sealed class ProcedureCatalog(DbaServers servers)
         if (dialect.Describe(known.Name, result.Tables) is not var (parameters, sections))
             return (null, $"이 서버에 {known.Name} 이 없거나 실행 권한이 없습니다. CommonDB 를 최신으로 배포했는지 확인하세요.");
 
+        string[] arguments = [.. parameters.Select(p => p.Name)];
         // 실행 여부는 화면의 승인 절차만 정한다
         parameters = [.. parameters.Where(p => !string.Equals(p.Name, dialect.ExecuteParameter, StringComparison.OrdinalIgnoreCase))];
-        return (new ProcedureInfo(known.Name, known.Title, known.Kind, parameters, sections), null);
+        return (new ProcedureInfo(known.Name, known.Title, known.Kind, parameters, sections) { Arguments = arguments }, null);
     }
 }
