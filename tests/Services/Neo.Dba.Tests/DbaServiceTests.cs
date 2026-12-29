@@ -12,7 +12,7 @@ public sealed class DbaServiceTests
     [Fact]
     public void Parameters_are_read_from_the_procedure_header()
     {
-        var found = ProcedureCatalog.Describe("""
+        var found = SqlServerDialect.DescribeHeader("""
             -- [Maintenance] 설명
             CREATE PROCEDURE [dbo].[uspIt]
             	@Name		SYSNAME,						-- 이름, 필수
@@ -37,7 +37,7 @@ public sealed class DbaServiceTests
     {
         await using var db = await ConfigTestDatabase.CreateCommonAsync(project: true);
         var (servers, catalog, _, _) = Create(db.ConnectionString);
-        foreach (var (name, _) in ProcedureCatalog.List(ProcedureKind.Diagnostic).Concat(ProcedureCatalog.List(ProcedureKind.Maintenance)))
+        foreach (var (name, _) in ProcedureCatalog.List(servers.All[0], ProcedureKind.Diagnostic).Concat(ProcedureCatalog.List(servers.All[0], ProcedureKind.Maintenance)))
         {
             var (info, error) = await catalog.GetAsync(servers.All[0], name);
             Assert.True(info is not null, $"{name}: {error}");
@@ -128,9 +128,124 @@ public sealed class DbaServiceTests
         Assert.Equal("뒤에서 실패", result.Error);
     }
 
-    private static (DbaServers Servers, ProcedureCatalog Catalog, MaintenanceRunner Runner, HealthReader Health) Create(string connectionString, TimeProvider? time = null)
+    [Theory]
+    [InlineData("uspPerfTempDb", "usp_perf_temp_db")]
+    [InlineData("uspMaintDatabaseOption", "usp_maint_database_option")]
+    public void Names_are_translated_between_engines(string sqlServer, string postgreSql)
     {
-        var servers = new DbaServers(new Monitor(new DbaOptions { Servers = [new DbaServer { Name = "it", ConnectionString = connectionString, AllowExecute = true }] }));
+        var (ms, pg) = (new DbaServer(), new DbaServer { Engine = DbaEngine.PostgreSql });
+        Assert.Equal(postgreSql, ProcedureCatalog.Translate(ms, pg, sqlServer));
+        Assert.Equal(sqlServer, ProcedureCatalog.Translate(pg, ms, postgreSql));
+        Assert.Null(ProcedureCatalog.Translate(ms, pg, "uspMaintRestore"));   // PostgreSQL 에 없는 작업
+        Assert.Null(ProcedureCatalog.Translate(ms, pg, null));
+    }
+
+    [IntegrationFact(EngineTestDatabase.PostgreSqlVariable)]
+    public async Task PostgreSql_procedures_exist_and_are_described()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.PostgreSqlVariable, "CommonDB.PostgreSQL");
+        var (servers, catalog, _, _) = Create(db.ConnectionString, engine: DbaEngine.PostgreSql);
+        var server = servers.All[0];
+        foreach (var (name, _) in ProcedureCatalog.List(server, ProcedureKind.Diagnostic).Concat(ProcedureCatalog.List(server, ProcedureKind.Maintenance)))
+        {
+            var (info, error) = await catalog.GetAsync(server, name);
+            Assert.True(info is not null, $"{name}: {error}");
+            Assert.DoesNotContain(info.Parameters, p => p.Name == "p_execute");
+            Assert.All(info.Parameters, p => Assert.False(p.Required, $"{name} {p.Name}"));
+            if (info.Parameters.Any(p => p.Name == "p_section")) Assert.NotEmpty(info.Sections);
+        }
+
+        var backup = (await catalog.GetAsync(server, "usp_maint_backup")).Info!;
+        Assert.Equal(new ProcedureParameter("p_backup_type", "text", false, "'FULL'", null), backup.Parameters[1]);
+        Assert.Contains("FULL / DIFF 에 필요", backup.Parameters.Single(p => p.Name == "p_directory").Help);
+        Assert.NotNull((await catalog.GetAsync(server, "usp_log_error_handle")).Error);
+        Assert.NotNull((await catalog.GetAsync(server, "uspPerfCpu")).Error);
+    }
+
+    [IntegrationFact(EngineTestDatabase.PostgreSqlVariable)]
+    public async Task PostgreSql_sections_become_separate_tables()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.PostgreSqlVariable, "CommonDB.PostgreSQL");
+        var (servers, catalog, _, _) = Create(db.ConnectionString, engine: DbaEngine.PostgreSql);
+        var server = servers.All[0];
+        var health = (await catalog.GetAsync(server, "usp_perf_health")).Info!;
+        var result = await servers.CallAsync(server, health, new Dictionary<string, string> { ["p_section"] = "B,E,G" });
+        Assert.Null(result.Error);
+        Assert.Equal(["[B]", "[E]", "[G]"], result.Tables.Select(t => t.Title![..3]));
+        Assert.Equal(["datname", "datallowconn"], result.Tables[0].Columns.Take(2));
+        Assert.Contains(result.Tables[0].Rows, r => r[0] == "postgres" && r[1] == "true");
+        Assert.Equal(["note"], result.Tables[1].Columns);   // pg_cron 이 없다는 안내
+
+        // 형 변환 실패와 없는 인자는 오류로 보이고, 값은 문장에 섞이지 않는다
+        var delta = (await catalog.GetAsync(server, "usp_perf_snapshot_delta")).Info!;
+        Assert.NotNull((await servers.CallAsync(server, delta, new Dictionary<string, string> { ["p_sample_seconds"] = "1); DROP TABLE log_error; --" })).Error);
+        Assert.NotNull((await servers.CallAsync(server, delta, new Dictionary<string, string> { ["p_nope => 1, p_section"] = "A" })).Error);
+        Assert.Null((await servers.ExecuteAsync(server, "SELECT 1 FROM log_error")).Error);
+    }
+
+    [IntegrationFact(EngineTestDatabase.PostgreSqlVariable)]
+    public async Task PostgreSql_dashboard_is_filled_by_the_collector()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.PostgreSqlVariable, "CommonDB.PostgreSQL");
+        var (servers, _, _, health) = Create(db.ConnectionString, engine: DbaEngine.PostgreSql);
+        var server = servers.All[0];
+        Assert.True(await health.ReadAsync(server) is { Error: null, MinutesAgo: null, IsStale: true, Rows.Count: 0 });
+        async Task<string?> RunsAsync() => (await servers.ExecuteAsync(server, "SELECT count(DISTINCT run_id) FROM log_health_check")).Tables[0].Rows[0][0];
+
+        using var collector = new HealthCollector(servers, health, NullLogger<HealthCollector>.Instance);
+        server.CollectMinutes = 0;
+        await collector.CollectDueAsync(default);
+        Assert.Equal("0", await RunsAsync());
+        server.CollectMinutes = null;   // PostgreSQL 의 기본은 30분
+        await collector.CollectDueAsync(default);
+        await collector.CollectDueAsync(default);   // 간격 안이면 다시 하지 않는다
+        Assert.Equal("1", await RunsAsync());
+        var after = await health.ReadAsync(server);
+        Assert.False(after.IsStale);
+        Assert.Single(after.Of("BACKUP_LOG"));
+
+        // 연결할 수 없는 서버는 예외가 아니라 오류로 보인다
+        Assert.NotNull((await health.ReadAsync(new DbaServer { Name = "x", Engine = DbaEngine.PostgreSql, ConnectionString = "Host=127.0.0.1;Port=1;Timeout=1;Username=a" })).Error);
+        Assert.NotNull((await health.ReadAsync(new DbaServer { Name = "x", Engine = DbaEngine.PostgreSql, ConnectionString = "nonsense" })).Error);
+    }
+
+    [IntegrationFact(EngineTestDatabase.PostgreSqlVariable)]
+    public async Task PostgreSql_maintenance_reports_failed_commands()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.PostgreSqlVariable, "CommonDB.PostgreSQL");
+        var (servers, _, runner, _) = Create(db.ConnectionString, engine: DbaEngine.PostgreSql);
+        var server = servers.All[0];
+        await servers.ExecuteAsync(server, """
+            INSERT INTO log_health_check (run_id, check_time, server_name, check_code, target_name, severity, verdict) VALUES (gen_random_uuid(), now() - interval '300 days', 's', 'XID', 't', 0, 'v');
+            INSERT INTO log_error (error_time, sql_state, error_message) VALUES (now() - interval '300 days', '00000', 'old');
+            CREATE FUNCTION it_refuse() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''지울 수 없음''; END';
+            CREATE TRIGGER it_refuse BEFORE DELETE ON log_error FOR EACH ROW EXECUTE FUNCTION it_refuse();
+            """);
+        async Task<string?> OldAsync() => (await servers.ExecuteAsync(server, "SELECT count(*) FROM log_health_check WHERE target_name = 't'")).Tables[0].Rows[0][0];
+        async Task<MaintenanceRun> RunAsync(Dictionary<string, string> values)
+        {
+            var (plan, error) = await runner.PlanAsync(server, "usp_maint_cleanup_history", values);
+            Assert.True(plan is { CanApprove: true }, error ?? plan?.Result.Error);
+            Assert.Equal("1", await OldAsync());   // 계획만으로는 바뀌지 않는다
+            var run = runner.Approve(plan!.Id).Run!;
+            for (var i = 0; i < 300 && run.IsRunning; i++) await Task.Delay(100);
+            return run;
+        }
+
+        Assert.NotNull((await runner.PlanAsync(server, "usp_maint_cleanup_history", new Dictionary<string, string> { ["p_execute"] = "1" })).Error);
+        // 하나가 실패해도 나머지는 실행되고, 화면에는 실패로 보인다
+        var failed = await RunAsync(new() { ["p_error_log_days"] = "100" });
+        Assert.StartsWith("1건이 실패했습니다", failed.Result!.Error);
+        Assert.Equal("0", await OldAsync());
+
+        // 백업은 서버 밖에서 실행할 명령만 만든다
+        var backup = (await runner.PlanAsync(server, "usp_maint_backup", new Dictionary<string, string> { ["p_directory"] = "/backup" })).Plan!;
+        Assert.True(backup is { Commands: 0, ManualCommands: > 0, CanApprove: false }, backup.Result.Error);
+    }
+
+    private static (DbaServers Servers, ProcedureCatalog Catalog, MaintenanceRunner Runner, HealthReader Health) Create(string connectionString, TimeProvider? time = null, DbaEngine engine = DbaEngine.SqlServer)
+    {
+        var servers = new DbaServers(new Monitor(new DbaOptions { Servers = [new DbaServer { Name = "it", Engine = engine, ConnectionString = connectionString, AllowExecute = true }] }));
         var catalog = new ProcedureCatalog(servers);
         return (servers, catalog, new MaintenanceRunner(servers, catalog, NullLogger<MaintenanceRunner>.Instance, time), new HealthReader(servers));
     }

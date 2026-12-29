@@ -1,5 +1,5 @@
 @using System.Text.RegularExpressions
-@* 실행 결과: 결과셋마다 표 하나. 값에 나오는 "uspPerfXxx [D1]" 은 그 진단으로 가는 링크가 된다. *@
+@* 실행 결과: 결과셋마다 표 하나. 값에 나오는 "uspPerfXxx [D1]"(usp_perf_xxx) 은 그 진단으로 가는 링크가 된다. *@
 @if (Result.Error is not null)
 {
     <div class="alert alert-danger" role="alert">@Result.Error</div>
@@ -53,7 +53,7 @@
     [Parameter, EditorRequired] public string Server { get; set; } = "";
 
     // .razor 안에서는 [GeneratedRegex] 소스 생성기를 쓸 수 없다
-    private static readonly Regex Reference = new(@"(uspPerf[A-Za-z]+)(?:\s*\[([A-Z0-9]+)\])?", RegexOptions.Compiled);
+    private static readonly Regex Reference = new(@"(uspPerf[A-Za-z]+|usp_perf_[a-z_]+)(?:\s*\[([A-Z0-9]+)\])?", RegexOptions.Compiled);
 
     private RenderFragment Cell(string? value) => value switch
     {

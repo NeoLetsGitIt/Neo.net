@@ -102,6 +102,58 @@ internal static class CommonProcedureScenario
         Assert.Equal(["ALIAS_TYPE", "CHECK_CONSTRAINT", "DATABASE_TRIGGER", "FOREIGN_KEY", "INDEX", "SCHEMA", "SEQUENCE", "TYPE_COLUMN", "VIEW"], ChangedTypes(changed[0]));
     }
 
+    /// <summary>상태 점검이 문제를 찾아 저장하고, 항목 하나를 볼 수 없어도 나머지를 계속하는지.</summary>
+    public static async Task PostgreSqlMonitoringAsync(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        var slot = $"neo_it_{Guid.NewGuid():N}";
+        async Task<Dictionary<string, short>> CollectAsync()
+        {
+            var rows = (await RunAsync(connection, "SELECT * FROM usp_mon_collect_health(p_slot_retained_gb => 0.001)"))[0];
+            Assert.DoesNotContain(rows, r => ((string)r["verdict"]!).Contains("점검하지 못함", StringComparison.Ordinal) && (string)r["check_code"]! != "JOB");
+            return rows.GroupBy(r => (string)r["check_code"]!).ToDictionary(g => g.Key, g => g.Max(r => (short)r["severity"]!));
+        }
+
+        var clean = await CollectAsync();
+        Assert.Superset(new HashSet<string> { "DB_STATE", "XID", "BACKUP_LOG", "SUSPECT_PAGE", "CONNECTION" }, clean.Keys.ToHashSet());
+        Assert.DoesNotContain("SEQUENCE", clean.Keys);
+        Assert.DoesNotContain("MAINT", clean.Keys);
+        Assert.DoesNotContain("JOB", clean.Keys);
+
+        // pg_cron 은 시험 서버에 없어 같은 모양의 표로 대신한다
+        await RunAsync(connection,
+            """
+            CREATE SEQUENCE it_seq MAXVALUE 10; SELECT setval('it_seq', 9);
+            INSERT INTO log_maintenance (run_id, procedure_name, database_name, action, command, status, error_message) VALUES (gen_random_uuid(), 'it', current_database(), 'X', 'x', 'FAILED', 'boom');
+            CREATE SCHEMA cron;
+            CREATE TABLE cron.job (jobid bigint, command text, active boolean);
+            CREATE TABLE cron.job_run_details (jobid bigint, runid bigint, status text, return_message text);
+            INSERT INTO cron.job VALUES (1, 'SELECT 1', true), (2, 'SELECT 2', false);
+            INSERT INTO cron.job_run_details VALUES (1, 1, 'succeeded', ''), (1, 2, 'failed', 'boom'), (2, 1, 'failed', 'off');
+            """);
+        await RunAsync(connection, $"SELECT pg_create_physical_replication_slot('{slot}', true)");
+        try
+        {
+            await RunAsync(connection, "CREATE TABLE it_wal AS SELECT repeat('x', 1000) AS t FROM generate_series(1, 5000)");
+            var found = await CollectAsync();
+            Assert.Equal(2, found["SEQUENCE"]);
+            Assert.Equal(2, found["MAINT"]);
+            Assert.Equal(2, found["JOB"]);
+            Assert.Equal(1, found["REPL_SLOT"]);
+        }
+        finally
+        {
+            await RunAsync(connection, $"SELECT pg_drop_replication_slot('{slot}')");
+        }
+
+        // 볼 수 없는 항목은 주의로 남기고 나머지는 저장한다
+        await RunAsync(connection, "ALTER TABLE cron.job_run_details RENAME COLUMN status TO state");
+        Assert.Equal(1, (await CollectAsync())["JOB"]);
+        Assert.Equal(3L, await ScalarAsync(connection, "SELECT count(DISTINCT run_id) FROM log_health_check"));
+        Assert.Equal("CF002", (await Assert.ThrowsAsync<PostgresException>(() => RunAsync(connection, "SELECT * FROM usp_mon_collect_health(p_connection_warn_pct => 99)"))).SqlState);
+    }
+
     public static async Task MySqlAsync(string connectionString)
     {
         await using var connection = new MySqlConnection(connectionString);

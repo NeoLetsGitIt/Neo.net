@@ -41,6 +41,13 @@ public sealed class ConfigPostgreSqlTests
         await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.PostgreSqlVariable, "CommonDB.PostgreSQL");
         await CommonProcedureScenario.PostgreSqlAsync(db.ConnectionString);
     }
+
+    [IntegrationFact(EngineTestDatabase.PostgreSqlVariable)]
+    public async Task Health_check_finds_problems()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.PostgreSqlVariable, "CommonDB.PostgreSQL");
+        await CommonProcedureScenario.PostgreSqlMonitoringAsync(db.ConnectionString);
+    }
 }
 
 public sealed class ConfigMySqlTests

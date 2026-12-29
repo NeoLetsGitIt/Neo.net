@@ -24,6 +24,7 @@ builder.Services.AddSingleton<DbaServers>();
 builder.Services.AddSingleton<ProcedureCatalog>();
 builder.Services.AddSingleton<HealthReader>();
 builder.Services.AddSingleton<MaintenanceRunner>();
+builder.Services.AddHostedService<HealthCollector>();
 
 var app = builder.Build();
 

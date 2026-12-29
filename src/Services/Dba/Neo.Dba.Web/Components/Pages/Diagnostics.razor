@@ -52,7 +52,9 @@ else
     private CancellationTokenSource? _running;
     private string? _error;
 
-    private string[] Chosen => _values.GetValueOrDefault("@Section")?.ToUpperInvariant().Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries) ?? [];
+    private string SectionName => _server is null ? "" : DbaDialect.Of(_server).Parameter("Section");
+
+    private string[] Chosen => _values.GetValueOrDefault(SectionName)?.ToUpperInvariant().Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries) ?? [];
 
     protected override async Task OnParametersSetAsync()
     {
@@ -67,14 +69,14 @@ else
         if (server != _server || proc != Proc || section != Section) return;   // 그사이 다른 것을 골랐다
         if (info is { Kind: not ProcedureKind.Diagnostic }) (info, error) = (null, "진단 프로시저가 아닙니다.");
         (_info, _error) = (info, error);
-        if (!string.IsNullOrEmpty(section) && info?.Parameters.Any(p => p.Name == "@Section") == true) _values["@Section"] = section;
+        if (!string.IsNullOrEmpty(section) && info?.Parameters.Any(p => p.Name == SectionName) == true) _values[SectionName] = section;
     }
 
     private void Toggle(string code)
     {
         var next = Chosen.Contains(code) ? Chosen.Where(c => c != code) : Chosen.Append(code);
-        if (string.Join(',', next) is { Length: > 0 } text) _values["@Section"] = text;
-        else _values.Remove("@Section");
+        if (string.Join(',', next) is { Length: > 0 } text) _values[SectionName] = text;
+        else _values.Remove(SectionName);
     }
 
     private async Task RunAsync()
@@ -83,7 +85,7 @@ else
         (_running, _result, _error) = (running, null, null);
         try
         {
-            var result = await Servers.ExecuteAsync(_server!, "dbo." + _info!.Name, System.Data.CommandType.StoredProcedure, _values, cancellationToken: running.Token);
+            var result = await Servers.CallAsync(_server!, _info!, _values, cancellationToken: running.Token);
             if (!running.IsCancellationRequested) _result = result;
         }
         catch (Exception) when (running.IsCancellationRequested)
