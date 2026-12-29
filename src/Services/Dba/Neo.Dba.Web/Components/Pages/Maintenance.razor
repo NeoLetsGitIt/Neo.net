@@ -8,61 +8,61 @@
 <PageTitle>유지보수 · Neo DBA</PageTitle>
 <h1 class="h3 mb-3">유지보수</h1>
 
-@if (Servers.All.Count == 0) { <NoServers /> }
-else
+<ProcedurePicker Kind="ProcedureKind.Maintenance" Server="@_server?.Name" Procedure="@Proc" Disabled="_busy" />
+<ResultAlert Message="@_error" OnDismiss="() => _error = null" />
+@if (_server is not null && DbaServers.IsOffline(_server)) { <p class="text-muted">등록한 서버 없이 @DbaDialect.Of(_server).DisplayName 의 Query 와 Background 만 봅니다. 실행하려면 서버를 등록하세요.</p> }
+else if (_offline && _info is not null) { <p class="text-muted">이 서버에서는 실행할 수 없지만 Query 와 Background 는 볼 수 있습니다.</p> }
+@if (_info is not null)
 {
-    <ProcedurePicker Kind="ProcedureKind.Maintenance" Server="@_server?.Name" Procedure="@Proc" Disabled="_busy" />
-    <ResultAlert Message="@_error" OnDismiss="() => _error = null" />
-    @if (_info is not null)
-    {
-        <ParameterForm Info="_info" Values="_values" Disabled="_busy" OnChanged="ForgetPlan" />
-        <button class="btn btn-primary my-3" disabled="@_busy" @onclick="PlanAsync">@(_busy ? "계획 만드는 중" : "계획 보기")</button>
-        <span class="ms-2 text-muted">계획 보기는 아무것도 바꾸지 않습니다.</span>
-    }
+    <ParameterForm Info="_info" Values="_values" Disabled="_busy" OnChanged="ForgetPlan" />
+    <ReferencePanel @key="_info" Server="_server!" Info="_info" Values="_values">
+        <ChildContent><button class="btn btn-primary" disabled="@(_busy || _offline)" @onclick="PlanAsync">@(_busy ? "계획 만드는 중" : "Execute")</button></ChildContent>
+        <Hint><span class="text-muted">Execute 는 먼저 계획만 보여 줍니다. 계획을 승인해야 실행됩니다.</span></Hint>
+    </ReferencePanel>
+}
 
-    @if (_plan is not null)
-    {
-        <h2 class="h5 mt-3">계획</h2>
-        <ResultView Result="_plan.Result" Server="@_plan.Server" />
-        <div class="card border-warning mb-4">
-            <div class="card-body">
-                @if (_plan.Result.Error is not null) { <p class="mb-0">계획에 오류가 있어 실행할 수 없습니다.</p> }
-                else if (_plan.Commands == 0 && _plan.ManualCommands == 0) { <p class="mb-0">실행할 것이 없습니다.</p> }
-                else if (_plan.Commands == 0) { <p class="mb-0">화면에서 실행할 수 없는 명령만 @_plan.ManualCommands 개 있습니다 (status = MANUAL). 아래 명령을 차례로 직접 실행하세요. SQL 은 @DbaDialect.Of(_server!).Client 에서, 나머지는 cmd 나 bash 에서 실행합니다.</p> }
-                else if (!_server!.AllowExecute) { <p class="mb-0">이 서버는 계획만 볼 수 있습니다. 실행하려면 서버 설정의 <code>AllowExecute</code> 를 켜세요.</p> }
-                else
-                {
-                    <div class="form-check mb-2">
-                        <input class="form-check-input" type="checkbox" id="approve" @bind="_approved" />
-                        <label class="form-check-label" for="approve">명령 @_plan.Commands 개를 확인했고 <strong>@_plan.Server</strong> 에서 실행합니다.</label>
-                    </div>
-                    @if (_plan.ManualCommands > 0) { <p>MANUAL 인 명령 @_plan.ManualCommands 개는 실행되지 않습니다. 직접 실행하세요.</p> }
-                    <button class="btn btn-danger" disabled="@(!_approved)" @onclick="Approve">승인하고 실행</button>
-                    <p class="form-text mb-0">같은 인자로 실행합니다. 그사이 서버 상태가 바뀌었으면 명령이 조금 달라질 수 있습니다. 계획은 10분 동안 쓸 수 있습니다.</p>
-                }
-                @if (_plan.ManualCommands > 0) { <pre class="dba-log border rounded p-2 mt-2 mb-0">@_plan.ManualScript</pre> }
-            </div>
-        </div>
-    }
-
-    @if (Runner.Runs is { Count: > 0 } runs)
-    {
-        <h2 class="h5 mt-4">최근 실행</h2>
-        <p class="text-muted small">이 화면을 닫아도 계속 실행됩니다. 단, DBA 화면 서버를 끄면 실행 중인 작업도 끊깁니다.</p>
-        @foreach (var run in runs)
-        {
-            <details class="card mb-2" @key="run.Id" open="@(run.Id == _opened)">
-                <summary class="card-header">
-                    <span class="badge dba-@(run.IsRunning ? "info" : run.Result!.Error is null ? "ok" : "bad")">@(run.IsRunning ? "실행 중" : run.Result!.Error is null ? "성공" : "실패")</span>
-                    @run.Server · @run.Procedure · @run.StartedAt.ToString("MM-dd HH:mm:ss")
-                </summary>
-                <div class="card-body">
-                    @if (run.Values.Count > 0) { <p class="small">@string.Join(", ", run.Values.Select(v => $"{v.Key} = {v.Value}"))</p> }
-                    @if (run.IsRunning) { <pre class="dba-log border rounded p-2">@string.Join('\n', run.Messages)</pre> }
-                    else { <ResultView Result="run.Result!" Server="@run.Server" /> }
+@if (_plan is not null)
+{
+    <h2 class="h5 mt-3">계획</h2>
+    <ResultView Result="_plan.Result" Server="@_plan.Server" />
+    <div class="card border-warning mb-4">
+        <div class="card-body">
+            @if (_plan.Result.Error is not null) { <p class="mb-0">계획에 오류가 있어 실행할 수 없습니다.</p> }
+            else if (_plan.Commands == 0 && _plan.ManualCommands == 0) { <p class="mb-0">실행할 것이 없습니다.</p> }
+            else if (_plan.Commands == 0) { <p class="mb-0">화면에서 실행할 수 없는 명령만 @_plan.ManualCommands 개 있습니다 (status = MANUAL). 아래 명령을 차례로 직접 실행하세요. SQL 은 @DbaDialect.Of(_server!).Client 에서, 나머지는 cmd 나 bash 에서 실행합니다.</p> }
+            else if (!_server!.AllowExecute) { <p class="mb-0">이 서버는 계획만 볼 수 있습니다. 실행하려면 서버 설정의 <code>AllowExecute</code> 를 켜세요.</p> }
+            else
+            {
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="approve" @bind="_approved" />
+                    <label class="form-check-label" for="approve">명령 @_plan.Commands 개를 확인했고 <strong>@_plan.Server</strong> 에서 실행합니다.</label>
                 </div>
-            </details>
-        }
+                @if (_plan.ManualCommands > 0) { <p>MANUAL 인 명령 @_plan.ManualCommands 개는 실행되지 않습니다. 직접 실행하세요.</p> }
+                <button class="btn btn-danger" disabled="@(!_approved)" @onclick="Approve">승인하고 실행</button>
+                <p class="form-text mb-0">같은 인자로 실행합니다. 그사이 서버 상태가 바뀌었으면 명령이 조금 달라질 수 있습니다. 계획은 10분 동안 쓸 수 있습니다.</p>
+            }
+            @if (_plan.ManualCommands > 0) { <pre class="dba-log border rounded p-2 mt-2 mb-0">@_plan.ManualScript</pre> }
+        </div>
+    </div>
+}
+
+@if (Runner.Runs is { Count: > 0 } runs)
+{
+    <h2 class="h5 mt-4">최근 실행</h2>
+    <p class="text-muted small">이 화면을 닫아도 계속 실행됩니다. 단, DBA 화면 서버를 끄면 실행 중인 작업도 끊깁니다.</p>
+    @foreach (var run in runs)
+    {
+        <details class="card mb-2" @key="run.Id" open="@(run.Id == _opened)">
+            <summary class="card-header">
+                <span class="badge dba-@(run.IsRunning ? "info" : run.Result!.Error is null ? "ok" : "bad")">@(run.IsRunning ? "실행 중" : run.Result!.Error is null ? "성공" : "실패")</span>
+                @run.Server · @run.Procedure · @run.StartedAt.ToString("MM-dd HH:mm:ss")
+            </summary>
+            <div class="card-body">
+                @if (run.Values.Count > 0) { <p class="small">@string.Join(", ", run.Values.Select(v => $"{v.Key} = {v.Value}"))</p> }
+                @if (run.IsRunning) { <pre class="dba-log border rounded p-2">@string.Join('\n', run.Messages)</pre> }
+                else { <ResultView Result="run.Result!" Server="@run.Server" /> }
+            </div>
+        </details>
     }
 }
 
@@ -81,20 +81,21 @@ else
     private string? _error;
     private bool _approved;
     private bool _busy;
+    private bool _offline;   // 실행할 수 없어 스크립트에서 읽은 것만 보여 준다
 
     protected override async Task OnParametersSetAsync()
     {
         (_info, _error) = (null, null);
         ForgetPlan();
         _values = new(StringComparer.OrdinalIgnoreCase);
-        _server = Servers.Find(Server) ?? Servers.All.FirstOrDefault();
-        if (_server is null || string.IsNullOrEmpty(Proc) || !RendererInfo.IsInteractive) return;
+        _server = Servers.Choose(Server);
+        if (string.IsNullOrEmpty(Proc) || !RendererInfo.IsInteractive) return;
 
         var (server, proc) = (_server, Proc);
-        var (info, error) = await Catalog.GetAsync(server, proc, _stop.Token);
+        var (info, error, offline) = await Catalog.GetOrOfflineAsync(server, proc, _stop.Token);
         if (server != _server || proc != Proc) return;   // 그사이 다른 것을 골랐다
         if (info is { Kind: not ProcedureKind.Maintenance }) (info, error) = (null, "유지보수 프로시저가 아닙니다.");
-        (_info, _error) = (info, error);
+        (_info, _error, _offline) = (info, error, offline);
         foreach (var (canonical, value) in new[] { ("Databases", Databases), ("BackupType", BackupType) })
         {
             var name = DbaDialect.Of(server).Parameter(canonical);

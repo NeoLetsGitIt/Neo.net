@@ -79,11 +79,23 @@ internal sealed partial class PostgreSqlDialect : DbaDialect
         var parameters = tables[0].Rows
             .Select(row => new ProcedureParameter(row[0]!, row[1]!, row[3] == "0", row[2] is { } value ? TypeSuffix().Replace(value, "") : null, help.GetValueOrDefault(row[0]!)))
             .ToList();
-        var sections = SectionTitle().Matches(tables[1].Rows[0][0]!)
+        return (parameters, Sections(tables[1].Rows[0][0]!));
+    }
+
+    public override (IReadOnlyList<ProcedureParameter> Parameters, IReadOnlyList<ProcedureSection> Sections) Describe(ScriptObject script)
+    {
+        var header = script.Source[..script.Source.IndexOf("\nRETURNS", StringComparison.Ordinal)];
+        var parameters = Declaration().Matches(header)
+            .Select(m => new ProcedureParameter(m.Groups["name"].Value, m.Groups["type"].Value.Trim(), !m.Groups["default"].Success,
+                m.Groups["default"].Success ? m.Groups["default"].Value : null, m.Groups["help"].Success ? m.Groups["help"].Value.Trim() : null))
+            .ToList();
+        return (parameters, Sections(script.Source));
+    }
+
+    private static List<ProcedureSection> Sections(string source)
+        => SectionTitle().Matches(source)
             .Select(m => new ProcedureSection(m.Groups[1].Value, m.Groups[2].Value.Replace("''", "'", StringComparison.Ordinal).Replace("DRILL:", "", StringComparison.Ordinal).Trim()))
             .DistinctBy(s => s.Code).ToList();
-        return (parameters, sections);
-    }
 
     private static Dictionary<string, string> Help(string name)
     {
@@ -99,6 +111,9 @@ internal sealed partial class PostgreSqlDialect : DbaDialect
         var end = start < 0 ? -1 : source.IndexOf("\nRETURNS", start, StringComparison.Ordinal);
         return HelpComment().Matches(end < 0 ? "" : source[start..end]).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Trim(), StringComparer.Ordinal);
     }
+
+    [GeneratedRegex(@"^[ \t]*(?<name>p_\w+)[ \t]+(?<type>[a-z][a-z ]*?(?:\[\])?)[ \t]*(?:DEFAULT[ \t]+(?<default>'(?:[^']|'')*'|[^\s,]+))?[ \t]*,?[ \t]*(?:--(?<help>[^\r\n]*))?\r?$", RegexOptions.Multiline)]
+    private static partial Regex Declaration();
 
     [GeneratedRegex("[A-Z]")]
     private static partial Regex Upper();

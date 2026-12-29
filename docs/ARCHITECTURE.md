@@ -102,7 +102,7 @@ Neo.net/
 │     │  ├─ Neo.Heroes.App             # 앱 공통 로직: API 클라이언트 + ViewModel (net10.0, 테스트 가능)
 │     │  └─ Neo.Heroes.Maui            # MAUI 앱 (Android/Windows/iOS/macOS) — 화면과 플랫폼 구현만
 │     ├─ Dba/                      # DBA 화면: CommonDB(SQL Server · PostgreSQL · MySQL · MariaDB)의 점검 · 진단 · 유지보수 SP 를 웹에서 실행
-│     │  └─ Neo.Dba.Web                # Blazor (Interactive Server). 유지보수는 계획 → 승인 → 실행만 된다
+│     │  └─ Neo.Dba.Web                # Blazor (Interactive Server). 유지보수는 계획 → 승인 → 실행만 된다. 기능마다 CommonDB 없이 실행할 쿼리(Query)와 배경지식(Background)도 보여 준다
 │     ├─ AdventureWorks/ · WideWorldImporters/   # 기존 DB 위에 올린 샘플 (§10.1)
 │     └─ Samples.Common/           # 기존 DB 샘플 두 개가 함께 쓰는 코드
 │

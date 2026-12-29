@@ -1,0 +1,73 @@
+@* 실행 단추 옆의 Query · Background. 서버에 CommonDB 가 없거나 연결되지 않아도 볼 수 있다. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+
+<div class="d-flex flex-wrap align-items-center gap-2 my-3">
+    @ChildContent
+    <button type="button" class="btn @(_open == "query" ? "btn-secondary" : "btn-outline-secondary")" aria-expanded="@(_open == "query" ? "true" : "false")" @onclick="@(() => Toggle("query"))">Query</button>
+    <button type="button" class="btn @(_open == "background" ? "btn-secondary" : "btn-outline-secondary")" aria-expanded="@(_open == "background" ? "true" : "false")" @onclick="@(() => Toggle("background"))">Background</button>
+    @Hint
+</div>
+
+@if (_open == "query")
+{
+    var sql = StandaloneQuery.Build(Server, Info, Values);
+    <section class="card mb-4" aria-label="Query">
+        <div class="card-header py-2 d-flex justify-content-between align-items-center">
+            <span><span class="fw-semibold">Query</span> <span class="text-muted small ms-2">위에서 고른 @(Info.Sections.Count > 0 ? "구역과 인자가" : "인자가") 들어 있습니다. CommonDB 없이 @DbaDialect.Of(Server).Client 에서 실행합니다.</span></span>
+            <button type="button" class="btn btn-sm btn-outline-primary text-nowrap ms-2" @onclick="() => CopyAsync(sql)">@(_copied == sql ? "복사했습니다" : "복사")</button>
+        </div>
+        @if (_copyFailed) { <div class="card-body py-2 small">브라우저가 복사를 막았습니다. 아래를 직접 선택해 복사하세요.</div> }
+        <pre class="dba-query mb-0" tabindex="0">@sql</pre>
+    </section>
+}
+else if (_open == "background")
+{
+    <section class="card mb-4" aria-label="Background">
+        <div class="card-header py-2 fw-semibold">Background <span class="text-muted small fw-normal ms-2">@Info.Title · @DbaDialect.Of(Server).DisplayName</span></div>
+        <div class="card-body dba-background">
+            @foreach (var line in Background.Read(Server, Info.Name))
+            {
+                var pieces = line.Pieces.Select((text, i) => i % 2 == 1 ? (MarkupString)$"<code>{System.Net.WebUtility.HtmlEncode(text)}</code>" : (MarkupString)System.Net.WebUtility.HtmlEncode(text));
+                @if (line.Kind == BackgroundKind.Heading) { <h2 class="h6">@foreach (var p in pieces) { @p }</h2> }
+                else if (line.Kind == BackgroundKind.Bullet) { <div class="dba-bullet">@foreach (var p in pieces) { @p }</div> }
+                else { <p>@foreach (var p in pieces) { @p }</p> }
+            }
+            @if (ScriptLibrary.Of(Server.Engine).Find(Info.Name)?.Notes is { Length: > 0 } notes)
+            {
+                <details class="mt-3"><summary>이 툴의 프로시저 설명 (<code>@Info.Name</code>)</summary><pre class="dba-log mt-2 mb-0">@notes</pre></details>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public DbaServer Server { get; set; } = default!;
+    [Parameter, EditorRequired] public ProcedureInfo Info { get; set; } = default!;
+    [Parameter] public IReadOnlyDictionary<string, string> Values { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>앞에 놓을 실행 단추.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>단추 뒤에 놓을 안내.</summary>
+    [Parameter] public RenderFragment? Hint { get; set; }
+
+    private string? _open;
+    private string? _copied;
+    private bool _copyFailed;
+
+    private void Toggle(string what) => (_open, _copied, _copyFailed) = (_open == what ? null : what, null, false);
+
+    private async Task CopyAsync(string sql)
+    {
+        try
+        {
+            await Js.InvokeVoidAsync("navigator.clipboard.writeText", sql);
+            (_copied, _copyFailed) = (sql, false);
+        }
+        catch (JSException)   // https 나 localhost 가 아니면 브라우저가 허락하지 않는다
+        {
+            _copyFailed = true;
+        }
+    }
+}

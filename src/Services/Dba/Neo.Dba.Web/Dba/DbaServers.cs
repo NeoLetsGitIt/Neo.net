@@ -59,6 +59,14 @@ public sealed class DbaServers(IOptionsMonitor<DbaOptions> options)
 
     public DbaServer? Find(string? name) => All.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>등록한 서버가 아니라 DB 종류만 고른 것. Query 와 Background 만 볼 수 있다.</summary>
+    public static IReadOnlyList<DbaServer> Offline { get; } = [.. Enum.GetValues<DbaEngine>().Select(e => new DbaServer { Name = "~" + e, Engine = e })];
+
+    public static bool IsOffline(DbaServer server) => Offline.Contains(server);
+
+    /// <summary>화면에서 고른 서버 또는 DB 종류. 없으면 첫 서버, 서버도 없으면 SQL Server.</summary>
+    public DbaServer Choose(string? name) => Find(name) ?? Offline.FirstOrDefault(s => s.Name == name) ?? All.FirstOrDefault() ?? Offline[0];
+
     /// <summary>SQL 문장을 실행한다.</summary>
     /// <param name="timeoutSeconds">null 이면 설정값, 0 이면 제한 없음.</param>
     public Task<ExecutionResult> ExecuteAsync(

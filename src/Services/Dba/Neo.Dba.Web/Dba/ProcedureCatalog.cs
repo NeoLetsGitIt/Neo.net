@@ -58,6 +58,9 @@ public sealed class ProcedureCatalog(DbaServers servers)
         ("uspSecGrantAccess", ProcedureKind.Maintenance, "최소 권한 주기"),
     ];
 
+    /// <summary>서버 화면의 상태 점검. 목록에는 없지만 Query · Background 는 보여 준다.</summary>
+    public const string CollectHealth = "uspMonCollectHealth";
+
     // SQL Server 에만 있는 것
     private static readonly string[] SqlServerOnly =
         ["uspMonComparePerf", "uspMonInstallJobs"];
@@ -111,6 +114,38 @@ public sealed class ProcedureCatalog(DbaServers servers)
     public static string? Translate(DbaServer from, DbaServer to, string? name)
         => Known.FirstOrDefault(p => DbaDialect.Of(from).Name(p.Name) == name).Name is { } canonical && Has(to, canonical) ? DbaDialect.Of(to).Name(canonical) : null;
 
+    /// <summary>SQL Server 기준 이름. 배경지식 파일의 이름이다.</summary>
+    public static string? Canonical(DbaServer server, string name)
+        => Known.Select(p => p.Name).Append(CollectHealth).FirstOrDefault(p => string.Equals(DbaDialect.Of(server).Name(p), name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>서버에 연결하지 않고 빌드 때 넣어 둔 스크립트에서 읽는다. 목록에 없는 이름이면 null.</summary>
+    public static ProcedureInfo? Offline(DbaServer server, string name)
+    {
+        var dialect = DbaDialect.Of(server);
+        var known = For(server).Append((Name: dialect.Name(CollectHealth), Kind: ProcedureKind.Diagnostic, Title: "상태 점검"))
+            .FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (known.Name is null || ScriptLibrary.Of(server.Engine).Find(known.Name) is not { } script) return null;
+        var (parameters, sections) = dialect.Describe(script);
+        return Create(dialect, known, parameters, sections);
+    }
+
+    /// <summary>서버에서 읽고, 연결되지 않거나 CommonDB 가 없으면 스크립트에서 읽는다 (Offline = true, 실행할 수 없다).</summary>
+    public async Task<(ProcedureInfo? Info, string? Error, bool Offline)> GetOrOfflineAsync(DbaServer server, string name, CancellationToken cancellationToken = default)
+    {
+        if (DbaServers.IsOffline(server)) return Offline(server, name) is { } only ? (only, null, true) : (null, $"없는 작업입니다: {name}", true);
+        var (info, error) = await GetAsync(server, name, cancellationToken).ConfigureAwait(false);
+        return info is null ? (Offline(server, name), error, true) : (info, null, false);
+    }
+
+    private static ProcedureInfo Create(
+        DbaDialect dialect, (string Name, ProcedureKind Kind, string Title) known, IReadOnlyList<ProcedureParameter> parameters, IReadOnlyList<ProcedureSection> sections)
+    {
+        string[] arguments = [.. parameters.Select(p => p.Name)];
+        // 실행 여부는 화면의 승인 절차만 정한다
+        parameters = [.. parameters.Where(p => !string.Equals(p.Name, dialect.ExecuteParameter, StringComparison.OrdinalIgnoreCase))];
+        return new ProcedureInfo(known.Name, known.Title, known.Kind, parameters, sections) { Arguments = arguments };
+    }
+
     private static IEnumerable<(string Name, ProcedureKind Kind, string Title)> For(DbaServer server) => server.Engine switch
     {
         DbaEngine.SqlServer => Known,
@@ -135,9 +170,6 @@ public sealed class ProcedureCatalog(DbaServers servers)
         if (dialect.Describe(known.Name, result.Tables) is not var (parameters, sections))
             return (null, $"이 서버에 {known.Name} 이 없거나 실행 권한이 없습니다. CommonDB 를 최신으로 배포했는지 확인하세요.");
 
-        string[] arguments = [.. parameters.Select(p => p.Name)];
-        // 실행 여부는 화면의 승인 절차만 정한다
-        parameters = [.. parameters.Where(p => !string.Equals(p.Name, dialect.ExecuteParameter, StringComparison.OrdinalIgnoreCase))];
-        return (new ProcedureInfo(known.Name, known.Title, known.Kind, parameters, sections) { Arguments = arguments }, null);
+        return (Create(dialect, known, parameters, sections), null);
     }
 }

@@ -12,8 +12,8 @@ public abstract class DbaDialect
 {
     private static readonly SqlServerDialect SqlServer = new();
     private static readonly PostgreSqlDialect PostgreSql = new();
-    private static readonly MySqlDialect MySql = new("MySQL", "mysql", "MySql");
-    private static readonly MySqlDialect MariaDb = new("MariaDB", "mariadb", "MariaDb");
+    private static readonly MySqlDialect MySql = new("MySQL", "mysql", DbaEngine.MySql);
+    private static readonly MySqlDialect MariaDb = new("MariaDB", "mariadb", DbaEngine.MariaDb);
 
     public static DbaDialect Of(DbaServer server) => server.Engine switch
     {
@@ -62,4 +62,7 @@ public abstract class DbaDialect
 
     /// <summary><see cref="DescribeQuery"/> 의 결과를 읽는다. 서버에 프로시저가 없으면 null.</summary>
     public abstract (IReadOnlyList<ProcedureParameter> Parameters, IReadOnlyList<ProcedureSection> Sections)? Describe(string name, IReadOnlyList<ResultTable> tables);
+
+    /// <summary>서버 대신 빌드 때 넣어 둔 스크립트에서 읽는다. CommonDB 가 없는 서버의 Query · Background 에 쓴다.</summary>
+    public abstract (IReadOnlyList<ProcedureParameter> Parameters, IReadOnlyList<ProcedureSection> Sections) Describe(ScriptObject script);
 }
