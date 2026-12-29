@@ -5,7 +5,10 @@
 DROP PROCEDURE IF EXISTS usp_maint_query_store;
 
 DELIMITER //
-CREATE PROCEDURE usp_maint_query_store(IN p_max_used_pct INT, IN p_execute BOOLEAN)
+CREATE PROCEDURE usp_maint_query_store(
+  IN p_max_used_pct  INT,     -- 통계 표가 이 비율(%) 이상 찼을 때 비운다 (NULL = 90)
+  IN p_execute       BOOLEAN
+)
 BEGIN
   DECLARE v_used  BIGINT DEFAULT 0;
 

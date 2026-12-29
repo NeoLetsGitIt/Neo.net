@@ -9,10 +9,10 @@ DROP PROCEDURE IF EXISTS usp_maint_backup;
 
 DELIMITER //
 CREATE PROCEDURE usp_maint_backup(
-  IN p_databases             VARCHAR(2000),
-  IN p_backup_type           VARCHAR(10),
+  IN p_databases             VARCHAR(2000),  -- 이름 · LIKE 패턴 · USER_DATABASES · -제외, 쉼표로 나열 (NULL = 현재 DB)
+  IN p_backup_type           VARCHAR(10),  -- FULL / DIFF / LOG (NULL = FULL)
   IN p_directory             VARCHAR(500),     -- 명령을 실행하는 컴퓨터의 경로
-  IN p_sub_directory_per_db  BOOLEAN,
+  IN p_sub_directory_per_db  BOOLEAN,  -- DB 마다 폴더를 나눈다 (NULL = TRUE)
   IN p_compress              BOOLEAN,          -- TRUE = gzip 으로 압축 (명령을 실행하는 셸에 gzip 이 있어야 한다)
   IN p_execute               BOOLEAN
 )

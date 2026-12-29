@@ -2,7 +2,7 @@ using System.Data.Common;
 
 namespace Neo.Dba.Web.Dba;
 
-public enum DbaEngine { SqlServer, PostgreSql }
+public enum DbaEngine { SqlServer, PostgreSql, MySql }
 
 /// <summary>
 /// DB 종류마다 다른 것: 연결, 프로시저 부르는 법과 인자 읽는 법, 상태 점검 기록을 읽는 쿼리.
@@ -12,15 +12,20 @@ public abstract class DbaDialect
 {
     private static readonly SqlServerDialect SqlServer = new();
     private static readonly PostgreSqlDialect PostgreSql = new();
+    private static readonly MySqlDialect MySql = new();
 
     public static DbaDialect Of(DbaServer server) => server.Engine switch
     {
         DbaEngine.SqlServer => SqlServer,
         DbaEngine.PostgreSql => PostgreSql,
+        DbaEngine.MySql => MySql,
         _ => throw new ArgumentOutOfRangeException(nameof(server), server.Engine, "지원하지 않는 DB 종류입니다."),
     };
 
     public abstract string DisplayName { get; }
+
+    /// <summary>SQL 을 직접 실행할 때 쓰는 프로그램.</summary>
+    public abstract string Client { get; }
 
     /// <summary>실행 여부를 정하는 인자. 화면의 승인 절차만 값을 준다.</summary>
     public string ExecuteParameter => Parameter("Execute");

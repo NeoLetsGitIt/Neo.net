@@ -240,6 +240,59 @@ internal static class CommonProcedureScenario
         }
     }
 
+    /// <summary>상태 점검이 문제를 찾아 저장하고, 권한이 모자라 못 보는 항목이 있어도 나머지를 계속하는지.</summary>
+    public static async Task MySqlMonitoringAsync(string connectionString)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync();
+        async Task<Dictionary<string, int>> CollectAsync()
+        {
+            var rows = (await RunAsync(connection, "CALL usp_mon_collect_health(NULL, NULL, 1, NULL)"))[0];
+            Assert.DoesNotContain(rows, r => ((string)r["verdict"]!).Contains("점검하지 못함", StringComparison.Ordinal));
+            // 다른 시험의 DB 도 같은 서버에 있다. 이 DB 와 서버 전체의 것만 본다
+            return rows.Where(r => (string)r["target_name"]! is var t && (t == "(서버 전체)" || t.Contains(connection.Database, StringComparison.Ordinal)))
+                .GroupBy(r => (string)r["check_code"]!).ToDictionary(g => g.Key, g => g.Max(r => Convert.ToInt32(r["severity"])));
+        }
+
+        var clean = await CollectAsync();
+        Assert.Equal(["BACKUP_LOG", "CONNECTION", "DB_STATE", "PURGE", "SUSPECT_PAGE"], clean.Keys.Order());
+        Assert.Equal(0, clean["DB_STATE"]);
+
+        await RunAsync(connection,
+            """
+            CREATE TABLE it_myisam (id INT) ENGINE = MyISAM;
+            CREATE TABLE it_inc (id TINYINT AUTO_INCREMENT PRIMARY KEY);
+            INSERT INTO it_inc VALUES (120);
+            INSERT INTO log_maintenance (run_id, procedure_name, database_name, `action`, command, `status`, error_message, login_name) VALUES (UUID(), 'it', DATABASE(), 'X', 'x', 'FAILED', 'boom', 'it');
+            CREATE EVENT it_event ON SCHEDULE EVERY 1 SECOND DO INSERT INTO it_nope VALUES (1);
+            """);
+        await using var other = new MySqlConnection(connectionString);
+        await other.OpenAsync();
+        await RunAsync(other, "START TRANSACTION; INSERT INTO it_inc VALUES (1)");
+        await RunAsync(connection, "DO SLEEP(3)");   // 이벤트가 돌 시간
+        await RunAsync(connection, "SET SESSION timestamp = UNIX_TIMESTAMP() + 90");   // 가장 짧은 기준이 1분이라 이 연결의 시계만 앞으로 돌린다
+        var found = await CollectAsync();
+        await RunAsync(connection, "SET SESSION timestamp = DEFAULT");
+        await RunAsync(connection, "DROP EVENT it_event");
+        await RunAsync(other, "ROLLBACK");
+        Assert.Equal(1, found["DB_STATE"]);
+        Assert.Equal(1, found["LONG_XACT"]);
+        Assert.Equal(2, found["AUTO_INC"]);
+        Assert.Equal(2, found["JOB"]);
+        Assert.Equal(2, found["MAINT"]);
+        Assert.Equal(2L, await ScalarAsync(connection, "SELECT COUNT(DISTINCT run_id) FROM log_health_check"));
+        Assert.Equal(86400L, Convert.ToInt64(await ScalarAsync(connection, "SELECT @@session.information_schema_stats_expiry")));
+
+        // 항목 하나를 못 봐도 계속한다
+        await RunAsync(connection, "RENAME TABLE log_maintenance TO it_hidden");
+        var partial = (await RunAsync(connection, "CALL usp_mon_collect_health(NULL, NULL, NULL, NULL)"))[0];
+        Assert.Equal(["MAINT"], partial.Where(r => (string)r["target_name"]! == "(점검 실패)").Select(r => (string)r["check_code"]!));
+        Assert.Contains(partial, r => (string)r["check_code"]! == "CONNECTION");
+
+        var error = await Assert.ThrowsAsync<MySqlException>(() => RunAsync(connection, "CALL usp_mon_collect_health(95, 80, NULL, NULL)"));
+        Assert.Equal("CF002", error.SqlState);
+    }
+
     public static async Task MySqlAsync(string connectionString)
     {
         await using var connection = new MySqlConnection(connectionString);
@@ -250,10 +303,12 @@ internal static class CommonProcedureScenario
         await RunAsync(connection, "CALL usp_log_error_handle(1062, '23000', 'dup', 'test', @id)");
         Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM log_error"));
 
-        // Maintenance (명령만, 이 DB 만)
+        // Maintenance (명령만, 이 DB 만). MySQL 의 이력 정리에는 상태 점검 기록이 더 있다
+        var days = (long)(await ScalarAsync(connection, "SELECT COUNT(*) - 1 FROM information_schema.PARAMETERS WHERE SPECIFIC_SCHEMA = DATABASE() AND SPECIFIC_NAME = 'usp_maint_cleanup_history'"))!;
+        var cleanup = $"usp_maint_cleanup_history({string.Concat(Enumerable.Repeat("NULL, ", (int)days))}FALSE)";
         foreach (var call in new[]
         {
-            "usp_maint_database_list(NULL, TRUE)", "usp_maint_backup(DATABASE(), NULL, '/backup', NULL, NULL, FALSE)", "usp_maint_cleanup_history(NULL, NULL, NULL, NULL, FALSE)",
+            "usp_maint_database_list(NULL, TRUE)", "usp_maint_backup(DATABASE(), NULL, '/backup', NULL, NULL, FALSE)", cleanup,
             "usp_maint_database_option(DATABASE(), NULL, NULL, FALSE)", "usp_maint_index(DATABASE(), 0, 0, 0, NULL, NULL, FALSE, NULL)", "usp_maint_integrity_check(DATABASE(), 'quick', NULL, FALSE, NULL)",
             "usp_maint_log_file(NULL, FALSE)", "usp_maint_query_store(NULL, FALSE)", "usp_maint_statistics(DATABASE(), NULL, NULL, NULL, NULL, FALSE, NULL)",
         })

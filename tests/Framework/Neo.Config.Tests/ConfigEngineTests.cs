@@ -88,6 +88,13 @@ public sealed class ConfigMySqlTests
         await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MySqlVariable, "CommonDB.MySql");
         await CommonProcedureScenario.MySqlAsync(db.ConnectionString);
     }
+
+    [IntegrationFact(EngineTestDatabase.MySqlVariable)]
+    public async Task Health_check_finds_problems()
+    {
+        await using var db = await EngineTestDatabase.CreateAsync(EngineTestDatabase.MySqlVariable, "CommonDB.MySql");
+        await CommonProcedureScenario.MySqlMonitoringAsync(db.ConnectionString);
+    }
 }
 
 public sealed class ConfigMariaDbTests

@@ -83,7 +83,15 @@ public sealed class DbaServers(IOptionsMonitor<DbaOptions> options)
         var tables = new List<ResultTable>();
         var messages = new List<string>();
         string? title = null;
+        var titled = false;   // title 이 제목 결과셋에서 온 것
         string? error = null;
+        // 제목 결과셋 다음에 와야 할 내용이 없으면 빈 표로 남긴다
+        void CloseTitle()
+        {
+            if (title is not null && titled) tables.Add(new ResultTable(title, [], [], false));
+            (title, titled) = (null, false);
+        }
+
         try
         {
             var dialect = DbaDialect.Of(server);
@@ -103,12 +111,25 @@ public sealed class DbaServers(IOptionsMonitor<DbaOptions> options)
             do
             {
                 if (reader.FieldCount == 0) continue;
+                if (IsTitle(reader))
+                {
+                    CloseTitle();
+                    if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        var note = reader.FieldCount == 3 && !reader.IsDBNull(2) ? $" ({reader.GetString(2)})" : "";
+                        (title, titled) = ($"[{reader.GetString(0)}] {reader.GetString(1)}{note}", true);
+                    }
+
+                    continue;
+                }
+
                 var heading = title;
-                title = null;
+                (title, titled) = (null, false);
                 if (IsSectioned(reader)) await ReadSectionsAsync(reader, tables, cancellationToken).ConfigureAwait(false);
                 else tables.Add(await ReadAsync(reader, heading, cancellationToken).ConfigureAwait(false));
             }
             while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false));
+            CloseTitle();
         }
         catch (DbException e) when (!cancellationToken.IsCancellationRequested)
         {
@@ -125,6 +146,10 @@ public sealed class DbaServers(IOptionsMonitor<DbaOptions> options)
     // PostgreSQL 의 usp_perf_* 는 모양이 다른 결과를 (section, title, row_no, data json) 하나로 모아 준다 (402_ufn_perf_run.sql)
     private static bool IsSectioned(DbDataReader reader)
         => reader.FieldCount == 4 && reader.GetName(0) == "section" && reader.GetName(1) == "title" && reader.GetName(2) == "row_no" && reader.GetName(3) == "data";
+
+    // MySQL 의 usp_perf_* 는 구역마다 제목 한 행(section, title, 있으면 note)을 먼저, 내용을 다음 결과셋으로 준다
+    private static bool IsTitle(DbDataReader reader)
+        => reader.FieldCount is 2 or 3 && reader.GetName(0) == "section" && reader.GetName(1) == "title" && (reader.FieldCount == 2 || reader.GetName(2) == "note");
 
     /// <summary>구역마다 표 하나로 되돌린다. 열은 그 구역 첫 행의 JSON 키다.</summary>
     private async Task ReadSectionsAsync(DbDataReader reader, List<ResultTable> tables, CancellationToken cancellationToken)
@@ -183,7 +208,7 @@ public sealed class DbaServers(IOptionsMonitor<DbaOptions> options)
             }
 
             var row = new string?[columns.Length];
-            for (var i = 0; i < row.Length; i++) row[i] = reader.IsDBNull(i) ? null : Format(reader.GetValue(i));
+            for (var i = 0; i < row.Length; i++) row[i] = reader.IsDBNull(i) || reader.GetValue(i) is DateTime { Ticks: 0 } ? null : Format(reader.GetValue(i));
             rows.Add(row);
         }
 

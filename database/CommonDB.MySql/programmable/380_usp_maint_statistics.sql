@@ -8,11 +8,11 @@ DROP PROCEDURE IF EXISTS usp_maint_statistics;
 
 DELIMITER //
 CREATE PROCEDURE usp_maint_statistics(
-  IN p_databases           VARCHAR(2000),
-  IN p_modification_pct    DECIMAL(5,2),
-  IN p_stale_days          INT,
-  IN p_min_rows            BIGINT,
-  IN p_table_filter        VARCHAR(200),
+  IN p_databases           VARCHAR(2000),  -- 이름 · LIKE 패턴 · USER_DATABASES · -제외, 쉼표로 나열 (NULL = 현재 DB)
+  IN p_modification_pct    DECIMAL(5,2),  -- 바뀐 행이 이 비율(%) 이상 (NULL = SQRT(1000 * 행 수) 초과)
+  IN p_stale_days          INT,  -- 이 일수 넘게 갱신되지 않은 테이블도 (NULL = 안 봄)
+  IN p_min_rows            BIGINT,  -- 이보다 작은 테이블은 제외 (NULL = 0)
+  IN p_table_filter        VARCHAR(200),  -- 'db.table' LIKE 패턴 (NULL = 전부)
   IN p_execute             BOOLEAN,
   IN p_time_limit_minutes  INT
 )

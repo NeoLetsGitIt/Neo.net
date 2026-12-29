@@ -13,6 +13,8 @@ internal sealed partial class PostgreSqlDialect : DbaDialect
 {
     public override string DisplayName => "PostgreSQL";
 
+    public override string Client => "psql";
+
     public override int DefaultCollectMinutes => 30;
 
     public override string Name(string canonical) => Snake(canonical);
