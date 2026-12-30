@@ -291,24 +291,25 @@ function newMix(game: Game): [number, number] | null {
   return null;
 }
 
-test("처음부터 해도 막히지 않고 요리 60가지를 다 채운다", () => {
-  const runs = [7, 21, 99, 1234, 5150].map((seed) => play(seed));
-  for (const { game, thrown } of runs) {
+// 씨앗마다 따로: 한 테스트에 모으면 느린 CI 에서 제한 시간 5초를 넘는다
+test.each([7, 21, 99, 1234, 5150])(
+  "처음부터 해도 막히지 않고 요리 60가지를 다 채운다 (%i)",
+  (seed) => {
+    const { game, thrown, ...counts } = play(seed);
     expect(foundDishes(game)).toBe(dishes.length);
     // 도구는 종류마다 최고 단계 하나로 모인다
     const left = game.cells.flatMap((c) => (c && isTool(c.kind) ? [c] : []));
     expect(left.some((a) => left.some((b) => canMerge(a, b)))).toBe(false);
     expect(thrown).toBeLessThan(10);
-  }
-  if (process.env.SHOW) {
-    console.log(
-      runs.map(({ game, ...r }) => ({
-        ...r,
+    if (process.env.SHOW) {
+      console.log({
+        ...counts,
+        thrown,
         coins: game.coins,
         level: levelOf(game.xp).level,
         rows: rowsOf(game),
         boosts: Object.values(game.boosts).join(),
-      })),
-    );
-  }
-});
+      });
+    }
+  },
+);
