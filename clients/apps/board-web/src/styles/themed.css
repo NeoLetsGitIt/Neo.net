@@ -94,6 +94,10 @@ html.themed {
   :is(input:not([type="radio"], [type="range"]), select) {
     background: var(--neo-color-surface);
   }
+  ::placeholder {
+    color: var(--neo-color-muted);
+    opacity: 1;
+  }
   .segments {
     background: var(--neo-color-surface-sunken);
   }

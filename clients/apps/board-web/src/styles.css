@@ -1,115 +1,23 @@
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 /* 순서가 곧 우선순위다: 공통 → 화면 → 게임 → 서버 설정의 테마. 새 게임은 games/<게임>.css 를 만들어 themed 앞에 넣는다. */
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./styles/base.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./styles/lobby.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./styles/dialog.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./styles/room.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/ColorCards.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/DiceCasino.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/SecretCode.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/TileRummy.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/GemMerchant.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/FruitBell.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/PlaneSpin.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/BugChase.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/WildShootout.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/CastleRoads.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/duels.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/Sudoku.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/ParkingEscape.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/WorldEstate.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/IslandVillage.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/CornerBlocks.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./games/draws.css";
-  ::placeholder {
-    color: var(--neo-color-muted);
-    opacity: 1;
-  }
 @import "./styles/themed.css";
