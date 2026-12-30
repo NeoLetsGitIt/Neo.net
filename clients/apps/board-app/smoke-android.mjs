@@ -132,7 +132,10 @@ await front(main);
 const callback = `${server}/account/mobile-callback?redirectUri=${encodeURIComponent("neo-board://auth")}&state=${second}&link=true`;
 await page.ev(`Capacitor.nativePromise("Browser", "open", { url: ${JSON.stringify(callback)} })`);
 await page.until(`!(${loginState})`);
-await page.until('document.body.innerText.includes("외부 로그인 정보를 가져오지 못했습니다")');
+// 서버는 브라우저의 언어로 알린다 (에뮬레이터는 영어)
+await page.until(
+  "/외부 로그인 정보를 가져오지 못했습니다|Could not read the external sign-in/.test(document.body.innerText)",
+);
 await front(main);
 pass(
   "소셜 로그인: 브라우저를 열고, 서버가 넘겨주면 앱으로 돌아온다. 이 앱이 시작한 로그인만 받는다",
