@@ -52,6 +52,9 @@ process.on("uncaughtException", (e) => {
 
 const pass = (text) => console.log(`[PASS] ${text}`);
 
+// 느린 에뮬레이터에서 "Pixel Launcher isn't responding" 같은 시스템 창이 떠 뒤로 가기 키를 가로채지 않게 한다 (뜨기 전에 켠다)
+shell("settings put global hide_error_dialogs 1");
+
 if (port.startsWith("https://")) {
   const installed = await launch();
   await installed.until("document.querySelector(\"[aria-label='아이디']\")", 60);
@@ -93,8 +96,6 @@ const loginState =
 // Chrome 의 첫 실행 안내가 늦게 떠 앱을 가리지 않게 한다
 shell("echo 'chrome --disable-fre --no-first-run' > /data/local/tmp/chrome-command-line");
 shell("am", "set-debug-app", "--persistent", "com.android.chrome");
-// 느린 에뮬레이터에서 "Pixel Launcher isn't responding" 같은 시스템 창이 떠 뒤로 가기 키를 가로채지 않게 한다
-shell("settings put global hide_error_dialogs 1");
 const top = () => shell("dumpsys activity activities | grep topResumedActivity").split("\n").at(0);
 /** 그 화면이 맨 앞에 나와 그대로 있을 때까지 (Chrome 은 화면을 몇 번 거쳐 연다). */
 const front = (name) =>
@@ -126,7 +127,13 @@ if ((await page.text()).includes("forged")) throw new Error("남이 만든 주�
 
 const second = await leave();
 if (!first || !second || first === second) throw new Error("state 가 로그인마다 다르지 않습니다");
-shell("input", "keyevent", "BACK");
+// 그 창이 이미 떠 있으면 뒤로 가기로는 안 닫힌다 — 홈 앱을 끝내 창을 없애고, 브라우저가 닫힐 때까지 누른다
+await retry("브라우저 닫기", async () => {
+  if (!top()?.includes("CustomTabActivity")) return true;
+  shell("am", "force-stop", "com.google.android.apps.nexuslauncher");
+  shell("input", "keyevent", "BACK");
+  await sleep(1500);
+});
 await front(main);
 // 제공자를 거치지 않고 끝 주소로 바로 간다 — 서버가 앱 주소로 넘겨주는 것을 브라우저가 따라와야 한다 (이용자의 터치 없이)
 const callback = `${server}/account/mobile-callback?redirectUri=${encodeURIComponent("neo-board://auth")}&state=${second}&link=true`;
