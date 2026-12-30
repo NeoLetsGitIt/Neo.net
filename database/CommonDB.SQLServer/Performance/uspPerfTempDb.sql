@@ -251,29 +251,55 @@ BEGIN
 		==========================================================================================*/
 		IF dbo.ufnPerfSectionEnabled(@Section, N'D3') = 1
 		BEGIN
+			-- 다른 세션이 임시 객체를 만들고 지우는 동안 읽으면 601 (데이터 이동으로 NOLOCK 스캔 중단) 이 난다.
+			-- 잠금을 기다리는 대신 다시 읽는다. 한 번에 담아 두 결과가 같은 시점을 본다 (이 테이블 변수도 하나로 세어진다)
+			DECLARE @TempObject TABLE
+			(
+				object_id		INT				NOT NULL,
+				object_name		SYSNAME			NOT NULL,
+				create_date		DATETIME		NOT NULL,
+				index_id		INT				NULL,
+				row_count		BIGINT			NULL,
+				used_page_count	BIGINT			NULL
+			);
+			DECLARE @Retry INT = 0;
+			WHILE 1 = 1
+			BEGIN
+				BEGIN TRY
+					INSERT	@TempObject (object_id, object_name, create_date, index_id, row_count, used_page_count)
+					SELECT	o.object_id, o.name, o.create_date, ps.index_id, ps.row_count, ps.used_page_count
+					FROM	tempdb.sys.objects AS o
+					LEFT JOIN tempdb.sys.dm_db_partition_stats AS ps ON ps.object_id = o.object_id
+					WHERE	o.type = N'U';
+					BREAK;
+				END TRY
+				BEGIN CATCH
+					SET @Retry += 1;
+					IF ERROR_NUMBER() <> 601 OR @Retry >= 20 OR XACT_STATE() = -1
+						THROW;
+				END CATCH
+			END
+
 			PRINT N'=== [D3] DRILL: tempdb 내 객체 요약 ===';
 			SELECT	[section]	= N'D3',
-					obj_kind	= CASE WHEN o.name LIKE N'#%' THEN N'#임시테이블/테이블변수' ELSE N'기타(내부)' END,
+					obj_kind	= CASE WHEN o.object_name LIKE N'#%' THEN N'#임시테이블/테이블변수' ELSE N'기타(내부)' END,
 					obj_count	= COUNT(DISTINCT o.object_id),
-					total_mb	= CAST(SUM(ps.used_page_count) * 8 / 1024.0 AS DECIMAL(12,2))
-			FROM	tempdb.sys.objects AS o
-			LEFT JOIN tempdb.sys.dm_db_partition_stats AS ps ON ps.object_id = o.object_id
-			WHERE	o.type = N'U'
-			GROUP BY CASE WHEN o.name LIKE N'#%' THEN N'#임시테이블/테이블변수' ELSE N'기타(내부)' END;
+					total_mb	= CAST(SUM(o.used_page_count) * 8 / 1024.0 AS DECIMAL(12,2))
+			FROM	@TempObject AS o
+			GROUP BY CASE WHEN o.object_name LIKE N'#%' THEN N'#임시테이블/테이블변수' ELSE N'기타(내부)' END;
 
 			PRINT N'--- [D3-2] 큰 임시 객체 상위 20 ---';
 			SELECT TOP (20)
 					[section]	= N'D3-2',
-					object_name	= o.name,
+					o.object_name,
 					o.create_date,
 					age_sec		= DATEDIFF(SECOND, o.create_date, GETDATE()),
-					rows		= SUM(CASE WHEN ps.index_id IN (0, 1) THEN ps.row_count ELSE 0 END),
-					used_mb		= CAST(SUM(ps.used_page_count) * 8 / 1024.0 AS DECIMAL(12,2))
-			FROM	tempdb.sys.objects AS o
-			JOIN	tempdb.sys.dm_db_partition_stats AS ps ON ps.object_id = o.object_id
-			WHERE	o.type = N'U'
-			GROUP BY o.name, o.create_date
-			ORDER BY SUM(ps.used_page_count) DESC;
+					rows		= SUM(CASE WHEN o.index_id IN (0, 1) THEN o.row_count ELSE 0 END),
+					used_mb		= CAST(SUM(o.used_page_count) * 8 / 1024.0 AS DECIMAL(12,2))
+			FROM	@TempObject AS o
+			WHERE	o.index_id IS NOT NULL
+			GROUP BY o.object_name, o.create_date
+			ORDER BY SUM(o.used_page_count) DESC;
 		END
 
 		/*==========================================================================================
