@@ -1,6 +1,7 @@
 /**
  * 어느 서버에 붙을지. 웹(설치한 웹앱 포함)은 화면을 내준 서버, 포장 앱(clients/apps/board-app)은 설정 파일 config.json 의 server:
- *   1. 기기의 파일 — 안드로이드 Android/data/<앱>/files/config.json, iOS 파일 앱의 앱 폴더. 화면에서 주소를 바꾸면 여기에 쓴다
+ *   1. 기기의 파일 — 안드로이드 Android/data/<앱>/files/config.json, iOS 파일 앱의 앱 폴더. 화면에서 주소를 바꾸면 여기에 쓴다.
+ *      기본값이 다른 새 앱을 덮어 깔면 한 번 비운다 — 옛 서버에 남아 있지 않게
  *   2. 앱에 담긴 기본값 — clients/apps/board-app/config.json
  *   3. 둘 다 비었으면 화면에서 묻는다
  */
@@ -25,6 +26,9 @@ const file = {
   encoding: "utf8",
 };
 
+/** 마지막으로 켰을 때 앱에 담겨 있던 기본값 (localStorage) */
+const BUILT_IN = "neo.board.builtInServer";
+
 /** 설정 파일의 server 값. 비었거나 잘못됐으면 null. */
 export function readServer(json: string): string | null {
   try {
@@ -42,6 +46,15 @@ const writeServer = (bridge: Bridge, server: string) =>
   });
 
 async function loadServer(bridge: Bridge): Promise<string | null> {
+  const builtIn = await fetch("/config.json")
+    .then((r) => r.text())
+    .then(readServer)
+    .catch(() => null);
+  if (builtIn && window.localStorage.getItem(BUILT_IN) !== builtIn) {
+    await writeServer(bridge, "").catch(() => {});
+    window.localStorage.setItem(BUILT_IN, builtIn);
+    return builtIn;
+  }
   const saved = await bridge
     .nativePromise<{ data: string }>("Filesystem", "readFile", file)
     .then(({ data }) => readServer(data))
@@ -50,13 +63,7 @@ async function loadServer(bridge: Bridge): Promise<string | null> {
       await writeServer(bridge, "").catch(() => {});
       return null;
     });
-  return (
-    saved ??
-    (await fetch("/config.json")
-      .then((r) => r.text())
-      .then(readServer)
-      .catch(() => null))
-  );
+  return saved ?? builtIn;
 }
 
 /** 사람이 적은 주소 → 출처(http://192.168.0.10:5230). 앞을 안 적으면 IP · 이름만 있는 주소는 http, 도메인은 https. */

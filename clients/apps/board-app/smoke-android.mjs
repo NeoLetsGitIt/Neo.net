@@ -1,6 +1,7 @@
 // 에뮬레이터(또는 USB 로 이은 폰)에 깐 디버그 앱을 실제로 눌러 본다. CI(.github/workflows/board-apps.yml)가 부른다.
 //   서버 주소 묻기 → config.json 저장 → 로비 → 앱이 만든 방에 웹(Chrome)이 들어와 한 판 시작 → 파일을 고치면 그 주소로 붙는지
-// node smoke-android.mjs [서버 포트=5230] — adb 와 Chrome(CHROME) 이 필요하다. 화면은 shots/ 에 남는다
+//   https:// 주소를 주면: 그 주소를 담은 앱을 위에 덮어 깐 뒤, 기기에 남은 옛 주소 대신 새 주소로 붙는지만 본다
+// node smoke-android.mjs [서버 포트=5230 | https://서버] — adb 와 Chrome(CHROME) 이 필요하다. 화면은 shots/ 에 남는다
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -50,6 +51,16 @@ process.on("uncaughtException", (e) => {
 });
 
 const pass = (text) => console.log(`[PASS] ${text}`);
+
+if (port.startsWith("https://")) {
+  const installed = await launch();
+  await installed.until("document.querySelector(\"[aria-label='아이디']\")", 60);
+  if (JSON.parse(shell("cat", file)).server !== "") throw new Error("옛 주소가 남아 있습니다");
+  shot("6-built-in");
+  pass(`덮어 깐 앱이 담긴 주소로 붙는다: ${port}`);
+  installed.close();
+  process.exit(0);
+}
 
 let page = await launch();
 await page.until("document.querySelector(\"[aria-label='서버 주소']\")");

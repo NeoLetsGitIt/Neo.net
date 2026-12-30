@@ -87,7 +87,7 @@ docker build -f samples/Board/Dockerfile -t neo-board-games .
 
 ### 빌드
 
-`.github/workflows/board-apps.yml` 이 앱을 빌드하고 에뮬레이터 · 시뮬레이터에서 실제 서버에 붙여 확인한다. APK 는 디버그 서명이라 폰에 바로 깔 수 있지만 스토어에는 올릴 수 없다. iOS 는 시뮬레이터용만 만든다 (기기에 넣으려면 Mac 과 Apple 계정이 필요하다).
+`.github/workflows/board-apps.yml` 이 앱을 빌드하고 에뮬레이터 · 시뮬레이터에서 실제 서버에 붙여 확인한다. Actions 에서 직접 실행하며 `server` 에 `https://…` 를 적으면 그 주소를 담은 포장 앱(`neo-board-android-server`)도 만든다 — 옛 앱 위에 덮어 깔면 기기에 남은 주소를 한 번 비우고 새 주소로 붙는다. APK 는 디버그 서명이라 폰에 바로 깔 수 있지만 스토어에는 올릴 수 없다. iOS 는 시뮬레이터용만 만든다 (기기에 넣으려면 Mac 과 Apple 계정이 필요하다).
 
 - 포장 앱: `clients/apps/board-app` 에서 `npm run sync` 뒤 `android` 를 Android Studio 로, `ios/App/App.xcodeproj` 를 Xcode 로 연다. 아이콘은 `clients/apps/board-web` 에서 `node art-export.mjs`, `node icons.mjs` 로 만든다.
 - 전용 앱: PC 에서 바로 해 보려면 `play/Board Live.cmd`. 내보내기 설정은 `export_presets.cfg`.
