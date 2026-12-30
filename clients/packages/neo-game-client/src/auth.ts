@@ -1,5 +1,6 @@
 import {
   AccountRoutes,
+  type ExternalProviderDto,
   type ExternalTokenProvider,
   type RegisterRequest,
   type TokenResponse,
@@ -10,11 +11,17 @@ import { ApiError, ApiErrorCodes, ApiResult } from "./errors";
 import {
   createDeviceCredential,
   type DeviceCredentialStore,
+  defaultRandomBytes,
+  type RandomBytes,
   type StoredTokens,
   storedTokensFrom,
   type TokenStore,
 } from "./stores";
 import { clientText } from "./text";
+
+/** 웹 소셜 로그인을 시작할 때 만드는 임의 값 — 돌아온 토큰이 내가 시작한 로그인의 것인지 확인한다. sessionStorage 에 둔다. */
+export const newLoginState = (randomBytes: RandomBytes = defaultRandomBytes): string =>
+  Array.from(randomBytes(16), (b) => b.toString(16).padStart(2, "0")).join("");
 
 /** 세션이 끝난 이유. */
 export type SessionEndReason = "signedOut" | "expired";
@@ -186,6 +193,81 @@ export class NeoAuthSession {
     return result;
   }
 
+  /** 서버에 키가 설정된 웹 소셜 로그인 제공자 (Google · KakaoTalk · Naver). */
+  externalProviders(): Promise<ApiResult<ExternalProviderDto[]>> {
+    return this.client.get<ExternalProviderDto[]>(AccountRoutes.externalProviders, anonymous);
+  }
+
+  /**
+   * 웹 화면의 소셜 로그인을 시작한다 → 브라우저를 보낼 주소. 끝나면 `returnUrl#access_token=…` 로 돌아오고 {@link finishWebLogin} 으로 마친다.
+   * 로그인한 상태면 그 계정에 연결한다 — 게스트는 진행 데이터를 지닌 채 승격되고, 그 소셜 계정을 이미 쓰고 있었으면 그 계정으로 바뀐다.
+   * `returnUrl` 은 서버 설정 Neo:Identity:MobileRedirectUris 에 있어야 한다 (이 서버가 내준 화면이면 "/app/" 같은 경로).
+   */
+  async startWebLogin(
+    provider: string,
+    returnUrl: string,
+    state: string,
+  ): Promise<ApiResult<string>> {
+    await this.ensureLoaded();
+    if (this.tokens) {
+      const result = await this.client.post<{ url: string }>(
+        AccountRoutes.externalLoginLink(provider),
+        { returnUrl, state },
+      );
+      return result.isSuccess ? ApiResult.success(result.value.url, result.status) : result;
+    }
+    const query = `redirectUri=${encodeURIComponent(returnUrl)}&state=${encodeURIComponent(state)}`;
+    return ApiResult.success(
+      this.client.url(`${AccountRoutes.mobileLogin(provider)}?${query}`),
+      200,
+    );
+  }
+
+  /**
+   * 소셜 로그인에서 돌아온 주소의 조각(#…)으로 로그인을 마친다. 소셜 로그인의 조각이 아니면 null.
+   * `state` 는 시작할 때 만든 값 — 다르면 거절한다 (남이 자기 토큰을 붙여 만든 주소로 그 계정에 로그인되는 것을 막는다).
+   */
+  async finishWebLogin(hash: string, state: string | null): Promise<ApiResult<UserDto> | null> {
+    const fragment = new Map<string, string>();
+    for (const part of hash.replace(/^#/, "").split("&")) {
+      const at = part.indexOf("=");
+      if (at > 0) fragment.set(part.slice(0, at), decode(part.slice(at + 1)));
+    }
+    const accessToken = fragment.get("access_token");
+    const code = fragment.get("error");
+    if (!accessToken && !code) return null;
+
+    if (!state || fragment.get("state") !== state || !accessToken) {
+      const message = code && fragment.get("state") === state && fragment.get("error_description");
+      return ApiResult.failure(
+        new ApiError(
+          (message && code) || "invalid_state",
+          message || clientText.loginExpired(this.client.language),
+          401,
+        ),
+      );
+    }
+
+    const user: UserDto = {
+      id: fragment.get("user_id") ?? "",
+      email: fragment.get("email") ?? "",
+      displayName: fragment.get("name") ?? null,
+      roles: [],
+      isGuest: false,
+    };
+    const utc = (seconds: string | undefined) =>
+      seconds ? new Date(Number(seconds) * 1000).toISOString() : null;
+    await this.devices.clear();
+    await this.signIn({
+      accessToken,
+      expiresAtUtc: utc(fragment.get("expires_at")) ?? new Date(this.client.now()).toISOString(),
+      refreshToken: fragment.get("refresh_token") ?? null,
+      refreshExpiresAtUtc: utc(fragment.get("refresh_expires_at")),
+      user,
+    });
+    return ApiResult.success(user, 200);
+  }
+
   /** 가입 (로그인하지 않는다 — 이어서 login). */
   register(request: RegisterRequest): Promise<ApiResult<UserDto>> {
     return this.client.post<UserDto>(AccountRoutes.register, request, anonymous);
@@ -322,5 +404,14 @@ export class NeoAuthSession {
     return ApiResult.failure(
       new ApiError(ApiErrorCodes.notSignedIn, clientText.notSignedIn(this.client.language), 0),
     );
+  }
+}
+
+/** 서버가 Uri.EscapeDataString 으로 넣은 값. 깨진 값은 그대로 둔다. */
+function decode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
   }
 }

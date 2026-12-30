@@ -3,6 +3,7 @@ import { Backdrop } from "./Backdrop";
 import { Lobby } from "./Lobby";
 import { RoomScreen } from "./RoomScreen";
 import { ServerForm } from "./ServerForm";
+import { SocialLogin } from "./SocialLogin";
 import { isApp, serverUrl } from "./server";
 import { changeServer, dismissInvite, joinRoom, setHandle, useSession } from "./session";
 import { Art, Btn } from "./ui";
@@ -111,6 +112,7 @@ function HandleForm() {
       <Btn submit disabled={value.trim().length < 2}>
         시작하기
       </Btn>
+      <SocialLogin text="전에 쓰던 계정이 있거나 다른 기기에서도 이어 하려면" />
     </form>
   );
 }

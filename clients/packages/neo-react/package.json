@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./social": "./src/social-buttons.tsx",
     "./web": "./src/web/index.ts"
   },
   "scripts": {

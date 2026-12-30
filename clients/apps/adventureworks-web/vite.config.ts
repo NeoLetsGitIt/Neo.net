@@ -19,6 +19,9 @@ export default defineConfig({
     proxy: {
       "/api": { target: apiTarget, changeOrigin: false },
       "/neo": { target: apiTarget, changeOrigin: false }, // 테마 (/neo/theme.css)
+      // 소셜 로그인 (시작 · 제공자에서 돌아오는 주소)
+      "/account": { target: apiTarget, changeOrigin: false },
+      "/signin-": { target: apiTarget, changeOrigin: false },
     },
   },
   build: {

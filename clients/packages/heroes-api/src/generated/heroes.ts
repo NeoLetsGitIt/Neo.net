@@ -25,6 +25,17 @@ import type {
 
 import { heroesFetch } from '../fetcher';
 import type { ErrorType } from '../fetcher';
+export interface ExternalProviderDto {
+  name: string;
+  displayName: string;
+}
+
+export interface AccountLoginsDto {
+  hasPassword: boolean;
+  linked: ExternalProviderDto[];
+  available: ExternalProviderDto[];
+}
+
 export interface AssetChange {
   kind: string;
   code: string;
@@ -74,9 +85,15 @@ export interface EmailRequest {
   email: string;
 }
 
-export interface ExternalProviderDto {
-  name: string;
-  displayName: string;
+export interface ExternalLinkDto {
+  url: string;
+}
+
+export interface ExternalLinkRequest {
+  /** @nullable */
+  returnUrl?: string | null;
+  /** @nullable */
+  state?: string | null;
 }
 
 export interface ExternalTokenRequest {
@@ -1633,6 +1650,237 @@ export function useGetExternalProviders<TData = Awaited<ReturnType<typeof getExt
 
 
 
+
+export const getGetAccountLoginsUrl = () => {
+
+
+
+
+  return `/api/account/logins`
+}
+
+export const getAccountLogins = async ( options?: Parameters<typeof heroesFetch>[1]): Promise<AccountLoginsDto> => {
+
+  return heroesFetch<AccountLoginsDto>(getGetAccountLoginsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAccountLoginsQueryKey = () => {
+    return [
+    `/api/account/logins`
+    ] as const;
+    }
+
+
+export const getGetAccountLoginsQueryOptions = <TData = Awaited<ReturnType<typeof getAccountLogins>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountLogins>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAccountLoginsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccountLogins>>> = ({ signal }) => getAccountLogins({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAccountLogins>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAccountLoginsQueryResult = NonNullable<Awaited<ReturnType<typeof getAccountLogins>>>
+export type GetAccountLoginsQueryError = ErrorType<unknown>
+
+
+export function useGetAccountLogins<TData = Awaited<ReturnType<typeof getAccountLogins>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountLogins>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountLogins>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountLogins>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAccountLogins<TData = Awaited<ReturnType<typeof getAccountLogins>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountLogins>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountLogins>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountLogins>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAccountLogins<TData = Awaited<ReturnType<typeof getAccountLogins>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountLogins>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAccountLogins<TData = Awaited<ReturnType<typeof getAccountLogins>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountLogins>>, TError, TData>>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAccountLoginsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUnlinkAccountLoginUrl = (provider: string,) => {
+
+
+
+
+  return `/api/account/logins/${provider}`
+}
+
+export const unlinkAccountLogin = async (provider: string, options?: Parameters<typeof heroesFetch>[1]): Promise<void> => {
+
+  return heroesFetch<void>(getUnlinkAccountLoginUrl(provider),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getUnlinkAccountLoginMutationKey = () => ['unlinkAccountLogin'] as const;
+
+export const getUnlinkAccountLoginMutationOptions = <TError = ErrorType<HttpValidationProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlinkAccountLogin>>, TError,UnlinkAccountLoginMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof unlinkAccountLogin>>, TError,UnlinkAccountLoginMutationVariables, TContext> => {
+
+const mutationKey = getUnlinkAccountLoginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unlinkAccountLogin>>, UnlinkAccountLoginMutationVariables> = (props) => {
+          const {provider} = props ?? {};
+
+          return  unlinkAccountLogin(provider,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnlinkAccountLoginMutationResult = NonNullable<Awaited<ReturnType<typeof unlinkAccountLogin>>>
+
+    export type UnlinkAccountLoginMutationError = ErrorType<HttpValidationProblemDetails>
+    export type UnlinkAccountLoginMutationVariables = {provider: string}
+
+    export const useUnlinkAccountLogin = <TError = ErrorType<HttpValidationProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlinkAccountLogin>>, TError,UnlinkAccountLoginMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof unlinkAccountLogin>>,
+        TError,
+        UnlinkAccountLoginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUnlinkAccountLoginMutationOptions(options), queryClient);
+    }
+
+export const getLinkExternalLoginUrl = (provider: string,) => {
+
+
+
+
+  return `/api/account/external-login/${provider}/link`
+}
+
+export const linkExternalLogin = async (provider: string,
+    externalLinkRequest: ExternalLinkRequest, options?: Parameters<typeof heroesFetch>[1]): Promise<ExternalLinkDto> => {
+
+  return heroesFetch<ExternalLinkDto>(getLinkExternalLoginUrl(provider),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(externalLinkRequest)
+  }
+);}
+
+
+
+
+
+export const getLinkExternalLoginMutationKey = () => ['linkExternalLogin'] as const;
+
+export const getLinkExternalLoginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkExternalLogin>>, TError,LinkExternalLoginMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof linkExternalLogin>>, TError,LinkExternalLoginMutationVariables, TContext> => {
+
+const mutationKey = getLinkExternalLoginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof linkExternalLogin>>, LinkExternalLoginMutationVariables> = (props) => {
+          const {provider,data} = props ?? {};
+
+          return  linkExternalLogin(provider,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LinkExternalLoginMutationResult = NonNullable<Awaited<ReturnType<typeof linkExternalLogin>>>
+    export type LinkExternalLoginMutationBody = ExternalLinkRequest
+    export type LinkExternalLoginMutationError = ErrorType<void>
+    export type LinkExternalLoginMutationVariables = {provider: string;data: ExternalLinkRequest}
+
+    export const useLinkExternalLogin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkExternalLogin>>, TError,LinkExternalLoginMutationVariables, TContext>, request?: SecondParameter<typeof heroesFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof linkExternalLogin>>,
+        TError,
+        LinkExternalLoginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getLinkExternalLoginMutationOptions(options), queryClient);
+    }
 
 export const getGetTwoFactorStatusUrl = () => {
 

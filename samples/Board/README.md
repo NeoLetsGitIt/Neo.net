@@ -43,6 +43,8 @@ powershell -ExecutionPolicy Bypass -File samples/Board/start.ps1
 powershell -ExecutionPolicy Bypass -File samples/Board/start.ps1 -Lan
 ```
 
+구글 · 카카오 · 네이버 로그인은 서버에 키가 있을 때만 보인다 (웹 화면만, 포장 앱에는 없다). 환경 변수 `Neo__Identity__External__Google__ClientId` · `…__ClientSecret` (카카오는 `KakaoTalk`, 네이버는 `Naver`)로 주고, 각 개발자 콘솔에 `https://<주소>/signin-google` · `/signin-kakaotalk` · `/signin-naver` 를 등록한다. 손님이 로그인하면 쓰던 아이디가 그대로 남는다.
+
 .NET SDK 와 Node 22 이상이 필요하다. 혼자 여러 명으로 시험하려면 탭마다 `http://localhost:5230/app/?profile=a`, `?profile=b` 처럼 다른 이름으로 연다 (이름마다 다른 게스트 계정).
 화면을 고칠 때는 서버를 켜 두고 `clients` 에서 `npm run dev -w @neo/board-web` (http://localhost:5176/app/).
 

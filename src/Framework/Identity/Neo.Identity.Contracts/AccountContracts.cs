@@ -161,6 +161,19 @@ public sealed record UserDto(string Id, string Email, string? DisplayName, IRead
 /// <summary>외부 로그인 제공자 (화면 버튼 표시용).</summary>
 public sealed record ExternalProviderDto(string Name, string DisplayName);
 
+/// <summary>로그인한 계정에 소셜 계정을 연결하기 시작한다 (POST external-login/{provider}/link).</summary>
+public sealed class ExternalLinkRequest
+{
+    /// <summary>끝난 뒤 돌아올 주소. 쿠키 로그인이면 같은 사이트의 경로, 토큰 로그인이면 서버 설정 Neo:Identity:MobileRedirectUris 에 있는 주소.</summary>
+    public string? ReturnUrl { get; set; }
+
+    /// <summary>클라이언트가 만든 임의 값. 토큰과 함께 그대로 돌려준다 — 자기가 시작한 로그인인지 확인하는 데 쓴다.</summary>
+    public string? State { get; set; }
+}
+
+/// <summary>브라우저를 보낼 제공자의 로그인 주소.</summary>
+public sealed record ExternalLinkDto(string Url);
+
 /// <summary>계정에 연결된 로그인 수단.</summary>
 public sealed record AccountLoginsDto(bool HasPassword, IReadOnlyList<ExternalProviderDto> Linked, IReadOnlyList<ExternalProviderDto> Available);
 
@@ -217,6 +230,12 @@ public static class AccountRoutes
     public const string ChangePassword = "api/account/change-password";
     public const string ExternalProviders = "api/account/external-providers";
 
+    /// <summary>연결된 로그인 수단 (GET). 하나를 끊을 때는 DELETE {Logins}/{provider}.</summary>
+    public const string Logins = "api/account/logins";
+
+    /// <summary>로그인한 계정에 소셜 계정을 연결하기 시작한다 (POST) → 브라우저를 보낼 주소. 게스트면 승격된다.</summary>
+    public const string ExternalLoginLink = "api/account/external-login/{provider}/link";
+
     public const string TwoFactor = "api/account/2fa";
     public const string TwoFactorSetup = "api/account/2fa/setup";
     public const string TwoFactorEnable = "api/account/2fa/enable";
@@ -231,6 +250,11 @@ public static class AccountRoutes
 
     public const string Logout = "account/logout";
     public const string ExternalLogin = "account/external-login";
+
+    /// <summary>웹 화면(React 등)의 소셜 로그인: 브라우저를 이 주소로 보낸다 → 끝나면 쿠키 로그인된 채 returnUrl 로, 실패하면 errorUrl#error=… 로 돌아온다.</summary>
+    public static string ExternalLoginStart(string provider, string returnUrl, string errorUrl, bool rememberMe = true)
+        => $"{ExternalLogin}/{Uri.EscapeDataString(provider)}?returnUrl={Uri.EscapeDataString(returnUrl)}&errorUrl={Uri.EscapeDataString(errorUrl)}&rememberMe={(rememberMe ? "true" : "false")}";
+
     public const string ExternalCallback = "account/external-callback";
     public const string LinkExternal = "account/link-external";
     public const string LinkExternalCallback = "account/link-external-callback";

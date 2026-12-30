@@ -4,6 +4,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useServerErrors } from "../errors";
 import { useNeoI18n } from "../i18n";
+import { SocialLoginButtons } from "../social-buttons";
+import { useWebSocialLogin } from "../web-social";
 import { Alert } from "./alert";
 import { Field, TextInput } from "./field";
 
@@ -12,17 +14,19 @@ export interface NeoLoginPageProps {
   onSignedIn: () => void;
   /** 서버에 닿지 못했을 때 보일 문구 (기본: neo.ui.request_failed). */
   fallbackError?: string;
+  /** 소셜 로그인 뒤 돌아올 주소 (기본: 이 화면의 한 단계 위 — /app/login 이면 /app/). 페이지가 새로 열리므로 onSignedIn 은 부르지 않는다. */
+  socialReturnUrl?: string;
 }
 
 type Step = "login" | "register" | "two-factor" | "recovery";
 
 /**
- * 웹 로그인 화면: 쿠키 로그인 → (2단계 인증 계정이면) 인증 앱 코드 또는 복구 코드, 가입 후 로그인.
+ * 웹 로그인 화면: 쿠키 로그인 → (2단계 인증 계정이면) 인증 앱 코드 또는 복구 코드, 가입 후 로그인, 소셜 로그인(서버에 키가 있는 제공자만).
  * Blazor 의 /account/login (Neo.Identity.Blazor) 과 같은 서버 API 를 쓴다. 문구 키는 neo.login.*.
  *
  *   <Route path="login" element={<NeoLoginPage onSignedIn={() => navigate("/heroes")} />} />
  */
-export function NeoLoginPage({ onSignedIn, fallbackError }: NeoLoginPageProps) {
+export function NeoLoginPage({ onSignedIn, fallbackError, socialReturnUrl }: NeoLoginPageProps) {
   const { t } = useNeoI18n();
   const queryClient = useQueryClient();
   const [step, setStep] = useState<Step>("login");
@@ -39,6 +43,8 @@ export function NeoLoginPage({ onSignedIn, fallbackError }: NeoLoginPageProps) {
       return true;
     },
   });
+
+  const social = useWebSocialLogin({ onError: errors.capture, returnUrl: socialReturnUrl });
 
   const signedIn = async () => {
     await queryClient.resetQueries();
@@ -127,6 +133,17 @@ export function NeoLoginPage({ onSignedIn, fallbackError }: NeoLoginPageProps) {
           {step === "register" ? t("neo.login.register_submit") : t("neo.login.submit")}
         </Button>
       </form>
+
+      {!secondFactor && social.providers.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-center text-sm text-muted">{t("neo.login.or")}</p>
+          <SocialLoginButtons
+            providers={social.providers}
+            onSelect={social.signInWith}
+            disabled={pending || social.leaving}
+          />
+        </div>
+      )}
 
       {step === "two-factor" && (
         <button

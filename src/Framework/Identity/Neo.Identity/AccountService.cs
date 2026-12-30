@@ -74,7 +74,7 @@ public interface IAccountService
     AuthenticationProperties CreateExternalLoginProperties(string provider, string redirectUrl, string? userId = null);
 
     /// <summary>외부 로그인 콜백(화면): 연결된 계정이면 쿠키 로그인, 처음이면 가입 후 로그인.</summary>
-    Task<Result> SignInWithExternalLoginAsync(CancellationToken cancellationToken = default);
+    Task<Result> SignInWithExternalLoginAsync(bool isPersistent = false, CancellationToken cancellationToken = default);
 
     /// <summary>외부 로그인 콜백(앱): 쿠키 대신 JWT 를 발급한다.</summary>
     Task<Result<TokenResponse>> IssueTokenForExternalLoginAsync(CancellationToken cancellationToken = default);
@@ -82,7 +82,7 @@ public interface IAccountService
     /// <summary>로그인한 계정에 외부 로그인을 연결한다 (연결 콜백에서 호출).</summary>
     Task<Result> LinkExternalLoginAsync(string userId, CancellationToken cancellationToken = default);
 
-    Task<Result> UnlinkExternalLoginAsync(string userId, string provider, CancellationToken cancellationToken = default);
+    Task<Result> UnlinkExternalLoginAsync(string userId, string provider, bool refreshCookie = true, CancellationToken cancellationToken = default);
 
     Task<Result<AccountLoginsDto>> GetLoginsAsync(string userId, CancellationToken cancellationToken = default);
 }
@@ -413,7 +413,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
     public AuthenticationProperties CreateExternalLoginProperties(string provider, string redirectUrl, string? userId = null)
         => _signIn.ConfigureExternalAuthenticationProperties(provider, redirectUrl, userId);
 
-    public async Task<Result> SignInWithExternalLoginAsync(CancellationToken cancellationToken = default)
+    public async Task<Result> SignInWithExternalLoginAsync(bool isPersistent = false, CancellationToken cancellationToken = default)
     {
         var info = await _signIn.GetExternalLoginInfoAsync().ConfigureAwait(false);
         if (info is null) return Result.Failure(AccountErrors.ExternalInfoMissing());
@@ -421,7 +421,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
         try
         {
             // bypassTwoFactor: false — 2단계 인증 계정은 외부 로그인 후에도 코드를 입력해야 한다.
-            var signedIn = await _signIn.ExternalLoginSignInAsync(info.LoginProvider, info.ProviderKey, isPersistent: false, bypassTwoFactor: false).ConfigureAwait(false);
+            var signedIn = await _signIn.ExternalLoginSignInAsync(info.LoginProvider, info.ProviderKey, isPersistent, bypassTwoFactor: false).ConfigureAwait(false);
             if (signedIn.Succeeded)
             {
                 var existing = await _users.FindByLoginAsync(info.LoginProvider, info.ProviderKey).ConfigureAwait(false);
@@ -435,10 +435,10 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
             var created = await CreateExternalUserAsync(info, cancellationToken).ConfigureAwait(false);
             if (created.IsFailure) return Result.Failure(created.Error);
 
-            if (_options.RequireConfirmedEmail && !created.Value.EmailConfirmed)
+            if (_members.MustConfirmEmail(created.Value))
                 return Result.Failure(AccountErrors.EmailNotConfirmed());
 
-            await _signIn.SignInAsync(created.Value, isPersistent: false, info.LoginProvider).ConfigureAwait(false);
+            await _signIn.SignInAsync(created.Value, isPersistent, info.LoginProvider).ConfigureAwait(false);
             return Result.Success();
         }
         finally
@@ -455,6 +455,23 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
         try
         {
             var user = await _users.FindByLoginAsync(info.LoginProvider, info.ProviderKey).ConfigureAwait(false);
+
+            // 로그인한 계정에 연결하기로 시작한 왕복 (external-login/{provider}/link). 누구의 계정인지는 서버가 암호화해 둔 값으로 안다.
+            if (info.AuthenticationProperties?.Items.TryGetValue(LinkUserKey, out var linkTo) == true && linkTo is not null)
+            {
+                var member = await _users.FindByIdAsync(linkTo).ConfigureAwait(false);
+                if (member is null) return Result.Failure<TokenResponse>(AccountErrors.NotFound());
+
+                // 게스트가 이미 쓰던 소셜 계정으로 들어오면 그 계정으로 바꾼다 (다른 기기에서 하던 계정). 게스트가 아니면 연결을 거절한다.
+                if (user is null || user.Id == member.Id || !await _members.IsGuestAsync(member).ConfigureAwait(false))
+                {
+                    var linked = await LinkAsync(member, user, new UserLoginInfo(info.LoginProvider, info.ProviderKey, info.ProviderDisplayName),
+                        info.Principal.FindFirstValue(ClaimTypes.Email), IsTrustedProvider(info.LoginProvider), info.Principal.FindFirstValue(ClaimTypes.Name), cancellationToken).ConfigureAwait(false);
+                    if (linked.IsFailure) return Result.Failure<TokenResponse>(linked.Error);
+                    user = member;
+                }
+            }
+
             if (user is null)
             {
                 var created = await CreateExternalUserAsync(info, cancellationToken).ConfigureAwait(false);
@@ -463,7 +480,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
             }
 
             if (await _users.IsLockedOutAsync(user).ConfigureAwait(false)) return Result.Failure<TokenResponse>(AccountErrors.LockedOut());
-            if (_options.RequireConfirmedEmail && !user.EmailConfirmed) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
+            if (_members.MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
 
             // 브라우저 왕복 중에는 2단계 코드를 받을 수 없으므로 앱의 이메일 + 코드 로그인으로 안내한다.
             if (await _users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
@@ -499,12 +516,13 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
         }
     }
 
-    public async Task<Result> UnlinkExternalLoginAsync(string userId, string provider, CancellationToken cancellationToken = default)
+    public async Task<Result> UnlinkExternalLoginAsync(string userId, string provider, bool refreshCookie = true, CancellationToken cancellationToken = default)
     {
         var user = await _users.FindByIdAsync(userId).ConfigureAwait(false);
         if (user is null) return Result.Failure(AccountErrors.NotFound());
 
-        var logins = await _users.GetLoginsAsync(user).ConfigureAwait(false);
+        // 승격한 게스트에 남은 기기 연결은 로그인 수단이 아니다
+        var logins = (await _users.GetLoginsAsync(user).ConfigureAwait(false)).Where(l => l.LoginProvider != GuestAccounts.LoginProvider).ToList();
         var login = logins.FirstOrDefault(l => l.LoginProvider == provider);
         if (login is null) return Result.Success();
 
@@ -515,7 +533,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
         var result = await _users.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey).ConfigureAwait(false);
         if (!result.Succeeded) return Result.Failure(ToError(result));
 
-        await _signIn.RefreshSignInAsync(user).ConfigureAwait(false);
+        if (refreshCookie) await _signIn.RefreshSignInAsync(user).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -535,6 +553,11 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
 
     // ─────────────────────────────────────────────── 내부
 
+    /// <summary>ConfigureExternalAuthenticationProperties 가 연결할 사용자 ID 를 넣어 두는 항목 이름 (SignInManager 의 XsrfKey).</summary>
+    private const string LinkUserKey = "XsrfId";
+
+    private bool IsTrustedProvider(string provider) => _options.TrustedExternalEmailProviders.Contains(provider, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// 처음 들어온 외부 계정으로 가입한다. 같은 이메일의 기존 계정에는 자동으로 연결하지 않는다
     /// (외부 계정의 이메일이 검증되지 않았을 수 있어 계정 탈취 위험).
@@ -543,17 +566,18 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
     {
         var providerName = info.ProviderDisplayName ?? info.LoginProvider;
         var email = info.Principal.FindFirstValue(ClaimTypes.Email);
-        if (string.IsNullOrWhiteSpace(email))
+        if (string.IsNullOrWhiteSpace(email)) email = null;
+        if (email is null && !_options.EmailOptionalProviders.Contains(info.LoginProvider, StringComparer.OrdinalIgnoreCase))
             return Result.Failure<TUser>(Error.Validation(NeoText.Get("account.external_email_required", providerName)));
 
-        if (await _users.FindByEmailAsync(email).ConfigureAwait(false) is not null)
+        if (email is not null && await _users.FindByEmailAsync(email).ConfigureAwait(false) is not null)
             return Result.Failure<TUser>(Error.Conflict("account.external_email_exists", NeoText.Get("account.external_email_exists", email, providerName)));
 
         var user = new TUser
         {
-            UserName = email,
+            UserName = email ?? GuestAccounts.SocialUserNamePrefix + Guid.NewGuid().ToString("N"),
             Email = email,
-            EmailConfirmed = _options.TrustedExternalEmailProviders.Contains(info.LoginProvider, StringComparer.OrdinalIgnoreCase),
+            EmailConfirmed = email is not null && IsTrustedProvider(info.LoginProvider),
             DisplayName = info.Principal.FindFirstValue(ClaimTypes.Name),
             CreatedAtUtc = _clock.UtcNow,
             LastLoginAtUtc = _clock.UtcNow,
@@ -565,7 +589,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
 
         _logger.LogInformation("외부 로그인 가입: {UserId} ({Provider})", user.Id, info.LoginProvider);
         await _created.NotifyAsync(user, cancellationToken).ConfigureAwait(false);
-        if (!user.EmailConfirmed && _options.SendConfirmationEmail)
+        if (email is not null && !user.EmailConfirmed && _options.SendConfirmationEmail)
             await _mailer.SendConfirmationAsync(user, cancellationToken).ConfigureAwait(false);
 
         return Result.Success(user);

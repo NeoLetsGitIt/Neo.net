@@ -9,6 +9,10 @@ export const AccountRoutes = {
   guestUpgrade: "api/account/guest/upgrade",
   externalToken: "api/account/external-token",
   externalTokenLink: "api/account/external-token/link",
+  externalProviders: "api/account/external-providers",
+  externalLoginLink: (provider: string) =>
+    `api/account/external-login/${encodeURIComponent(provider)}/link`,
+  mobileLogin: (provider: string) => `account/mobile-login/${encodeURIComponent(provider)}`,
   me: "api/account/me",
   /** 표시 이름 바꾸기 (PUT, 로그인 필요) → 바뀐 UserDto. */
   displayName: "api/account/me/display-name",
@@ -22,6 +26,12 @@ export const ExternalTokenProviders = {
 
 export type ExternalTokenProvider =
   (typeof ExternalTokenProviders)[keyof typeof ExternalTokenProviders];
+
+/** 서버에 키가 설정된 웹 소셜 로그인 제공자. */
+export interface ExternalProviderDto {
+  name: string;
+  displayName: string;
+}
 
 export interface UserDto {
   id: string;

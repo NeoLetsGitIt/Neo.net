@@ -15,6 +15,10 @@ export const clientText = {
     isKorean(language) ? "서버 응답을 해석하지 못했습니다." : "Could not read the server response.",
   notSignedIn: (language?: string) =>
     isKorean(language) ? "로그인이 필요합니다." : "Please sign in.",
+  loginExpired: (language?: string) =>
+    isKorean(language)
+      ? "로그인을 확인하지 못했습니다. 처음부터 다시 해 주세요."
+      : "Could not verify the sign-in. Please start again.",
   failure: (language: string | undefined, status: number) =>
     isKorean(language)
       ? `요청을 처리하지 못했습니다 (${status}).`

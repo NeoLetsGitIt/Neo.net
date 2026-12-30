@@ -14,6 +14,8 @@
     "@fontsource/jua": "^5.3.1",
     "@microsoft/signalr": "^11.0.0",
     "@neo/game-client": "*",
+    "@neo/react": "*",
+    "@tanstack/react-query": "^5.108.4",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

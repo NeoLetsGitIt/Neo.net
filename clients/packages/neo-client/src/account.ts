@@ -1,4 +1,4 @@
-import { neoFetch, neoFetchAnonymous } from "./index";
+import { ApiError, neoFetch, neoFetchAnonymous } from "./index";
 
 /**
  * Neo.Identity 회원 API (서버 MapNeoAccountEndpoints — 주소는 C# Neo.Identity.Contracts.AccountRoutes 와 같다).
@@ -16,6 +16,10 @@ export const accountRoutes = {
   logout: "/api/account/logout",
   me: "/api/account/me",
   externalProviders: "/api/account/external-providers",
+  logins: "/api/account/logins",
+  externalLoginLink: (provider: string) =>
+    `/api/account/external-login/${encodeURIComponent(provider)}/link`,
+  externalLogin: (provider: string) => `/account/external-login/${encodeURIComponent(provider)}`,
 } as const;
 
 /** 서버 AccountErrors.TwoFactorRequiredCode — 비밀번호는 맞고 2단계 코드가 필요하다 (오류가 아니라 다음 단계). */
@@ -63,6 +67,34 @@ export interface ExternalProvider {
   displayName: string;
 }
 
+/** 계정에 연결된 로그인 수단. */
+export interface AccountLogins {
+  hasPassword: boolean;
+  linked: readonly ExternalProvider[];
+  available: readonly ExternalProvider[];
+}
+
+/** 웹 소셜 로그인을 시작할 주소 (같은 출처의 쿠키 로그인). 브라우저를 이 주소로 보낸다 — fetch 로 부르지 않는다. */
+export function externalLoginUrl(
+  provider: string,
+  options: { returnUrl: string; errorUrl: string; rememberMe?: boolean },
+): string {
+  const query = new URLSearchParams({
+    returnUrl: options.returnUrl,
+    errorUrl: options.errorUrl,
+    rememberMe: String(options.rememberMe ?? true),
+  });
+  return `${accountRoutes.externalLogin(provider)}?${query}`;
+}
+
+/** 소셜 로그인이 실패해 돌아온 주소의 조각(#error=…&error_description=…). 다른 조각이면 undefined. */
+export function externalLoginError(hash: string): ApiError | undefined {
+  const fragment = new URLSearchParams(hash.replace(/^#/, ""));
+  const code = fragment.get("error");
+  if (!code) return undefined;
+  return new ApiError(401, { code, detail: fragment.get("error_description") ?? code });
+}
+
 const post = <T>(url: string, body: unknown) =>
   neoFetch<T>(url, { method: "POST", body: JSON.stringify(body) });
 
@@ -89,6 +121,14 @@ export const neoAccount = {
     }),
   register: (request: RegisterRequest) => post<AccountUser>(accountRoutes.register, request),
   externalProviders: () => neoFetch<ExternalProvider[]>(accountRoutes.externalProviders),
+  /** 연결된 로그인 수단 (비밀번호 · 소셜). */
+  logins: () => neoFetch<AccountLogins>(accountRoutes.logins),
+  /** 소셜 계정 연결을 시작한다 → 브라우저를 보낼 주소. 끝나면 returnUrl 로 돌아온다 (실패하면 #error=…). */
+  linkExternalLogin: (provider: string, returnUrl: string) =>
+    post<{ url: string }>(accountRoutes.externalLoginLink(provider), { returnUrl }),
+  /** 소셜 계정 연결을 끊는다. 마지막 로그인 수단이면 서버가 거절한다. */
+  unlinkExternalLogin: (provider: string) =>
+    neoFetch<void>(`${accountRoutes.logins}/${encodeURIComponent(provider)}`, { method: "DELETE" }),
   me: () => neoFetch<AccountUser>(accountRoutes.me),
   logout: () => post<void>(accountRoutes.logout, {}),
 };

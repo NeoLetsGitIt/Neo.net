@@ -3,15 +3,18 @@ using AspNet.Security.OAuth.KakaoTalk;
 using AspNet.Security.OAuth.Naver;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Neo.Core.Localization;
 using Neo.Identity.Contracts;
 using Neo.Infrastructure.Caching;
@@ -51,6 +54,12 @@ public sealed class NeoIdentityOptions
     /// </summary>
     public string[] TrustedExternalEmailProviders { get; set; } = { "Google", "Apple" };
 
+    /// <summary>
+    /// 이메일을 주지 않아도 가입할 수 있는 외부 로그인 제공자 (스킴 이름). 카카오는 이메일 항목에 비즈 앱 전환과 심사가 필요하고,
+    /// 네이버는 이용자가 이메일 제공을 뺄 수 있다. 이렇게 가입한 계정은 이메일이 비어 있고 그 소셜 계정으로만 로그인한다.
+    /// </summary>
+    public string[] EmailOptionalProviders { get; set; } = { KakaoTalkAuthenticationDefaults.AuthenticationScheme, NaverAuthenticationDefaults.AuthenticationScheme };
+
     /// <summary>게스트(기기) 로그인 (Neo:Identity:Guest). 기본은 꺼짐.</summary>
     public GuestLoginOptions Guest { get; set; } = new();
 
@@ -85,7 +94,8 @@ public sealed class NeoIdentityOptions
     public string TwoFactorPath { get; set; } = "/account/login-2fa";
 
     /// <summary>
-    /// 앱 소셜 로그인 후 토큰을 돌려줄 수 있는 앱 주소 (예: "neoheroes://auth"). 목록에 없는 주소로는 토큰을 보내지 않는다.
+    /// 앱 소셜 로그인 후 토큰을 돌려줄 수 있는 앱 주소 (예: "neoheroes://auth"). 토큰으로 로그인하는 웹 화면은 이 서버의 경로(예: "/app/")를 넣는다.
+    /// 목록에 없는 주소로는 토큰을 보내지 않는다.
     /// </summary>
     public string[] MobileRedirectUris { get; set; } = Array.Empty<string>();
 
@@ -131,6 +141,7 @@ public static class IdentityExtensions
                 o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(options.LockoutMinutes);
             })
             .AddEntityFrameworkStores<TContext>()
+            .AddSignInManager<NeoSignInManager<TUser>>()
             .AddErrorDescriber<LocalizedIdentityErrorDescriber>()
             .AddDefaultTokenProviders();
 
@@ -223,6 +234,7 @@ public static class IdentityExtensions
             authentication.AddGoogle(o =>
             {
                 (o.ClientId, o.ClientSecret) = google;
+                Configure(o, external.GetSection("Google"));
                 o.ClaimActions.MapJsonKey("urn:google:picture", "picture");
             });
         }
@@ -231,16 +243,54 @@ public static class IdentityExtensions
         {
             authentication.AddKakaoTalk(KakaoTalkAuthenticationDefaults.AuthenticationScheme, "카카오", o =>
             {
+                // 동의 항목은 카카오 개발자 콘솔에 켠 것을 그대로 묻는다. 콘솔에 없는 항목(이메일은 비즈 앱만)을 요청하면 로그인이 거절된다 (KOE205).
                 (o.ClientId, o.ClientSecret) = kakao;
-                o.Scope.Add("account_email");
+                Configure(o, external.GetSection("KakaoTalk"));
             });
         }
 
         if (TryGetClient(external, "Naver", out var naver))
         {
-            authentication.AddNaver(NaverAuthenticationDefaults.AuthenticationScheme, "네이버", o => (o.ClientId, o.ClientSecret) = naver);
+            authentication.AddNaver(NaverAuthenticationDefaults.AuthenticationScheme, "네이버", o =>
+            {
+                (o.ClientId, o.ClientSecret) = naver;
+                Configure(o, external.GetSection("Naver"));
+            });
         }
     }
+
+    /// <summary>제공자 공통 설정: 추가로 요청할 항목(Scopes), 이용자가 취소했거나 제공자가 거절했을 때 시작한 화면으로 돌아가기.</summary>
+    private static void Configure(OAuthOptions options, IConfigurationSection section)
+    {
+        foreach (var scope in section.GetSection("Scopes").Get<string[]>() ?? []) options.Scope.Add(scope);
+
+        options.Events.OnRedirectToAuthorizationEndpoint = context =>
+        {
+            // 빈 scope 는 보내지 않는다 — 제공자가 콘솔 설정대로 묻게
+            context.Response.Redirect(context.RedirectUri.Replace("&scope=&", "&", StringComparison.Ordinal));
+            return Task.CompletedTask;
+        };
+        options.Events.OnAccessDenied = context =>
+        {
+            context.Response.Redirect(RemoteError(context.HttpContext, context.ReturnUrl));
+            context.HandleResponse();
+            return Task.CompletedTask;
+        };
+        options.Events.OnRemoteFailure = context =>
+        {
+            context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentityExtensions).FullName!)
+                .LogWarning(context.Failure, "소셜 로그인 실패: {Provider}", context.Scheme.Name);
+            context.Response.Redirect(RemoteError(context.HttpContext, context.Properties?.RedirectUri));
+            context.HandleResponse();
+            return Task.CompletedTask;
+        };
+    }
+
+    /// <summary>콜백 엔드포인트에 실패를 알린다. 시작한 곳을 모르면(위조됐거나 오래된 요청) 로그인 화면으로.</summary>
+    private static string RemoteError(HttpContext http, string? callback)
+        => string.IsNullOrEmpty(callback)
+            ? WithError(http.RequestServices.GetRequiredService<NeoIdentityOptions>().LoginPath, NeoText.Get("account.external_cancelled"))
+            : QueryHelpers.AddQueryString(callback, "remoteError", "failed");
 
     private static bool TryGetClient(IConfigurationSection external, string provider, out (string ClientId, string ClientSecret) client)
     {
@@ -253,7 +303,7 @@ public static class IdentityExtensions
     /// 회원 엔드포인트를 등록한다.
     /// <list type="bullet">
     /// <item>API(JSON): register, token, me, confirm-email, resend-confirmation, forgot-password, reset-password, change-password</item>
-    /// <item>화면(폼/리디렉션): logout, external-login, external-callback, link-external(+callback), unlink-external</item>
+    /// <item>화면(폼/리디렉션): logout, external-login (React 등은 GET external-login/{provider}), external-callback, link-external(+callback), unlink-external</item>
     /// </list>
     /// </summary>
     public static IEndpointRouteBuilder MapNeoAccountEndpoints(this IEndpointRouteBuilder endpoints)
@@ -359,6 +409,37 @@ public static class IdentityExtensions
         api.MapGet(AccountRoutes.ExternalProviders, async (IAccountService accounts) => Results.Ok(await accounts.GetExternalProvidersAsync()))
             .WithName("GetExternalProviders").Produces<IReadOnlyList<ExternalProviderDto>>();
 
+        // ── 연결된 로그인 수단 ──────────────────────────────
+        api.MapGet(AccountRoutes.Logins, async (ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.GetLoginsAsync(id, ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("GetAccountLogins").Produces<AccountLoginsDto>();
+
+        api.MapDelete(AccountRoutes.Logins + "/{provider}", async (string provider, ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.UnlinkExternalLoginAsync(id, provider, ViaCookie(user), ct), http) : Results.Unauthorized())
+            .RequireAuthorization()
+            .WithName("UnlinkAccountLogin").Produces(StatusCodes.Status204NoContent).ProducesValidationProblem();
+
+        // 연결 시작: 브라우저를 보낼 주소를 돌려준다. 이 응답이 심는 상관 쿠키가 있어야 왕복을 마칠 수 있으므로,
+        // 다른 사람이 만든 주소를 눌러 그 사람 계정에 내 소셜 계정이 연결되는 일이 없다.
+        api.MapPost(AccountRoutes.ExternalLoginLink, async (string provider, ExternalLinkRequest request, ClaimsPrincipal user, IAccountService accounts, NeoIdentityOptions options, HttpContext http) =>
+        {
+            if (UserId(user) is not { } id) return Results.Unauthorized();
+            if (!await IsProviderAsync(accounts, provider)) return Results.BadRequest();
+
+            string callback;
+            if (ViaCookie(user)) callback = $"/{AccountRoutes.LinkExternalCallback}?returnUrl={Uri.EscapeDataString(Local(request.ReturnUrl))}";
+            else if (IsAllowedMobileRedirect(options, request.ReturnUrl)) callback = MobileCallback(request.ReturnUrl!, request.State);
+            else return Results.BadRequest();
+
+            await http.ChallengeAsync(provider, accounts.CreateExternalLoginProperties(provider, callback, id));
+            var url = http.Response.Headers.Location.ToString();
+            http.Response.Headers.Location = default;
+            http.Response.StatusCode = StatusCodes.Status200OK;
+            return Results.Ok(new ExternalLinkDto(url));
+        }).RequireAuthorization()
+            .WithName("LinkExternalLogin").Produces<ExternalLinkDto>().Produces(StatusCodes.Status400BadRequest);
+
         // ── 2단계 인증 (앱/API 에서 관리) ──────────────────────
         api.MapGet(AccountRoutes.TwoFactor, async (ClaimsPrincipal user, IAccountService accounts, HttpContext http, CancellationToken ct)
             => UserId(user) is { } id ? NeoResults.From(await accounts.GetTwoFactorStatusAsync(id, ct), http) : Results.Unauthorized())
@@ -386,20 +467,19 @@ public static class IdentityExtensions
             .WithName("RegenerateRecoveryCodes").Produces<RecoveryCodesDto>();
 
         // ── 앱 소셜 로그인 (시스템 브라우저 ↔ 앱 주소) ────────────
-        endpoints.MapGet("account/mobile-login/{provider}", async (string provider, string redirectUri, IAccountService accounts, NeoIdentityOptions options) =>
+        endpoints.MapGet("account/mobile-login/{provider}", async (string provider, string redirectUri, string? state, IAccountService accounts, NeoIdentityOptions options) =>
         {
             if (!IsAllowedMobileRedirect(options, redirectUri) || !await IsProviderAsync(accounts, provider)) return Results.BadRequest();
-            var callback = $"/{AccountRoutes.MobileCallback}?redirectUri={Uri.EscapeDataString(redirectUri)}";
-            return Results.Challenge(accounts.CreateExternalLoginProperties(provider, callback), new[] { provider });
+            return Results.Challenge(accounts.CreateExternalLoginProperties(provider, MobileCallback(redirectUri, state)), new[] { provider });
         }).ExcludeFromDescription();
 
-        endpoints.MapGet(AccountRoutes.MobileCallback, async (string redirectUri, string? remoteError, IAccountService accounts, NeoIdentityOptions options) =>
+        endpoints.MapGet(AccountRoutes.MobileCallback, async (string redirectUri, string? state, string? remoteError, IAccountService accounts, NeoIdentityOptions options) =>
         {
             if (!IsAllowedMobileRedirect(options, redirectUri)) return Results.BadRequest(NeoText.Get("account.mobile_redirect_invalid"));
-            if (!string.IsNullOrEmpty(remoteError)) return Results.Redirect(MobileError(redirectUri, "account.external_cancelled", NeoText.Get("account.external_cancelled")));
+            if (!string.IsNullOrEmpty(remoteError)) return Results.Redirect(FragmentError(redirectUri, "account.external_cancelled", NeoText.Get("account.external_cancelled"), state));
 
             var result = await accounts.IssueTokenForExternalLoginAsync();
-            if (result.IsFailure) return Results.Redirect(MobileError(redirectUri, result.Error.Code, result.Error.Message));
+            if (result.IsFailure) return Results.Redirect(FragmentError(redirectUri, result.Error.Code, result.Error.Message, state));
 
             // 토큰은 URL 조각(#)으로 넘긴다 — 서버 로그·Referer 에 남지 않는다.
             var t = result.Value;
@@ -412,6 +492,7 @@ public static class IdentityExtensions
             if (t.RefreshToken is not null) fragment += "&refresh_token=" + Uri.EscapeDataString(t.RefreshToken);
             if (t.RefreshExpiresAtUtc is { } refreshExpires)
                 fragment += "&refresh_expires_at=" + new DateTimeOffset(DateTime.SpecifyKind(refreshExpires, DateTimeKind.Utc)).ToUnixTimeSeconds();
+            if (!string.IsNullOrEmpty(state)) fragment += "&state=" + Uri.EscapeDataString(state);
             return Results.Redirect($"{redirectUri}#{fragment}");
         }).ExcludeFromDescription();
 
@@ -431,13 +512,28 @@ public static class IdentityExtensions
             return Results.Challenge(accounts.CreateExternalLoginProperties(provider, callback), new[] { provider });
         });
 
-        pages.MapGet(AccountRoutes.ExternalCallback, async (string? returnUrl, string? remoteError, IAccountService accounts, NeoIdentityOptions options) =>
+        // 서버 화면이 아닌 곳(React 등)에서 시작 — 안티포저리 토큰을 얻을 수 없어 GET 이다. 로그인만 하고 연결은 하지 않으므로
+        // 다른 사이트가 이 주소를 열게 해도 이용자가 자기 소셜 계정으로 로그인될 뿐이다.
+        pages.MapGet(AccountRoutes.ExternalLogin + "/{provider}", async (string provider, string? returnUrl, string? errorUrl, bool? rememberMe, IAccountService accounts) =>
+        {
+            if (!await IsProviderAsync(accounts, provider)) return Results.BadRequest();
+            var callback = $"/{AccountRoutes.ExternalCallback}?returnUrl={Uri.EscapeDataString(Local(returnUrl))}&errorUrl={Uri.EscapeDataString(Local(errorUrl))}&rememberMe={(rememberMe == true ? "true" : "false")}";
+            return Results.Challenge(accounts.CreateExternalLoginProperties(provider, callback), new[] { provider });
+        });
+
+        pages.MapGet(AccountRoutes.ExternalCallback, async (string? returnUrl, string? errorUrl, bool? rememberMe, string? remoteError, IAccountService accounts, NeoIdentityOptions options) =>
         {
             if (!string.IsNullOrEmpty(remoteError))
-                return Results.Redirect(WithError(options.LoginPath, NeoText.Get("account.external_cancelled")));
+            {
+                var cancelled = NeoText.Get("account.external_cancelled");
+                return Results.Redirect(errorUrl is null ? WithError(options.LoginPath, cancelled) : FragmentError(Local(errorUrl), "account.external_cancelled", cancelled));
+            }
 
-            var result = await accounts.SignInWithExternalLoginAsync();
+            var result = await accounts.SignInWithExternalLoginAsync(rememberMe == true);
             if (result.IsSuccess) return Results.LocalRedirect(Local(returnUrl));
+
+            // 2단계 인증도 오류 코드(account.two_factor_required)로 알린다 — 화면이 코드를 받아 login/2fa 로 이어간다.
+            if (errorUrl is not null) return Results.Redirect(FragmentError(Local(errorUrl), result.Error.Code, result.Error.Message));
 
             // 2단계 인증 계정: Identity 가 2단계 대기 쿠키를 만들었으므로 코드 입력 화면으로 보낸다.
             return result.Error.Code == AccountErrors.TwoFactorRequiredCode
@@ -451,9 +547,13 @@ public static class IdentityExtensions
             return Results.Challenge(accounts.CreateExternalLoginProperties(provider, "/" + AccountRoutes.LinkExternalCallback, id), new[] { provider });
         }).RequireAuthorization();
 
-        pages.MapGet(AccountRoutes.LinkExternalCallback, async (ClaimsPrincipal user, IAccountService accounts, NeoIdentityOptions options) =>
+        pages.MapGet(AccountRoutes.LinkExternalCallback, async (string? returnUrl, string? remoteError, ClaimsPrincipal user, IAccountService accounts, NeoIdentityOptions options) =>
         {
-            var result = UserId(user) is { } id ? await accounts.LinkExternalLoginAsync(id) : Neo.Core.Results.Result.Failure(Neo.Core.Results.Error.Unauthorized());
+            var result = !string.IsNullOrEmpty(remoteError) ? Neo.Core.Results.Result.Failure(new Neo.Core.Results.Error("account.external_cancelled", NeoText.Get("account.external_cancelled"), Neo.Core.Results.ErrorType.Unauthorized))
+                : UserId(user) is { } id ? await accounts.LinkExternalLoginAsync(id)
+                : Neo.Core.Results.Result.Failure(Neo.Core.Results.Error.Unauthorized());
+            if (returnUrl is not null)
+                return Results.Redirect(result.IsSuccess ? Local(returnUrl) : FragmentError(Local(returnUrl), result.Error.Code, result.Error.Message));
             return Results.Redirect(result.IsSuccess ? WithMessage(options.ManagePath, NeoText.Get("account.login_linked")) : WithError(options.ManagePath, result.Error.Message));
         }).RequireAuthorization();
 
@@ -517,8 +617,11 @@ public static class IdentityExtensions
     private static bool IsAllowedMobileRedirect(NeoIdentityOptions options, string? redirectUri)
         => !string.IsNullOrWhiteSpace(redirectUri) && options.MobileRedirectUris.Contains(redirectUri, StringComparer.Ordinal);
 
-    private static string MobileError(string redirectUri, string code, string message)
-        => $"{redirectUri}#error={Uri.EscapeDataString(code)}&error_description={Uri.EscapeDataString(message)}";
+    private static string MobileCallback(string redirectUri, string? state)
+        => $"/{AccountRoutes.MobileCallback}?redirectUri={Uri.EscapeDataString(redirectUri)}" + (string.IsNullOrEmpty(state) ? string.Empty : $"&state={Uri.EscapeDataString(state)}");
+
+    private static string FragmentError(string url, string code, string message, string? state = null)
+        => $"{url}#error={Uri.EscapeDataString(code)}&error_description={Uri.EscapeDataString(message)}" + (string.IsNullOrEmpty(state) ? string.Empty : $"&state={Uri.EscapeDataString(state)}");
 
     private static string WithError(string path, string message) => $"{path}?error={Uri.EscapeDataString(message)}";
 

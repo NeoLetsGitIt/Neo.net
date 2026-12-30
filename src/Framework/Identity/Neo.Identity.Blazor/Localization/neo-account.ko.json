@@ -6,7 +6,7 @@
   "neo.account.login.remember": "로그인 유지",
   "neo.account.login.submit": "로그인",
   "neo.account.login.or": "또는",
-  "neo.account.login.continue_with": "{0} 로 계속하기",
+  "neo.account.login.continue_with": "{0}로 계속하기",
   "neo.account.login.register": "회원 가입",
   "neo.account.login.forgot": "비밀번호 찾기",
   "neo.account.login.resend": "인증 메일 재발송",
