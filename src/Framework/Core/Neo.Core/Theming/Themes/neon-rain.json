@@ -1,0 +1,50 @@
+{
+  "name": "neon-rain",
+  "label": "네온 레인",
+  "description": "비에 젖은 밤, 네온 간판, 붉은 벽돌과 따뜻한 창문 불빛 — 밤 분위기의 가게, 이야기, 게임, 영상",
+  "scheme": "dark",
+  "colors": {
+    "ground": "#121838",
+    "surface": "#43201a",
+    "surface-sunken": "#0a0c22",
+    "ink": "#fff1d8",
+    "ink-muted": "#e3c5a3",
+    "line": "#b98e6e",
+    "primary": "#ffcf7d",
+    "primary-edge": "#c4832f",
+    "on-primary": "#2b1405",
+    "accent": "#ff8cc3",
+    "accent-edge": "#d9609b",
+    "on-accent": "#33061d",
+    "coral": "#ff9a7a",
+    "on-coral": "#33100a",
+    "success": "#7be8b2",
+    "danger": "#ffb3a3",
+    "danger-edge": "#d57462",
+    "on-danger": "#3d0a04",
+    "rarity-common": "#c9b39f",
+    "rarity-rare": "#6fcbf5",
+    "rarity-epic": "#ff94cf",
+    "rarity-legendary": "#ffc24a",
+    "on-rarity": "#1c0d12"
+  },
+  "radius": {
+    "sm": 6,
+    "md": 10,
+    "lg": 14,
+    "full": 999,
+    "button": 10
+  },
+  "edgeDepth": 5,
+  "shadow": "0 0 0 1px #b98e6e, 0 18px 48px rgba(0,0,0,0.6)",
+  "fonts": {
+    "display": [
+      "Do Hyeon",
+      "IBM Plex Sans KR"
+    ],
+    "displayWeight": 400,
+    "text": [
+      "IBM Plex Sans KR"
+    ]
+  }
+}

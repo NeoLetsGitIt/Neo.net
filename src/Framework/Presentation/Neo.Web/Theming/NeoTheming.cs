@@ -24,7 +24,7 @@ public sealed class NeoThemeOptions
 {
     public const string SectionName = "Neo:Theme";
 
-    /// <summary>테마 이름: gallery(기본) · play · studio · day · night, 또는 서비스 Themes 폴더의 파일 이름.</summary>
+    /// <summary>테마 이름: gallery(기본) · play · studio · neon-rain · day · night, 또는 서비스 Themes 폴더의 파일 이름.</summary>
     public string Name { get; set; } = NeoThemeCatalog.DefaultName;
 
     /// <summary>기기가 어두운 화면일 때 쓸 테마 (예: Name=day, DarkName=night). 비우면 늘 Name.</summary>
