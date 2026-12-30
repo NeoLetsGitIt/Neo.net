@@ -84,6 +84,27 @@ if (JSON.parse(shell("cat", file)).server !== server)
   throw new Error("주소가 config.json 에 없습니다");
 pass(`연결하면 config.json 에 저장한다: ${file}`);
 
+// 소셜 로그인: 폰의 브라우저가 앱 위에 열리고, neo-board:// 주소로 앱에 돌아온다 (제공자에서는 취소한 것으로)
+const loginState =
+  "Object.entries(localStorage).find(([k]) => k.startsWith('neo.board.login'))?.[1]";
+await page.click("Google");
+const state = await retry("로그인 시작", () => page.ev(loginState));
+await retry("브라우저 열림", () =>
+  page.ev("document.visibilityState === 'hidden' || !document.hasFocus()"),
+);
+const back = (fragment) =>
+  // 기기의 셸이 & 를 나누지 않게 따옴표로 감싼다
+  shell(`am start -W -a android.intent.action.VIEW -d 'neo-board://auth#${fragment}'`);
+back("error=test&error_description=forged&state=other");
+await page.until(`!(${loginState})`); // 한 번만 쓴다
+if ((await page.text()).includes("forged")) throw new Error("남이 만든 주소를 받아들였습니다");
+await page.click("Google");
+const again = await retry("다시 로그인 시작", () => page.ev(loginState));
+if (again === state) throw new Error("state 가 바뀌지 않았습니다");
+back(`error=test&error_description=cancelled-in-browser&state=${again}`);
+await page.until('document.body.innerText.includes("cancelled-in-browser")');
+pass("소셜 로그인: 브라우저를 열고, 이 앱이 시작한 로그인만 받는다");
+
 const run = Date.now().toString(36).slice(-5);
 await page.fill("[aria-label='아이디']", `${run}앱`);
 await page.click("시작하기");

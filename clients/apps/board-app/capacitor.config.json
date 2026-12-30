@@ -4,6 +4,6 @@
   "webDir": "www",
   "backgroundColor": "#8fdcff",
   "server": { "androidScheme": "http" },
-  "plugins": { "SystemBars": { "style": "LIGHT" } },
+  "plugins": { "SystemBars": { "style": "LIGHT" }, "App": { "disableBackButtonHandler": true } },
   "ios": { "contentInset": "never" }
 }

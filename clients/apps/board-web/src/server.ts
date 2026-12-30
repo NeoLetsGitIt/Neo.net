@@ -9,6 +9,12 @@ interface Bridge {
   isNativePlatform(): boolean;
   getPlatform(): string;
   nativePromise<T>(plugin: string, method: string, options: object): Promise<T>;
+  nativeCallback<T>(
+    plugin: string,
+    method: string,
+    options: object,
+    callback: (value: T) => void,
+  ): void;
 }
 
 declare global {
@@ -19,6 +25,34 @@ declare global {
 
 const app = window.Capacitor?.isNativePlatform() ? window.Capacitor : null;
 export const isApp = app !== null;
+
+/** 앱 소셜 로그인이 돌아오는 주소. 서버의 Neo:Identity:MobileRedirectUris · AndroidManifest.xml · Info.plist 와 같아야 한다. */
+export const APP_RETURN = "neo-board://auth";
+
+/** 앱: 폰의 브라우저를 앱 위에 연다. */
+export const openBrowser = (url: string) => app?.nativePromise("Browser", "open", { url });
+
+/** 앱: 폰의 브라우저에서 앱 주소로 돌아오면 부른다. 그사이 앱이 꺼졌으면 그 주소로 새로 켜진다. */
+export function onAppReturn(returned: (url: string) => void) {
+  app?.nativeCallback<{ url: string }>(
+    "App",
+    "addListener",
+    { eventName: "appUrlOpen" },
+    ({ url }) => {
+      // iOS 는 브라우저 화면이 저절로 닫히지 않는다 (Android 에는 닫기가 없다)
+      if (app.getPlatform() === "ios") void app.nativePromise("Browser", "close", {});
+      returned(url);
+    },
+  );
+}
+
+/** 앱: 앱을 켠 주소. 보통은 없다. */
+export const launchUrl = async () =>
+  (
+    await app?.nativePromise<{ url?: string } | undefined>("App", "getLaunchUrl", {}).catch(() => {
+      // 옛 앱에는 이 기능이 없다
+    })
+  )?.url;
 
 const file = {
   path: "config.json",

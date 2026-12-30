@@ -24,6 +24,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- 소셜 로그인이 폰의 브라우저에서 돌아오는 주소 (clients/apps/board-web/src/server.ts 의 APP_RETURN) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="neo-board" android:host="auth" />
+            </intent-filter>
+
         </activity>
 
         <provider
