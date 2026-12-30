@@ -85,7 +85,7 @@ clients/packages/ui/static-theme.mjs       # 서버 없는 웹에서 프레임�
 - **디자인**은 프레임워크의 `neon-rain` 테마다. `vite.config.ts` 의 테마 파일을 바꾸면 색과 글꼴이 바뀐다.
 - **섞는 요리를 더하려면** `mixes.ts` 에 한 줄, 아이콘 하나(`이름1`). 이름에 숫자는 쓰지 않는다.
 - **재료 갈래를 더하려면** `game.ts` 의 `chains` 에 이름 여섯, 그것을 주는 도구의 `gives`, 그림 여섯.
-- **아이콘을 바꾸려면** 파일 이름을 게임의 이름(`wheat2`, `pancake`, `sack`)으로 하고 `node scripts/icons.mjs <아이콘을 푼 폴더>`. 움직이는 것은 한 개가 80KB 쯤이라 주문과 새 요리 창에서만 쓰고, 움직임을 줄인 기기는 받지 않는다.
+- **아이콘을 바꾸려면** 파일 이름을 게임의 이름(`wheat2`, `pancake`, `sack`)으로 하고 `node scripts/icons.mjs <아이콘을 푼 폴더>`. 움직이는 것(`animated/<이름>.webp`)은 요리만 넣는다. 한 개가 100KB 쯤이라 주문과 새 요리 창에 나올 때 받고, 움직임을 줄이거나 데이터를 아끼는 기기는 받지 않는다.
 - 빠진 그림이나 겹치는 짝은 테스트가 잡는다 (`npm test -w @neo/cook-web`).
 - **규칙을 바꿨으면** `clients/apps/cook-web` 에서 `npx vitest run -u`. 대전 서버가 읽는 `cook.json` 과, C# 이 같은 규칙인지 확인하는 `cook-moves.json` 을 새로 만든다.
 - **저장 형식**을 바꾸면 `readGame` 이 예전 것도 읽게 한다. 로그인이 없던 때의 저장은 `neo-cook-game-2`. 주문과 코인이 없던 첫 판의 저장(`neo-cook-game`)이 있으면 판과 요리책을 그대로 이어받는다. 카페 도구가 생기기 전의 저장은 이미 지나간 카페 도구를 읽을 때 받는다.

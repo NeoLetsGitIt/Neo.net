@@ -37,7 +37,16 @@ const namesOf = (icon) =>
 const source = process.argv[2];
 if (!source) throw new Error("아이콘을 푼 폴더를 적어 주세요.");
 const icons = join(import.meta.dirname, "../src/icons");
-const run = (from, size, ...rest) =>
+/** 가장자리까지 차는 그림. 둘레를 덜 잘라야 손잡이나 김이 잘리지 않는다. 멈춘 것과 움직이는 것이 같아야 한다. */
+const full = new Set(
+  (
+    "cooler coffee2 latte macchiato honeybread ricecake matchamochi matcha6 milk5 egg4 veg5 fruit6 rice6 " +
+    "macaron cheesecake cupcake dumpling sashimi tiramisu eggtart"
+  ).split(" "),
+);
+const iconOf = (file) => basename(file).replace(/(-256)?\.png$|\.webp$/, "");
+const run = (from, size, ...rest) => {
+  const cut = full.has(iconOf(from)) ? 0.97 : 0.9;
   execFileSync("ffmpeg", [
     "-v",
     "error",
@@ -45,16 +54,20 @@ const run = (from, size, ...rest) =>
     "-i",
     from,
     "-vf",
-    `crop=iw*0.9:ih*0.9,scale=${size}:${size}:flags=lanczos`,
+    `crop=iw*${cut}:ih*${cut},scale=${size}:${size}:flags=lanczos`,
     ...rest,
   ]);
+};
 
 let total = 0;
 for (const file of readdirSync(source, { recursive: true }).map((name) => join(source, name))) {
-  const icon = basename(file).replace(/(-256)?\.png$|\.webp$/, "");
+  const icon = iconOf(file);
   const kind = file.endsWith(".png") ? "still" : "moving";
-  if (icon === "coin" && kind === "moving") continue;
-  for (const name of namesOf(icon)) convert(file, name, kind);
+  for (const name of namesOf(icon)) {
+    // 움직이는 것은 요리만 쓴다 (주문과 새 요리 창). 재료의 1~3단계와 도구, 코인은 멈춘 그림뿐이다
+    if (kind === "still" || /[4-6]$/.test(name) || name.slice(0, -1) in mixes)
+      convert(file, name, kind);
+  }
 }
 console.log(`모두 ${Math.round(total / 1024)} KB`);
 
@@ -62,7 +75,7 @@ function convert(file, name, kind) {
   const to = join(icons, kind === "moving" ? "moving" : "", `${name}.webp`);
   // 둘레의 빈 곳을 조금 잘라 낸다. 판에서는 폰의 40px(3배 화면이면 120px), PC 의 74px 로 보인다
   if (kind === "still") run(file, 160, "-c:v", "libwebp", "-quality", "86", to);
-  else run(file, 160, "-c:v", "libwebp_anim", "-quality", "58", "-loop", "0", to);
+  else run(file, 160, "-c:v", "libwebp_anim", "-quality", "50", "-loop", "0", to);
   const { size } = statSync(to);
   total += size;
   console.log(kind, name, `${Math.round(size / 1024)} KB`);

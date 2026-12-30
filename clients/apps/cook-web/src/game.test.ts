@@ -112,7 +112,7 @@ test("모든 재료, 요리, 도구, 손님에 그림이 있고 남는 그림은
   const { coin, ...foods } = icons;
   expect(coin).toBeTruthy();
   expect(Object.keys(foods).sort()).toEqual(names.sort());
-  expect(Object.keys(foods)).toEqual(expect.arrayContaining(Object.keys(movingIcons)));
+  expect(Object.keys(movingIcons).sort()).toEqual(dishes.map((d) => keyOf(d.kind, d.level)).sort());
   expect(guestDrawings).toHaveLength(guests.length);
 });
 
