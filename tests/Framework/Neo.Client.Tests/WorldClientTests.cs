@@ -117,7 +117,8 @@ public sealed class WorldClientTests : IAsyncDisposable
         finn.ZoneChanged += z => zones.Add(z.MapId);
 
         _host.Read(() => finn.Move(64.3f, 64));
-        await _host.WaitUntilAsync(() => _host.Read(() => zones.Contains(2)));
+        // ZoneChanged 는 메인 스레드에서 먼저 불리고, 상태는 그 뒤에 Entered 가 된다
+        await _host.WaitUntilAsync(() => finn.State == WorldConnectionState.Entered && _host.Read(() => zones.Contains(2)));
         Assert.Equal(1, finn.Transfers);
         Assert.Equal(1, transferring);
         Assert.Equal(WorldConnectionState.Entered, finn.State);
