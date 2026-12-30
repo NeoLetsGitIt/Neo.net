@@ -66,8 +66,9 @@ test("서버가 다시 둘 판을 남긴다", async () => {
     const from = filled[pick(filled.length)] as number;
     const item = game.cells[from] as Item;
     if (isTool(item.kind) && filled.length < 44) {
-      const give = pick(2);
-      const out = pull(game, from, () => (give === 0 ? 0 : 0.6));
+      const { length } = tools[item.kind].gives;
+      const give = pick(length);
+      const out = pull(game, from, () => (give + 0.5) / length);
       if (!out) continue;
       game = out.game;
       steps.push({ at: from, give, board: board() });
