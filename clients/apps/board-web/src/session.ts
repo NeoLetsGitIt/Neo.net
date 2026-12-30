@@ -9,7 +9,7 @@ import {
 } from "@neo/game-client";
 import { NeoRealtimeConnection } from "@neo/game-client/realtime";
 import { useSyncExternalStore } from "react";
-import { isApp, serverUrl } from "./server";
+import { APP_RETURN, isApp, launchUrl, onAppReturn, openBrowser, serverUrl } from "./server";
 import type { GameInfo, Invite, Room, RoomMode, RoomSummary } from "./types";
 
 export interface SessionState {
@@ -21,7 +21,7 @@ export interface SessionState {
   invites: Invite[];
   toast: { id: number; text: string } | null;
   online: boolean;
-  /** 소셜 로그인을 쓸 수 있는 제공자 (서버에 키가 있는 것만). 포장 앱에서는 비어 있다. */
+  /** 소셜 로그인을 쓸 수 있는 제공자 (서버에 키가 있는 것만). */
   providers: ExternalProviderDto[];
   /** 소셜 계정으로 로그인했다 — 아니면 이 브라우저에만 있는 손님 계정. */
   member: boolean;
@@ -114,26 +114,47 @@ function enter(room: Room | null): boolean {
 export const changeServer = () => set({ phase: "server" });
 
 const loginState = `neo.board.login${suffix}`;
+// 앱은 브라우저에 다녀오는 동안 꺼질 수 있다
+const loginStates = isApp ? window.localStorage : window.sessionStorage;
 
 /** 소셜 로그인하러 떠난다. 손님이면 지금 아이디를 지닌 채 회원이 되고, 이미 쓰던 소셜 계정이면 그 계정으로 바뀐다. */
 export async function signInWith(provider: string) {
   const key = newLoginState();
-  window.sessionStorage.setItem(loginState, key);
+  loginStates.setItem(loginState, key);
+  if (isApp) {
+    await openBrowser(await neo.auth.startAppLogin(provider, APP_RETURN, key));
+    return;
+  }
   const url = unwrap(await neo.auth.startWebLogin(provider, import.meta.env.BASE_URL, key));
   if (url) window.location.assign(url);
 }
 
+/** 앱: 브라우저에서 돌아온 주소로 로그인을 마친다. 이 앱이 시작한 로그인이 아니면 무시한다. */
+async function finishAppSignIn(url: string | undefined): Promise<boolean> {
+  const key = loginStates.getItem(loginState);
+  if (!key || !url?.startsWith(`${APP_RETURN}#`)) return false;
+  loginStates.removeItem(loginState); // 한 번만 쓴다
+  const result = await neo.auth.finishWebLogin(url.slice(APP_RETURN.length), key);
+  return result !== null && unwrap(result) !== null;
+}
+
 /** 소셜 로그인에서 돌아왔으면 마친다. */
 async function finishSignIn() {
-  if (isApp || !window.location.hash) return;
+  if (isApp) {
+    if (await finishAppSignIn(await launchUrl())) toast("로그인했습니다.");
+    // 켜져 있던 앱: 바뀐 계정으로 처음부터 다시 연다
+    onAppReturn((url) => void finishAppSignIn(url).then((ok) => ok && window.location.reload()));
+    return;
+  }
+  if (!window.location.hash) return;
   const result = await neo.auth.finishWebLogin(
     window.location.hash,
-    window.sessionStorage.getItem(loginState),
+    loginStates.getItem(loginState),
   );
   if (!result) return;
   // 토큰이 주소와 방문 기록에 남지 않게 지운다
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  window.sessionStorage.removeItem(loginState);
+  loginStates.removeItem(loginState);
   if (unwrap(result)) toast("로그인했습니다.");
 }
 
@@ -166,11 +187,11 @@ export async function start() {
     return;
   }
 
-  const providers = isApp ? null : await neo.auth.externalProviders();
+  const providers = await neo.auth.externalProviders();
   set({
     games: games.value,
     handle: me.value.handle,
-    providers: providers?.isSuccess ? providers.value : [],
+    providers: providers.isSuccess ? providers.value : [],
     member: neo.auth.user?.isGuest === false,
   });
   if (me.value.handle) await connect();

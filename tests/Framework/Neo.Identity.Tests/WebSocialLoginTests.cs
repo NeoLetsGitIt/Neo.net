@@ -52,6 +52,7 @@ public sealed class FakeSocialServer : HttpMessageHandler
 /// <summary>세 제공자(가짜 키)와 게스트 로그인을 켠 TestHost. 제공자 서버만 흉내 내고 OAuth 처리(상관 쿠키 · state)는 실제 그대로다.</summary>
 public sealed class WebSocialFactory : WebApplicationFactory<Program>
 {
+    public const string AppReturn = "neo-test://auth";
     public FakeSocialServer Social { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -60,6 +61,7 @@ public sealed class WebSocialFactory : WebApplicationFactory<Program>
         builder.UseSetting("Neo:Identity:RequireConfirmedEmail", "true");
         builder.UseSetting("Neo:Identity:Guest:Enabled", "true");
         builder.UseSetting("Neo:Identity:MobileRedirectUris:1", "/app/");
+        builder.UseSetting("Neo:Identity:MobileRedirectUris:2", AppReturn);
         foreach (var provider in new[] { "Google", "KakaoTalk", "Naver" })
         {
             builder.UseSetting($"Neo:Identity:External:{provider}:ClientId", "test-id");
@@ -300,6 +302,49 @@ public class WebSocialLoginTests(WebSocialFactory factory) : IClassFixture<WebSo
         var third = Browser();
         url = await LinkUrlAsync(await StartLinkAsync(third, "KakaoTalk", "/app/", "s3", member["access_token"]));
         Assert.Equal("account.login_already_linked", Fragment(await ReturnFromProviderAsync(third, url, "KakaoTalk", key, null))["error"]);
+    }
+
+    /// <summary>폰의 브라우저(앱의 로그인을 모른다)를 다녀와 받은 조각.</summary>
+    private async Task<Dictionary<string, string>> AppTicketAsync(string provider, string key, string? email = null)
+    {
+        var back = await LoginAsync(Browser(), provider, key, email, "/" + AccountRoutes.MobileLogin(provider, WebSocialFactory.AppReturn) + "&state=s1&link=true");
+        Assert.StartsWith(WebSocialFactory.AppReturn + "#", back);
+        return Fragment(back);
+    }
+
+    private async Task<HttpResponseMessage> RedeemAsync(string ticket, string? bearer)
+    {
+        var app = Browser();
+        if (bearer is not null) app.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        return await app.PostAsJsonAsync("/" + AccountRoutes.ExternalLinkTicket, new ExternalLinkTicketRequest(ticket, "app"));
+    }
+
+    [Fact]
+    public async Task Guest_in_an_app_keeps_the_account_through_the_phone_browser()
+    {
+        var key = NewKey();
+        var guest = await GuestAsync(Browser());
+        var fragment = await AppTicketAsync("KakaoTalk", key);
+        Assert.Equal("s1", fragment["state"]);
+        Assert.False(fragment.ContainsKey("access_token"));
+
+        // 표만으로는 아무 일도 없다: 앱의 토큰이 함께 와야 한다. 고친 표는 받지 않는다
+        Assert.Equal(HttpStatusCode.Unauthorized, (await RedeemAsync(fragment["link_ticket"], null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await RedeemAsync(fragment["link_ticket"] + "x", guest.AccessToken)).StatusCode);
+        Assert.True((await MeAsync(guest.AccessToken)).IsGuest);
+
+        var linked = (await (await RedeemAsync(fragment["link_ticket"], guest.AccessToken)).Content.ReadFromJsonAsync<TokenResponse>())!;
+        Assert.Equal((guest.User.Id, false), (linked.User.Id, linked.User.IsGuest));
+        Assert.NotNull(linked.RefreshToken);
+
+        // 다른 폰의 게스트가 같은 카카오로 들어오면 그 계정으로 바뀐다
+        var other = await GuestAsync(Browser());
+        var joined = (await (await RedeemAsync((await AppTicketAsync("KakaoTalk", key))["link_ticket"], other.AccessToken)).Content.ReadFromJsonAsync<TokenResponse>())!;
+        Assert.Equal(guest.User.Id, joined.User.Id);
+
+        // 회원은 남의 소셜 계정을 연결할 수 없다
+        var member = Fragment(await LoginAsync(Browser(), "Google", NewKey(), NewEmail(), "/" + AccountRoutes.MobileLogin("Google", "/app/")));
+        Assert.Equal(HttpStatusCode.Conflict, (await RedeemAsync((await AppTicketAsync("KakaoTalk", key))["link_ticket"], member["access_token"])).StatusCode);
     }
 
     [Fact]

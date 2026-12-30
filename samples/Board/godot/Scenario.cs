@@ -150,8 +150,9 @@ public static class Scenario
                 GD.Print($"[PASS] {game}: {limit / 1000}초 동안 행동 {acts}번 (초당 {Engine.GetFramesPerSecond()}장)");
                 await Until("누르기 끝", () => Main().Game?.Settled != false);
                 await Press("나가기");
-                await Until("나가기 창", () => Find("계속하기") is not null);
-                await Press("나가기");
+                // 그사이 게임이 끝났으면 묻지 않고 바로 나간다
+                await Until("나가기 창", () => Find("계속하기") is not null || Main().Session!.Room is null);
+                if (Main().Session!.Room is not null) await Press("나가기");
                 continue;
             }
 

@@ -454,7 +454,8 @@ API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버�
   실패하면 로그인 화면으로 `#error=코드&error_description=문구` 를 달고 돌아오고, 2단계 인증 계정이면 코드 입력으로 이어진다. 로그인한 계정에 연결할 때는 `link(provider)`. 개발 서버(Vite)는 `/account` 와 `/signin-` 도 서버로 넘겨야 한다
 - **토큰으로 로그인하는 웹 화면** (게스트가 있는 게임 등): `@neo/game-client` 의 `auth.startWebLogin(provider, "/app/", state)` → 돌아온 뒤 `auth.finishWebLogin(location.hash, state)`. `MobileRedirectUris` 에 `"/app/"` 를 넣는다. `state` 는 `newLoginState()` 로 만들어 sessionStorage 에 둔다 (남이 만든 주소로 로그인되는 것을 막는다).
   게스트가 시작하면 같은 사용자 ID 로 승격되고, 이미 다른 기기에서 쓰던 소셜 계정이면 그 계정으로 바뀐다. 예: `clients/apps/board-web`
-- 연결은 그 계정으로 로그인한 브라우저의 `fetch` 로만 시작할 수 있다 — 응답이 심는 상관 쿠키가 없으면 왕복을 마칠 수 없어, 남이 만든 연결 주소는 쓸모가 없다
+- **게스트가 있는 앱** (Capacitor 등): `auth.startAppLogin(provider, "neo-board://auth", state)` 가 준 주소를 폰의 브라우저로 열고, 앱 주소로 돌아오면 같은 `finishWebLogin` 으로 마친다. 브라우저는 앱의 로그인을 모르므로(상관 쿠키가 앱의 웹 화면에 남는다) `mobile-login?link=true` 는 계정에 손대지 않고 5분짜리 `link_ticket` 만 돌려주고, 앱이 자기 토큰과 함께 `POST api/account/external-login/link-ticket` 으로 보내야 연결 · 승격된다
+- 웹에서 연결은 그 계정으로 로그인한 브라우저의 `fetch` 로만 시작할 수 있다 — 응답이 심는 상관 쿠키가 없으면 왕복을 마칠 수 없어, 남이 만든 연결 주소는 쓸모가 없다
 - 프록시 뒤에서는 `Neo:Web:UseForwardedHeaders` 가 켜져 있어야 리디렉션 URI 가 https 로 만들어진다
 
 ---

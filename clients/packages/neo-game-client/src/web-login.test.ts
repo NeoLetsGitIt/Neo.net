@@ -99,6 +99,41 @@ it("keeps the correlation cookie of the link response, and no other cookies", as
   ]);
 });
 
+it("guest in an app: the phone's browser brings a ticket, and the app links it with its own token", async () => {
+  const member = {
+    accessToken: "member",
+    expiresAtUtc: "2026-12-01T01:00:00",
+    refreshToken: "r",
+    user: { id: "u1", email: "", roles: [], isGuest: false },
+  };
+  const { neo, requests, devices, tokens } = client((url) =>
+    url.endsWith("/guest")
+      ? { ...member, accessToken: "guest", user: { ...member.user, isGuest: true } }
+      : member,
+  );
+  const start = () => neo.auth.startAppLogin("Naver", "neo-test://auth", "s1");
+  const address =
+    "https://api.test/account/mobile-login/Naver?redirectUri=neo-test%3A%2F%2Fauth&state=s1";
+  expect(await start()).toBe(address);
+  await neo.auth.loginAsGuest();
+  expect(await start()).toBe(`${address}&link=true`);
+
+  // 이 앱이 시작하지 않은 표는 서버에 보내지도 않는다
+  const planted = await neo.auth.finishWebLogin("#link_ticket=t&state=other", "s1");
+  expect(planted?.isSuccess).toBe(false);
+  expect(requests).toHaveLength(1);
+
+  const done = await neo.auth.finishWebLogin("#link_ticket=a%2Bb&state=s1", "s1");
+  expect(done?.isSuccess).toBe(true);
+  expect(requests[1]).toMatchObject({
+    url: "https://api.test/api/account/external-login/link-ticket",
+    body: { ticket: "a+b" },
+    authorization: "Bearer guest",
+  });
+  expect(devices.load()).toBeNull();
+  expect(tokens.load()).toMatchObject({ accessToken: "member", user: { isGuest: false } });
+});
+
 it("ignores other fragments and refuses tokens this screen did not ask for", async () => {
   const { neo, tokens } = client();
   expect(await neo.auth.finishWebLogin("", null)).toBeNull();

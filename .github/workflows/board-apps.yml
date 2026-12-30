@@ -13,6 +13,10 @@ on:
       - "clients/packages/game-client/**"
       - ".github/workflows/board-apps.yml"
   workflow_dispatch:
+    inputs:
+      server:
+        description: "이 서버 주소(https://…)를 담은 Android 앱도 만든다 (neo-board-android-server)"
+        default: ""
 
 concurrency:
   group: board-apps-${{ github.ref }}
@@ -64,6 +68,24 @@ jobs:
           cd android && ./gradlew assembleDebug --console=plain
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/neo-board.apk"
 
+      - name: Build APK — 받은 서버 주소를 담아
+        if: inputs.server
+        working-directory: clients/apps/board-app
+        env:
+          SERVER: ${{ inputs.server }}
+        run: |
+          jq -n '{ server: env.SERVER }' > config.json
+          npm run build:web
+          npx cap sync android
+          cd android && ./gradlew assembleDebug --console=plain
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/neo-board-server.apk"
+
+      - if: inputs.server
+        uses: actions/upload-artifact@v4
+        with:
+          name: neo-board-android-server
+          path: ${{ runner.temp }}/neo-board-server.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: neo-board-android
@@ -74,7 +96,9 @@ jobs:
           (cd clients && NEO_SPA_OUT="$GITHUB_WORKSPACE/samples/Board/Neo.Board.Server/wwwroot/app" npm run build -w @neo/board-web)
           dotnet build samples/Board/Neo.Board.Server
           cd samples/Board/Neo.Board.Server
-          nohup dotnet run --no-build --no-launch-profile --urls http://0.0.0.0:5230 > "$RUNNER_TEMP/server.log" 2>&1 &
+          # 가짜 키: 소셜 로그인 단추가 나오게만 한다
+          env Neo__Identity__External__Google__ClientId=test Neo__Identity__External__Google__ClientSecret=test \
+            nohup dotnet run --no-build --no-launch-profile --urls http://0.0.0.0:5230 > "$RUNNER_TEMP/server.log" 2>&1 &
           curl -sf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:5230/app/
 
       - name: Enable KVM
@@ -90,7 +114,11 @@ jobs:
           arch: x86_64
           profile: pixel_7
           disable-animations: true
-          script: adb install -r "$RUNNER_TEMP/neo-board.apk" && node clients/apps/board-app/smoke-android.mjs
+          script: |
+            adb install -r "$RUNNER_TEMP/neo-board.apk" && node clients/apps/board-app/smoke-android.mjs
+            if [ -n "$SERVER" ]; then adb install -r "$RUNNER_TEMP/neo-board-server.apk" && node clients/apps/board-app/smoke-android.mjs "$SERVER"; fi
+        env:
+          SERVER: ${{ inputs.server }}
 
       - if: always()
         uses: actions/upload-artifact@v4

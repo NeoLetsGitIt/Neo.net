@@ -1,5 +1,9 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +32,15 @@ public interface IAccountAppLoginService
 
     /// <summary>로그인한 계정에 ID 토큰의 외부 로그인을 연결한다. 게스트면 승격된다 (토큰의 이메일이 비어 있지 않고 다른 계정이 쓰지 않으면 그 이메일도 넣는다).</summary>
     Task<Result<TokenResponse>> LinkExternalTokenAsync(string userId, ExternalTokenRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 앱 소셜 로그인 콜백: 아직 아무 계정에도 손대지 않고, 확인한 소셜 계정을 적은 표만 만든다.
+    /// 앱의 로그인(게스트)은 폰의 브라우저가 모르므로, 연결은 앱이 이 표를 자기 토큰과 함께 보내야 이루어진다 — 남이 보낸 주소를 눌러도 연결되지 않는다.
+    /// </summary>
+    Task<Result<string>> CreateExternalLinkTicketAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>표의 소셜 계정을 로그인한 계정에 연결한다. 게스트면 승격되고, 그 소셜 계정을 이미 쓰고 있었으면 그 계정으로 바뀐다.</summary>
+    Task<Result<TokenResponse>> LinkExternalTicketAsync(string userId, ExternalLinkTicketRequest request, CancellationToken cancellationToken = default);
 }
 
 /// <summary>게스트 로그인 설정: Neo:Identity:Guest.</summary>
@@ -292,6 +305,70 @@ public sealed partial class AccountService<TUser>
 
         if (_members.MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
         return await _tokens.IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    // ─────────────────────────────────────────────── 앱 소셜 로그인의 연결 표
+
+    private static readonly TimeSpan LinkTicketLifetime = TimeSpan.FromMinutes(5);
+
+    private sealed record LinkTicket(string Provider, string ProviderKey, string? ProviderName, string? Email, string? Name);
+
+    private ITimeLimitedDataProtector LinkTickets
+        => _protection.CreateProtector("Neo.Identity.ExternalLinkTicket").ToTimeLimitedDataProtector();
+
+    public async Task<Result<string>> CreateExternalLinkTicketAsync(CancellationToken cancellationToken = default)
+    {
+        var info = await _signIn.GetExternalLoginInfoAsync().ConfigureAwait(false);
+        if (info is null) return Result.Failure<string>(AccountErrors.ExternalInfoMissing());
+
+        await _signIn.Context.SignOutAsync(IdentityConstants.ExternalScheme).ConfigureAwait(false);
+        var ticket = new LinkTicket(info.LoginProvider, info.ProviderKey, info.ProviderDisplayName,
+            info.Principal.FindFirstValue(ClaimTypes.Email), info.Principal.FindFirstValue(ClaimTypes.Name));
+        return Result.Success(LinkTickets.Protect(JsonSerializer.Serialize(ticket), LinkTicketLifetime));
+    }
+
+    public async Task<Result<TokenResponse>> LinkExternalTicketAsync(string userId, ExternalLinkTicketRequest request, CancellationToken cancellationToken = default)
+    {
+        LinkTicket ticket;
+        try
+        {
+            ticket = JsonSerializer.Deserialize<LinkTicket>(LinkTickets.Unprotect(request.Ticket ?? string.Empty))!;
+        }
+        catch (CryptographicException)
+        {
+            return Result.Failure<TokenResponse>(Error.Validation(NeoText.Get("account.external_info_missing")));
+        }
+
+        var member = await _users.FindByIdAsync(userId).ConfigureAwait(false);
+        if (member is null) return Result.Failure<TokenResponse>(AccountErrors.NotFound());
+
+        var owner = await _users.FindByLoginAsync(ticket.Provider, ticket.ProviderKey).ConfigureAwait(false);
+        var linked = await LinkOrSwitchAsync(member, owner, new UserLoginInfo(ticket.Provider, ticket.ProviderKey, ticket.ProviderName),
+            ticket.Email, ticket.Name, cancellationToken).ConfigureAwait(false);
+        return linked.IsFailure
+            ? Result.Failure<TokenResponse>(linked.Error)
+            : await IssueAfterExternalAsync(linked.Value, request.DeviceName, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>연결하고 그 계정을 돌려준다. 게스트가 이미 쓰던 소셜 계정으로 들어오면 그 계정으로 바꾼다 (다른 기기에서 하던 계정). 게스트가 아니면 거절한다.</summary>
+    private async Task<Result<TUser>> LinkOrSwitchAsync(TUser member, TUser? owner, UserLoginInfo login, string? email, string? name, CancellationToken cancellationToken)
+    {
+        if (owner is not null && owner.Id != member.Id && await _members.IsGuestAsync(member).ConfigureAwait(false)) return Result.Success(owner);
+        var linked = await LinkAsync(member, owner, login, email, IsTrustedProvider(login.LoginProvider), name, cancellationToken).ConfigureAwait(false);
+        return linked.IsFailure ? Result.Failure<TUser>(linked.Error) : Result.Success(member);
+    }
+
+    /// <summary>브라우저를 다녀온 소셜 로그인에 토큰을 준다.</summary>
+    private async Task<Result<TokenResponse>> IssueAfterExternalAsync(TUser user, string? deviceName, CancellationToken cancellationToken)
+    {
+        if (await _users.IsLockedOutAsync(user).ConfigureAwait(false)) return Result.Failure<TokenResponse>(AccountErrors.LockedOut());
+        if (_members.MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
+
+        // 브라우저 왕복 중에는 2단계 코드를 받을 수 없으므로 앱의 이메일 + 코드 로그인으로 안내한다.
+        if (await _users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
+            return Result.Failure<TokenResponse>(new Error("account.two_factor_external_unsupported", NeoText.Get("account.two_factor_external_unsupported"), ErrorType.Forbidden));
+
+        return await _tokens.IssueAsync(user, deviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>외부 로그인을 계정에 연결한다. 게스트면 승격한다. owner 는 그 외부 로그인이 이미 연결된 계정 — 본인이면 할 일이 없다.</summary>

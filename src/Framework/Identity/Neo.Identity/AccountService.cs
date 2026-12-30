@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
@@ -124,6 +125,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
     private readonly IDisplayNameFilter? _displayNameFilter;
     private readonly IExternalIdTokenValidator? _idTokens;
     private readonly PasswordHashGate _hashes;
+    private readonly IDataProtectionProvider _protection;
 
     public AccountService(
         UserManager<TUser> users,
@@ -134,6 +136,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
         UserCreatedNotifier created,
         IClock clock,
         PasswordHashGate hashes,
+        IDataProtectionProvider protection,
         NeoIdentityOptions options,
         ILogger<AccountService<TUser>> logger,
         IDisplayNameFilter? displayNameFilter = null,
@@ -147,6 +150,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
         _created = created;
         _clock = clock;
         _hashes = hashes;
+        _protection = protection;
         _options = options;
         _logger = logger;
         _displayNameFilter = displayNameFilter;
@@ -462,14 +466,10 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
                 var member = await _users.FindByIdAsync(linkTo).ConfigureAwait(false);
                 if (member is null) return Result.Failure<TokenResponse>(AccountErrors.NotFound());
 
-                // 게스트가 이미 쓰던 소셜 계정으로 들어오면 그 계정으로 바꾼다 (다른 기기에서 하던 계정). 게스트가 아니면 연결을 거절한다.
-                if (user is null || user.Id == member.Id || !await _members.IsGuestAsync(member).ConfigureAwait(false))
-                {
-                    var linked = await LinkAsync(member, user, new UserLoginInfo(info.LoginProvider, info.ProviderKey, info.ProviderDisplayName),
-                        info.Principal.FindFirstValue(ClaimTypes.Email), IsTrustedProvider(info.LoginProvider), info.Principal.FindFirstValue(ClaimTypes.Name), cancellationToken).ConfigureAwait(false);
-                    if (linked.IsFailure) return Result.Failure<TokenResponse>(linked.Error);
-                    user = member;
-                }
+                var linked = await LinkOrSwitchAsync(member, user, new UserLoginInfo(info.LoginProvider, info.ProviderKey, info.ProviderDisplayName),
+                    info.Principal.FindFirstValue(ClaimTypes.Email), info.Principal.FindFirstValue(ClaimTypes.Name), cancellationToken).ConfigureAwait(false);
+                if (linked.IsFailure) return Result.Failure<TokenResponse>(linked.Error);
+                user = linked.Value;
             }
 
             if (user is null)
@@ -479,14 +479,7 @@ public sealed partial class AccountService<TUser> : IAccountService, IAccountApp
                 user = created.Value;
             }
 
-            if (await _users.IsLockedOutAsync(user).ConfigureAwait(false)) return Result.Failure<TokenResponse>(AccountErrors.LockedOut());
-            if (_members.MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
-
-            // 브라우저 왕복 중에는 2단계 코드를 받을 수 없으므로 앱의 이메일 + 코드 로그인으로 안내한다.
-            if (await _users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
-                return Result.Failure<TokenResponse>(new Error("account.two_factor_external_unsupported", NeoText.Get("account.two_factor_external_unsupported"), ErrorType.Forbidden));
-
-            return await _tokens.IssueAsync(user, deviceName: null, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return await IssueAfterExternalAsync(user, deviceName: null, cancellationToken).ConfigureAwait(false);
         }
         finally
         {

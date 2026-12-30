@@ -43,7 +43,7 @@ powershell -ExecutionPolicy Bypass -File samples/Board/start.ps1
 powershell -ExecutionPolicy Bypass -File samples/Board/start.ps1 -Lan
 ```
 
-구글 · 카카오 · 네이버 로그인은 서버에 키가 있을 때만 보인다 (웹 화면만, 포장 앱에는 없다). 환경 변수 `Neo__Identity__External__Google__ClientId` · `…__ClientSecret` (카카오는 `KakaoTalk`, 네이버는 `Naver`)로 주고, 각 개발자 콘솔에 `https://<주소>/signin-google` · `/signin-kakaotalk` · `/signin-naver` 를 등록한다. 손님이 로그인하면 쓰던 아이디가 그대로 남는다.
+구글 · 카카오 · 네이버 로그인은 서버에 키가 있을 때만 보인다 (웹 화면과 포장 앱. 앱은 폰의 브라우저에서 로그인하고 `neo-board://auth` 로 돌아온다). 환경 변수 `Neo__Identity__External__Google__ClientId` · `…__ClientSecret` (카카오는 `KakaoTalk`, 네이버는 `Naver`)로 주고, 각 개발자 콘솔에 `https://<주소>/signin-google` · `/signin-kakaotalk` · `/signin-naver` 를 등록한다. 손님이 로그인하면 쓰던 아이디가 그대로 남는다.
 
 .NET SDK 와 Node 22 이상이 필요하다. 혼자 여러 명으로 시험하려면 탭마다 `http://localhost:5230/app/?profile=a`, `?profile=b` 처럼 다른 이름으로 연다 (이름마다 다른 게스트 계정).
 화면을 고칠 때는 서버를 켜 두고 `clients` 에서 `npm run dev -w @neo/board-web` (http://localhost:5176/app/).
@@ -87,7 +87,7 @@ docker build -f samples/Board/Dockerfile -t neo-board-games .
 
 ### 빌드
 
-`.github/workflows/board-apps.yml` 이 앱을 빌드하고 에뮬레이터 · 시뮬레이터에서 실제 서버에 붙여 확인한다. APK 는 디버그 서명이라 폰에 바로 깔 수 있지만 스토어에는 올릴 수 없다. iOS 는 시뮬레이터용만 만든다 (기기에 넣으려면 Mac 과 Apple 계정이 필요하다).
+`.github/workflows/board-apps.yml` 이 앱을 빌드하고 에뮬레이터 · 시뮬레이터에서 실제 서버에 붙여 확인한다. Actions 에서 직접 실행하며 `server` 에 `https://…` 를 적으면 그 주소를 담은 포장 앱(`neo-board-android-server`)도 만든다 — 옛 앱 위에 덮어 깔면 기기에 남은 주소를 한 번 비우고 새 주소로 붙는다. APK 는 디버그 서명이라 폰에 바로 깔 수 있지만 스토어에는 올릴 수 없다. iOS 는 시뮬레이터용만 만든다 (기기에 넣으려면 Mac 과 Apple 계정이 필요하다).
 
 - 포장 앱: `clients/apps/board-app` 에서 `npm run sync` 뒤 `android` 를 Android Studio 로, `ios/App/App.xcodeproj` 를 Xcode 로 연다. 아이콘은 `clients/apps/board-web` 에서 `node art-export.mjs`, `node icons.mjs` 로 만든다.
 - 전용 앱: PC 에서 바로 해 보려면 `play/Board Live.cmd`. 내보내기 설정은 `export_presets.cfg`.

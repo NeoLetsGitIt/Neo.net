@@ -12,6 +12,8 @@ export const AccountRoutes = {
   externalProviders: "api/account/external-providers",
   externalLoginLink: (provider: string) =>
     `api/account/external-login/${encodeURIComponent(provider)}/link`,
+  /** 앱: 폰의 브라우저를 다녀와 받은 표로 연결한다 (POST, 로그인 필요) → 새 토큰. */
+  externalLinkTicket: "api/account/external-login/link-ticket",
   mobileLogin: (provider: string) => `account/mobile-login/${encodeURIComponent(provider)}`,
   me: "api/account/me",
   /** 표시 이름 바꾸기 (PUT, 로그인 필요) → 바뀐 UserDto. */
