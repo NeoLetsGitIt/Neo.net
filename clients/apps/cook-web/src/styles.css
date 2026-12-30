@@ -67,12 +67,14 @@ p {
 
 /* 판의 크기 하나로 모두 맞춘다: 폰은 폭, PC 는 높이 */
 main {
-  --size: min(100vw - 16px, 100dvh - 214px, 760px);
+  /* 판을 뺀 나머지의 높이 */
+  --rest: 360px;
+  --size: min(100vw - 16px, (100dvh - var(--rest)) * 7 / var(--rows), 700px);
   display: grid;
   justify-content: center;
   align-content: center;
   grid-template-columns: max(var(--size), min(100vw - 16px, 340px));
-  gap: 10px;
+  gap: 8px;
   min-height: 100dvh;
   padding: 8px;
 }
@@ -125,8 +127,7 @@ h1 {
   stroke-width: 2;
   stroke-linecap: round;
 }
-.serve,
-.open-book {
+.serve {
   min-height: 44px;
   padding: 4px 18px;
   border-radius: var(--neo-radius-button);
@@ -135,18 +136,197 @@ h1 {
   box-shadow: 0 var(--neo-edge-depth) 0 var(--neo-color-primary-edge);
   white-space: nowrap;
 }
-.serve:active,
-.open-book:active {
+.serve:active {
   translate: 0 3px;
   box-shadow: 0 2px 0 var(--neo-color-primary-edge);
 }
-.open-book {
-  color: var(--neo-color-on-accent);
-  background: var(--pink);
-  box-shadow: 0 var(--neo-edge-depth) 0 var(--neo-color-accent-edge);
+.serve:disabled {
+  color: var(--muted);
+  background: #2a120f;
+  box-shadow: inset 0 0 0 1.5px var(--neo-color-line);
+  cursor: default;
 }
-.open-book b {
+.open-book {
+  color: var(--pink);
+  box-shadow: inset 0 0 0 2px var(--pink);
+}
+.open-shop {
+  position: relative;
+  color: var(--amber);
+  box-shadow: inset 0 0 0 2px var(--amber);
+}
+.open-shop.news::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+}
+
+.coins {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.coins b {
   font-weight: 400;
+  animation: bump 0.35s ease-out;
+}
+.coin {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, #ffe9a8 0 34%, #ffb81c 38%);
+  box-shadow:
+    inset 0 0 0 1.5px #fff1d8,
+    0 0 0 1.5px #8a4a10;
+}
+.flying {
+  position: fixed;
+  z-index: 20;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+img.flying {
+  width: 52px;
+  height: 52px;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 26px;
+  font-size: 19px;
+}
+.level {
+  color: var(--blue);
+}
+progress {
+  flex: 1;
+  height: 12px;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  background: #0a0c22;
+  box-shadow: 0 0 0 1.5px var(--cell-edge);
+}
+progress::-webkit-progress-bar {
+  background: none;
+}
+progress::-webkit-progress-value {
+  border-radius: 6px;
+  background: var(--blue);
+  transition: inline-size 0.4s;
+}
+progress::-moz-progress-bar {
+  border-radius: 6px;
+  background: var(--blue);
+}
+
+/* 불 켜진 창가의 손님들 */
+.orders {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  height: 96px;
+}
+.order {
+  position: relative;
+  display: grid;
+  grid-template: 1fr 24px / 1fr 1fr;
+  padding: 4px 6px 3px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--neo-color-on-primary);
+  background: linear-gradient(#ffcf7d, #f0a95a 72%, #7a3a1c 72% 75%, #e9b77a 75%);
+  box-shadow: inset 0 0 0 2px #7a3a1c;
+  animation: seat 0.35s ease-out;
+}
+.order.selected {
+  box-shadow:
+    inset 0 0 0 2px #7a3a1c,
+    0 0 0 3px var(--blue);
+}
+.order.ready {
+  box-shadow:
+    inset 0 0 0 2px #7a3a1c,
+    0 0 0 3px var(--green),
+    0 0 16px var(--green);
+}
+.guest {
+  align-self: end;
+  justify-self: center;
+  width: min(100%, 64px);
+  height: 64px;
+}
+.ready .guest {
+  animation: nod 0.9s ease-in-out infinite;
+}
+.wants {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.want {
+  position: relative;
+  width: min(100%, 56px);
+  height: 56px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #fff8ea;
+}
+.two {
+  gap: 3px;
+}
+.two .want {
+  width: 50%;
+  max-width: 48px;
+  z-index: 1;
+  height: 48px;
+  padding: 0;
+}
+.order:has(.two) {
+  grid-template-columns: 2fr 5fr;
+}
+.order:has(.two) .guest {
+  justify-self: start;
+  width: 125%;
+}
+.want.have::after {
+  content: "✓";
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #0c3b2a;
+  background: var(--green);
+  font: 700 14px/20px system-ui;
+}
+.pay {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 19px;
+}
+.pay em {
+  white-space: nowrap;
+  padding: 0 7px;
+  border-radius: 8px;
+  color: #0c3b2a;
+  background: var(--green);
+  font-style: normal;
 }
 .quiet {
   min-height: 44px;
@@ -161,10 +341,10 @@ h1 {
 .board {
   justify-self: center;
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template: repeat(var(--rows), 1fr) / repeat(7, 1fr);
   gap: var(--gap);
   width: var(--size);
-  aspect-ratio: 1;
+  aspect-ratio: 7 / var(--rows);
   padding: calc(var(--gap) * 2);
   border-radius: 18px;
   background: var(--brick-dark);
@@ -210,6 +390,15 @@ h1 {
     inset 0 0 0 3px var(--green),
     0 0 14px var(--green);
 }
+.cell.mixes-with {
+  box-shadow: inset 0 0 0 3px var(--pink);
+}
+.cell.will-mix {
+  background: #a13a7c;
+  box-shadow:
+    inset 0 0 0 3px var(--pink),
+    0 0 14px var(--pink);
+}
 .cell.dragging {
   z-index: 3;
 }
@@ -236,6 +425,8 @@ h1 {
 }
 .fly {
   z-index: 2;
+  /* 날아가며 지나는 칸을 가리지 않게 */
+  pointer-events: none;
   animation: fly 0.28s cubic-bezier(0.3, 0.7, 0.4, 1.2);
 }
 .merged {
@@ -250,6 +441,32 @@ h1 {
   box-shadow: 0 0 14px var(--pink);
   opacity: 0;
   animation: ring 0.45s ease-out;
+}
+/* 합칠 때 튀는 불꽃 */
+.burst {
+  position: absolute;
+  inset: 50%;
+  z-index: 4;
+  pointer-events: none;
+}
+.burst i {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.burst i::after {
+  content: "";
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -4px;
+  border-radius: 50%;
+  background: var(--amber);
+  opacity: 0;
+  animation: spark 0.5s ease-out;
+}
+.burst i:nth-child(even)::after {
+  background: var(--pink);
 }
 .hint .item {
   animation: wiggle 1.2s ease-in-out infinite;
@@ -275,6 +492,32 @@ h1 {
   100% {
     opacity: 0;
     transform: scale(1.35);
+  }
+}
+@keyframes spark {
+  0% {
+    opacity: 1;
+    transform: translateX(8px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(54px) scale(0.3);
+  }
+}
+@keyframes bump {
+  40% {
+    transform: scale(1.3);
+  }
+}
+@keyframes seat {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+@keyframes nod {
+  50% {
+    transform: translateY(-5px);
   }
 }
 @keyframes wiggle {
@@ -304,10 +547,9 @@ dialog {
 .info {
   display: grid;
   align-content: center;
-  gap: 6px;
-  height: 122px;
-  margin-top: 8px;
-  padding: 10px 14px;
+  gap: 4px;
+  height: 146px;
+  padding: 8px 12px;
   border-radius: var(--neo-radius-lg);
 }
 .line {
@@ -330,8 +572,8 @@ dialog {
 .steps li {
   position: relative;
   flex: 1;
-  max-width: 52px;
-  padding: 3px;
+  max-width: 42px;
+  padding: 2px;
   border-radius: 10px;
 }
 .steps .art {
@@ -343,8 +585,71 @@ dialog {
   box-shadow: inset 0 0 0 2px var(--amber);
 }
 
+.info .serve,
+.info .quiet {
+  min-height: 40px;
+  padding: 2px 14px;
+}
+.want-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.want-line > span {
+  flex: none;
+  max-width: 40%;
+  line-height: 1.1;
+}
+.want-line .steps {
+  flex: 1;
+}
+/* 섞는 짝은 옆으로 밀어 본다 */
+.mixes {
+  display: flex;
+  gap: 6px;
+  margin: 0 -12px;
+  padding: 0 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mix {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 42px;
+  padding: 0 8px;
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--brick-dark);
+  cursor: default;
+}
+.mix > span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.mix .art {
+  width: 34px;
+  height: 34px;
+}
+.mix.can {
+  color: #fff;
+  background: #7a2c62;
+  box-shadow: inset 0 0 0 2px var(--pink);
+  cursor: pointer;
+}
+
 aside {
   display: none;
+}
+.book h3 {
+  margin: 16px 0 8px;
+  color: var(--pink);
+  font-size: 20px;
+}
+.book h3 span {
+  color: var(--muted);
 }
 .book h2 {
   margin-bottom: 10px;
@@ -380,6 +685,16 @@ aside {
   height: auto;
   aspect-ratio: 1;
 }
+.book .from {
+  display: flex;
+  gap: 2px;
+}
+.book .from > span {
+  position: relative;
+}
+.book .from .art {
+  width: 28px;
+}
 .book small {
   color: var(--muted);
   font-size: 14px;
@@ -397,6 +712,107 @@ dialog::backdrop {
 }
 dialog .line {
   margin-top: 16px;
+}
+.sheet .foot {
+  position: sticky;
+  bottom: -20px;
+  margin: 12px -20px -20px;
+  padding: 12px 20px 16px;
+  background: var(--brick);
+}
+.wide {
+  width: 100%;
+  margin-top: 14px;
+}
+.shop h2 {
+  color: var(--amber);
+  font-size: 27px;
+}
+.shop .line {
+  margin: 0;
+  font-size: 22px;
+}
+.shop ul {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.shop li {
+  display: grid;
+  grid-template-columns: 48px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--brick-dark);
+  line-height: 1.25;
+}
+.shop h3 {
+  font-size: 19px;
+}
+.shop p {
+  color: var(--muted);
+  font-size: 16px;
+}
+.shop .serve {
+  padding: 4px 12px;
+}
+.ware-icon {
+  height: 48px;
+}
+.grid-icon {
+  display: block;
+  height: 48px;
+  border: 3px solid var(--pink);
+  border-radius: 8px;
+  background:
+    linear-gradient(var(--green) 0 0) bottom / 100% 12px no-repeat,
+    repeating-linear-gradient(#0000 0 12px, #fff4fa55 12px 14px),
+    repeating-linear-gradient(90deg, var(--cell) 0 12px, #fff4fa55 12px 14px);
+}
+.toast {
+  position: fixed;
+  z-index: 10;
+  top: 32%;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 12px 26px;
+  border-radius: 16px;
+  background: #0a0c22ee;
+  box-shadow:
+    0 0 0 2px var(--blue),
+    0 0 26px var(--blue);
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  translate: -50% 0;
+  animation: toast 2.6s ease-out;
+}
+.toast b {
+  color: var(--blue);
+  font-size: 34px;
+  font-weight: 400;
+  line-height: 1.2;
+}
+@keyframes toast {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  10%,
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-24px);
+  }
 }
 .new-dish {
   overflow: visible;
@@ -434,19 +850,17 @@ dialog .line {
   width: 52px;
   height: 52px;
 }
-.new-dish .serve {
-  width: 100%;
-  margin-top: 10px;
-}
 
 /* 넓은 화면: 요리책을 옆에 펼쳐 둔다 */
 @media (min-width: 900px) {
   main {
-    --size: min(100vw - 400px, 100dvh - 214px, 760px);
+    --size: min(100vw - 420px, (100dvh - var(--rest)) * 7 / var(--rows), 700px);
     grid-template-columns: max(var(--size), 340px) 330px;
     column-gap: 24px;
   }
   header,
+  .status,
+  .orders,
   .board,
   .info {
     grid-column: 1;
@@ -456,7 +870,7 @@ dialog .line {
     align-content: start;
     gap: 14px;
     grid-column: 2;
-    grid-row: 1 / span 3;
+    grid-row: 1 / span 5;
     align-self: center;
     max-height: calc(100dvh - 24px);
     padding: 18px;
@@ -469,7 +883,18 @@ dialog .line {
 }
 @media (prefers-reduced-motion: reduce) {
   *,
-  *::before {
+  *::before,
+  *::after {
     animation: none !important;
+  }
+  /* 자리를 옮기지 않고 보였다가 사라지기만 한다 */
+  .toast {
+    animation: show 2.6s !important;
+  }
+}
+@keyframes show {
+  0%,
+  90% {
+    opacity: 1;
   }
 }

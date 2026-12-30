@@ -1323,6 +1323,7 @@ cd clients; $env:NEO_GAME_IT_URL="http://localhost:5190"; npx vitest run --root 
 | Blazor · MVC · React 웹 | 서버의 `Neo:Theme:Name` (appsettings · 환경 변수 `Neo__Theme__Name` · CommonDB 설정 `/Neo/Theme/Name`) | 재시작 · 재빌드 없이 새로고침하면 바뀐다 (환경 변수는 재시작) |
 | Expo 앱 | `app.json` 의 `expo.extra.neoTheme` | 앱을 다시 빌드하거나 업데이트를 내보낸다 |
 | MAUI 앱 | 앱의 `appsettings.json` `Neo:Theme:Name` | 앱을 다시 빌드한다 |
+| 서버 없는 정적 웹 | `vite.config.ts` 의 `neoStaticTheme({ theme, fonts })` (`@neo/ui/static-theme`, 예: `clients/apps/cook-web`). CSS 의 `@neo-theme;` 줄이 `--neo-*` 변수와 제목 글꼴이 된다 | 다시 빌드한다 |
 
 - `UseNeoWeb()` 이 `/neo/theme.css`(변수 `--neo-*` 와 글꼴) · `/neo/bootstrap.css`(Bootstrap 5.3 을 그 변수로 칠한다) · `/neo/fonts/*` 를 내보낸다.
 - 화면에 연결: Blazor 는 `<head>` 의 Bootstrap 다음에 `<NeoThemeLinks />`, MVC 는 두 CSS 를 `<link>`, React 웹은 `index.html` 에 `<link rel="stylesheet" href="/neo/theme.css" vite-ignore />` + 개발 서버 프록시 `/neo`. MAUI 는 `App` 생성자에서 `this.UseNeoTheme()`.
@@ -1378,7 +1379,7 @@ app.MapGet("/api/things", …).RequireAuthorization(SharedPassword.Policy);
 | 부품 | 하는 일 |
 |---|---|
 | `useCellDrag` | 칸에서 칸으로 끌어 놓기 (마우스 · 손가락). 판에 `onPointerDown`, 칸에 `data-cell={번호}` 와 CSS `touch-action: none`, 따라 움직일 것에 `data-drag`. 조금 움직인 것은 보통 클릭으로 남아 키보드로도 된다 |
-| `createSounds` | 소리 파일 없이 음 몇 개로 만드는 효과음. 끈 것을 기기에 기억한다 |
+| `createSounds` | 소리 파일 없이 음 몇 개로 만드는 효과음. 끈 것을 기기에 기억한다. `play(이름, 1.2)` 처럼 높이를 바꿔 낼 수 있다 |
 | `savedValue` | localStorage 에 값 하나. 읽을 때 검사하고, 저장소가 막혀도 던지지 않는다 |
 
 **`@neo/app/native` — 웹과 Capacitor 앱에서 같은 코드** (peer: `@neo/client`, `@capacitor/core` · `filesystem` · `share`)
