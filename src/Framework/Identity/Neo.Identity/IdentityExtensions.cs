@@ -467,16 +467,25 @@ public static class IdentityExtensions
             .WithName("RegenerateRecoveryCodes").Produces<RecoveryCodesDto>();
 
         // ── 앱 소셜 로그인 (시스템 브라우저 ↔ 앱 주소) ────────────
-        endpoints.MapGet("account/mobile-login/{provider}", async (string provider, string redirectUri, string? state, IAccountService accounts, NeoIdentityOptions options) =>
+        // link=true: 앱에서 이미 로그인한 계정(게스트 등)에 연결하려고 연다 — 계정을 만들지 않고 토큰 대신 link_ticket 을 돌려준다
+        endpoints.MapGet("account/mobile-login/{provider}", async (string provider, string redirectUri, string? state, bool? link, IAccountService accounts, NeoIdentityOptions options) =>
         {
             if (!IsAllowedMobileRedirect(options, redirectUri) || !await IsProviderAsync(accounts, provider)) return Results.BadRequest();
-            return Results.Challenge(accounts.CreateExternalLoginProperties(provider, MobileCallback(redirectUri, state)), new[] { provider });
+            return Results.Challenge(accounts.CreateExternalLoginProperties(provider, MobileCallback(redirectUri, state) + (link == true ? "&link=true" : string.Empty)), new[] { provider });
         }).ExcludeFromDescription();
 
-        endpoints.MapGet(AccountRoutes.MobileCallback, async (string redirectUri, string? state, string? remoteError, IAccountService accounts, NeoIdentityOptions options) =>
+        endpoints.MapGet(AccountRoutes.MobileCallback, async (string redirectUri, string? state, bool? link, string? remoteError, IAccountService accounts, IAccountAppLoginService appLogins, NeoIdentityOptions options) =>
         {
             if (!IsAllowedMobileRedirect(options, redirectUri)) return Results.BadRequest(NeoText.Get("account.mobile_redirect_invalid"));
             if (!string.IsNullOrEmpty(remoteError)) return Results.Redirect(FragmentError(redirectUri, "account.external_cancelled", NeoText.Get("account.external_cancelled"), state));
+
+            if (link == true)
+            {
+                var ticket = await appLogins.CreateExternalLinkTicketAsync();
+                return Results.Redirect(ticket.IsFailure
+                    ? FragmentError(redirectUri, ticket.Error.Code, ticket.Error.Message, state)
+                    : $"{redirectUri}#link_ticket={Uri.EscapeDataString(ticket.Value)}" + (string.IsNullOrEmpty(state) ? string.Empty : $"&state={Uri.EscapeDataString(state)}"));
+            }
 
             var result = await accounts.IssueTokenForExternalLoginAsync();
             if (result.IsFailure) return Results.Redirect(FragmentError(redirectUri, result.Error.Code, result.Error.Message, state));
@@ -495,6 +504,10 @@ public static class IdentityExtensions
             if (!string.IsNullOrEmpty(state)) fragment += "&state=" + Uri.EscapeDataString(state);
             return Results.Redirect($"{redirectUri}#{fragment}");
         }).ExcludeFromDescription();
+
+        endpoints.MapPost(AccountRoutes.ExternalLinkTicket, async (ExternalLinkTicketRequest request, ClaimsPrincipal user, IAccountAppLoginService accounts, HttpContext http, CancellationToken ct)
+            => UserId(user) is { } id ? NeoResults.From(await accounts.LinkExternalTicketAsync(id, request, ct), http) : Results.Unauthorized())
+            .RequireAuthorization().ExcludeFromDescription();
 
         // ── 화면용 (폼 POST 는 안티포저리 토큰 검증) ──────────────
         // API 계약(OpenAPI)에는 넣지 않는다 — 브라우저 폼·리디렉션용이라 TS 클라이언트 생성 대상이 아니다.

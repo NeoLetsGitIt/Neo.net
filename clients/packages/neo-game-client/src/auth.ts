@@ -226,6 +226,19 @@ export class NeoAuthSession {
   }
 
   /**
+   * 앱의 소셜 로그인을 시작한다 → 폰의 브라우저(Custom Tab · SFSafariViewController)로 열 주소. 구글은 앱 안의 웹 화면에서 로그인을 막는다.
+   * 끝나면 앱 주소 `returnUrl#…` 로 돌아오고 {@link finishWebLogin} 으로 마친다. 로그인한 상태의 연결 · 승격은 {@link startWebLogin} 과 같다.
+   * 브라우저는 앱의 로그인을 모르므로 서버는 표만 돌려주고, 연결은 마칠 때 앱의 토큰으로 한다.
+   */
+  async startAppLogin(provider: string, returnUrl: string, state: string): Promise<string> {
+    await this.ensureLoaded();
+    const query = `redirectUri=${encodeURIComponent(returnUrl)}&state=${encodeURIComponent(state)}`;
+    return this.client.url(
+      `${AccountRoutes.mobileLogin(provider)}?${query}${this.tokens ? "&link=true" : ""}`,
+    );
+  }
+
+  /**
    * 소셜 로그인에서 돌아온 주소의 조각(#…)으로 로그인을 마친다. 소셜 로그인의 조각이 아니면 null.
    * `state` 는 시작할 때 만든 값 — 다르면 거절한다 (남이 자기 토큰을 붙여 만든 주소로 그 계정에 로그인되는 것을 막는다).
    */
@@ -236,8 +249,22 @@ export class NeoAuthSession {
       if (at > 0) fragment.set(part.slice(0, at), decode(part.slice(at + 1)));
     }
     const accessToken = fragment.get("access_token");
+    const ticket = fragment.get("link_ticket");
     const code = fragment.get("error");
-    if (!accessToken && !code) return null;
+    if (!accessToken && !ticket && !code) return null;
+
+    if (ticket && state && fragment.get("state") === state) {
+      await this.ensureLoaded();
+      if (!this.tokens) return this.notSignedIn();
+      const result = await this.client.post<TokenResponse>(AccountRoutes.externalLinkTicket, {
+        ticket,
+        deviceName: this.client.options.deviceName,
+      });
+      if (!result.isSuccess) return result;
+      await this.devices.clear();
+      await this.signIn(result.value);
+      return ApiResult.success(result.value.user, result.status);
+    }
 
     if (!state || fragment.get("state") !== state || !accessToken) {
       const message = code && fragment.get("state") === state && fragment.get("error_description");

@@ -174,6 +174,9 @@ public sealed class ExternalLinkRequest
 /// <summary>브라우저를 보낼 제공자의 로그인 주소.</summary>
 public sealed record ExternalLinkDto(string Url);
 
+/// <summary>앱 소셜 로그인(mobile-login?link=true)이 앱 주소로 돌려준 표. 몇 분 동안만 쓸 수 있다.</summary>
+public sealed record ExternalLinkTicketRequest(string Ticket, string? DeviceName = null);
+
 /// <summary>계정에 연결된 로그인 수단.</summary>
 public sealed record AccountLoginsDto(bool HasPassword, IReadOnlyList<ExternalProviderDto> Linked, IReadOnlyList<ExternalProviderDto> Available);
 
@@ -235,6 +238,9 @@ public static class AccountRoutes
 
     /// <summary>로그인한 계정에 소셜 계정을 연결하기 시작한다 (POST) → 브라우저를 보낼 주소. 게스트면 승격된다.</summary>
     public const string ExternalLoginLink = "api/account/external-login/{provider}/link";
+
+    /// <summary>앱에서 로그인한 계정에 소셜 계정을 연결한다 (POST) — 폰의 브라우저를 다녀와 받은 표(link_ticket)로. 게스트면 승격된다.</summary>
+    public const string ExternalLinkTicket = "api/account/external-login/link-ticket";
 
     public const string TwoFactor = "api/account/2fa";
     public const string TwoFactorSetup = "api/account/2fa/setup";
