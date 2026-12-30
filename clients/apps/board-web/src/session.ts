@@ -93,10 +93,21 @@ function unwrap<T>(result: ApiResult<T>): T | null {
   return null;
 }
 
+/** 방금 나온 세션. 나오기 전에 보낸 상태가 늦게 와도 그 세션으로 되돌아가지 않게 한다. */
+let left: string | null = null;
+
 /** 늦게 도착한 옛 상태는 버린다. */
 function receive(room: Room) {
+  if (room.id === left) return;
   if (state.room && state.room.id === room.id && room.seq < state.room.seq) return;
   set({ room, invites: state.invites.filter((i) => i.id !== room.id) });
+}
+
+function enter(room: Room | null): boolean {
+  if (!room) return false;
+  left = null; // 나왔던 세션에 다시 들어갈 수도 있다
+  receive(room);
+  return true;
 }
 
 /** 앱: 서버 주소를 다시 적는 화면으로. */
@@ -238,15 +249,11 @@ export interface NewRoom {
 }
 
 export async function createRoom(request: NewRoom): Promise<boolean> {
-  const room = unwrap(await neo.post<Room>("api/board/rooms", request));
-  if (room) receive(room);
-  return room !== null;
+  return enter(unwrap(await neo.post<Room>("api/board/rooms", request)));
 }
 
 export async function joinRoom(id: string, password?: string): Promise<boolean> {
-  const room = unwrap(await neo.post<Room>(`api/board/rooms/${id}/join`, { password }));
-  if (room) receive(room);
-  return room !== null;
+  return enter(unwrap(await neo.post<Room>(`api/board/rooms/${id}/join`, { password })));
 }
 
 export const dismissInvite = (id: string) =>
@@ -264,6 +271,7 @@ export async function roomCommand(
     return false;
   }
   if (command === "leave") {
+    left = id;
     set({ room: null });
     void refreshRooms();
   }
