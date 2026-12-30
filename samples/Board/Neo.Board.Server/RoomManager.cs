@@ -42,9 +42,10 @@ public sealed class RoomManager(RoomNotifier notify, GameRunner runner, BoardOpt
 
     private void Unseat(Room room, string userId) => _byUser.TryRemove(new KeyValuePair<string, Room>(userId, room));
 
-    public RoomDto? Current(string userId)
+    /// <param name="game">따로 있는 화면은 자기 게임만, 보드게임 화면(null)은 따로 있는 게임을 빼고 받는다.</param>
+    public RoomDto? Current(string userId, string? game = null)
     {
-        if (CurrentOf(userId) is not { } room) return null;
+        if (CurrentOf(userId) is not { } room || (game is null ? room.IsApart : room.GameId != game)) return null;
         lock (room.Gate) return room.SeatOf(userId) is >= 0 and var seat ? notify.View(room, seat) : null;
     }
 
@@ -57,8 +58,7 @@ public sealed class RoomManager(RoomNotifier notify, GameRunner runner, BoardOpt
         {
             player.Left = true;
             player.Connected = false;
-            room.State!.Away[seat] = true;
-            room.State.Say($"{player.Name} 퇴장 — 컴퓨터가 대신 둡니다.");
+            runner.Leave(room, seat);
         }
         else if (room.Status == RoomStatus.Finished) player.Left = true;   // 결과 화면의 자리 번호를 그대로 둔다
         else room.Players.RemoveAt(seat);

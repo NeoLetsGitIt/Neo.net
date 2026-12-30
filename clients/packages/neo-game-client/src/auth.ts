@@ -85,6 +85,13 @@ export class NeoAuthSession {
     return this.isSignedIn;
   }
 
+  /** 지난 세션을 잇고, 없으면 게스트로 들어간다 — 로그인 화면 없이 시작하는 게임 · 앱용. */
+  async restoreOrGuest(): Promise<ApiResult> {
+    if (await this.restore()) return ApiResult.success(undefined, 200);
+    const guest = await this.loginAsGuest();
+    return guest.isSuccess ? ApiResult.success(undefined, guest.status) : guest;
+  }
+
   /** 이메일 · 비밀번호 로그인. 2단계 인증 계정은 "account.two_factor_required" 가 오면 코드를 받아 다시 부른다. */
   async login(
     email: string,

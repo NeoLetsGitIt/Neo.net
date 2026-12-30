@@ -12,6 +12,9 @@ public sealed class RoomPlayer
     /// <summary>끊긴 시각 (밀리초).</summary>
     public long GoneAt { get; set; }
 
+    /// <summary>끝난 뒤 한 판 더 하자고 했다 (따로 있는 게임).</summary>
+    public bool Again { get; set; }
+
     /// <summary>게임 중에 스스로 나갔다 — 돌아오지 않는다.</summary>
     public bool Left { get; set; }
 }
@@ -44,6 +47,9 @@ public sealed class Room
     internal bool Closed;
 
     internal IBoardGame Game => GameCatalog.Find(GameId)!;
+
+    /// <summary>자기 화면이 따로 있는 게임 (<see cref="GameCatalog.Apart"/>).</summary>
+    internal bool IsApart => GameCatalog.IsApart(GameId);
 
     internal int SeatOf(string userId) => Players.FindIndex(p => p.UserId == userId && !p.Left);
 

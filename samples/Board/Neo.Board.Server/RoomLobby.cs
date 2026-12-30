@@ -14,17 +14,23 @@ public sealed class RoomLobby(RoomManager rooms, RoomNotifier notify, GameRunner
 
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
 
-    public IReadOnlyList<RoomSummaryDto> List(string userId)
+    /// <param name="game">이 게임만. 비우면 보드게임 모두 (자기 화면이 따로 있는 게임은 빼고).</param>
+    public IReadOnlyList<RoomSummaryDto> List(string userId, string? game = null)
     {
         var mine = rooms.CurrentOf(userId);
-        return [.. rooms.All.OrderBy(r => r.Status == RoomStatus.Waiting ? 0 : 1).ThenByDescending(r => r.CreatedAt).Take(200).Select(r => Summary(r, userId, mine)).OfType<RoomSummaryDto>()];
+        if (mine is not null && IsOpenKitchen(mine)) mine = null;
+        return [.. rooms.All.Where(r => game is null ? !r.IsApart : r.GameId == game).OrderBy(r => r.Status == RoomStatus.Waiting ? 0 : 1).ThenByDescending(r => r.CreatedAt).Take(200).Select(r => Summary(r, userId, mine)).OfType<RoomSummaryDto>()];
     }
+
+    /// <summary>난입을 기다리며 혼자 있는 세션 — 다른 사람에게 난입하면 저절로 닫는다.</summary>
+    private static bool IsOpenKitchen(Room room) => room.IsApart && room.Status == RoomStatus.Waiting && room.Players.Count == 1;
 
     private RoomSummaryDto? Summary(Room room, string userId, Room? mine)
     {
         lock (room.Gate)
         {
-            if (room.Closed) return null;
+            // 따로 있는 게임의 목록에는 지금 난입할 수 있거나 겨루고 있는 사람만
+            if (room.Closed || (room.IsApart && (room.Status == RoomStatus.Finished || !room.Players.Any(p => p.Connected)))) return null;
             var invited = room.Invited.ContainsKey(userId);
             var reason = mine == room ? "참여 중" : mine is not null ? "다른 세션에 참여 중" : JoinError(room, userId);
             return new RoomSummaryDto(room.Id, room.GameId, games.Find(room.GameId)!.Name, room.Title, room.Mode, room.Status,
@@ -37,6 +43,7 @@ public sealed class RoomLobby(RoomManager rooms, RoomNotifier notify, GameRunner
         if (room.Closed) return "닫힌 세션입니다.";
         if (room.Status != RoomStatus.Waiting) return "이미 시작한 게임입니다.";
         if (room.Players.Count >= room.Capacity) return "자리가 없습니다.";
+        if (room.IsApart && !room.Players.Any(p => p.Connected)) return "상대가 자리를 비웠습니다.";
         return room.Mode == RoomMode.Invite && !room.Invited.ContainsKey(userId) ? "초대받은 사람만 참여할 수 있습니다." : null;
     }
 
@@ -87,12 +94,16 @@ public sealed class RoomLobby(RoomManager rooms, RoomNotifier notify, GameRunner
         lock (_seats)
         {
             var mine = rooms.CurrentOf(userId);
-            if (mine is not null && mine != room) return Error.Conflict("board.already_in_room", "이미 다른 세션에 참여하고 있습니다.");
+            if (mine is not null && mine != room && !IsOpenKitchen(mine)) return Error.Conflict("board.already_in_room", "이미 다른 세션에 참여하고 있습니다.");
             lock (room.Gate)
             {
                 if (room.SeatOf(userId) is >= 0 and var seat) return Result.Success(notify.View(room, seat));
                 if (JoinError(room, userId) is { } error) return Error.Conflict("board.cannot_join", error);
+
+                // 두 세션의 잠금을 함께 쥐는 곳은 여기뿐이고 _seats 안이라 서로 기다리지 않는다
+                if (mine is not null) lock (mine.Gate) rooms.Remove(mine, mine.SeatOf(userId));
                 rooms.Seat(room, userId, name);
+                if (room.IsApart && room.Players.Count == room.Capacity) runner.Start(room);
                 rooms.Changed(room);
                 return Result.Success(notify.View(room, room.Players.Count - 1));
             }
@@ -117,8 +128,9 @@ public sealed class RoomLobby(RoomManager rooms, RoomNotifier notify, GameRunner
     });
 
     /// <summary>끝난 뒤 같은 사람들과 대기실로.</summary>
-    public Result Again(string userId, string roomId) => WithRoom(roomId, userId, (room, _) =>
+    public Result Again(string userId, string roomId) => WithRoom(roomId, userId, (room, seat) =>
     {
+        if (room.IsApart) return Rematch(room, seat);
         if (room.HostId != userId) return Error.Conflict("board.not_host", "방장만 다시 열 수 있습니다.");
         if (room.Status != RoomStatus.Finished) return Error.Conflict("board.not_finished", "아직 끝나지 않았습니다.");
         room.Players.RemoveAll(p => p.Left);
@@ -128,6 +140,22 @@ public sealed class RoomLobby(RoomManager rooms, RoomNotifier notify, GameRunner
         rooms.Changed(room);
         return null;
     });
+
+    /// <summary>따로 있는 게임: 모두가 한 판 더 하자고 하면 바로 시작한다.</summary>
+    private Error? Rematch(Room room, int seat)
+    {
+        if (room.Status != RoomStatus.Finished) return Error.Conflict("board.not_finished", "아직 끝나지 않았습니다.");
+        if (room.Players.Any(p => p.Left)) return Error.Conflict("board.player_left", "상대가 나갔습니다.");
+        room.Players[seat].Again = true;
+        if (room.Players.All(p => p.Again))
+        {
+            foreach (var player in room.Players) player.Again = false;
+            runner.Start(room);
+        }
+
+        rooms.Changed(room);
+        return null;
+    }
 
     public Result Kick(string userId, string roomId, string targetId) => WithRoom(roomId, userId, (room, _) =>
     {

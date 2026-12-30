@@ -9,8 +9,10 @@ export function Orders(props: {
   selected: number | null;
   onPick(id: number): void;
   onServe(id: number, card: Element): void;
+  /** 코인 대신 줄 것 (대전의 "1점"). */
+  prize?: string;
 }) {
-  const { game, selected, onPick, onServe } = props;
+  const { game, selected, onPick, onServe, prize } = props;
   return (
     <section className="orders" aria-label="손님 주문">
       {game.orders.map((order) => {
@@ -25,7 +27,7 @@ export function Orders(props: {
             className={["order", isReady && "ready", selected === order.id && "selected"]
               .filter(Boolean)
               .join(" ")}
-            aria-label={`${guests[order.guest]}의 주문: ${names}, 코인 ${reward}개${isReady ? ", 눌러서 내기" : ""}`}
+            aria-label={`${guests[order.guest]}의 주문: ${names}, ${prize ?? `코인 ${reward}개`}${isReady ? ", 눌러서 내기" : ""}`}
             onClick={(e) => (isReady ? onServe(order.id, e.currentTarget) : onPick(order.id))}
           >
             <span className="guest">
@@ -44,7 +46,7 @@ export function Orders(props: {
             </span>
             <span className="pay">
               {isReady ? <em>내기</em> : null}
-              <Coins count={reward} />
+              {prize ? <b>{prize}</b> : <Coins count={reward} />}
             </span>
           </button>
         );

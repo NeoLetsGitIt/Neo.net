@@ -93,6 +93,9 @@ public interface IBoardGame
     /// <summary>다음에 <see cref="Tick"/> 을 불러야 할 시각. 없으면 null.</summary>
     long? NextTick(GameState state);
 
+    /// <summary>게임 중에 스스로 나갔다. 보통은 컴퓨터가 대신 두고, 둘이 겨루는 게임은 여기서 끝낼 수 있다.</summary>
+    void Leave(GameState state, int seat, GameContext ctx);
+
     /// <summary>지금 행동을 기다리는 자리들.</summary>
     IReadOnlyList<int> Waiting(GameState state);
 
@@ -154,6 +157,12 @@ public abstract class BoardGame<TState> : IBoardGame where TState : GameState, n
     {
         var s = (TState)state;
         if (s.Result is null) TickCore(s, ctx);
+    }
+
+    public virtual void Leave(GameState state, int seat, GameContext ctx)
+    {
+        state.Away[seat] = true;
+        state.Say($"{state.Names[seat]} 퇴장 — 컴퓨터가 대신 둡니다.");
     }
 
     public long? NextTick(GameState state) => state.Result is null ? NextTickCore((TState)state) : null;
@@ -221,5 +230,12 @@ public static class GameCatalog
         new PinballDraw(), new LadderDraw(),
     ];
 
-    public static IBoardGame? Find(string id) => All.FirstOrDefault(g => g.Info.Id == id);
+    /// <summary>
+    /// 자기 화면이 따로 있는 게임. 보드게임의 목록 · 세션에는 보이지 않고, 자리가 차면(난입) 바로 시작한다.
+    /// </summary>
+    public static IReadOnlyList<IBoardGame> Apart { get; } = [new CookDuel()];
+
+    public static bool IsApart(string id) => Apart.Any(g => g.Info.Id == id);
+
+    public static IBoardGame? Find(string id) => All.Concat(Apart).FirstOrDefault(g => g.Info.Id == id);
 }

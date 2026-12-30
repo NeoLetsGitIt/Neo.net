@@ -203,6 +203,24 @@ export class NeoRealtimeConnection {
     return this.connection.invoke<T>(method, ...args);
   }
 
+  /**
+   * 서버 시계와 이 기기 시계의 차이 (밀리초) — `Date.now() + 차이` 가 서버 시각이다.
+   * `method` 는 서버 시각(유닉스 밀리초)을 돌려주는 허브 메서드. 몇 번 물어 가장 빨리 온 답을 쓴다.
+   */
+  async measureClock(method: string, tries = 4): Promise<number> {
+    let best = Number.POSITIVE_INFINITY;
+    let offset = 0;
+    for (let i = 0; i < tries; i++) {
+      const sent = Date.now();
+      const now = await this.invoke<number>(method);
+      const round = Date.now() - sent;
+      if (round >= best) continue;
+      best = round;
+      offset = now + round / 2 - Date.now();
+    }
+    return offset;
+  }
+
   /** 결과를 기다리지 않고 보낸다. */
   send(method: string, ...args: unknown[]): Promise<void> {
     return this.connection.send(method, ...args);
