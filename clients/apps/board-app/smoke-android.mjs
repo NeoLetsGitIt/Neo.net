@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attach, openChrome, retry } from "../../../samples/Board/smoke/cdp.mjs";
+import { attach, openChrome, retry, sleep } from "../../../samples/Board/smoke/cdp.mjs";
 
 const port = process.argv[2] ?? "5230";
 const app = "com.neoletsgitit.neoboard";
@@ -90,31 +90,48 @@ const loginState =
 // Chrome 의 첫 실행 안내가 늦게 떠 앱을 가리지 않게 한다
 shell("echo 'chrome --disable-fre --no-first-run' > /data/local/tmp/chrome-command-line");
 shell("am", "set-debug-app", "--persistent", "com.android.chrome");
+const top = () => shell("dumpsys activity activities | grep topResumedActivity").split("\n").at(0);
+/** 그 화면이 맨 앞에 나와 그대로 있을 때까지 (Chrome 은 화면을 몇 번 거쳐 연다). */
 const front = (name) =>
-  retry(`맨 앞 화면 ${name}`, () =>
-    shell("dumpsys activity activities | grep -m1 topResumedActivity").includes(name),
-  );
+  retry(`맨 앞 화면 ${name}`, async () => {
+    for (let i = 0; i < 3; i++) {
+      const now = top();
+      if (!now?.includes(name)) throw new Error(now);
+      await sleep(700);
+    }
+    return true;
+  });
+const main = `${app}/.MainActivity`;
 /** 단추를 눌러 브라우저가 앞에 나온 뒤, 그 로그인의 state 를 준다. */
 const leave = async () => {
   await page.click("Google");
-  await front("com.android.chrome");
+  await front("CustomTabActivity");
   return page.ev(loginState);
 };
-/** 제공자에게서 돌아온 것처럼 앱 주소를 연다. 브라우저가 걷히고 앱이 앞에 나와야 한다. */
-const back = async (fragment) => {
-  // 기기의 셸이 & 를 나누지 않게 따옴표로 감싼다
-  shell(`am start -W -a android.intent.action.VIEW -d 'neo-board://auth#${fragment}'`);
-  await front(`${app}/.MainActivity`);
-};
+
 const first = await leave();
-await back("error=test&error_description=forged&state=other");
+shot("2-browser");
+// 기기의 셸이 & 를 나누지 않게 따옴표로 감싼다
+shell(
+  "am start -W -a android.intent.action.VIEW -d 'neo-board://auth#error=x&error_description=forged&state=other'",
+);
+await front(main);
 await page.until(`!(${loginState})`); // 한 번만 쓴다
 if ((await page.text()).includes("forged")) throw new Error("남이 만든 주소를 받아들였습니다");
+
 const second = await leave();
 if (!first || !second || first === second) throw new Error("state 가 로그인마다 다르지 않습니다");
-await back(`error=test&error_description=cancelled-in-browser&state=${second}`);
-await page.until('document.body.innerText.includes("cancelled-in-browser")');
-pass("소셜 로그인: 브라우저를 열고, 이 앱이 시작한 로그인만 받아 앱으로 돌아온다");
+shell("input", "keyevent", "BACK");
+await front(main);
+// 제공자를 거치지 않고 끝 주소로 바로 간다 — 서버가 앱 주소로 넘겨주는 것을 브라우저가 따라와야 한다 (이용자의 터치 없이)
+const callback = `${server}/account/mobile-callback?redirectUri=${encodeURIComponent("neo-board://auth")}&state=${second}&link=true`;
+await page.ev(`Capacitor.nativePromise("Browser", "open", { url: ${JSON.stringify(callback)} })`);
+await page.until(`!(${loginState})`);
+await page.until('document.body.innerText.includes("외부 로그인 정보를 가져오지 못했습니다")');
+await front(main);
+pass(
+  "소셜 로그인: 브라우저를 열고, 서버가 넘겨주면 앱으로 돌아온다. 이 앱이 시작한 로그인만 받는다",
+);
 
 const run = Date.now().toString(36).slice(-5);
 await page.fill("[aria-label='아이디']", `${run}앱`);
