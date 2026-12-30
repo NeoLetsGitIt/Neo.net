@@ -90,6 +90,8 @@ const loginState =
 // Chrome 의 첫 실행 안내가 늦게 떠 앱을 가리지 않게 한다
 shell("echo 'chrome --disable-fre --no-first-run' > /data/local/tmp/chrome-command-line");
 shell("am", "set-debug-app", "--persistent", "com.android.chrome");
+// 느린 에뮬레이터에서 "Pixel Launcher isn't responding" 같은 시스템 창이 떠 뒤로 가기 키를 가로채지 않게 한다
+shell("settings put global hide_error_dialogs 1");
 const top = () => shell("dumpsys activity activities | grep topResumedActivity").split("\n").at(0);
 /** 그 화면이 맨 앞에 나와 그대로 있을 때까지 (Chrome 은 화면을 몇 번 거쳐 연다). */
 const front = (name) =>
