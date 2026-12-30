@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  arrange,
   boostPrices,
   buyBoost,
   buyRow,
@@ -21,6 +22,7 @@ import {
   isTool,
   type Kind,
   keyOf,
+  layoutOf,
   levelOf,
   levelReward,
   mixFor,
@@ -36,6 +38,7 @@ import {
   rowsOf,
   settle,
   skip,
+  sorted,
   startRows,
   type Tool,
   toolNames,
@@ -81,6 +84,34 @@ test("섞이는 두 재료는 어느 쪽에서 끌어도 섞은 요리가 되고
   const two = board(["pancake", 1], ["pancake", 1]);
   expect(drop(two, 0, 1).made).toBeUndefined();
   expect(hint(two)).toBeNull();
+});
+
+test("정리하면 도구, 갈래마다 단계 차례, 섞은 요리로 놓이고 합쳐지지는 않으며, 되돌릴 수 있다", () => {
+  const messy = board(
+    ["pancake", 1],
+    ["egg", 2],
+    ["wheat", 4],
+    ["sack", 1],
+    ["egg", 1],
+    ["wheat", 1],
+    ["fridge", 1],
+    ["egg", 2],
+    ["sack", 3],
+  );
+  const tidy = arrange(messy, sorted(messy));
+  expect(tidy.cells.flatMap((c) => (c ? [keyOf(c.kind, c.level)] : []))).toEqual(
+    "sack3 sack1 fridge1 wheat1 wheat4 egg1 egg2 egg2 pancake1".split(" "),
+  );
+  expect(tidy.cells.slice(9).every((c) => c === null)).toBe(true);
+  expect(tidy.cells).toHaveLength(messy.cells.length);
+  expect(arrange(tidy, sorted(tidy))).toEqual(tidy);
+  expect(arrange(tidy, layoutOf(messy))).toEqual(messy);
+});
+
+test("자리를 받지 못한 것은 사라지지 않고, 없는 번호와 겹친 번호는 무시한다", () => {
+  const game = board(["egg", 1], ["egg", 2], ["egg", 3]);
+  const [a, b, c] = layoutOf(game) as [number, number, number];
+  expect(layoutOf(arrange(game, [0, c, c, 999])).slice(0, 4)).toEqual([a, c, b, 0]);
 });
 
 test("끝까지 키운 것은 더 합쳐지지 않는다", () => {

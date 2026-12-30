@@ -22,7 +22,7 @@ public class CookDuelTests
     private static CookItem? Item(string key, int id) => key == "" ? null : new CookItem(id, key[..^1], key[^1] - '0');
 
     private sealed record Moves(string Start, List<Step> Steps);
-    private sealed record Step(string Board, int? At, int? Give, int? From, int? To);
+    private sealed record Step(string Board, int? At, int? Give, int? From, int? To, int[]? Layout);
 
     /// <summary>cook-moves.json 은 화면의 규칙(game.ts)이 둔 판이다. 같은 순서로 두면 걸음마다 같은 판이어야 한다.</summary>
     [Fact]
@@ -42,6 +42,7 @@ public class CookDuelTests
                 s.Luck[tool].Add(give);
                 Assert.Null(Game.Act(s, 0, Do(new { type = "pull", at = step.At }), At(6000)));
             }
+            else if (step.Layout is { } layout) Assert.Null(Game.Act(s, 0, Do(new { type = "arrange", layout = layout.Select(from => from < 0 ? 0 : cells[from]!.Id).ToArray() }), At(6000)));
             else if (step.At is { } at) Assert.Null(Game.Act(s, 0, Do(new { type = "clear", at, item = cells[at]!.Id }), At(6000)));
             else Assert.Null(Game.Act(s, 0, Do(new { type = "drop", from = step.From, to = step.To, item = cells[step.From!.Value]!.Id, onto = cells[step.To!.Value]?.Id ?? 0 }), At(6000)));
             Assert.Equal(step.Board, Board(s.Boards[0]));
@@ -73,7 +74,7 @@ public class CookDuelTests
         [
             new { type = "serve", order = s.Orders[0].Id }, new { type = "serve", order = 99 }, new { type = "pull", at = 0 }, new { type = "pull", at = 49 }, new { type = "pull" },
             new { type = "drop", from = 0, to = 1, item = 0, onto = 0 }, new { type = "drop", from = 8, to = 8, item = -1, onto = -1 }, new { type = "drop", from = 8, to = 9, item = 5, onto = 0 },
-            new { type = "drop", from = 8, to = 9, item = -1, onto = 5 }, new { type = "clear", at = 8, item = -1 }, new { type = "clear", at = 9, item = 0 }, new { type = "give", item = "wheat6" },
+            new { type = "drop", from = 8, to = 9, item = -1, onto = 5 }, new { type = "clear", at = 8, item = -1 }, new { type = "clear", at = 9, item = 0 }, new { type = "give", item = "wheat6" }, new { type = "arrange" }, new { type = "arrange", layout = new[] { -1 } },
         ];
         foreach (var cheat in cheats) Assert.NotNull(Game.Act(s, 1, Do(cheat), At(6000)));
         Assert.Equal(before, Game.Save(s));

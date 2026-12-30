@@ -1,6 +1,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
-import { Board, type Flight } from "../Board";
+import { Board, type Flight, popped, SortButton, slid } from "../Board";
 import {
+  arrange,
   canMerge,
   clear,
   drop,
@@ -8,9 +9,11 @@ import {
   type Game,
   type Item,
   isTool,
+  layoutOf,
   mixFor,
   nameOf,
   ready,
+  sorted,
   startRows,
 } from "../game";
 import { ItemInfo, OrderInfo } from "../Info";
@@ -54,7 +57,7 @@ export function Duel({ room, play }: { room: Room; play: NonNullable<Room["play"
     const ids = view.cells.flatMap((c) => (c && c.id > 0 && !seen.current.has(c.id) ? [c.id] : []));
     for (const id of ids) seen.current.add(id);
     const pulled = ids.filter((id) => id < 1_000_000);
-    if (pulled.length > 0) setFlew({ ids: pulled, from: view.lastPull });
+    if (pulled.length > 0) setFlew(popped(pulled, view.lastPull));
     setPending((all) =>
       all.some((p) => p.n <= view.acked) ? all.filter((p) => p.n > view.acked) : all,
     );
@@ -73,10 +76,15 @@ export function Duel({ room, play }: { room: Room; play: NonNullable<Room["play"
     buzz(mine ? [15, 30, 15] : [10, 40, 10]);
   }, [view, me]);
 
+  /** 정리하기 전의 자리. 다른 것을 하면 사라진다. */
+  const [unsorted, setUnsorted] = useState<number[] | null>(null);
+
   /** 서버에 보내고, 미리 알 수 있는 것은 먼저 그린다. */
   function send(action: Record<string, unknown>, apply?: Pending["apply"]) {
     const n = ++lastN.current;
     if (apply) setPending((all) => [...all, { n, apply }]);
+    setUnsorted(null);
+    setFlew(null);
     void act({ ...action, n }).then((error) => {
       if (!error) return;
       setPending((all) => all.filter((p) => p.n !== n));
@@ -118,6 +126,19 @@ export function Duel({ room, play }: { room: Room; play: NonNullable<Room["play"
     }
     send({ type: "pull", at });
     sounds.play("pull");
+  }
+
+  /** 가지런히 놓는다. 방금 정리했으면 되돌린다. */
+  function sort() {
+    if (!isOn) return;
+    const layout = unsorted ?? sorted(game);
+    const before = layoutOf(game);
+    sounds.play("place");
+    if (layout.join() === before.join()) return;
+    send({ type: "arrange", layout }, (now) => arrange(now, layout));
+    setFlew(slid(game.cells));
+    setUnsorted(unsorted ? null : before);
+    setSelected(null);
   }
 
   function throwAway(at: number, item: Item) {
@@ -170,6 +191,7 @@ export function Duel({ room, play }: { room: Room; play: NonNullable<Room["play"
             <p className="tip">먼저 만들어 내면 1점!</p>
           )}
         </Trouble>
+        <SortButton undo={!!unsorted} onClick={sort} />
         <button type="button" className="quiet" onClick={() => giveUp.current?.showModal()}>
           그만하기
         </button>

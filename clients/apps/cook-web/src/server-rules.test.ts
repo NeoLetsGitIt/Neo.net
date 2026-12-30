@@ -5,6 +5,7 @@
  */
 import { expect, test } from "vitest";
 import {
+  arrange,
   type Chain,
   chainNames,
   columns,
@@ -15,8 +16,10 @@ import {
   type Item,
   isTool,
   keyOf,
+  layoutOf,
   newGame,
   pull,
+  sorted,
   startRows,
   toolNames,
   tools,
@@ -60,8 +63,25 @@ test("서버가 다시 둘 판을 남긴다", async () => {
   let game: Game = { ...newGame(random), cells, found, nextId: 100 };
   const board = () => game.cells.map((c) => (c ? keyOf(c.kind, c.level) : "")).join(",");
   const start = board();
-  const steps: { at?: number; give?: number; from?: number; to?: number; board: string }[] = [];
+  const steps: {
+    at?: number;
+    give?: number;
+    from?: number;
+    to?: number;
+    /** 칸마다 전에 있던 칸 (없으면 -1). */
+    layout?: number[];
+    board: string;
+  }[] = [];
   while (steps.length < 200) {
+    if (steps.length % 25 === 24) {
+      // 정리한다. 번갈아 하나를 빠뜨려, 자리를 받지 못한 것도 같은 칸에 놓이는지 본다
+      const before = layoutOf(game);
+      const layout = sorted(game);
+      if (steps.length % 50 === 24) layout[2] = 0;
+      game = arrange(game, layout);
+      steps.push({ layout: layout.map((id) => (id ? before.indexOf(id) : -1)), board: board() });
+      continue;
+    }
     const filled = game.cells.flatMap((c, i) => (c ? [i] : []));
     const from = filled[pick(filled.length)] as number;
     const item = game.cells[from] as Item;

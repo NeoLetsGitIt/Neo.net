@@ -385,6 +385,35 @@ const serve = (served: Game["served"], key: string) => ({
   [key]: (served[key] ?? 0) + 1,
 });
 
+/** 칸마다 놓을 것의 번호 (빈 칸은 0). */
+export const layoutOf = (game: Game) => game.cells.map((c) => c?.id ?? 0);
+
+/** 번호대로 다시 놓는다. 판에 없는 번호는 건너뛰고, 자리를 받지 못한 것은 앞의 빈 칸부터 채운다. */
+export function arrange(game: Game, layout: number[]): Game {
+  const left = new Map(game.cells.flatMap((c) => (c ? [[c.id, c] as const] : [])));
+  const cells = game.cells.map((_, at) => {
+    const item = left.get(layout[at] ?? 0) ?? null;
+    if (item) left.delete(item.id);
+    return item;
+  });
+  for (const item of left.values()) cells[cells.indexOf(null)] = item;
+  return { ...game, cells };
+}
+
+const kindOrder = new Map(
+  [...toolNames, ...chainNames, ...Object.keys(mixes)].map((kind, i) => [kind as Kind, i]),
+);
+/** 가지런히 놓은 차례: 도구(별이 많은 것부터), 갈래마다 단계 차례로 재료와 요리, 섞은 요리. */
+export function sorted(game: Game): number[] {
+  const items = game.cells.filter((c) => c !== null);
+  items.sort(
+    (a, b) =>
+      (kindOrder.get(a.kind) ?? 0) - (kindOrder.get(b.kind) ?? 0) ||
+      (isTool(a.kind) ? b.level - a.level : a.level - b.level),
+  );
+  return game.cells.map((_, at) => items[at]?.id ?? 0);
+}
+
 /** 요리는 팔고, 재료는 버린다. 도구는 치울 수 없다. */
 export function clear(game: Game, at: number): Game {
   const item = game.cells[at];

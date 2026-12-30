@@ -3,11 +3,37 @@ import type { CSSProperties, RefObject } from "react";
 import { canMerge, columns, type Item, isDish, isTool, mixFor, nameOf } from "./game";
 import { Art } from "./Sprite";
 
-/** 새로 놓인 것들과, 그것이 튀어나온 칸. */
+/** 자리를 옮긴 것들이 어느 칸에서 왔나 (번호로). */
 export interface Flight {
-  ids: number[];
-  from: number;
+  from: Map<number, number>;
+  /** 튀어나오지 않고 미끄러진다. */
+  slides?: boolean;
 }
+/** 도구에서 튀어나온 것들. */
+export const popped = (ids: number[], tool: number): Flight => ({
+  from: new Map(ids.map((id) => [id, tool])),
+});
+/** 정리하기 전의 칸에서 미끄러져 온다. */
+export const slid = (before: (Item | null)[]): Flight => ({
+  from: new Map(before.flatMap((c, at) => (c ? [[c.id, at] as const] : []))),
+  slides: true,
+});
+
+/** 판을 가지런히 하는 단추. `undo` 면 방금 한 정리를 되돌린다. */
+export const SortButton = ({ undo, onClick }: { undo?: boolean; onClick(): void }) => (
+  <button type="button" className="sort" onClick={onClick}>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d={
+          undo
+            ? "M9 5 4 10l5 5M4 10h10q6 0 6 5t-6 5h-3"
+            : "M4 6h16M4 12h11M4 18h6m8-3v6m-3-3 3 3 3-3"
+        }
+      />
+    </svg>
+    {undo ? "되돌리기" : "정렬"}
+  </button>
+);
 
 /** 재료를 끌어다 합치는 판. 혼자 할 때와 대전에서 함께 쓴다. */
 export function Board(props: {
@@ -38,9 +64,9 @@ export function Board(props: {
         else if (over) names.push("over");
         if (drag.from === at) names.push("dragging");
         if (pair?.includes(at) && !dragged) names.push("hint");
-        const from = item && flew?.ids.includes(item.id) ? flew.from : undefined;
+        const from = item ? flew?.from.get(item.id) : undefined;
         const flight =
-          from === undefined
+          from === undefined || from === at
             ? undefined
             : ({
                 "--x": (from % columns) - (at % columns),
@@ -61,7 +87,15 @@ export function Board(props: {
               <span key={item.id} data-drag>
                 {merged && <Burst />}
                 <span
-                  className={flight ? "item fly" : merged ? "item merged" : "item"}
+                  className={
+                    flight
+                      ? flew?.slides
+                        ? "item slide"
+                        : "item fly"
+                      : merged
+                        ? "item merged"
+                        : "item"
+                  }
                   style={flight}
                 >
                   <Art food={item} />
