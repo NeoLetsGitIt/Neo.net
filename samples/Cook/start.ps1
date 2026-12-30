@@ -8,6 +8,12 @@ try {
     if (-not (Test-Path 'node_modules')) { npm ci; if ($LASTEXITCODE) { throw 'npm ci 실패' } }
     npm run build -w '@neo/cook-web'
     if ($LASTEXITCODE) { throw '웹 빌드 실패' }
+    if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) {
+        # 이미 켜 둔 창이 있으면 그 창이 방금 빌드한 것을 내준다
+        Write-Host "이미 켜져 있습니다: http://localhost:$Port"
+        if ($env:BROWSER -ne 'none') { Start-Process "http://localhost:$Port" }
+        return
+    }
     $address = if ($Lan) { '0.0.0.0' } else { 'localhost' }
     npm run preview -w '@neo/cook-web' -- --port $Port --host $address --open
 }
