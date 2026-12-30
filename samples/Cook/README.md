@@ -1,7 +1,7 @@
 # 모락모락 부엌 — 합쳐서 요리하는 퍼즐
 
 비 오는 밤 골목의 작은 식당. 재료를 끌어다 합치고 섞어 손님 주문을 내고, 요리책 84칸을 채우는 웹 게임. 폰과 PC 브라우저에서 된다.
-혼자 하기에는 서버와 로그인이 없고, 진행은 그 브라우저에만 저장된다. 코인은 게임 안에서만 쓴다. 둘이 겨루는 [대전](#대전)만 서버를 쓴다.
+로그인하고 시작하며, 진행은 [계정에 저장](#로그인과-저장)해 폰과 PC 에서 이어진다. 코인은 게임 안에서만 쓴다. 둘이 겨루는 [대전](#대전)이 있다.
 
 ## 하는 방법
 
@@ -13,11 +13,27 @@
 - **새 요리를 처음 만들면** 코인과 도구 선물을 받는다. 같은 도구끼리 합치면 별이 늘고 2 · 3단계 재료도 나온다.
 - 6초 동안 가만히 있으면 합칠 만한 짝이 흔들린다.
 
+## 로그인과 저장
+
+구글 · 카카오 · 네이버로 로그인한다. 계정은 보드게임(samples/Board)과 같다.
+
+| 계정에 두는 것 | 어디에 |
+| --- | --- |
+| 판, 요리책, 손님상에 낸 횟수, 코인, 레벨, 판 넓히기, 도구 강화, 손님 주문, 기다리는 선물, 소리 켜기 | `UserSaves` 의 `cook` 한 줄 (JSON) |
+| 별명 | 보드게임과 같은 별명 |
+| 대전 전적 (승 · 패 · 무) | `BoardRecords`. 서버가 판정한 판만 센다 |
+
+- 바뀌면 1.5초 모았다가 보낸다. 이 기기에도 함께 두어, 연결이 끊겨도 계속하고 이어지면 보낸다.
+- 다른 기기로 돌아오면 그사이 한 것으로 바뀐다. 두 기기에서 **따로** 했으면 덮어쓰지 않고 어느 부엌으로 이어 할지 묻는다.
+- 로그인이 없던 때에 이 브라우저에서 하던 부엌은 처음 로그인할 때 계정으로 옮긴다. 원래 저장은 지우지 않고 옮겼다는 표시만 한다.
+- 소셜 로그인 키가 없는 서버(PC 에서 개발할 때)에서는 로그인 화면 없이 그 브라우저의 손님 계정으로 한다.
+- 혼자 하기는 화면이 판정한다. 코인으로 다른 사람과 겨루는 기능을 만들려면 서버가 판정하게 바꿔야 한다.
+
 ## 대전
 
 요리하고 있는 사람에게 난입해, 같은 주문을 먼저 만들어 내는 쪽이 이긴다. 위쪽의 칼 두 자루 단추를 누른다.
 
-- **별명**을 정하면 된다. 로그인은 안 해도 되고, 하면 다른 기기에서도 같은 별명을 쓴다 (보드게임과 같은 계정이다).
+- 처음 한 번 **별명**을 정한다 (보드게임과 같은 별명이다). 별명 옆에 내 전적이 나온다.
 - **난입 받기**를 누르고 평소처럼 요리한다. 비밀번호를 정하면 아는 사람만 들어온다. 누르지 않은 사람은 목록에 보이지 않는다.
 - 다른 사람은 **요리하는 사람들** 목록에서 고르고, 비밀번호가 있으면 넣는다. 들어오는 순간 두 사람 모두 5초를 세고 시작한다.
 - 두 사람은 **같은 새 판**에서 시작한다: 도구 여섯이 하나씩 있고, 도구마다 나오는 재료의 차례도 같다. 혼자 하기에서 강화한 도구나 넓힌 판은 쓰지 않는다. 만드는 법은 모두 보인다.
@@ -26,7 +42,7 @@
 - 혼자 하던 판은 멈춰 있다가 그대로 이어진다.
 
 서버는 보드게임 샘플의 것이다. 재료 꺼내기 · 합치기 · 주문 내기를 모두 서버가 판정한다 (`samples/Board/Neo.Board.Games/CookDuel.cs`).
-PC 에서 해 보려면 `samples/Board/start.ps1` 을 켜 둔 채 아래처럼 연다. 두 창으로 겨루려면 주소 뒤에 `?profile=a`, `?profile=b` 를 붙인다.
+PC 에서 해 보려면 `samples/Board/start.ps1` 을 켜 둔 채 아래의 `start.ps1` 에 `-Online` 을 붙여 연다. 두 창으로 겨루려면 주소 뒤에 `?profile=a`, `?profile=b` 를 붙인다.
 서버에 올릴 때는 이 게임과 보드게임 서버가 같은 주소에 있어야 한다 (`/api` · `/account` · `/hubs` 가 그 서버로 간다).
 
 ## 실행
@@ -34,14 +50,17 @@ PC 에서 해 보려면 `samples/Board/start.ps1` 을 켜 둔 채 아래처럼 �
 Windows 에서는 [`play/Cook.cmd`](../../play/README.md) 를 더블클릭한다. 명령줄에서는 (Node 22 이상):
 
 ```powershell
-# 빌드하고 브라우저로 연다 → http://localhost:5240
+# 서버 없이 혼자 하기만 (이 브라우저에 저장) → http://localhost:5240
 powershell -ExecutionPolicy Bypass -File samples/Cook/start.ps1
 
 # 같은 공유기의 폰에서도 (http://<이 PC 의 IP>:5240)
 powershell -ExecutionPolicy Bypass -File samples/Cook/start.ps1 -Lan
+
+# 로그인 · 계정 저장 · 대전까지 (samples/Board/start.ps1 을 먼저 켠다)
+powershell -ExecutionPolicy Bypass -File samples/Cook/start.ps1 -Online
 ```
 
-화면을 고칠 때는 `clients` 에서 `npm run dev -w @neo/cook-web`. 빌드 결과(`dist`)는 상대 주소라 아무 정적 호스팅에나 올릴 수 있다.
+화면을 고칠 때는 `clients` 에서 `npm run dev -w @neo/cook-web`. 빌드 결과(`dist`)는 상대 주소라 어느 경로에나 올릴 수 있다. 서버 없는 곳에 올릴 것은 `VITE_NO_ACCOUNT=1` 로 빌드한다.
 
 ## 코드 둘러보기
 
@@ -53,11 +72,13 @@ clients/apps/cook-web/src
 ├─ drawings.tsx   # 아직 아이콘이 없는 것의 그림, guests.tsx 는 손님 (직접 그린 SVG)
 ├─ Sprite.tsx     # 그림에 테두리를 둘러 이미지로 한 번만 만든다
 ├─ Scene.tsx      # 비 오는 골목 배경
+├─ account.ts     # 로그인과 계정 저장, Login.tsx 는 그 화면
 ├─ App.tsx        # 판과 흐름. Orders · Info · Shop · Book · Status 가 그 둘레
 ├─ juice.ts, sound.ts   # 나는 코인 · 진동 · 효과음
 └─ versus/        # 대전 (누를 때만 받는다): session.ts 접속, Versus.tsx 목록, Duel.tsx 겨루는 화면
 samples/Board/Neo.Board.Games/CookDuel.cs  # 대전의 판정
 clients/packages/neo-app/src/play          # 끌어 놓기 · 효과음 · 기기 저장 (다른 게임에서도 쓴다)
+clients/packages/neo-game-client/src/cloud-save.ts, src/Framework/Identity/Neo.Identity/UserSaves.cs  # 계정에 저장 (다른 앱에서도 쓴다)
 clients/packages/ui/static-theme.mjs       # 서버 없는 웹에서 프레임워크 테마 쓰기
 ```
 
@@ -67,4 +88,4 @@ clients/packages/ui/static-theme.mjs       # 서버 없는 웹에서 프레임�
 - **아이콘을 바꾸려면** `scripts/icons.mjs` 의 `names` 에 한 줄 적고 `node scripts/icons.mjs <아이콘을 푼 폴더>`. 그린 그림이 있던 것은 `drawings.tsx` 에서 지운다. 움직이는 것은 한 개가 80KB 쯤이라 주문과 새 요리 창에서만 쓰고, 움직임을 줄인 기기는 받지 않는다.
 - 빠진 그림이나 겹치는 짝은 테스트가 잡는다 (`npm test -w @neo/cook-web`).
 - **규칙을 바꿨으면** `clients/apps/cook-web` 에서 `npx vitest run -u`. 대전 서버가 읽는 `cook.json` 과, C# 이 같은 규칙인지 확인하는 `cook-moves.json` 을 새로 만든다.
-- **저장**은 `neo-cook-game-2`. 주문과 코인이 없던 첫 판의 저장(`neo-cook-game`)이 있으면 판과 요리책을 그대로 이어받는다. 카페 도구가 생기기 전의 저장은 이미 지나간 카페 도구를 읽을 때 받는다.
+- **저장 형식**을 바꾸면 `readGame` 이 예전 것도 읽게 한다. 로그인이 없던 때의 저장은 `neo-cook-game-2`. 주문과 코인이 없던 첫 판의 저장(`neo-cook-game`)이 있으면 판과 요리책을 그대로 이어받는다. 카페 도구가 생기기 전의 저장은 이미 지나간 카페 도구를 읽을 때 받는다.

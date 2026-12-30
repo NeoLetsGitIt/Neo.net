@@ -25,6 +25,9 @@ public static class RoomStatus
 
 public sealed record ProfileDto(string UserId, string? Handle);
 
+/// <summary>내 전적.</summary>
+public sealed record RecordDto(int Wins, int Losses, int Draws);
+
 public sealed record SetHandleRequest(string Handle);
 
 /// <summary>세션 만들기. Capacity 는 게임의 최소–최대 인원 안에서. Password 는 비밀번호 모드, Invites(아이디 목록)는 초대 모드에서 쓴다.</summary>
@@ -59,6 +62,7 @@ public sealed record ActResult(string? Error);
 public static class BoardRoutes
 {
     public const string Me = "api/board/me";
+    public const string Records = "api/board/records/{game}";
     public const string Games = "api/board/games";
     public const string Rooms = "api/board/rooms";
     public const string Current = "api/board/rooms/current";

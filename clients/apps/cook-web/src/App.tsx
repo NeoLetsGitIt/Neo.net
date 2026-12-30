@@ -1,5 +1,6 @@
 import { savedValue } from "@neo/app/play";
 import { type CSSProperties, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { currentGame, keepGame, setMuted as keepMuted, useAccount, useSaving } from "./account";
 import { Board, type Flight } from "./Board";
 import { Book } from "./Book";
 import {
@@ -23,8 +24,6 @@ import {
   orderSlots,
   priceOf,
   pull,
-  readFirstGame,
-  readGame,
   ready,
   rewardOf,
   rowPrices,
@@ -35,6 +34,7 @@ import {
 } from "./game";
 import { ItemInfo, OrderInfo } from "./Info";
 import { buzz, coin, fly } from "./juice";
+import { Choice, Login, MyAccount, Unsaved } from "./Login";
 import { Orders } from "./Orders";
 import { Scene } from "./Scene";
 import { canBuy, Shop } from "./Shop";
@@ -42,9 +42,6 @@ import { Art } from "./Sprite";
 import { Coins, Status } from "./Status";
 import { sounds } from "./sound";
 
-const saved = savedValue("neo-cook-game-2", readGame);
-/** 주문과 코인이 없던 첫 판의 저장. 읽어서 이어 주기만 하고 지우지 않는다. */
-const first = savedValue("neo-cook-game", readFirstGame);
 /** 이만큼 가만히 있으면 합칠 수 있는 짝을 흔들어 보여 준다. */
 const hintAfter = 6000;
 /** 이 안에 이어서 합치면 소리가 한 음씩 높아진다. */
@@ -52,25 +49,34 @@ const comboFor = 2500;
 
 type Card = { item: Item; gift?: Tool };
 
-/** 대전은 서버가 있어야 하고 하는 사람만 받는다. 혼자 하기는 이것 없이 된다. */
+/** 대전은 하는 사람만 받는다. */
 const Versus = lazy(() => import("./versus/Versus"));
 /** 난입을 받거나 겨루던 중이면 이름이 남아 있다 — 새로 고쳐도 잇는다. */
 const inVersus = savedValue("neo-cook-versus", (raw) => (raw === true ? true : null));
 
 export function App() {
-  const [game, setGame] = useState<Game>(() => settle(saved.load() ?? first.load() ?? newGame()));
-  useEffect(() => saved.save(game), [game]);
-  const [asked, setAsked] = useState(() => inVersus.load() ?? hasLoginReturn());
-  const [open, setOpen] = useState(hasLoginReturn);
+  const { phase } = useAccount();
+  return (
+    <>
+      <Scene />
+      {phase === "in" ? <Inside /> : <Login />}
+    </>
+  );
+}
+
+function Inside() {
+  const { round } = useAccount();
+  const conflict = useSaving()?.conflict;
+  const [asked, setAsked] = useState(() => inVersus.load() ?? false);
+  const [open, setOpen] = useState(false);
   /** 겨루는 동안 혼자 하던 부엌은 그대로 멈춰 둔다. */
   const [status, setStatus] = useState<"alone" | "waiting" | "playing">("alone");
   return (
     <>
-      <Scene />
-      {status !== "playing" && (
+      {status !== "playing" && conflict && <Choice {...conflict} />}
+      {status !== "playing" && !conflict && (
         <Kitchen
-          game={game}
-          setGame={setGame}
+          key={round}
           isWaiting={status === "waiting"}
           onVersus={() => {
             setAsked(true);
@@ -95,16 +101,9 @@ export function App() {
   );
 }
 
-/** 대전에서 소셜 로그인하러 갔다가 돌아왔다. */
-const hasLoginReturn = () => /[#&](access_token|link_ticket|error)=/.test(window.location.hash);
-
-function Kitchen(props: {
-  game: Game;
-  setGame(game: Game): void;
-  isWaiting: boolean;
-  onVersus(): void;
-}) {
-  const { game, setGame, isWaiting } = props;
+function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void }) {
+  const [game, setGame] = useState<Game>(currentGame);
+  useEffect(() => keepGame(game), [game]);
   const [selected, setSelected] = useState<number | null>(null);
   const [orderId, setOrderId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
@@ -123,6 +122,7 @@ function Kitchen(props: {
   const book = useRef<HTMLDialogElement>(null);
   const shop = useRef<HTMLDialogElement>(null);
   const restart = useRef<HTMLDialogElement>(null);
+  const account = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     setPair(null);
@@ -242,6 +242,23 @@ function Kitchen(props: {
     book.current?.close();
     restart.current?.showModal();
   };
+  const more = (
+    <>
+      <button type="button" className="quiet" onClick={askRestart}>
+        처음부터 다시
+      </button>
+      <button
+        type="button"
+        className="quiet"
+        onClick={() => {
+          book.current?.close();
+          account.current?.showModal();
+        }}
+      >
+        내 계정
+      </button>
+    </>
+  );
 
   return (
     <main style={{ "--rows": rowsOf(game) } as CSSProperties}>
@@ -252,7 +269,7 @@ function Kitchen(props: {
           className="round"
           aria-label={muted ? "소리 켜기" : "소리 끄기"}
           onClick={() => {
-            sounds.setMuted(!muted);
+            keepMuted(!muted);
             setMuted(!muted);
           }}
         >
@@ -265,7 +282,7 @@ function Kitchen(props: {
           type="button"
           className={isWaiting ? "round open-versus news" : "round open-versus"}
           aria-label={isWaiting ? "대전, 난입을 기다리는 중" : "대전"}
-          onClick={props.onVersus}
+          onClick={onVersus}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="m4 4 12 12M20 4 8 16M14 18l4-4M10 18l-4-4M17 17l3 3M7 17l-3 3" />
@@ -348,17 +365,13 @@ function Kitchen(props: {
 
       <aside>
         <Book game={game} />
-        <button type="button" className="quiet" onClick={askRestart}>
-          처음부터 다시
-        </button>
+        <div className="line">{more}</div>
       </aside>
 
       <dialog ref={book} aria-label="요리책" className="sheet">
         <Book game={game} />
         <div className="line foot">
-          <button type="button" className="quiet" onClick={askRestart}>
-            처음부터 다시
-          </button>
+          {more}
           <button type="button" className="serve" onClick={() => book.current?.close()}>
             부엌으로
           </button>
@@ -375,6 +388,13 @@ function Kitchen(props: {
           }}
         />
         <button type="button" className="quiet wide" onClick={() => shop.current?.close()}>
+          부엌으로
+        </button>
+      </dialog>
+
+      <dialog ref={account} aria-label="내 계정">
+        <MyAccount />
+        <button type="button" className="serve wide" onClick={() => account.current?.close()}>
           부엌으로
         </button>
       </dialog>
@@ -399,6 +419,7 @@ function Kitchen(props: {
         </div>
       </dialog>
 
+      <Unsaved />
       {news && (
         <div key={news.id} className="toast" role="status">
           <b>{news.title}</b>

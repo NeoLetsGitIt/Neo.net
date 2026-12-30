@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 
 const framework = "../../../src/Framework";
 
-// 대전만 보드게임 서버(samples/Board)를 쓴다. 개발 · 미리 보기에서는 그 서버로 넘긴다
+// 로그인 · 계정 저장 · 대전은 보드게임 서버(samples/Board)를 쓴다. 개발 · 미리 보기에서는 그 서버로 넘긴다
 const target = process.env.NEO_API_URL ?? "http://localhost:5230";
 const proxy = {
   "/api": { target },
@@ -12,7 +12,7 @@ const proxy = {
   "/hubs": { target, ws: true },
 };
 
-// 혼자 하기에는 서버가 없어도 되니 dist 를 아무 데나 올려도 되게 상대 주소로 만든다
+// dist 를 어느 경로에 올려도 되게 상대 주소로 만든다
 export default defineConfig({
   base: "./",
   plugins: [

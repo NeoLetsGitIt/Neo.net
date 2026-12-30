@@ -19,6 +19,9 @@ public sealed class RoomManager(RoomNotifier notify, GameRunner runner, BoardOpt
     /// <summary>저장할 세션 (닫힌 세션도 — 저장소가 지운다).</summary>
     internal ConcurrentDictionary<string, Room> Dirty { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>끝난 판의 결과 (자기 화면이 따로 있는 게임만) — 저장소가 전적에 더한다.</summary>
+    internal ConcurrentQueue<FinishedGame> Finished { get; } = new();
+
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
 
     public IEnumerable<Room> All => _rooms.Values;
@@ -145,7 +148,12 @@ public sealed class RoomManager(RoomNotifier notify, GameRunner runner, BoardOpt
     internal void Changed(Room room)
     {
         var wasPlaying = room.Status == RoomStatus.Playing;
-        if (wasPlaying && room.State?.Result is not null) room.Status = RoomStatus.Finished;
+        if (wasPlaying && room.State?.Result is { } result)
+        {
+            room.Status = RoomStatus.Finished;
+            if (room.IsApart) Finished.Enqueue(new FinishedGame(room.GameId, [.. room.Players.Select(p => p.UserId)], result.Winners));
+        }
+
         room.Seq = Math.Max(room.Seq + 1, Now);   // 서버를 다시 켜도 커지기만 한다
         notify.Room(room);
         Dirty[room.Id] = room;
@@ -190,3 +198,5 @@ public sealed class RoomManager(RoomNotifier notify, GameRunner runner, BoardOpt
         }
     }
 }
+
+internal sealed record FinishedGame(string Game, string[] Players, int[] Winners);

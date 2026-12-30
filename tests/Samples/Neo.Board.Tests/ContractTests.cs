@@ -79,6 +79,7 @@ public class ContractTests
         }
 
         Assert.Null(web.Mismatch(JsonSerializer.SerializeToElement(new RoomSummaryDto("r", game.Info.Id, "", "", RoomMode.Public, RoomStatus.Waiting, "가람", 1, 2, false, true, null), Web), "Rival"));
+        Assert.Null(web.Mismatch(JsonSerializer.SerializeToElement(new RecordDto(1, 2, 3), Web), "Score"));
     }
 
     [Fact]
