@@ -1,4 +1,5 @@
-import { useNeoI18n, useServerErrors } from "@neo/react";
+import { useNeoI18n, useServerErrors, useWebSocialLogin } from "@neo/react";
+import { SocialLoginButtons } from "@neo/react/social";
 import { Alert, Field, TextInput } from "@neo/react/web";
 import { useCookieLogin, useCookieLoginTwoFactor, useRegister } from "@neo/starter-api";
 import { Button } from "@neo/ui";
@@ -27,6 +28,9 @@ export function LoginPage() {
       return true;
     },
   });
+
+  // 소셜 로그인: 서버에 키(Neo:Identity:External)가 있는 제공자만 나온다. 페이지를 떠났다가 로그인된 채 첫 화면으로 돌아온다.
+  const social = useWebSocialLogin({ onError: errors.capture });
 
   const signedIn = async () => {
     await queryClient.resetQueries();
@@ -103,6 +107,16 @@ export function LoginPage() {
           </Button>
         )}
       </form>
+      {!needsCode && social.providers.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-center text-sm text-muted">{t("neo.login.or")}</p>
+          <SocialLoginButtons
+            providers={social.providers}
+            onSelect={social.signInWith}
+            disabled={pending || social.leaving}
+          />
+        </div>
+      )}
     </section>
   );
 }

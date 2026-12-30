@@ -1,7 +1,10 @@
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Neo.Core.Localization;
 using Neo.Core.Results;
 using Neo.Identity.Contracts;
@@ -49,12 +52,17 @@ public static class GuestAccounts
     /// <summary>게스트의 UserName 접두사 (이메일이 아니므로 '@' 가 없다).</summary>
     public const string UserNamePrefix = "guest-";
 
-    internal static bool IsGuestShape(NeoUser user)
-        => user.Email is null && user.UserName?.StartsWith(UserNamePrefix, StringComparison.Ordinal) == true;
+    /// <summary>이메일을 주지 않은 소셜 계정으로 가입한 회원의 UserName 접두사 (NeoIdentityOptions.EmailOptionalProviders).</summary>
+    public const string SocialUserNamePrefix = "social-";
+
+    /// <summary>이메일 없이 저장할 수 있는 계정: 게스트, 이메일을 주지 않은 소셜 계정.</summary>
+    internal static bool CanOmitEmail(NeoUser user)
+        => user.Email is null && user.UserName is { } name
+           && (name.StartsWith(UserNamePrefix, StringComparison.Ordinal) || name.StartsWith(SocialUserNamePrefix, StringComparison.Ordinal));
 }
 
 /// <summary>
-/// 기본 사용자 검증 + 게스트 예외: RequireUniqueEmail 이어도 게스트(이메일 없음, UserName "guest-…")는 이메일 없이 저장할 수 있다.
+/// 기본 사용자 검증 + 예외: RequireUniqueEmail 이어도 게스트(UserName "guest-…")와 이메일을 주지 않은 소셜 계정("social-…")은 이메일 없이 저장할 수 있다.
 /// </summary>
 public sealed class NeoUserValidator<TUser> : UserValidator<TUser> where TUser : NeoUser
 {
@@ -65,11 +73,26 @@ public sealed class NeoUserValidator<TUser> : UserValidator<TUser> where TUser :
     public override async Task<IdentityResult> ValidateAsync(UserManager<TUser> manager, TUser user)
     {
         var result = await base.ValidateAsync(manager, user).ConfigureAwait(false);
-        if (result.Succeeded || !GuestAccounts.IsGuestShape(user)) return result;
+        if (result.Succeeded || !GuestAccounts.CanOmitEmail(user)) return result;
 
         var remaining = result.Errors.Where(e => e.Code != nameof(IdentityErrorDescriber.InvalidEmail)).ToArray();
         return remaining.Length == 0 ? IdentityResult.Success : IdentityResult.Failed(remaining);
     }
+}
+
+/// <summary>이메일 인증을 요구해도, 이메일이 없는 계정(게스트 · 이메일을 주지 않은 소셜 계정)은 인증할 것이 없으므로 로그인할 수 있다.</summary>
+public sealed class NeoSignInManager<TUser>(
+    UserManager<TUser> userManager,
+    IHttpContextAccessor contextAccessor,
+    IUserClaimsPrincipalFactory<TUser> claimsFactory,
+    IOptions<IdentityOptions> optionsAccessor,
+    ILogger<SignInManager<TUser>> logger,
+    IAuthenticationSchemeProvider schemes,
+    IUserConfirmation<TUser> confirmation)
+    : SignInManager<TUser>(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation) where TUser : NeoUser
+{
+    public override Task<bool> CanSignInAsync(TUser user)
+        => GuestAccounts.CanOmitEmail(user) ? Task.FromResult(true) : base.CanSignInAsync(user);
 }
 
 public sealed partial class AccountService<TUser>
@@ -263,36 +286,38 @@ public sealed partial class AccountService<TUser>
         var (provider, subject) = (identity.Value.Provider, identity.Value.Subject);
 
         var owner = await _users.FindByLoginAsync(provider, subject).ConfigureAwait(false);
-        if (owner is not null && owner.Id != user.Id)
-            return Result.Failure<TokenResponse>(Error.Conflict("account.login_already_linked", NeoText.Get("account.login_already_linked", provider)));
-
-        if (owner is null)
-        {
-            if ((await _users.GetLoginsAsync(user).ConfigureAwait(false)).Any(l => l.LoginProvider == provider))
-                return Result.Failure<TokenResponse>(Error.Conflict("account.login_already_linked", NeoText.Get("account.login_already_linked", provider)));
-
-            var wasGuest = await _members.IsGuestAsync(user).ConfigureAwait(false);
-            var linked = await _users.AddLoginAsync(user, new UserLoginInfo(provider, subject, provider)).ConfigureAwait(false);
-            if (!linked.Succeeded) return Result.Failure<TokenResponse>(ToError(linked));
-
-            if (wasGuest)
-            {
-                if (identity.Value.Email is { Length: > 0 } email && await _users.FindByEmailAsync(email).ConfigureAwait(false) is null)
-                {
-                    user.Email = email;
-                    user.UserName = email;
-                    user.EmailConfirmed = IsTrustedEmail(identity.Value);
-                }
-
-                if (user.DisplayName is null) user.DisplayName = request.DisplayName ?? identity.Value.Name;
-                var updated = await _users.UpdateAsync(user).ConfigureAwait(false);
-                if (!updated.Succeeded) return Result.Failure<TokenResponse>(ToError(updated));
-                await FinishGuestUpgradeAsync(user, provider, cancellationToken).ConfigureAwait(false);
-            }
-        }
+        var linked = await LinkAsync(user, owner, new UserLoginInfo(provider, subject, provider), identity.Value.Email, IsTrustedEmail(identity.Value),
+            request.DisplayName ?? identity.Value.Name, cancellationToken).ConfigureAwait(false);
+        if (linked.IsFailure) return Result.Failure<TokenResponse>(linked.Error);
 
         if (_members.MustConfirmEmail(user)) return Result.Failure<TokenResponse>(AccountErrors.EmailNotConfirmed());
         return await _tokens.IssueAsync(user, request.DeviceName, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>외부 로그인을 계정에 연결한다. 게스트면 승격한다. owner 는 그 외부 로그인이 이미 연결된 계정 — 본인이면 할 일이 없다.</summary>
+    private async Task<Result> LinkAsync(TUser user, TUser? owner, UserLoginInfo login, string? email, bool emailTrusted, string? displayName, CancellationToken cancellationToken)
+    {
+        if (owner is not null && owner.Id == user.Id) return Result.Success();
+        if (owner is not null || (await _users.GetLoginsAsync(user).ConfigureAwait(false)).Any(l => l.LoginProvider == login.LoginProvider))
+            return Result.Failure(Error.Conflict("account.login_already_linked", NeoText.Get("account.login_already_linked", login.ProviderDisplayName ?? login.LoginProvider)));
+
+        var wasGuest = await _members.IsGuestAsync(user).ConfigureAwait(false);
+        var linked = await _users.AddLoginAsync(user, login).ConfigureAwait(false);
+        if (!linked.Succeeded) return Result.Failure(ToError(linked));
+        if (!wasGuest) return Result.Success();
+
+        if (!string.IsNullOrWhiteSpace(email) && await _users.FindByEmailAsync(email).ConfigureAwait(false) is null)
+        {
+            user.Email = email;
+            user.UserName = email;
+            user.EmailConfirmed = emailTrusted;
+        }
+
+        user.DisplayName ??= displayName;
+        var updated = await _users.UpdateAsync(user).ConfigureAwait(false);
+        if (!updated.Succeeded) return Result.Failure(ToError(updated));
+        await FinishGuestUpgradeAsync(user, login.LoginProvider, cancellationToken).ConfigureAwait(false);
+        return Result.Success();
     }
 
     private async Task<Result<ExternalIdentity>> ValidateIdTokenAsync(ExternalTokenRequest request, CancellationToken cancellationToken)
@@ -336,5 +361,5 @@ public sealed partial class AccountService<TUser>
 
     /// <summary>제공자가 검증했다고 표시했고(email_verified), 그 제공자를 믿도록 설정했을 때만 인증된 이메일로 본다.</summary>
     private bool IsTrustedEmail(ExternalIdentity identity)
-        => identity.EmailVerified && _options.TrustedExternalEmailProviders.Contains(identity.Provider, StringComparer.OrdinalIgnoreCase);
+        => identity.EmailVerified && IsTrustedProvider(identity.Provider);
 }

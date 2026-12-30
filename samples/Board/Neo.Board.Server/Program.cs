@@ -43,7 +43,7 @@ await app.Services.InitializeNeoDatabaseAsync<BoardDbContext>(DatabaseInitialize
 
 app.UseNeoWeb();
 
-app.MapNeoAccountEndpoints();    // 게스트 로그인 · 토큰 갱신
+app.MapNeoAccountEndpoints();    // 게스트 로그인 · 토큰 갱신 · 소셜 로그인
 app.MapNeoHub<BoardHub>("/" + BoardRoutes.Hub);
 app.MapBoardApi();               // 내 아이디 · 게임 목록 · 세션
 app.MapGet("/", () => Results.Redirect("/app/")).ExcludeFromDescription();

@@ -618,6 +618,102 @@
         }
       }
     },
+    "/api/account/logins": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "GetAccountLogins",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLoginsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/logins/{provider}": {
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "UnlinkAccountLogin",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/external-login/{provider}/link": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "LinkExternalLogin",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalLinkDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          }
+        }
+      }
+    },
     "/api/account/2fa": {
       "get": {
         "tags": [
@@ -1550,6 +1646,32 @@
   },
   "components": {
     "schemas": {
+      "AccountLoginsDto": {
+        "required": [
+          "available",
+          "hasPassword",
+          "linked"
+        ],
+        "type": "object",
+        "properties": {
+          "hasPassword": {
+            "type": "boolean"
+          },
+          "linked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalProviderDto"
+            }
+          },
+          "available": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalProviderDto"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AssetChange": {
         "required": [
           "code",
@@ -1709,6 +1831,32 @@
         "properties": {
           "email": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExternalLinkDto": {
+        "required": [
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExternalLinkRequest": {
+        "type": "object",
+        "properties": {
+          "returnUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

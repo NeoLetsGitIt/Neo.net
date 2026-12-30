@@ -415,8 +415,8 @@ app.MapNeoAccountEndpoints();                                         // Web
 | 이메일 인증 | `POST confirm-email`, `POST resend-confirmation` | 메일 링크 → `/account/confirm-email`, `/account/resend-confirmation` |
 | 비밀번호 찾기·재설정 | `POST forgot-password`, `POST reset-password` | `/account/forgot-password` → 메일 링크 → `/account/reset-password` |
 | 비밀번호 변경/설정 | `POST change-password` (로그인 필요) | `/account/manage` |
-| 소셜 로그인 | — | 로그인 화면 버튼 → `/account/external-login` → `/account/external-callback` |
-| 소셜 계정 연결/해제 | — | `/account/manage` |
+| 소셜 로그인 | `GET external-providers` | Blazor: 로그인 화면 버튼 → `/account/external-login` → `/account/external-callback`. React: `GET /account/external-login/{provider}` 로 시작 |
+| 소셜 계정 연결/해제 | `GET logins`, `POST external-login/{provider}/link`, `DELETE logins/{provider}` | `/account/manage` |
 
 API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버·앱이 공유합니다.
 
@@ -443,11 +443,19 @@ API 경로는 모두 `/api/account/...` 이며 `AccountRoutes` 상수로 서버�
 - 개발자 콘솔에 등록할 리디렉션 URI: `/signin-google`, `/signin-kakaotalk`, `/signin-naver`
 - 처음 들어오면 가입 후 로그인. **같은 이메일의 기존 계정에 자동 연결하지 않음** (검증 안 된 이메일로 계정을 가로채는 공격 방지) → 비밀번호로 로그인 후 계정 관리에서 연결
 - `TrustedExternalEmailProviders`(기본: Google)로 가입한 계정만 이메일을 인증된 것으로 간주
+- **이메일이 없는 가입**: `EmailOptionalProviders`(기본: 카카오 · 네이버)는 이메일을 받지 못해도 가입된다 (`UserDto.Email` 이 빈 문자열, UserName `social-…`, 이메일 인증 요구에서 제외). 카카오의 이메일 항목은 비즈 앱 전환과 심사가 필요하다. 카카오에는 scope 를 보내지 않아 콘솔에 켠 동의 항목만 묻는다 — 더 요청하려면 `External:{제공자}:Scopes`
+- 이용자가 취소하거나 제공자가 거절하면 시작한 화면으로 돌아와 이유(`account.external_cancelled`)를 보인다
 - 마지막 로그인 수단(비밀번호 없는 계정의 유일한 소셜 연결)은 해제할 수 없음
 - **앱 소셜 로그인**: 앱이 시스템 브라우저(`WebAuthenticator`)로 `/account/mobile-login/{provider}?redirectUri=neoheroes://auth` 를 열면,
   제공자 로그인 후 서버가 쿠키 대신 **JWT 를 발급해 `neoheroes://auth#access_token=...` 로 돌려줌** (URL 조각이라 서버 로그·Referer 에 남지 않음).
   돌려받을 앱 주소는 `Neo:Identity:MobileRedirectUris` 허용 목록과 정확히 일치해야 함 (임의 앱/사이트로 토큰 유출 방지).
   2단계 인증 계정은 브라우저 왕복 중 코드를 받을 수 없어 이메일 + 코드 로그인으로 안내. MAUI Windows 는 WebAuthenticator 미지원이라 버튼을 숨김
+- **React 웹 (쿠키 로그인)**: `NeoLoginPage`(@neo/react/web)에 버튼이 저절로 나온다. 화면을 직접 만들면 `useWebSocialLogin`(@neo/react) + `SocialLoginButtons`(@neo/react/social, Tailwind 불필요).
+  실패하면 로그인 화면으로 `#error=코드&error_description=문구` 를 달고 돌아오고, 2단계 인증 계정이면 코드 입력으로 이어진다. 로그인한 계정에 연결할 때는 `link(provider)`. 개발 서버(Vite)는 `/account` 와 `/signin-` 도 서버로 넘겨야 한다
+- **토큰으로 로그인하는 웹 화면** (게스트가 있는 게임 등): `@neo/game-client` 의 `auth.startWebLogin(provider, "/app/", state)` → 돌아온 뒤 `auth.finishWebLogin(location.hash, state)`. `MobileRedirectUris` 에 `"/app/"` 를 넣는다. `state` 는 `newLoginState()` 로 만들어 sessionStorage 에 둔다 (남이 만든 주소로 로그인되는 것을 막는다).
+  게스트가 시작하면 같은 사용자 ID 로 승격되고, 이미 다른 기기에서 쓰던 소셜 계정이면 그 계정으로 바뀐다. 예: `clients/apps/board-web`
+- 연결은 그 계정으로 로그인한 브라우저의 `fetch` 로만 시작할 수 있다 — 응답이 심는 상관 쿠키가 없으면 왕복을 마칠 수 없어, 남이 만든 연결 주소는 쓸모가 없다
+- 프록시 뒤에서는 `Neo:Web:UseForwardedHeaders` 가 켜져 있어야 리디렉션 URI 가 https 로 만들어진다
 
 ---
 

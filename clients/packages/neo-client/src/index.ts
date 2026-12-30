@@ -183,9 +183,12 @@ function camelCase(key: string): string {
 }
 
 export {
+  type AccountLogins,
   type AccountUser,
   accountRoutes,
   type ExternalProvider,
+  externalLoginError,
+  externalLoginUrl,
   type LoginRequest,
   neoAccount,
   type RegisterRequest,

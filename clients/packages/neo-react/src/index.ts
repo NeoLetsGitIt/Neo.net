@@ -23,3 +23,8 @@ export {
 } from "./i18n";
 export { type PageInfo, pageWindow } from "./paging";
 export { currentUserQueryOptions, queryKeyStartsWith, retryUnlessUnauthorized } from "./query";
+export {
+  useWebSocialLogin,
+  type WebSocialLogin,
+  type WebSocialLoginOptions,
+} from "./web-social";

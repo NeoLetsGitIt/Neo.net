@@ -6,6 +6,7 @@
 export {
   AccountRoutes,
   type ApplySanctionRequest,
+  type ExternalProviderDto,
   type ExternalTokenProvider,
   ExternalTokenProviders,
   type RegisterRequest,
@@ -14,7 +15,8 @@ export {
   type TokenResponse,
   type UserDto,
 } from "./account";
-export { NeoAuthSession, type SessionEndReason } from "./auth";
+
+export { NeoAuthSession, newLoginState, type SessionEndReason } from "./auth";
 export {
   ClientVersionHeader,
   IdempotencyKeyHeader,

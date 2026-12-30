@@ -218,7 +218,7 @@ public class AccountFlowTests : IClassFixture<AccountFlowFactory>
     {
         var browser = Browser();
         var page = await browser.GetStringAsync("/account/login?ReturnUrl=%2Fsecure");
-        Assert.Contains("Google 로 계속하기", page);
+        Assert.Contains("Google로 계속하기", page);
 
         var challenge = await browser.PostAsync("/" + AccountRoutes.ExternalLogin, new FormUrlEncodedContent(new Dictionary<string, string>
         {

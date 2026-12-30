@@ -2,6 +2,7 @@ import { useState } from "react";
 import { GameIcon } from "./GameIcon";
 import { needsIosHint, useInstall } from "./install";
 import { rules } from "./rules";
+import { SignOut, SocialLogin } from "./SocialLogin";
 import { isApp, serverUrl } from "./server";
 import { changeServer, createRoom, joinRoom, roomCommand, setHandle, useSession } from "./session";
 import { isMuted, setMuted } from "./sound";
@@ -282,7 +283,7 @@ function PasswordForm({ room, onClose }: { room: RoomSummary; onClose: () => voi
 function RenameForm({ current, onClose }: { current: string; onClose: () => void }) {
   const [value, setValue] = useState(current);
   return (
-    <Modal title="아이디 바꾸기" onClose={onClose}>
+    <Modal title="내 계정" onClose={onClose}>
       <form
         className="form"
         onSubmit={(e) => {
@@ -298,6 +299,8 @@ function RenameForm({ current, onClose }: { current: string; onClose: () => void
           저장
         </Btn>
       </form>
+      <SocialLogin text="로그인하면 이 아이디를 다른 기기에서도 쓸 수 있어요" />
+      <SignOut />
     </Modal>
   );
 }

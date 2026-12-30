@@ -19,6 +19,7 @@ public sealed class BoardSession : IAsyncDisposable
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private double _offset;
     private bool _connected;
+    private string? _left; // 방금 나온 세션 — 나오기 전에 보낸 상태가 늦게 와도 그 세션으로 되돌아가지 않게 한다
 
     public BoardSession(Uri server, string profile)
     {
@@ -156,7 +157,12 @@ public sealed class BoardSession : IAsyncDisposable
             return false;
         }
 
-        if (command == "leave") SetRoom(null);
+        if (command == "leave")
+        {
+            _left = room.Id;
+            SetRoom(null);
+        }
+
         return true;
     }
 
@@ -190,6 +196,7 @@ public sealed class BoardSession : IAsyncDisposable
     private bool Enter(ApiResult<Room> result)
     {
         if (!Ok(result)) return false;
+        _left = null; // 나왔던 세션에 다시 들어갈 수도 있다
         Receive(result.Value);
         return true;
     }
@@ -203,6 +210,7 @@ public sealed class BoardSession : IAsyncDisposable
     /// <summary>늦게 도착한 옛 상태는 버린다.</summary>
     private void Receive(Room room)
     {
+        if (room.Id == _left) return;
         if (Room is not null && Room.Id == room.Id && room.Seq < Room.Seq) return;
         SetRoom(room);
     }
