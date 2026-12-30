@@ -1,26 +1,19 @@
-@font-face {
-  font-family: "Jua";
-  src: url("@fontsource/jua/files/jua-korean-400-normal.woff2") format("woff2");
-  font-display: swap;
-}
-@font-face {
-  font-family: "Jua";
-  src: url("@fontsource/jua/files/jua-latin-400-normal.woff2") format("woff2");
-  font-display: swap;
-  unicode-range: U+0000-00FF;
-}
+@import "./rain.css";
+@neo-theme;
 
+/* 색은 네온레인 테마(--neo-*)에서. 여기에는 이 게임에만 있는 밤의 칸 색만 둔다 */
 :root {
-  color-scheme: light;
-  --wall: #0f6e73;
-  --wall-line: #0c5f64;
-  --wood: #e2a765;
-  --wood-dark: #b87838;
-  --cell: #fbe3bd;
-  --cell-2: #f5d6a6;
-  --ink: #47261c;
-  --red: #e8392f;
-  --red-dark: #b3211b;
+  --cell: #202a63;
+  --cell-2: #1a2253;
+  --cell-edge: #3b4a94;
+  --brick: var(--neo-color-surface);
+  --brick-dark: #2a120f;
+  --ink: var(--neo-color-ink);
+  --muted: var(--neo-color-ink-muted);
+  --amber: var(--neo-color-primary);
+  --pink: var(--neo-color-accent);
+  --blue: var(--neo-color-rarity-rare);
+  --green: var(--neo-color-success);
   --gap: clamp(3px, 0.8vmin, 6px);
 }
 * {
@@ -30,11 +23,8 @@
 body {
   margin: 0;
   color: var(--ink);
-  font: 17px/1.4 "Jua", "Malgun Gothic", sans-serif;
-  background:
-    linear-gradient(var(--wall-line) 3px, transparent 3px) 0 0 / 56px 56px,
-    linear-gradient(90deg, var(--wall-line) 3px, transparent 3px) 0 0 / 56px 56px,
-    var(--wall);
+  font: 17px/1.4 var(--neo-font-display);
+  background: var(--neo-color-ground);
   overflow-x: clip;
 }
 button {
@@ -46,12 +36,13 @@ button {
 }
 h1,
 h2,
+h3,
 p {
   margin: 0;
   font-weight: 400;
 }
 :focus-visible {
-  outline: 4px solid #ffd21f;
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 .sr {
@@ -60,6 +51,18 @@ p {
   width: 1px;
   height: 1px;
   overflow: hidden;
+}
+
+.scene {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  contain: strict;
+}
+.scene svg {
+  width: 100%;
+  height: 100%;
 }
 
 /* 판의 크기 하나로 모두 맞춘다: 폰은 폭, PC 는 높이 */
@@ -77,13 +80,32 @@ header {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #fff;
 }
+/* 네온 간판 */
 h1 {
   flex: 1;
-  font-size: clamp(24px, 7vw, 34px);
+  color: #fff4fa;
+  font-size: clamp(26px, 7.6vw, 38px);
   line-height: 1.1;
   white-space: nowrap;
+  text-shadow:
+    0 0 3px #fff,
+    0 0 10px var(--pink),
+    0 0 22px #ff3f9c,
+    0 0 44px #ff3f9c;
+  animation: flicker 7s linear infinite;
+}
+@keyframes flicker {
+  0%,
+  91%,
+  94%,
+  100% {
+    opacity: 1;
+  }
+  92%,
+  95% {
+    opacity: 0.55;
+  }
 }
 .round {
   display: grid;
@@ -92,8 +114,9 @@ h1 {
   height: 44px;
   padding: 0;
   border-radius: 50%;
-  color: #fff;
-  background: var(--wall-line);
+  color: var(--blue);
+  background: #0a0c22;
+  box-shadow: inset 0 0 0 2px var(--blue);
 }
 .round svg {
   width: 26px;
@@ -102,29 +125,36 @@ h1 {
   stroke-width: 2;
   stroke-linecap: round;
 }
-.open-book,
-.serve {
+.serve,
+.open-book {
   min-height: 44px;
-  padding: 4px 18px 6px;
-  border-radius: 14px;
-  color: #fff;
-  background: var(--red);
-  box-shadow: 0 4px 0 var(--red-dark);
+  padding: 4px 18px;
+  border-radius: var(--neo-radius-button);
+  color: var(--neo-color-on-primary);
+  background: var(--amber);
+  box-shadow: 0 var(--neo-edge-depth) 0 var(--neo-color-primary-edge);
   white-space: nowrap;
-}
-.open-book b {
-  font-weight: 400;
 }
 .serve:active,
 .open-book:active {
   translate: 0 3px;
-  box-shadow: 0 1px 0 var(--red-dark);
+  box-shadow: 0 2px 0 var(--neo-color-primary-edge);
+}
+.open-book {
+  color: var(--neo-color-on-accent);
+  background: var(--pink);
+  box-shadow: 0 var(--neo-edge-depth) 0 var(--neo-color-accent-edge);
+}
+.open-book b {
+  font-weight: 400;
 }
 .quiet {
   min-height: 44px;
   padding: 4px 16px;
-  border-radius: 14px;
-  background: #f0cf9c;
+  border-radius: var(--neo-radius-button);
+  color: var(--ink);
+  background: #0a0c22;
+  box-shadow: inset 0 0 0 1.5px var(--neo-color-line);
   white-space: nowrap;
 }
 
@@ -136,12 +166,13 @@ h1 {
   width: var(--size);
   aspect-ratio: 1;
   padding: calc(var(--gap) * 2);
-  border-radius: 22px;
-  background: var(--wood);
+  border-radius: 18px;
+  background: var(--brick-dark);
   box-shadow:
-    inset 0 0 0 3px #f0bd80,
-    0 8px 0 var(--wood-dark),
-    0 14px 18px #0005;
+    0 0 0 2px #fff4fa,
+    0 0 0 4px var(--pink),
+    0 0 18px 4px #ff3f9c99,
+    0 12px 30px #000a;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -149,25 +180,35 @@ h1 {
 .cell {
   position: relative;
   padding: 0;
-  border-radius: 20%;
+  border-radius: 18%;
   background: var(--cell);
+  box-shadow: inset 0 0 0 1px var(--cell-edge);
   touch-action: none;
 }
 .cell:nth-child(even) {
   background: var(--cell-2);
 }
+/* 요리는 분홍, 도구는 하늘색 불빛을 깐다 */
+.cell.dish {
+  background: radial-gradient(#8a3c78, #3d2360 75%);
+}
+.cell.tool {
+  background: radial-gradient(#2f74a0, #1c3a72 75%);
+}
 .cell.selected {
-  box-shadow: inset 0 0 0 3px var(--red);
+  box-shadow: inset 0 0 0 3px var(--amber);
 }
 .cell.over {
-  background: #fff6e4;
+  background: #34428a;
 }
 .cell.match {
-  box-shadow: inset 0 0 0 3px #38a34a;
+  box-shadow: inset 0 0 0 3px var(--green);
 }
 .cell.will-merge {
-  background: #b9e58d;
-  box-shadow: inset 0 0 0 4px #38a34a;
+  background: #2d7a63;
+  box-shadow:
+    inset 0 0 0 3px var(--green),
+    0 0 14px var(--green);
 }
 .cell.dragging {
   z-index: 3;
@@ -179,11 +220,10 @@ h1 {
   display: block;
 }
 .item {
-  padding: 6%;
+  padding: 4%;
 }
 .dragging .item {
   scale: 1.18;
-  filter: drop-shadow(0 6px 4px #0004);
 }
 .art {
   display: block;
@@ -191,7 +231,7 @@ h1 {
   height: 100%;
 }
 .art.hidden {
-  filter: brightness(0);
+  filter: brightness(0) invert(1);
   opacity: 0.2;
 }
 .fly {
@@ -206,7 +246,8 @@ h1 {
   position: absolute;
   inset: -12%;
   border-radius: 50%;
-  border: 5px solid #ffd21f;
+  border: 4px solid var(--pink);
+  box-shadow: 0 0 14px var(--pink);
   opacity: 0;
   animation: ring 0.45s ease-out;
 }
@@ -251,6 +292,15 @@ h1 {
   }
 }
 
+.info,
+aside,
+dialog {
+  color: var(--ink);
+  background: var(--brick);
+  box-shadow:
+    inset 0 0 0 1.5px var(--neo-color-line),
+    0 12px 30px #000a;
+}
 .info {
   display: grid;
   align-content: center;
@@ -258,8 +308,7 @@ h1 {
   height: 122px;
   margin-top: 8px;
   padding: 10px 14px;
-  border-radius: 18px;
-  background: #fff6e4;
+  border-radius: var(--neo-radius-lg);
 }
 .line {
   display: flex;
@@ -268,7 +317,8 @@ h1 {
   gap: 12px;
 }
 .info h2 {
-  font-size: 22px;
+  color: var(--amber);
+  font-size: 23px;
 }
 .steps {
   display: flex;
@@ -282,14 +332,15 @@ h1 {
   flex: 1;
   max-width: 52px;
   padding: 3px;
-  border-radius: 12px;
+  border-radius: 10px;
 }
 .steps .art {
   aspect-ratio: 1;
   height: auto;
 }
 .steps .now {
-  background: #ffd21f;
+  background: var(--cell);
+  box-shadow: inset 0 0 0 2px var(--amber);
 }
 
 aside {
@@ -297,7 +348,8 @@ aside {
 }
 .book h2 {
   margin-bottom: 10px;
-  font-size: 26px;
+  color: var(--amber);
+  font-size: 27px;
 }
 .book ul {
   display: grid;
@@ -312,13 +364,16 @@ aside {
   justify-items: center;
   align-content: start;
   padding: 6px 2px 8px;
-  border-radius: 14px;
-  background: #f5dfb8;
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--brick-dark);
   line-height: 1.2;
   text-align: center;
 }
 .book li.known {
-  background: #ffd98f;
+  color: var(--ink);
+  background: var(--cell);
+  box-shadow: inset 0 0 0 1.5px var(--pink);
 }
 .book .art {
   width: min(64px, 70%);
@@ -326,6 +381,7 @@ aside {
   aspect-ratio: 1;
 }
 .book small {
+  color: var(--muted);
   font-size: 14px;
 }
 
@@ -334,12 +390,10 @@ dialog {
   max-height: calc(100dvh - 24px);
   padding: 20px;
   border: 0;
-  border-radius: 24px;
-  color: inherit;
-  background: #fff6e4;
+  border-radius: 18px;
 }
 dialog::backdrop {
-  background: #06363acc;
+  background: #070817d9;
 }
 dialog .line {
   margin-top: 16px;
@@ -347,19 +401,27 @@ dialog .line {
 .new-dish {
   overflow: visible;
   text-align: center;
+  box-shadow:
+    0 0 0 2px #fff4fa,
+    0 0 0 4px var(--pink),
+    0 0 30px 6px #ff3f9c99;
 }
 .new-dish[open] {
   animation: merged 0.35s ease-out;
 }
 .new-dish .big {
   width: 200px;
-  margin: 8px auto;
-  padding: 18px;
+  margin: 10px auto;
+  padding: 20px;
   border-radius: 50%;
-  background: #ffd21f;
+  background: radial-gradient(#8a3c78, #2b1b52 75%);
+  box-shadow:
+    0 0 0 3px var(--amber),
+    0 0 26px #ffcf7d88;
 }
 .new-dish h2 {
-  font-size: 34px;
+  color: var(--amber);
+  font-size: 36px;
 }
 .gift {
   display: flex;
@@ -399,8 +461,7 @@ dialog .line {
     max-height: calc(100dvh - 24px);
     padding: 18px;
     overflow-y: auto;
-    border-radius: 24px;
-    background: #fff6e4;
+    border-radius: 18px;
   }
   .open-book {
     display: none;

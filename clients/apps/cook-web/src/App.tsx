@@ -1,6 +1,5 @@
 import { savedValue, useCellDrag } from "@neo/app/play";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { Art } from "./art";
 import {
   canMerge,
   chainNames,
@@ -25,6 +24,8 @@ import {
   topLevel,
   topToolLevel,
 } from "./game";
+import { Scene } from "./Scene";
+import { Art } from "./Sprite";
 import { sounds } from "./sound";
 
 const saved = savedValue("neo-cook-game", readGame);
@@ -131,6 +132,7 @@ export function App() {
 
   return (
     <main>
+      <Scene />
       <header>
         <h1>모락모락 부엌</h1>
         <button
@@ -156,6 +158,8 @@ export function App() {
         {game.cells.map((item, at) => {
           const over = drag.over === at;
           const names = ["cell"];
+          if (item && isTool(item.kind)) names.push("tool");
+          else if (item && isDish(item)) names.push("dish");
           if (selected === at && item) names.push("selected");
           if (over) names.push(canMerge(dragged, item) ? "will-merge" : "over");
           else if (dragged && at !== drag.from && canMerge(dragged, item)) names.push("match");

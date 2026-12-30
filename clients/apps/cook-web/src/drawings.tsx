@@ -1,6 +1,6 @@
 /** 모두 직접 그린 그림 (100×100). 재료는 재료답게, 요리는 접시에 담겨 웃는 얼굴로. */
 import type { ReactNode } from "react";
-import type { Kind } from "./game";
+import { tools } from "./game";
 
 const ink = "#4b2b2b";
 
@@ -779,25 +779,30 @@ const art: Record<string, ReactNode> = {
   ),
 };
 
-/** 도구는 단계마다 같은 그림에 별이 는다. 아직 못 본 것은 그림자로. */
-export function Art({ kind, level, hidden }: { kind: Kind; level: number; hidden?: boolean }) {
-  const tool = art[kind];
-  return (
-    <svg viewBox="0 0 100 100" className={hidden ? "art hidden" : "art"} aria-hidden="true">
-      {tool ?? art[`${kind}${level}`]}
-      {tool &&
-        Array.from({ length: level }, (_, i) => (
-          <path
-            // biome-ignore lint/suspicious/noArrayIndexKey: 별은 자리만 있다
-            key={i}
-            transform={`translate(${50 + (i - (level - 1) / 2) * 24} 88)`}
-            d="M0-12 3.5-4 12-3.5 5.5 2 7.5 11 0 6-7.5 11-5.5 2-12-3.5-3.5-4Z"
-            fill="#ffd21f"
-            stroke="#7a4a00"
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-          />
-        ))}
-    </svg>
-  );
-}
+const star = "M0-12 3.5-4 12-3.5 5.5 2 7.5 11 0 6-7.5 11-5.5 2-12-3.5-3.5-4Z";
+const levels = [1, 2, 3];
+
+/** 이름 → 그림. 도구는 단계마다 같은 그림에 별이 는다 ("sack2"). */
+export const drawings: Record<string, ReactNode> = Object.fromEntries(
+  Object.entries(art).flatMap(([name, body]): [string, ReactNode][] =>
+    name in tools
+      ? levels.map((level) => [
+          `${name}${level}`,
+          <>
+            {body}
+            {levels.slice(0, level).map((n) => (
+              <path
+                key={n}
+                transform={`translate(${50 + (n - (level + 1) / 2) * 24} 88)`}
+                d={star}
+                fill="#ffd21f"
+                stroke="#7a4a00"
+                strokeWidth="2.5"
+                strokeLinejoin="round"
+              />
+            ))}
+          </>,
+        ])
+      : [[name, body]],
+  ),
+);
