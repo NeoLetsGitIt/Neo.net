@@ -57,6 +57,30 @@ public class ContractTests
         }
     }
 
+    /// <summary>자기 화면이 따로 있는 요리 대전 (clients/apps/cook-web/src/versus).</summary>
+    [Fact]
+    public void The_cook_web_can_read_what_the_duel_sends()
+    {
+        var source = Path.Combine(Root(), "clients/apps/cook-web/src");
+        var names = Path.GetTempFileName();
+        File.WriteAllText(names, "export type Kind = string;\n");   // 재료 이름은 규칙(game.ts)에서 계산하는 타입이라 여기서는 글자로 본다
+        var web = new TsShape(Path.Combine(source, "game.ts"), Path.Combine(source, "versus/view.ts"), Path.Combine(source, "versus/session.ts"), names);
+        File.Delete(names);
+
+        var game = new CookDuel();
+        var s = (CookDuelState)game.Start(["가람", "나래"], new GameContext(1, new Random(1)));
+        s.LastOrder = s.Orders[0];
+        foreach (var ending in new[] { null, "goal", "time", "left", "gone" })
+        {
+            s.Ending = ending;
+            var room = new RoomDto("r", 1, game.Info, "", RoomMode.Password, RoomStatus.Playing, 2, "u1", 1, [new("u1", "가람", true, false, false), new("u2", "나래", true, false, false, true)], [],
+                new PlayDto([], s.Deadline, 5, [], ending is null ? null : new([1, 0], [0]), game.View(s, 1)));
+            Assert.Null(web.Mismatch(JsonSerializer.SerializeToElement(room, Web), "Room"));
+        }
+
+        Assert.Null(web.Mismatch(JsonSerializer.SerializeToElement(new RoomSummaryDto("r", game.Info.Id, "", "", RoomMode.Public, RoomStatus.Waiting, "가람", 1, 2, false, true, null), Web), "Rival"));
+    }
+
     [Fact]
     public void Clients_can_read_the_lobby_and_room_messages()
     {

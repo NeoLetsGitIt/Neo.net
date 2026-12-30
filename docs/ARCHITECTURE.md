@@ -1265,7 +1265,7 @@ import { NeoRealtimeConnection } from "@neo/game-client/realtime";   // @microso
 const neo = new NeoClient({ baseUrl: "https://api.example.com", language: "ko", clientVersion: "1.4.0" });
 neo.auth.onSessionEnded((reason) => showLogin(reason));               // "expired" | "signedOut"
 
-if (!(await neo.auth.restore())) {
+if (!(await neo.auth.restore())) {                                     // 로그인 화면이 없는 게임은 restoreOrGuest() 한 줄
   const login = await neo.auth.login(email, password);
   if (login.error?.code === "two_factor_required") { /* 코드 입력 → login(email, pw, { twoFactorCode }) */ }
 }
@@ -1287,12 +1287,13 @@ const started = await hub.start();                                              
 | `ApiError` | 서버 ProblemDetails → `code` · `message`(요청 언어) · `status` · `fieldErrors` · `traceId`, `field("email")`(대소문자 무시), `isUnauthorized` · `isVersionMismatch` · `isNetworkError`, 게임 API 가 덧붙인 확장 값 `details.extensions` |
 | `neo.auth` (`NeoAuthSession`) | 로그인(2단계 · 복구 코드) · 가입 · `me` · 로그아웃(서버 폐기) · `restore`. 만료 `refreshBeforeExpiryMs`(60초) 전 · 401 때 **한 번만** 갱신(동시 요청은 같은 갱신을 기다림). 거절되면 세션을 지우고 `onSessionEnded("expired")`, 네트워크 오류면 유지 |
 | 게스트 · ID 토큰 (§5.4) | `loginAsGuest(displayName?)` · `changeDisplayName(name)`, `loginAsGuest()` — 기기 자격 증명(16바이트 ID + 32바이트 비밀값, `crypto.getRandomValues` 또는 `randomBytes` 옵션)을 **먼저 저장한 뒤** 보낸다. `upgradeGuest(email, pw)` · `linkIdToken("Apple" \| "Google", idToken)` 가 승격되면 지운다. `loginWithIdToken(provider, idToken, { nonce, displayName })` |
+| 웹 소셜 로그인 | `createWebLogin(neo.auth, { stateKey, returnUrl })` — 버튼에서 `start(provider)`, 화면이 열릴 때 `finish()`. 확인 값(state)과 주소 정리를 맡는다. 버튼은 `@neo/react/social` (예: `board-web` · `cook-web`) |
 | 저장소 | `TokenStore` · `DeviceCredentialStore` (동기 · 비동기 모두). `MemoryTokenStore`(기본) · `StorageTokenStore(localStorage)`, Cocos 는 `sys.localStorage` (`clients/cocos`) |
 | 전송 | `transport` 로 바꿀 수 있다. 기본은 `fetch`(쿠키 안 보냄, Bearer 만), 없으면 `XMLHttpRequest` (Cocos 네이티브). 머리글: `Accept-Language` · `X-Neo-Client-Version` · `If-Match` · `Idempotency-Key` |
 | `NeoQuery` · `ApiPage<T>` | 쿼리 문자열(배열 · Date → ISO) · 목록 응답 — 생성 클라이언트와 손 코드가 함께 쓴다 |
 | orval 연결 | `createNeoMutator(neo)` — orval 생성 SDK 를 이 세션(자동 갱신 포함)으로 부른다. `neo.fetch` 는 fetch 모양 어댑터라 `@neo/client` 의 `configureNeoClient({ fetch: neo.fetch })` 로도 연결된다 |
 | 생성 API 클라이언트 | neo-codegen 의 `tsClient` 출력 (ENTITY_CODEGEN §11.7) — 도메인마다 `<도메인>Api.g.ts`: `createConfigApi(neo).configServers.list({ q: "web" })`. 예: `@neo/config-api/game`, 서비스 `new-service.ps1 -TsClient` |
-| `NeoRealtimeConnection` (`/realtime`) | `@microsoft/signalr` 를 감싼다 — 토큰은 `accessTokenFactory` 로 세션에서(갱신 포함), 자동 재연결, `on<T>`(해제 함수), `onStateChanged` · `onClosed` · `onKicked`(`neo.kicked` — 재연결 안 함), `invoke` · `send`. `webSocketsOnly`(협상 없이 WebSocket — Cocos 네이티브), MessagePack 은 `protocol: new MessagePackHubProtocol()` |
+| `NeoRealtimeConnection` (`/realtime`) | `@microsoft/signalr` 를 감싼다 — 토큰은 `accessTokenFactory` 로 세션에서(갱신 포함), 자동 재연결, `on<T>`(해제 함수), `onStateChanged` · `onClosed` · `onKicked`(`neo.kicked` — 재연결 안 함), `invoke` · `send`, `measureClock(메서드)`(서버 시계와의 차이 — 함께 보는 카운트다운 · 제한 시간). `webSocketsOnly`(협상 없이 WebSocket — Cocos 네이티브), MessagePack 은 `protocol: new MessagePackHubProtocol()` |
 
 엔진 · 플랫폼 연결 (SDK 는 Node 단위 테스트와 실제 Heroes 서버 통합 테스트로 검증. **엔진 검증** — Cocos Creator 3.8.8 웹 빌드 · Unity 6 WebGL 빌드에서 실제 서버로 확인, 네이티브 · 모바일은 미검증):
 

@@ -1,6 +1,7 @@
 /** 서버 접속과 화면 상태. SDK(@neo/game-client)로 게스트 로그인 · REST · 허브를 다루고, 화면은 useSession 으로 읽는다. */
 import {
   type ApiResult,
+  createWebLogin,
   type ExternalProviderDto,
   NeoClient,
   newLoginState,
@@ -116,17 +117,21 @@ export const changeServer = () => set({ phase: "server" });
 const loginState = `neo.board.login${suffix}`;
 // 앱은 브라우저에 다녀오는 동안 꺼질 수 있다
 const loginStates = isApp ? window.localStorage : window.sessionStorage;
+const webLogin = createWebLogin(neo.auth, {
+  stateKey: loginState,
+  returnUrl: import.meta.env.BASE_URL,
+  storage: loginStates,
+});
 
 /** 소셜 로그인하러 떠난다. 손님이면 지금 아이디를 지닌 채 회원이 되고, 이미 쓰던 소셜 계정이면 그 계정으로 바뀐다. */
 export async function signInWith(provider: string) {
-  const key = newLoginState();
-  loginStates.setItem(loginState, key);
   if (isApp) {
+    const key = newLoginState();
+    loginStates.setItem(loginState, key);
     await openBrowser(await neo.auth.startAppLogin(provider, APP_RETURN, key));
     return;
   }
-  const url = unwrap(await neo.auth.startWebLogin(provider, import.meta.env.BASE_URL, key));
-  if (url) window.location.assign(url);
+  unwrap(await webLogin.start(provider));
 }
 
 /** 앱: 브라우저에서 돌아온 주소로 로그인을 마친다. 이 앱이 시작한 로그인이 아니면 무시한다. */
@@ -146,16 +151,8 @@ async function finishSignIn() {
     onAppReturn((url) => void finishAppSignIn(url).then((ok) => ok && window.location.reload()));
     return;
   }
-  if (!window.location.hash) return;
-  const result = await neo.auth.finishWebLogin(
-    window.location.hash,
-    loginStates.getItem(loginState),
-  );
-  if (!result) return;
-  // 토큰이 주소와 방문 기록에 남지 않게 지운다
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  loginStates.removeItem(loginState);
-  if (unwrap(result)) toast("로그인했습니다.");
+  const result = await webLogin.finish();
+  if (result && unwrap(result)) toast("로그인했습니다.");
 }
 
 /** 로그아웃하면 이 브라우저는 새 손님으로 시작한다. */
@@ -171,7 +168,7 @@ export async function start() {
   }
 
   await finishSignIn();
-  if (!(await neo.auth.restore()) && !(await neo.auth.loginAsGuest()).isSuccess) {
+  if (!(await neo.auth.restoreOrGuest()).isSuccess) {
     set({ phase: "failed" });
     return;
   }
@@ -236,16 +233,7 @@ async function connect() {
 async function resume() {
   if (!hub) return;
   try {
-    let best = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 4; i++) {
-      const sent = Date.now();
-      const now = await hub.invoke<number>("Now");
-      const round = Date.now() - sent;
-      if (round < best) {
-        best = round;
-        clockOffset = now + round / 2 - Date.now();
-      }
-    }
+    clockOffset = await hub.measureClock("Now");
     const room = await hub.invoke<Room | null>("Resume");
     if (room) receive(room);
     else set({ room: null });

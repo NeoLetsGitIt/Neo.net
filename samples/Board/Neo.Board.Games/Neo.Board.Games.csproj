@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="parking-puzzles.txt" LogicalName="parking-puzzles.txt" />
+    <!-- 요리 대전의 재료와 섞는 법. 손으로 고치지 않는다: clients/apps/cook-web 의 테스트가 game.ts 에서 만든다 (npx vitest run -u) -->
+    <EmbeddedResource Include="cook.json" LogicalName="cook.json" />
     <InternalsVisibleTo Include="Neo.Board.Tests" />
   </ItemGroup>
 

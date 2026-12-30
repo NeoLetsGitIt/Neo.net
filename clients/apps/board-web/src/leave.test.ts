@@ -27,7 +27,7 @@ vi.mock("@neo/game-client", async (original) => ({
   ...(await original<object>()),
   NeoClient: class {
     auth = {
-      restore: async () => true,
+      restoreOrGuest: async () => ok(undefined),
       user: null,
       externalProviders: async () => ok([]),
     };

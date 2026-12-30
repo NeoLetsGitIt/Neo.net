@@ -1,5 +1,6 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
+  createWebLogin,
   fetchTransport,
   MemoryDeviceCredentialStore,
   MemoryTokenStore,
@@ -168,4 +169,43 @@ it("reports the server's reason when the state matches", async () => {
 it("makes a new state every time", () => {
   expect(newLoginState()).toMatch(/^[0-9a-f]{32}$/);
   expect(newLoginState()).not.toBe(newLoginState());
+});
+
+it("createWebLogin: leaves for the provider, then finishes once and cleans the address", async () => {
+  const { neo } = client();
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  };
+  const location = { hash: "", pathname: "/cook/", search: "?a=1", assign: vi.fn() };
+  const history = { replaceState: vi.fn() };
+  vi.stubGlobal("window", { location, history });
+  try {
+    const login = createWebLogin(neo.auth, { stateKey: "k", returnUrl: "/cook/", storage });
+    expect(await login.finish()).toBeNull();
+    expect((await login.start("Naver")).isSuccess).toBe(true);
+    const state = kept.get("k");
+    expect(location.assign).toHaveBeenCalledWith(
+      `https://api.test/account/mobile-login/Naver?redirectUri=%2Fcook%2F&state=${state}`,
+    );
+    location.hash = `#access_token=a&expires_at=${later}&user_id=u1&email=&name=&state=${state}`;
+    expect((await login.finish())?.isSuccess).toBe(true);
+    expect(history.replaceState).toHaveBeenCalledWith(null, "", "/cook/?a=1");
+    expect(kept.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("restoreOrGuest: a new device becomes a guest, a known one just continues", async () => {
+  const { neo, requests } = client(() => ({
+    accessToken: "guest",
+    expiresAtUtc: "2026-12-01T01:00:00",
+    user: { id: "u1", email: "", roles: [], isGuest: true },
+  }));
+  expect((await neo.auth.restoreOrGuest()).isSuccess).toBe(true);
+  expect((await neo.auth.restoreOrGuest()).isSuccess).toBe(true);
+  expect(requests).toHaveLength(1);
 });

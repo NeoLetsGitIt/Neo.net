@@ -11,10 +11,10 @@ public sealed class RoomNotifier(IHubContext<BoardHub> hub, BoardGames games, Ti
     public void Room(Room room)
     {
         for (var seat = 0; seat < room.Players.Count; seat++)
-            if (!room.Players[seat].Left && room.Players[seat].Connected) Send(room.Players[seat].UserId, BoardRoutes.RoomEvent, View(room, seat));
+            if (!room.Players[seat].Left && room.Players[seat].Connected) Send(room.Players[seat].UserId, room.IsApart ? BoardRoutes.ApartEvent : BoardRoutes.RoomEvent, View(room, seat));
     }
 
-    public void Closed(string userId, Room room, string reason) => Send(userId, BoardRoutes.ClosedEvent, new RoomClosedDto(room.Id, reason));
+    public void Closed(string userId, Room room, string reason) => Send(userId, room.IsApart ? BoardRoutes.ApartClosedEvent : BoardRoutes.ClosedEvent, new RoomClosedDto(room.Id, reason));
 
     public void Invite(Room room, string userId, string from)
         => Send(userId, BoardRoutes.InviteEvent, new InviteDto(room.Id, room.Title, games.Find(room.GameId)!.Name, from));
@@ -22,7 +22,7 @@ public sealed class RoomNotifier(IHubContext<BoardHub> hub, BoardGames games, Ti
     /// <summary>그 자리에서 볼 수 있는 세션 상태 (room.Gate 안에서).</summary>
     public RoomDto View(Room room, int seat) => new(
         room.Id, room.Seq, games.Find(room.GameId)!, room.Title, room.Mode, room.Status, room.Capacity, room.HostId, seat,
-        [.. room.Players.Select((p, i) => new RoomPlayerDto(p.UserId, p.Name, p.Connected, room.State?.Away[i] ?? false, p.Left))],
+        [.. room.Players.Select((p, i) => new RoomPlayerDto(p.UserId, p.Name, p.Connected, room.State?.Away[i] ?? false, p.Left, p.Again))],
         [.. room.Invited.Values],
         room.State is not { } s ? null : new PlayDto(room.Game.Waiting(s), s.Deadline, clock.GetUtcNow().ToUnixTimeMilliseconds(), [.. s.Log], s.Result, room.Game.View(s, seat)));
 

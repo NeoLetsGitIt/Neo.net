@@ -87,7 +87,7 @@ header {
 h1 {
   flex: 1;
   color: #fff4fa;
-  font-size: clamp(26px, 7.6vw, 38px);
+  font-size: clamp(24px, 6.9vw, 38px);
   line-height: 1.1;
   white-space: nowrap;
   text-shadow:
@@ -155,7 +155,11 @@ h1 {
   color: var(--amber);
   box-shadow: inset 0 0 0 2px var(--amber);
 }
-.open-shop.news::after {
+.open-versus {
+  position: relative;
+}
+.open-shop.news::after,
+.open-versus.news::after {
   content: "";
   position: absolute;
   top: -1px;

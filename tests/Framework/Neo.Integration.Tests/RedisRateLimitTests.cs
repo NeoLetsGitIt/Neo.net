@@ -87,7 +87,7 @@ public class RedisRateLimitTests
                 else rejected = d;
             }
 
-            Assert.InRange(allowed, 2, 3);   // 창 경계에 걸리면 새 창에서 한 번 더
+            Assert.InRange(allowed, 2, 4);   // 창 경계에 걸리면 앞 창에서 둘, 새 창에서 둘까지 된다
             Assert.InRange(rejected.RetryAfter, TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(2));
             await Task.Delay(rejected.RetryAfter + TimeSpan.FromMilliseconds(50));
             Assert.True((await store.AcquireAsync(key, rule)).Allowed, rule.Algorithm + " 다시 열리지 않음");

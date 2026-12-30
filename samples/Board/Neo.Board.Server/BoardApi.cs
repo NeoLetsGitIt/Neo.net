@@ -16,6 +16,9 @@ public sealed class BoardHub(RoomManager rooms, TimeProvider clock) : NeoHub
     /// <summary>접속한 직후 한 번: 참여 중인 세션 (없으면 null).</summary>
     public RoomDto? Resume() => rooms.Current(UserId!);
 
+    /// <summary>자기 화면이 따로 있는 게임이 접속한 직후 한 번.</summary>
+    public RoomDto? ResumeIn(string game) => rooms.Current(UserId!, game);
+
     protected override Task OnPresenceChangedAsync(string userId, bool online)
     {
         rooms.SetOnline(userId, online);
@@ -42,7 +45,7 @@ public static class BoardApi
 
         api.MapGet(BoardRoutes.Games, (BoardGames games) => games.Infos).WithName("Games");
 
-        api.MapGet(BoardRoutes.Rooms, (ClaimsPrincipal user, RoomLobby rooms) => rooms.List(Id(user))).WithName("Rooms");
+        api.MapGet(BoardRoutes.Rooms, (string? game, ClaimsPrincipal user, RoomLobby rooms) => rooms.List(Id(user), game)).WithName("Rooms");
 
         api.MapGet(BoardRoutes.Current, (ClaimsPrincipal user, RoomManager rooms, HttpContext http)
             => rooms.Current(Id(user)) is { } room ? Results.Ok(room) : NeoResults.Problem(Error.NotFound("board.no_room", "참여 중인 세션이 없습니다."), http))

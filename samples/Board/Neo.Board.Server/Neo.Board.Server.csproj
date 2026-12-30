@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <InternalsVisibleTo Include="Neo.Board.Tests" />
   </ItemGroup>
 
   <ItemGroup>

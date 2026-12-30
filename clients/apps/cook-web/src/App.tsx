@@ -1,10 +1,10 @@
-import { savedValue, useCellDrag } from "@neo/app/play";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { savedValue } from "@neo/app/play";
+import { type CSSProperties, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Board, type Flight } from "./Board";
 import { Book } from "./Book";
 import {
   canMerge,
   clear,
-  columns,
   dishes,
   drop,
   foundDishes,
@@ -17,7 +17,6 @@ import {
   isTool,
   levelOf,
   levelReward,
-  mixFor,
   nameOf,
   newDishCoins,
   newGame,
@@ -53,8 +52,59 @@ const comboFor = 2500;
 
 type Card = { item: Item; gift?: Tool };
 
+/** 대전은 서버가 있어야 하고 하는 사람만 받는다. 혼자 하기는 이것 없이 된다. */
+const Versus = lazy(() => import("./versus/Versus"));
+/** 난입을 받거나 겨루던 중이면 이름이 남아 있다 — 새로 고쳐도 잇는다. */
+const inVersus = savedValue("neo-cook-versus", (raw) => (raw === true ? true : null));
+
 export function App() {
   const [game, setGame] = useState<Game>(() => settle(saved.load() ?? first.load() ?? newGame()));
+  useEffect(() => saved.save(game), [game]);
+  const [asked, setAsked] = useState(() => inVersus.load() ?? hasLoginReturn());
+  const [open, setOpen] = useState(hasLoginReturn);
+  /** 겨루는 동안 혼자 하던 부엌은 그대로 멈춰 둔다. */
+  const [status, setStatus] = useState<"alone" | "waiting" | "playing">("alone");
+  return (
+    <>
+      <Scene />
+      {status !== "playing" && (
+        <Kitchen
+          game={game}
+          setGame={setGame}
+          isWaiting={status === "waiting"}
+          onVersus={() => {
+            setAsked(true);
+            setOpen(true);
+          }}
+        />
+      )}
+      {asked && (
+        <Suspense fallback={null}>
+          <Versus
+            open={open}
+            onClose={() => setOpen(false)}
+            onStatus={(next) => {
+              setStatus(next);
+              if (next === "alone") inVersus.clear();
+              else inVersus.save(true);
+            }}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
+/** 대전에서 소셜 로그인하러 갔다가 돌아왔다. */
+const hasLoginReturn = () => /[#&](access_token|link_ticket|error)=/.test(window.location.hash);
+
+function Kitchen(props: {
+  game: Game;
+  setGame(game: Game): void;
+  isWaiting: boolean;
+  onVersus(): void;
+}) {
+  const { game, setGame, isWaiting } = props;
   const [selected, setSelected] = useState<number | null>(null);
   const [orderId, setOrderId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
@@ -64,7 +114,7 @@ export function App() {
   const [pair, setPair] = useState<[number, number] | null>(null);
   const [toast, setToast] = useState<{ id: number; title: string; text: string } | null>(null);
   /** 새로 놓인 것들이 어느 칸에서 튀어나왔나, 어느 것이 방금 합쳐졌나 (번호로). */
-  const [flew, setFlew] = useState<{ ids: number[]; from: number } | null>(null);
+  const [flew, setFlew] = useState<Flight | null>(null);
   const [mergedId, setMergedId] = useState(0);
   const [muted, setMuted] = useState(sounds.isMuted);
   const combo = useRef({ count: 0, at: 0 });
@@ -74,7 +124,6 @@ export function App() {
   const shop = useRef<HTMLDialogElement>(null);
   const restart = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => saved.save(game), [game]);
   useEffect(() => {
     setPair(null);
     const timer = setTimeout(() => setPair(hint(game)), hintAfter);
@@ -132,8 +181,6 @@ export function App() {
     }
   }
 
-  const drag = useCellDrag({ canDrag: (cell) => !!game.cells[cell], onDrop: put });
-
   function tap(at: number) {
     const item = game.cells[at];
     setOrderId(null);
@@ -190,7 +237,6 @@ export function App() {
 
   const chosen = selected === null ? null : game.cells[selected];
   const order = game.orders.find((o) => o.id === orderId);
-  const dragged = drag.from === null ? null : game.cells[drag.from];
   const count = foundDishes(game);
   const askRestart = () => {
     book.current?.close();
@@ -199,7 +245,6 @@ export function App() {
 
   return (
     <main style={{ "--rows": rowsOf(game) } as CSSProperties}>
-      <Scene />
       <header>
         <h1>모락모락 부엌</h1>
         <button
@@ -214,6 +259,16 @@ export function App() {
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 9v6h4l5 4V5L8 9Z" fill="currentColor" />
             <path d={muted ? "m16 9 6 6m0-6-6 6" : "M16 9q3 3 0 6m3-9q6 6 0 12"} />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className={isWaiting ? "round open-versus news" : "round open-versus"}
+          aria-label={isWaiting ? "대전, 난입을 기다리는 중" : "대전"}
+          onClick={props.onVersus}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m4 4 12 12M20 4 8 16M14 18l4-4M10 18l-4-4M17 17l3 3M7 17l-3 3" />
           </svg>
         </button>
         <button
@@ -249,53 +304,16 @@ export function App() {
         onServe={serveOrder}
       />
 
-      <div className="board" ref={board} onPointerDown={drag.onPointerDown}>
-        {game.cells.map((item, at) => {
-          const over = drag.over === at;
-          const other = dragged && at !== drag.from ? item : null;
-          const names = ["cell"];
-          if (item && isTool(item.kind)) names.push("tool");
-          else if (item && isDish(item)) names.push("dish");
-          if (selected === at && item) names.push("selected");
-          if (canMerge(dragged, other)) names.push(over ? "will-merge" : "match");
-          else if (mixFor(dragged, other)) names.push(over ? "will-mix" : "mixes-with");
-          else if (over) names.push("over");
-          if (drag.from === at) names.push("dragging");
-          if (pair?.includes(at) && !dragged) names.push("hint");
-          const from = item && flew?.ids.includes(item.id) ? flew.from : undefined;
-          const flight =
-            from === undefined
-              ? undefined
-              : ({
-                  "--x": (from % columns) - (at % columns),
-                  "--y": Math.floor(from / columns) - Math.floor(at / columns),
-                } as CSSProperties);
-          const merged = item?.id === mergedId;
-          return (
-            <button
-              // biome-ignore lint/suspicious/noArrayIndexKey: 칸은 자리가 곧 이름이다
-              key={at}
-              type="button"
-              className={names.join(" ")}
-              data-cell={at}
-              aria-label={item ? label(item) : "빈 칸"}
-              onClick={() => tap(at)}
-            >
-              {item && (
-                <span key={item.id} data-drag>
-                  {merged && <Burst />}
-                  <span
-                    className={flight ? "item fly" : merged ? "item merged" : "item"}
-                    style={flight}
-                  >
-                    <Art food={item} />
-                  </span>
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      <Board
+        ref={board}
+        cells={game.cells}
+        selected={selected}
+        pair={pair}
+        flew={flew}
+        mergedId={mergedId}
+        onDrop={put}
+        onTap={tap}
+      />
 
       <section className="info" aria-live="polite">
         {order ? (
@@ -392,9 +410,6 @@ export function App() {
   );
 }
 
-const label = (item: Item) =>
-  isTool(item.kind) ? `${nameOf(item)} ${item.level}단계, 눌러서 재료 꺼내기` : nameOf(item);
-
 function levelNews(level: number) {
   const news = [`코인 ${levelReward(level)}개`];
   if (orderSlots(level) > orderSlots(level - 1)) news.push("손님 자리가 하나 늘었어요");
@@ -410,15 +425,6 @@ function tip(game: Game) {
   if (foundDishes(game) === 0) return "도구를 눌러 재료를 꺼내고, 같은 것끼리 끌어다 합쳐 보세요.";
   return "손님을 누르면 만드는 법이 나와요. 서로 다른 재료도 섞여요.";
 }
-
-const sparks = [0, 1, 2, 3, 4, 5, 6, 7];
-const Burst = () => (
-  <span className="burst" aria-hidden="true">
-    {sparks.map((i) => (
-      <i key={i} style={{ rotate: `${i * 45 + 20}deg` }} />
-    ))}
-  </span>
-);
 
 function NewDish({ card, count, onClose }: { card: Card; count: number; onClose(): void }) {
   const box = useRef<HTMLDialogElement>(null);

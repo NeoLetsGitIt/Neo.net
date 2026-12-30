@@ -24,6 +24,9 @@ public sealed class GameRunner(BoardOptions options, TimeProvider clock, ILogger
         return Guarded(room, () => room.Game.Act(room.State, seat, new GameAction(action), Context(room)));
     }
 
+    /// <summary>게임 중에 스스로 나갔다.</summary>
+    public void Leave(Room room, int seat) => Guarded(room, () => { room.Game.Leave(room.State!, seat, Context(room)); return null; });
+
     /// <summary>시간이 된 일을 처리하고, 오래 끊긴 사람의 자리를 컴퓨터에 맡긴다. 처리하지 못했으면 null.</summary>
     public bool? Tick(Room room)
     {

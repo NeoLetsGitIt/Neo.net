@@ -1,0 +1,260 @@
+.versus input {
+  flex: 1;
+  min-height: 44px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--ink);
+  background: #0a0c22;
+  box-shadow: inset 0 0 0 1.5px var(--cell-edge);
+  font: inherit;
+}
+.versus input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.versus h2,
+.result h2,
+.countdown h2 {
+  color: var(--amber);
+  font-size: 30px;
+}
+.versus h3 {
+  margin: 20px 0 0;
+  color: var(--pink);
+  font-size: 21px;
+}
+.versus .line {
+  margin-top: 8px;
+}
+.versus b {
+  color: var(--blue);
+  font-weight: 400;
+}
+.versus .line button {
+  flex: none;
+}
+.versus .none,
+.versus small {
+  color: var(--muted);
+}
+.versus small {
+  margin-left: 8px;
+  font-size: 15px;
+}
+.versus ul {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.versus li {
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  background: var(--brick-dark);
+}
+.versus li .line {
+  min-height: 44px;
+  margin: 0;
+}
+.versus li form {
+  margin-top: 8px !important;
+}
+.versus .social {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.notice {
+  position: fixed;
+  z-index: 30;
+  bottom: 24px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 20px;
+  border-radius: 14px;
+  background: #0a0c22;
+  box-shadow: 0 0 0 2px var(--amber);
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  translate: -50% 0;
+  animation: show 2.6s;
+}
+
+/* 점수 · 시계 */
+.scores {
+  height: 44px;
+}
+.score {
+  flex: 1;
+  display: grid;
+  gap: 3px;
+  line-height: 1.1;
+}
+.score b {
+  overflow: hidden;
+  color: var(--blue);
+  font-size: 19px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.score.rival {
+  justify-items: end;
+}
+.score.rival b {
+  max-width: 100%;
+  color: var(--pink);
+}
+.pips {
+  display: flex;
+  gap: 4px;
+}
+.pips i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #0a0c22;
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.pips i.on {
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue);
+  animation: bump 0.4s ease-out;
+}
+.rival .pips {
+  flex-direction: row-reverse;
+}
+.rival .pips i {
+  box-shadow: inset 0 0 0 1.5px var(--pink);
+}
+.rival .pips i.on {
+  background: var(--pink);
+  box-shadow: 0 0 8px var(--pink);
+}
+.scores time {
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+}
+.scores .hurry {
+  color: var(--amber);
+}
+.trouble {
+  height: 26px;
+}
+.trouble p {
+  color: var(--amber);
+}
+.trouble .tip {
+  color: var(--ink);
+}
+.trouble .quiet {
+  min-height: 26px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+.table {
+  display: grid;
+  grid-template-columns: 1fr 96px;
+  gap: 8px;
+}
+.rival-board {
+  display: grid;
+  grid-template: repeat(7, 1fr) / repeat(7, 1fr);
+  gap: 1px;
+  width: 96px;
+  height: 96px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--brick-dark);
+  box-shadow: inset 0 0 0 1.5px var(--pink);
+}
+.rival-board span {
+  border-radius: 2px;
+  background: var(--cell);
+}
+.trouble .news {
+  overflow: hidden;
+  color: var(--blue);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: seat 0.35s ease-out;
+}
+.trouble .lost {
+  color: var(--pink);
+}
+.refused {
+  margin-top: 12px;
+  color: var(--amber);
+}
+
+.countdown {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  background: #070817d9;
+  text-align: center;
+  font-size: 21px;
+}
+.countdown h2 {
+  font-size: 54px;
+  line-height: 1.1;
+}
+.countdown b {
+  color: var(--blue);
+  font-weight: 400;
+}
+.countdown b + b {
+  color: var(--pink);
+}
+.countdown strong {
+  height: 130px;
+  font-size: 96px;
+  font-weight: 400;
+  line-height: 130px;
+  animation: merged 0.4s ease-out;
+}
+.result h2 {
+  font-size: 42px;
+}
+.final {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 14px;
+  margin: 14px 0;
+}
+.final b {
+  color: var(--amber);
+  font-size: 44px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.final span {
+  overflow: hidden;
+  color: var(--blue);
+  text-overflow: ellipsis;
+}
+.final span:last-child {
+  color: var(--pink);
+}
+
+@media (min-width: 900px) {
+  .duel {
+    grid-template-columns: max(var(--size), 340px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice {
+    animation: show 2.6s !important;
+  }
+}

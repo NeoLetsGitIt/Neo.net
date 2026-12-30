@@ -38,7 +38,7 @@ public sealed record HandleRequest(string Handle);
 public sealed record RoomSummaryDto(
     string Id, string Game, string GameName, string Title, string Mode, string Status, string Host, int Count, int Capacity, bool Invited, bool CanJoin, string? Reason);
 
-public sealed record RoomPlayerDto(string UserId, string Name, bool Connected, bool Away, bool Left);
+public sealed record RoomPlayerDto(string UserId, string Name, bool Connected, bool Away, bool Left, bool Again = false);
 
 /// <summary>진행 중인 판 — 받는 사람이 볼 수 있는 것만. Now 는 서버 시각(밀리초)으로 남은 시간 계산에 쓴다.</summary>
 public sealed record PlayDto(IReadOnlyList<int> Waiting, long? Deadline, long Now, IReadOnlyList<string> Log, GameResult? Result, object View);
@@ -70,6 +70,9 @@ public static class BoardRoutes
     /// <summary>허브: 행동 (세션 ID, { type, … }) → <see cref="ActResult"/>.</summary>
     public const string HubAct = "Act";
 
+    /// <summary>허브: 따로 있는 게임(id)에서 참여 중인 세션 → <see cref="RoomDto"/> 또는 null.</summary>
+    public const string HubResumeIn = "ResumeIn";
+
     /// <summary>허브: 서버 시각 (밀리초) — 실시간 게임의 시계 맞추기.</summary>
     public const string HubNow = "Now";
 
@@ -78,6 +81,10 @@ public static class BoardRoutes
 
     /// <summary>이벤트: 세션에서 나오게 됐다 → <see cref="RoomClosedDto"/>.</summary>
     public const string ClosedEvent = "board.closed";
+
+    /// <summary>자기 화면이 따로 있는 게임의 같은 이벤트 둘 — 보드게임 화면에는 가지 않게 이름을 달리한다.</summary>
+    public const string ApartEvent = "board.apart";
+    public const string ApartClosedEvent = "board.apart.closed";
 
     /// <summary>이벤트: 초대받았다 → <see cref="InviteDto"/>.</summary>
     public const string InviteEvent = "board.invite";
@@ -92,5 +99,5 @@ public sealed class BoardGames(IConfiguration configuration)
     public IReadOnlyList<GameInfo> Infos { get; } =
         [.. GameCatalog.All.Select(g => configuration[$"Board:Names:{g.Info.Id}"] is { Length: > 0 } name ? g.Info with { Name = name } : g.Info)];
 
-    public GameInfo? Find(string? id) => Infos.FirstOrDefault(i => i.Id == id);
+    public GameInfo? Find(string? id) => Infos.FirstOrDefault(i => i.Id == id) ?? GameCatalog.Apart.FirstOrDefault(g => g.Info.Id == id)?.Info;
 }

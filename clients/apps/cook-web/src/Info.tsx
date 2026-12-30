@@ -29,8 +29,10 @@ export function ItemInfo(props: {
   message: string;
   onClear(): void;
   onMix: OnMix;
+  /** 대전에는 코인이 없어 요리도 버린다. */
+  noCoins?: boolean;
 }) {
-  const { game, item, message, onClear, onMix } = props;
+  const { game, item, message, onClear, onMix, noCoins } = props;
   const { kind } = item;
   if (isTool(kind)) {
     const { name, gives } = tools[kind];
@@ -53,8 +55,12 @@ export function ItemInfo(props: {
     <Panel
       title={nameOf(item)}
       action={
-        <button type="button" className={isDish(item) ? "serve" : "quiet"} onClick={onClear}>
-          {isDish(item) ? (
+        <button
+          type="button"
+          className={isDish(item) && !noCoins ? "serve" : "quiet"}
+          onClick={onClear}
+        >
+          {isDish(item) && !noCoins ? (
             <>
               팔기 <Coins count={priceOf(item)} />
             </>
@@ -88,15 +94,17 @@ export function ItemInfo(props: {
   );
 }
 
-export function OrderInfo(props: { game: Game; order: Order; onSkip(): void; onMix: OnMix }) {
+export function OrderInfo(props: { game: Game; order: Order; onSkip?(): void; onMix: OnMix }) {
   const { game, order } = props;
   return (
     <Panel
       title={guests[order.guest] ?? "손님"}
       action={
-        <button type="button" className="quiet" onClick={props.onSkip}>
-          다른 손님 받기
-        </button>
+        props.onSkip && (
+          <button type="button" className="quiet" onClick={props.onSkip}>
+            다른 손님 받기
+          </button>
+        )
       }
     >
       {order.wants.map((key, i) => {

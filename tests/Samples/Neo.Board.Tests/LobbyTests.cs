@@ -13,6 +13,9 @@ namespace Neo.Board.Tests;
 /// <summary>샘플 서버를 임시 파일 SQLite 로 띄운다. 같은 파일로 다시 띄우면 서버 재시작.</summary>
 public sealed class BoardHost(string? database = null) : WebApplicationFactory<Program>
 {
+    /// <summary>서버를 띄우는 테스트의 묶음 (<see cref="ServerTests"/>).</summary>
+    public const string Collection = "server";
+
     public string Database { get; } = database ?? Path.Combine(Path.GetTempPath(), $"neo-board-{Guid.NewGuid():N}.db");
     public bool KeepDatabase { get; set; }
 
@@ -95,6 +98,11 @@ public sealed class Guest : IAsyncDisposable
     }
 }
 
+/// <summary>규칙 테스트가 끝난 뒤 따로 돈다 — 규칙 테스트가 CPU 를 다 쓰는 동안 뜬 서버는 첫 로그인이 제한 시간(100초)을 넘기기도 한다.</summary>
+[CollectionDefinition(BoardHost.Collection, DisableParallelization = true)]
+public sealed class ServerTests;
+
+[Collection(BoardHost.Collection)]
 public class LobbyTests
 {
     private static async Task<bool> WaitAsync(Func<bool> condition)
