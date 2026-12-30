@@ -11,6 +11,7 @@
 | `Drop.cmd` | 서버 + 웹 브라우저 | http://localhost:5095 |
 | `Board.cmd` · `Board (4인).cmd` | 서버 + 웹 브라우저 탭 1개 · 서로 다른 계정의 탭 4개 | http://localhost:5230 |
 | `Board Live.cmd` · `Board Live (2인).cmd` | 같은 서버 + 전용 앱(Godot) 창 1개 · 2개 — 같은 게임 | http://localhost:5230 |
+| `Cook.cmd` | 웹 브라우저 (서버 없음, 끝낼 때는 실행 창을 닫는다) | http://localhost:5240 |
 
 - **끝내기**: 게임 창을 모두 닫으면 서버도 저장하고 꺼진다. Drop · Board 는 실행 창에서 Enter.
 - **서버 로그**: 작업 표시줄에 최소화된 서버 창.
@@ -21,6 +22,7 @@
 
 필요한 것: .NET SDK, Godot 4.7 .NET 판 (`winget install GodotEngine.GodotEngine.Mono`, 다른 곳에 있으면 환경 변수 `GODOT` 에 실행 파일 경로).
 Board 는 Godot 대신 Node 22 이상이 필요하다 (웹은 켤 때마다 알아서 빌드한다).
+Cook 은 Node 22 이상만 있으면 된다.
 Drop 은 웹 빌드(`samples/Drop/cocos/build/web-desktop`)가 있어야 한다. 클라이언트 코드를 고치면 [samples/Drop/README.md](../samples/Drop/README.md) 의 방법으로 다시 빌드한다.
 
 게임을 더하려면 `run.ps1` 의 `$games` 에 한 줄, `.cmd` 파일 하나.
