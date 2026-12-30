@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { drawings } from "./drawings";
+import { drawings, starDrawings } from "./drawings";
 import { type Food, foodOf, isDish, isTool, keyOf } from "./game";
 import { guestDrawings } from "./guests";
 import { icons, movingIcons } from "./icons";
@@ -18,6 +18,7 @@ function bake() {
       const food = foodOf(name);
       return { name, body, rim: rims[isTool(food.kind) ? "tool" : isDish(food) ? "dish" : "food"] };
     }),
+    ...Object.entries(starDrawings).map(([name, body]) => ({ name, body, rim: rims.tool })),
     ...guestDrawings.map((body, i) => ({ name: `guest${i}`, body, rim: rims.food })),
   ];
   const host = document.createElement("div");
@@ -65,6 +66,14 @@ interface PictureProps {
 }
 /** 이름으로 그린다 ("wheat4", "guest2"). 입체 아이콘이 있으면 그것을, 없으면 그린 그림을 쓴다. */
 export function Picture({ name, hidden, moving }: PictureProps) {
+  const food = foodOf(name);
+  if (icons[name] && isTool(food.kind))
+    return (
+      <span className="art starred">
+        <img src={icons[name]} alt="" draggable={false} decoding="async" />
+        <img src={urls.get(`stars${food.level}`)} alt="" draggable={false} />
+      </span>
+    );
   const still = (
     <img
       src={icons[name] ?? urls.get(name)}

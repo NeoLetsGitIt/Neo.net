@@ -584,22 +584,6 @@ const art: Record<string, ReactNode> = {
     </>
   ),
   // ───────── 우유 ─────────
-  milk2: (
-    <>
-      <path
-        d="M14 54q-2-14 14-16-2-14 14-14 2-14 14-16-2 10 6 16 12 2 10 14 16 2 14 16Z"
-        fill="#fffaf0"
-      />
-      <path
-        d="M28 40q20 8 44-2M42 26q10 5 21-1"
-        fill="none"
-        stroke="#ecd9bd"
-        strokeWidth="4"
-        strokeLinecap="round"
-      />
-      <Bowl color="#f59ab5" dark="#d4708f" />
-    </>
-  ),
   milk4: (
     <>
       <Plate />
@@ -873,20 +857,6 @@ const art: Record<string, ReactNode> = {
       <Face x={42} y={52} s={1} />
     </>
   ),
-  waffle1: (
-    <>
-      <circle cx="50" cy="55" r="42" fill="#9c5a18" />
-      <circle cx="50" cy="51" r="42" fill="#eda54a" />
-      <path
-        d="M28 18V84M50 10V92M72 18V84M17 29H83M9 51H91M17 73H83"
-        stroke="#b9691f"
-        strokeWidth="6"
-      />
-      <circle cx="50" cy="51" r="21" fill="#f7c27a" />
-      <path d="M50 28q-18-2-10-14 10-10 20 0 8 12-10 14Z" fill="#fff" />
-      <Face y={52} s={1.05} />
-    </>
-  ),
   dumpling1: (
     <>
       <rect x="8" y="58" width="84" height="28" rx="6" fill="#b9793f" />
@@ -911,24 +881,6 @@ const art: Record<string, ReactNode> = {
       <Carrot x={68} y={42} r={8} />
       <Bowl color="#5fae9a" dark="#3f8574" />
       <Face y={67} s={1.05} />
-    </>
-  ),
-  donut1: (
-    <>
-      <circle cx="50" cy="54" r="40" fill="#b9691f" />
-      <circle cx="50" cy="51" r="40" fill="#eda54a" />
-      <path
-        d="M50 14q36 0 38 34-4 12-12 6-4 14-14 8-8 12-16 2-12 8-16-4-12 4-18-10Q14 14 50 14Z"
-        fill="#ff7fa6"
-      />
-      <circle cx="50" cy="42" r="10" fill="#2b1b52" />
-      <path
-        d="M26 34l6 4M40 22l2 7M62 20l-3 7M76 34l-7 3M72 50l-4-5"
-        stroke="#fff"
-        strokeWidth="4"
-        strokeLinecap="round"
-      />
-      <Face y={72} s={0.9} />
     </>
   ),
   creampasta1: (
@@ -1356,6 +1308,85 @@ const art: Record<string, ReactNode> = {
       <Face y={60} s={1.05} />
     </>
   ),
+  smoothie1: (
+    <>
+      <path d="M62 30 74 0" stroke="#6fcbf5" strokeWidth="7" strokeLinecap="round" />
+      <path d="M20 28h60l-8 64H28Z" fill="#ffe3ec" />
+      <path d="M23 38h54l-6 50H29Z" fill="#ff6f8f" />
+      <path d="M23 38q14-10 27-2t27 2l-2 12q-12 8-25 0t-25 0Z" fill="#ffb3c4" />
+      <path d="M16 24h68v10H16Z" fill="#fff" />
+      <Strawberry x={36} y={18} s={0.7} />
+      <Face y={66} s={1.05} />
+    </>
+  ),
+  bubbletea1: (
+    <>
+      <path d="M56 26 64 0" stroke="#ff6fae" strokeWidth="9" strokeLinecap="round" />
+      <path d="M20 26h60l-8 66H28Z" fill="#fff3e0" />
+      <path d="M22 36h56l-6 52H29Z" fill="#d9a066" />
+      <path d="M22 36h56l-2 12q-14 8-26 0t-26 2Z" fill="#f3d3a4" />
+      {[34, 45, 56, 67].map((x) => (
+        <circle key={x} cx={x} cy="82" r="5.5" fill={ink} />
+      ))}
+      {[40, 51, 62].map((x) => (
+        <circle key={x} cx={x} cy="73" r="5.5" fill={ink} />
+      ))}
+      <path d="M14 24q36-16 72 0v8H14Z" fill="#fff" />
+      <Face y={57} s={0.95} />
+    </>
+  ),
+  croissant1: (
+    <>
+      <path d="M6 72Q8 26 50 24t44 48q-8 12-20 2-6-16-24-16T26 74Q14 84 6 72Z" fill="#c9791f" />
+      <path d="M10 68Q14 30 50 28t40 40q-8 6-16-2-8-14-24-14T26 66q-8 8-16 2Z" fill="#f0a94a" />
+      <path
+        d="M22 40q8 6 8 20M38 30q4 8 2 24M62 30q-4 8-2 24M78 40q-8 6-8 20"
+        fill="none"
+        stroke="#b9691f"
+        strokeWidth="4.5"
+        strokeLinecap="round"
+      />
+      <Face y={42} s={0.85} />
+    </>
+  ),
+  macaron1: (
+    <>
+      <path d="M12 72q0 20 38 20t38-20Z" fill="#5fc7a8" />
+      <path d="M10 64h80v10H10Z" fill="#8fe0c6" />
+      <path d="M14 56h72v10H14Z" fill="#fff" />
+      <path
+        d="M10 46h80v11q-6 5-12 0-7 5-14 0-7 5-14 0-7 5-14 0-7 5-14 0-6 5-12 0Z"
+        fill="#ffa3c7"
+      />
+      <path d="M10 48Q12 12 50 12t40 36Z" fill="#ff7fb0" />
+      <path
+        d="M24 34q6-12 18-14"
+        stroke="#ffd0e2"
+        strokeWidth="5"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <Face y={38} s={1.05} />
+    </>
+  ),
+  cupcake1: (
+    <>
+      <path d="M18 54h64l-9 38H27Z" fill="#ff6fae" />
+      <path
+        d="M34 56l4 34M50 56v34M66 56l-4 34"
+        stroke="#d63f86"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M14 56q-6-14 8-18 0-14 14-14 4-12 16-12t15 13q12 0 12 13 13 4 7 18-36 10-72 0Z"
+        fill="#7a4526"
+      />
+      <path d="M24 42q24 8 50-2M36 27q14 6 28-1" stroke="#a5693f" strokeWidth="4" fill="none" />
+      <circle cx="52" cy="11" r="7" fill="#e0243f" />
+      <Face y={49} s={0.95} />
+    </>
+  ),
   // ───────── 도구 ─────────
   sack: (
     <>
@@ -1418,26 +1449,34 @@ const art: Record<string, ReactNode> = {
 
 const star = "M0-12 3.5-4 12-3.5 5.5 2 7.5 11 0 6-7.5 11-5.5 2-12-3.5-3.5-4Z";
 const levels = [1, 2, 3];
+/** 도구의 단계: 별 1 · 2 · 3개. */
+const stars = levels.map((level) =>
+  levels
+    .slice(0, level)
+    .map((n) => (
+      <path
+        key={n}
+        transform={`translate(${50 + (n - (level + 1) / 2) * 24} 88)`}
+        d={star}
+        fill="#ffd21f"
+        stroke="#7a4a00"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+    )),
+);
+/** 입체 아이콘인 도구 위에 얹는 별 ("stars2"). */
+export const starDrawings = Object.fromEntries(stars.map((body, i) => [`stars${i + 1}`, body]));
 
 /** 이름 → 그린 그림. 도구는 단계마다 같은 그림에 별이 는다 ("sack2"). */
 export const drawings: Record<string, ReactNode> = Object.fromEntries(
   Object.entries(art).flatMap(([name, body]): [string, ReactNode][] =>
     name in tools
-      ? levels.map((level) => [
-          `${name}${level}`,
+      ? stars.map((some, i) => [
+          `${name}${i + 1}`,
           <>
             {body}
-            {levels.slice(0, level).map((n) => (
-              <path
-                key={n}
-                transform={`translate(${50 + (n - (level + 1) / 2) * 24} 88)`}
-                d={star}
-                fill="#ffd21f"
-                stroke="#7a4a00"
-                strokeWidth="2.5"
-                strokeLinejoin="round"
-              />
-            ))}
+            {some}
           </>,
         ])
       : [[name, body]],
