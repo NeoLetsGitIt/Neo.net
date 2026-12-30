@@ -1315,7 +1315,7 @@ cd clients; $env:NEO_GAME_IT_URL="http://localhost:5190"; npx vitest run --root 
 "Neo": { "Theme": { "Name": "gallery" } }
 ```
 
-기본 테마: `gallery`(기본값) · `play` · `studio` · `day` · `night`. `DarkName` 을 주면 기기가 어두운 화면일 때 그 테마를 쓴다 (예: `Name=day`, `DarkName=night`).
+기본 테마: `gallery`(기본값) · `play` · `studio` · `neon-rain` · `day` · `night`. `DarkName` 을 주면 기기가 어두운 화면일 때 그 테마를 쓴다 (예: `Name=day`, `DarkName=night`).
 없는 이름이면 gallery 로 보여 주고 경고를 한 번 남긴다.
 
 | 화면 | 무엇이 테마를 정하나 | 바꾸면 |
@@ -1331,7 +1331,7 @@ cd clients; $env:NEO_GAME_IT_URL="http://localhost:5190"; npx vitest run --root 
 
 **테마 더하기 (모든 서비스에서 쓰는 테마)**
 
-1. `src/Framework/Core/Neo.Core/Theming/Themes/<이름>.json` — `gallery.json` 을 복사해 값만 바꾼다. 이름은 영문 소문자.
+1. `src/Framework/Core/Neo.Core/Theming/Themes/<이름>.json` — `gallery.json` 을 복사해 값만 바꾼다. 이름은 영문 소문자와 하이픈.
 2. 새 글꼴이면 `src/Framework/Presentation/Neo.Web/Theming/Fonts/` 에 `<글꼴>-<latin|korean>-<굵기>-normal.woff2` 와 라이선스 파일을 넣는다.
 3. 클라이언트 파일(`tokens.css` · `themes.g.ts`)을 다시 만들고 글자 대비(4.5:1)까지 확인한다:
 
