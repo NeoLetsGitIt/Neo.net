@@ -12,6 +12,7 @@
 | `Board.cmd` · `Board (4인).cmd` | 서버 + 웹 브라우저 탭 1개 · 서로 다른 계정의 탭 4개 | http://localhost:5230 |
 | `Board Live.cmd` · `Board Live (2인).cmd` | 같은 서버 + 전용 앱(Godot) 창 1개 · 2개 — 같은 게임 | http://localhost:5230 |
 | `Cook.cmd` | 웹 브라우저 (서버 없음, 끝낼 때는 실행 창을 닫는다) | http://localhost:5240 |
+| `Wander 3D Online.cmd` · `Wander 2D Online.cmd` · `Chess Online.cmd` · `Clicker Online.cmd` · `Board Live Online.cmd` | 클라이언트 창 1개, 인터넷 서버에 접속 (이 PC 에는 서버를 띄우지 않는다) | https://games.neo.pe.kr |
 
 - **끝내기**: 게임 창을 모두 닫으면 서버도 저장하고 꺼진다. Drop · Board 는 실행 창에서 Enter.
 - **서버 로그**: 작업 표시줄에 최소화된 서버 창.

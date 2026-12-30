@@ -107,7 +107,7 @@ class DropView {
     const api = this.params.get("api");
     if (api) return api;
     if (sys.isBrowser && /^https?:$/.test(location.protocol) && location.port !== "7456")
-      return location.origin;
+      return new URL(".", location.href).href; // 하위 경로(/drop/)에 올려도 그 아래의 api · hubs 를 부른다
     return "http://localhost:5090";
   }
 

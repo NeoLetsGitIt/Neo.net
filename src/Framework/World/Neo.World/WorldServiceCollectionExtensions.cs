@@ -100,7 +100,7 @@ public static class WorldServiceCollectionExtensions
 
 /// <summary>
 /// <see cref="WorldOptions.TcpPort"/> 가 있으면 Kestrel 에 원시 TCP 포트를 연다 (TLS 인증서가 있으면 TLS).
-/// 코드에서 Listen 하면 Kestrel 은 urls 설정(<c>ASPNETCORE_URLS</c> · <c>--urls</c> · <c>UseUrls</c>)을 무시하므로, 그 http 주소도 여기서 함께 연다
+/// 코드에서 Listen 하면 Kestrel 은 urls 설정(<c>ASPNETCORE_URLS</c> · <c>--urls</c> · <c>UseUrls</c>)과 .NET 컨테이너 이미지가 쓰는 <c>ASPNETCORE_HTTP_PORTS</c> 를 무시하므로, 그 http 주소도 여기서 함께 연다
 /// (같은 프로세스의 게이트웨이 API · WebSocket 이 계속 열리게). https 주소는 Kestrel 설정(<c>Kestrel:Endpoints</c>)으로 준다.
 /// </summary>
 internal sealed class WorldKestrelSetup(IOptions<WorldOptions> options, IConfiguration configuration) : IConfigureOptions<KestrelServerOptions>
@@ -113,7 +113,7 @@ internal sealed class WorldKestrelSetup(IOptions<WorldOptions> options, IConfigu
             return;
         }
 
-        foreach (var url in (configuration["urls"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var url in HttpAddresses())
         {
             if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
             {
@@ -150,6 +150,15 @@ internal sealed class WorldKestrelSetup(IOptions<WorldOptions> options, IConfigu
             chain.Remove(certificate);
             listen.UseNeoWorld(certificate, chain);
         });
+    }
+
+    /// <summary>ASP.NET Core 와 같은 순서: urls 가 있으면 그것만, 없으면 <c>http_ports</c>.</summary>
+    private IEnumerable<string> HttpAddresses()
+    {
+        const StringSplitOptions trim = StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries;
+        return configuration["urls"] is { Length: > 0 } urls
+            ? urls.Split(';', trim)
+            : (configuration["http_ports"] ?? "").Split(';', trim).Select(port => $"http://*:{port}");
     }
 }
 
