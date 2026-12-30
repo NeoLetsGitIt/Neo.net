@@ -72,10 +72,13 @@ pass("처음 켜면 빈 config.json 을 만들고 서버 주소를 묻는다");
 await page.fill("[aria-label='서버 주소']", `10.0.2.2:${port}`);
 // 막 켜진 에뮬레이터는 네트워크가 늦게 붙는다 — 못 찾았다고 나오면 사람처럼 다시 누른다
 const handle = "document.querySelector(\"[aria-label='아이디']\")";
-for (let i = 0; i < 6; i++) {
-  await page.click("연결");
-  await page.until(`${handle} || document.querySelector("[role=alert]")`);
-  if ((await page.text()).includes("아이디")) break;
+for (let i = 0; i < 6 && !(await page.ev(`!!(${handle})`)); i++) {
+  // 주소를 저장한 뒤에 끊기면 "서버에 연결하지 못했습니다" 화면이 나온다
+  await page.click((await page.text()).includes("다시 시도") ? "다시 시도" : "연결");
+  await page.until(
+    `${handle} || document.querySelector("[role=alert]") || document.body.innerText.includes("다시 시도")`,
+  );
+  if (await page.ev(`!!(${handle})`)) break;
   console.log("서버를 찾지 못해 다시 누른다");
   await new Promise((done) => setTimeout(done, 5000));
 }
