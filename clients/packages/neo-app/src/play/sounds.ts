@@ -11,7 +11,8 @@ export interface Sound {
 }
 
 export interface Sounds<Name extends string> {
-  play(name: Name): void;
+  /** `pitch` 는 높이의 배수. 이어서 잘할 때 조금씩 올리면 신이 난다. */
+  play(name: Name, pitch?: number): void;
   isMuted(): boolean;
   setMuted(value: boolean): void;
 }
@@ -31,7 +32,7 @@ export function createSounds<Name extends string>(
       muted = value;
       saved.save(value);
     },
-    play(name) {
+    play(name, pitch = 1) {
       // 브라우저는 사람이 한 번 누르기 전에는 소리를 막는다
       if (muted || !navigator.userActivation?.hasBeenActive) return;
       context ??= new AudioContext();
@@ -42,8 +43,8 @@ export function createSounds<Name extends string>(
         const tone = context.createOscillator();
         const gain = context.createGain();
         tone.type = wave;
-        tone.frequency.setValueAtTime(hz, start);
-        tone.frequency.exponentialRampToValueAtTime(hz * bend, start + length);
+        tone.frequency.setValueAtTime(hz * pitch, start);
+        tone.frequency.exponentialRampToValueAtTime(hz * pitch * bend, start + length);
         gain.gain.setValueAtTime(0.0001, start);
         gain.gain.exponentialRampToValueAtTime(volume, start + 0.008);
         gain.gain.exponentialRampToValueAtTime(0.0001, start + length);

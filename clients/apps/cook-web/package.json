@@ -11,8 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource/jua": "^5.3.1",
     "@neo/app": "*",
+    "@neo/ui": "*",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

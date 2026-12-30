@@ -1,0 +1,93 @@
+import { foodOf, type Game, guests, isMix, nameOf, ready, rewardOf, whereIs } from "./game";
+import { mixes } from "./mixes";
+import { Picture } from "./Sprite";
+import { Coins } from "./Status";
+
+/** 창가에 앉은 손님들. 누르면 만드는 법을 보여 주고, 다 준비되었으면 바로 낸다. */
+export function Orders(props: {
+  game: Game;
+  selected: number | null;
+  onPick(id: number): void;
+  onServe(id: number, card: Element): void;
+}) {
+  const { game, selected, onPick, onServe } = props;
+  return (
+    <section className="orders" aria-label="손님 주문">
+      {game.orders.map((order) => {
+        const isReady = ready(game, order) !== null;
+        const names = order.wants.map((key) => nameOf(foodOf(key))).join(", ");
+        const reward = rewardOf(order);
+        return (
+          <button
+            key={order.id}
+            type="button"
+            data-order={order.id}
+            className={["order", isReady && "ready", selected === order.id && "selected"]
+              .filter(Boolean)
+              .join(" ")}
+            aria-label={`${guests[order.guest]}의 주문: ${names}, 코인 ${reward}개${isReady ? ", 눌러서 내기" : ""}`}
+            onClick={(e) => (isReady ? onServe(order.id, e.currentTarget) : onPick(order.id))}
+          >
+            <span className="guest">
+              <Picture name={`guest${order.guest}`} />
+            </span>
+            <span className={order.wants.length > 1 ? "wants two" : "wants"}>
+              {order.wants.map((key, i) => (
+                <span
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 같은 요리를 둘 시킬 수 있고 차례는 바뀌지 않는다
+                  key={i}
+                  className={whereIs(game, key) >= 0 ? "want have" : "want"}
+                >
+                  <Picture name={key} />
+                </span>
+              ))}
+            </span>
+            <span className="pay">
+              {isReady ? <em>내기</em> : null}
+              <Coins count={reward} />
+            </span>
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
+/** 섞는 법 한 줄. 두 재료가 다 판에 있으면 눌러서 바로 섞는다. */
+export function MixButton(props: {
+  game: Game;
+  dish: string;
+  /** 이미 고른 재료는 빼고 보여 준다. */
+  without?: string;
+  onMix(from: number, to: number): void;
+}) {
+  const { game, dish, without } = props;
+  const { kind } = foodOf(dish);
+  if (!isMix(kind)) return null;
+  const { of } = mixes[kind];
+  const [a, b] = of.map((key) => whereIs(game, key));
+  const canMix = a !== undefined && b !== undefined && a >= 0 && b >= 0;
+  const known = game.found.includes(dish);
+  const shown = without === undefined ? of : of.filter((key) => key !== without);
+  const names = shown.map((key) => nameOf(foodOf(key))).join(" 더하기 ");
+  return (
+    <button
+      type="button"
+      className={canMix ? "mix can" : "mix"}
+      aria-disabled={!canMix}
+      aria-label={`${names}, 섞으면 ${known ? nameOf(foodOf(dish)) : "새 요리"}${canMix ? ", 눌러서 섞기" : ""}`}
+      onClick={() => canMix && props.onMix(a, b)}
+    >
+      {shown.map((key, i) => (
+        <span key={key}>
+          {(i > 0 || without !== undefined) && "+"}
+          <Picture name={key} hidden={!game.found.includes(key)} />
+        </span>
+      ))}
+      <span>
+        =
+        <Picture name={dish} hidden={!known && without !== undefined} />
+      </span>
+    </button>
+  );
+}
