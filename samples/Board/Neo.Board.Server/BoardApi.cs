@@ -43,6 +43,9 @@ public static class BoardApi
             return result.IsSuccess ? Results.Ok(new ProfileDto(Id(user), result.Value)) : NeoResults.Problem(result.Error, http);
         }).RequireRateLimiting("board-rooms").WithName("SetHandle").Produces<ProfileDto>();
 
+        api.MapGet(BoardRoutes.Records, (string game, ClaimsPrincipal user, ProfileService profiles, CancellationToken ct)
+            => profiles.RecordAsync(Id(user), game, ct)).WithName("Record");
+
         api.MapGet(BoardRoutes.Games, (BoardGames games) => games.Infos).WithName("Games");
 
         api.MapGet(BoardRoutes.Rooms, (string? game, ClaimsPrincipal user, RoomLobby rooms) => rooms.List(Id(user), game)).WithName("Rooms");

@@ -341,12 +341,13 @@ describe("NeoAuthSession", () => {
   });
 
   it("ends the session when the refresh token is rejected, keeps it on network errors", async () => {
-    let refresh: "reject" | "offline" = "offline";
+    let refresh: "reject" | "offline" | "restarting" = "offline";
     const store = new MemoryTokenStore();
     const { neo } = client(
       (r) => {
         if (path(r) === "/api/account/token") return { status: 200, body: token("a1") };
         if (path(r) === "/api/account/token/refresh") {
+          if (refresh === "restarting") return { status: 502 };
           return refresh === "offline"
             ? Promise.reject(new TypeError("offline"))
             : { status: 401, body: { code: "account.refresh_invalid", detail: "expired" } };
@@ -362,6 +363,10 @@ describe("NeoAuthSession", () => {
     await neo.get("api/x");
     expect(neo.auth.isSignedIn).toBe(true);
     expect(ended).toEqual([]);
+
+    refresh = "restarting";
+    await neo.get("api/x");
+    expect(neo.auth.isSignedIn).toBe(true);
 
     refresh = "reject";
     const result = await neo.get("api/x");

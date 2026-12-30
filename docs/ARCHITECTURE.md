@@ -561,6 +561,20 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
   게임 규칙은 `IDisplayNameFilter`(DI — 금칙어 · 예약어, 사유 키를 돌려주면 400) → `RequireUnique`(대소문자 무시, 409 `account.display_name_taken`) → `ChangeCooldown`(다시 바꾸기까지, 409 `account.display_name_cooldown`)
 - 클라이언트: `neo.Auth.LoginAsGuestAsync(displayName?)` · `ChangeDisplayNameAsync` · `UpgradeGuestAsync` · `LoginWithIdTokenAsync` · `LinkIdTokenAsync` (§6.5)
 
+### 계정에 저장 (하던 것을 기기를 옮겨 잇기)
+
+앱마다 JSON 하나를 계정에 둔다. 내용은 앱만 알고, 서버는 크기와 버전만 본다. 예: `samples/Board` 서버의 모락모락 부엌.
+
+| 할 일 | 방법 |
+| --- | --- |
+| 테이블 | `OnModelCreating` 에서 `builder.AddNeoUserSaves<TUser>()` (`UserSaves`, 계정을 지우면 함께 지워진다) |
+| 주소 | `app.MapNeoUserSaves<TContext>(o => { o.Slots["cook"] = 64 * 1024; o.RateLimitPolicy = "saves"; })` → `GET` · `PUT api/saves/{slot}` |
+| 겹쳐 쓰기 막기 | `PUT` 은 `If-Match: "읽은 버전"` 이 있어야 한다 (없으면 428). 그사이 바뀌었으면 412. 저장한 적이 없으면 버전 0 |
+| 화면 | `new CloudSave(neo, { slot, key, read })` (`@neo/game-client`): 모아서 보내기, 끊기면 기기에 두었다가 보내기, 돌아오면(`refresh`) 새것 받기, 두 기기에서 따로 했으면 `state.conflict` 로 묻고 `keep` |
+
+- 서버가 내용을 판정하지 않는다. 순위 · 결제한 재화처럼 다른 사람과 견주는 값은 원장(Neo.Economy)이나 서버 판정으로 둔다.
+- 마이그레이션 없이 `EnsureCreated` 로 쓰는 SQLite 파일은 새 테이블이 저절로 생기지 않는다. 그 뒤에 `AddMissingSqliteTablesAsync<TContext>()` 를 부르면 없는 테이블만 더한다.
+
 ## 5.5 게임 · 앱 보호 (멱등 키 · 요청 제한 · 최소 버전 · 제재)
 
 게임 · 앱 서버가 흔히 따로 만드는 네 가지를 설정으로 켠다. **모두 기본 꺼짐** — 켜지 않으면 기존 동작 그대로다. 오류는 모두 ProblemDetails(`code` + 확장 멤버)이고 문구는 ko · en.
@@ -1285,7 +1299,7 @@ const started = await hub.start();                                              
 |---|---|
 | `ApiResult` | `ApiSuccess<T> \| ApiFailure` 판별 공용체 — `isSuccess` 로 좁히면 `value` / `error`. `status` · `etag` · `version`. 네트워크 오류 `network_error`, 시간 초과 `timeout`(`timeoutMs`, 기본 30초). 호출자 `signal` 취소만 예외(AbortError) |
 | `ApiError` | 서버 ProblemDetails → `code` · `message`(요청 언어) · `status` · `fieldErrors` · `traceId`, `field("email")`(대소문자 무시), `isUnauthorized` · `isVersionMismatch` · `isNetworkError`, 게임 API 가 덧붙인 확장 값 `details.extensions` |
-| `neo.auth` (`NeoAuthSession`) | 로그인(2단계 · 복구 코드) · 가입 · `me` · 로그아웃(서버 폐기) · `restore`. 만료 `refreshBeforeExpiryMs`(60초) 전 · 401 때 **한 번만** 갱신(동시 요청은 같은 갱신을 기다림). 거절되면 세션을 지우고 `onSessionEnded("expired")`, 네트워크 오류면 유지 |
+| `neo.auth` (`NeoAuthSession`) | 로그인(2단계 · 복구 코드) · 가입 · `me` · 로그아웃(서버 폐기) · `restore`. 만료 `refreshBeforeExpiryMs`(60초) 전 · 401 때 **한 번만** 갱신(동시 요청은 같은 갱신을 기다림). 거절되면 세션을 지우고 `onSessionEnded("expired")`, 네트워크 오류 · 5xx 면 유지 |
 | 게스트 · ID 토큰 (§5.4) | `loginAsGuest(displayName?)` · `changeDisplayName(name)`, `loginAsGuest()` — 기기 자격 증명(16바이트 ID + 32바이트 비밀값, `crypto.getRandomValues` 또는 `randomBytes` 옵션)을 **먼저 저장한 뒤** 보낸다. `upgradeGuest(email, pw)` · `linkIdToken("Apple" \| "Google", idToken)` 가 승격되면 지운다. `loginWithIdToken(provider, idToken, { nonce, displayName })` |
 | 웹 소셜 로그인 | `createWebLogin(neo.auth, { stateKey, returnUrl })` — 버튼에서 `start(provider)`, 화면이 열릴 때 `finish()`. 확인 값(state)과 주소 정리를 맡는다. 버튼은 `@neo/react/social` (예: `board-web` · `cook-web`) |
 | 저장소 | `TokenStore` · `DeviceCredentialStore` (동기 · 비동기 모두). `MemoryTokenStore`(기본) · `StorageTokenStore(localStorage)`, Cocos 는 `sys.localStorage` (`clients/cocos`) |

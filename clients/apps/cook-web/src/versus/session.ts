@@ -1,17 +1,11 @@
 /**
- * 대전 서버(samples/Board 의 보드게임 서버)와의 연결. 별명 · 로그인은 보드게임과 같은 것을 쓴다.
+ * 대전 서버(samples/Board 의 보드게임 서버)와의 연결. 계정과 별명은 보드게임과 같은 것을 쓴다.
  * 판정은 모두 서버가 하고, 여기는 보내고 받기만 한다.
  */
-import {
-  type ApiResult,
-  createWebLogin,
-  type ExternalProviderDto,
-  NeoClient,
-  StorageDeviceCredentialStore,
-  StorageTokenStore,
-} from "@neo/game-client";
+import type { ApiResult } from "@neo/game-client";
 import { NeoRealtimeConnection } from "@neo/game-client/realtime";
 import { useSyncExternalStore } from "react";
+import { neo } from "../account";
 import type { DuelView } from "./view";
 
 export const gameId = "cook-duel";
@@ -41,6 +35,13 @@ export interface Room {
   } | null;
 }
 
+/** 내 전적. 서버가 판정한 판만 센다. */
+export interface Score {
+  wins: number;
+  losses: number;
+  draws: number;
+}
+
 export interface Session {
   /** name: 별명을 정해야 한다. kicked: 다른 창에서 같은 계정으로 접속했다. */
   phase: "loading" | "name" | "ready" | "failed" | "kicked";
@@ -48,31 +49,10 @@ export interface Session {
   name: string | null;
   rivals: Rival[];
   room: Room | null;
-  providers: ExternalProviderDto[];
-  /** 소셜 계정으로 로그인했다. 아니면 이 브라우저에만 있는 손님. */
-  isMember: boolean;
+  record: Score;
   /** 방금 거절된 까닭. */
   notice: { id: number; text: string } | null;
 }
-
-// 한 브라우저에서 여러 명으로 시험할 때: ?profile=이름 마다 다른 계정 (보드게임과 같다)
-const profile = new URLSearchParams(window.location.search).get("profile");
-const suffix = profile ? `.${profile}` : "";
-
-const neo = new NeoClient({
-  baseUrl: window.location.origin,
-  language: "ko",
-  deviceName: "web",
-  tokenStore: new StorageTokenStore(window.localStorage, `neo.board.tokens${suffix}`),
-  deviceCredentialStore: new StorageDeviceCredentialStore(
-    window.localStorage,
-    `neo.board.device${suffix}`,
-  ),
-});
-const webLogin = createWebLogin(neo.auth, {
-  stateKey: `neo.cook.login${suffix}`,
-  returnUrl: window.location.pathname,
-});
 
 let state: Session = {
   phase: "loading",
@@ -80,8 +60,7 @@ let state: Session = {
   name: null,
   rivals: [],
   room: null,
-  providers: [],
-  isMember: false,
+  record: { wins: 0, losses: 0, draws: 0 },
   notice: null,
 };
 const listeners = new Set<() => void>();
@@ -142,21 +121,9 @@ export function retry() {
 }
 
 async function connect() {
-  const signedIn = await webLogin.finish();
-  if (signedIn) unwrap(signedIn);
-  if (!(await neo.auth.restoreOrGuest()).isSuccess) return set({ phase: "failed" });
-  let me = await neo.get<{ handle: string | null }>("api/board/me");
-  if (!me.isSuccess && me.error.status === 401) {
-    await neo.auth.loginAsGuest();
-    me = await neo.get<{ handle: string | null }>("api/board/me");
-  }
+  const me = await neo.get<{ handle: string | null }>("api/board/me");
   if (!me.isSuccess) return set({ phase: "failed" });
-  const providers = await neo.auth.externalProviders();
-  set({
-    name: me.value.handle,
-    providers: providers.isSuccess ? providers.value : [],
-    isMember: neo.auth.user?.isGuest === false,
-  });
+  set({ name: me.value.handle });
   if (me.value.handle) await join();
   else set({ phase: "name" });
 }
@@ -207,8 +174,12 @@ async function resume() {
 }
 
 async function refresh() {
-  const rivals = await neo.get<Rival[]>(`api/board/rooms?game=${gameId}`);
+  const [rivals, record] = await Promise.all([
+    neo.get<Rival[]>(`api/board/rooms?game=${gameId}`),
+    neo.get<Score>(`api/board/records/${gameId}`),
+  ]);
   if (rivals.isSuccess) set({ rivals: rivals.value });
+  if (record.isSuccess) set({ record: record.value });
 }
 
 export async function setName(name: string) {
@@ -219,7 +190,6 @@ export async function setName(name: string) {
   if (isFirst) await join();
   return true;
 }
-export const signIn = async (provider: string) => unwrap(await webLogin.start(provider));
 
 /** 요리하는 동안 난입을 받는다. */
 export async function openKitchen(password: string) {

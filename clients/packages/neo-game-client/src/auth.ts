@@ -401,7 +401,8 @@ export class NeoAuthSession {
       await this.store.save(this.tokens);
       return { kind: "renewed", accessToken: this.tokens.accessToken };
     }
-    if (result.error.isNetworkError) return { kind: "networkError" };
+    // 서버가 잠깐 아프거나 다시 켜지는 중(5xx)이면 연결이 안 된 것과 같다 — 거절당한 것이 아니다
+    if (result.error.isNetworkError || result.error.status >= 500) return { kind: "networkError" };
     // 제재 · 업데이트 필요 · 요청 과다: 토큰이 무효가 된 것은 아니다 — 세션을 지우지 않는다 (제재가 끝나면 그대로 이어 쓴다)
     if (result.error.isSanctioned || result.error.isUpdateRequired || result.error.isRateLimited)
       return { kind: "networkError" };

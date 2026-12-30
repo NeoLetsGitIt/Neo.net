@@ -1,4 +1,3 @@
-import { SocialLoginButtons } from "@neo/react/social";
 import { useEffect, useRef, useState } from "react";
 import { Duel } from "./Duel";
 import {
@@ -8,7 +7,6 @@ import {
   type Rival,
   retry,
   setName,
-  signIn,
   start,
   useVersus,
 } from "./session";
@@ -94,49 +92,33 @@ function Lobby({ onClose }: { onClose(): void }) {
 }
 
 function NameForm({ onDone }: { onDone?(): void }) {
-  const { name, providers, isMember } = useVersus();
+  const { name } = useVersus();
   const [value, setValue] = useState(name ?? "");
-  const [leaving, setLeaving] = useState(false);
   return (
-    <>
-      <form
-        className="line"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void setName(value.trim()).then((ok) => ok && onDone?.());
-        }}
-      >
-        <input
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          maxLength={12}
-          placeholder="한글·영문·숫자 2~12자"
-          aria-label="별명"
-          autoComplete="off"
-        />
-        <button type="submit" className="serve" disabled={value.trim().length < 2}>
-          정하기
-        </button>
-      </form>
-      {!isMember && providers.length > 0 && (
-        <div className="social">
-          <p>로그인하면 다른 기기에서도 이 별명을 써요. 안 해도 돼요.</p>
-          <SocialLoginButtons
-            providers={providers}
-            disabled={leaving}
-            onSelect={(provider) => {
-              setLeaving(true);
-              void signIn(provider).finally(() => setLeaving(false));
-            }}
-          />
-        </div>
-      )}
-    </>
+    <form
+      className="line"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void setName(value.trim()).then((ok) => ok && onDone?.());
+      }}
+    >
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        maxLength={12}
+        placeholder="한글·영문·숫자 2~12자"
+        aria-label="별명"
+        autoComplete="off"
+      />
+      <button type="submit" className="serve" disabled={value.trim().length < 2}>
+        정하기
+      </button>
+    </form>
   );
 }
 
 function Ready() {
-  const { name, room, rivals, online } = useVersus();
+  const { name, room, rivals, online, record } = useVersus();
   const [renaming, setRenaming] = useState(false);
   const [password, setPassword] = useState("");
   /** 비밀번호를 묻고 있는 상대. */
@@ -148,6 +130,10 @@ function Ready() {
       <div className="line">
         <p>
           내 별명 <b>{name}</b>
+          <small>
+            {`${record.wins}승 ${record.losses}패`}
+            {record.draws > 0 && ` ${record.draws}무`}
+          </small>
         </p>
         <button type="button" className="quiet" onClick={() => setRenaming(true)}>
           바꾸기

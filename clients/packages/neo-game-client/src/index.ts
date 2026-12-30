@@ -26,6 +26,12 @@ export {
   retryAfterMs,
 } from "./client";
 export {
+  CloudSave,
+  type CloudSaveOpened,
+  type CloudSaveOptions,
+  type CloudSaveState,
+} from "./cloud-save";
+export {
   type AssetChange,
   type AssetKind,
   AssetKinds,

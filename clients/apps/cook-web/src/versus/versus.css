@@ -61,11 +61,6 @@
 .versus li form {
   margin-top: 8px !important;
 }
-.versus .social {
-  display: grid;
-  gap: 8px;
-  margin-top: 18px;
-}
 
 .notice {
   position: fixed;
@@ -173,7 +168,7 @@
   background: var(--brick-dark);
   box-shadow: inset 0 0 0 1.5px var(--pink);
 }
-.rival-board span {
+.rival-board > span {
   border-radius: 2px;
   background: var(--cell);
 }
@@ -186,10 +181,6 @@
 }
 .trouble .lost {
   color: var(--pink);
-}
-.refused {
-  margin-top: 12px;
-  color: var(--amber);
 }
 
 .countdown {

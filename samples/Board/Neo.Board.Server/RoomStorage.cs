@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Neo.Board.Server;
 
 /// <summary>세션 저장: 켤 때 되살리고, 바뀐 세션을 1초마다 모아 저장하고, 끌 때 마지막으로 저장한다.</summary>
-public sealed class RoomStorage(RoomManager rooms, IServiceScopeFactory scopes, TimeProvider clock, ILogger<RoomStorage> logger) : BackgroundService
+public sealed class RoomStorage(RoomManager rooms, RoomNotifier notify, IServiceScopeFactory scopes, TimeProvider clock, ILogger<RoomStorage> logger) : BackgroundService
 {
     private readonly SemaphoreSlim _stopping = new(1, 1);
     private bool _stopped;
@@ -56,11 +56,40 @@ public sealed class RoomStorage(RoomManager rooms, IServiceScopeFactory scopes, 
         }
     }
 
+    private async Task AddRecordsAsync(BoardDbContext db)
+    {
+        while (rooms.Finished.TryPeek(out var game))
+        {
+            try
+            {
+                for (var seat = 0; seat < game.Players.Length; seat++)
+                {
+                    var record = await db.Records.FindAsync(game.Players[seat], game.Game);
+                    if (record is null) db.Records.Add(record = new GameRecord { UserId = game.Players[seat], Game = game.Game });
+                    if (!game.Winners.Contains(seat)) record.Losses++;
+                    else if (game.Winners.Length > 1) record.Draws++;
+                    else record.Wins++;
+                }
+
+                await db.SaveChangesAsync();
+                rooms.Finished.TryDequeue(out _);
+                notify.Lobby();   // 화면이 전적을 다시 읽는다
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "전적 저장 실패 — 다음에 다시: {Game}", game.Game);
+                db.ChangeTracker.Clear();
+                return;
+            }
+        }
+    }
+
     private async Task FlushAsync()
     {
-        if (rooms.Dirty.IsEmpty) return;
+        if (rooms.Dirty.IsEmpty && rooms.Finished.IsEmpty) return;
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BoardDbContext>();
+        await AddRecordsAsync(db);
         foreach (var id in rooms.Dirty.Keys.ToList())
         {
             if (!rooms.Dirty.TryRemove(id, out var room)) continue;
