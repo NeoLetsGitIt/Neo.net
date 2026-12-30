@@ -89,12 +89,12 @@ public sealed class CookDuel : BoardGame<CookDuelState>
         while (s.Orders.Count < OrderSlots) s.Orders.Add(NextOrder(s, ctx));
     }
 
-    /// <summary>도구 넷을 판의 네 귀퉁이 안쪽에 하나씩.</summary>
+    /// <summary>도구를 하나씩, 판의 왼쪽과 오른쪽에 한 줄 걸러 놓는다.</summary>
     private static CookItem?[] NewBoard()
     {
         var cells = new CookItem?[Cook.Columns * Cook.Rows];
-        int[] at = [Cook.Columns + 1, 2 * Cook.Columns - 2, cells.Length - 2 * Cook.Columns + 1, cells.Length - Cook.Columns - 2];
-        foreach (var (tool, i) in Cook.Tools.Keys.Select((t, i) => (t, i))) cells[at[i]] = new CookItem(-1 - i, tool, 1);
+        foreach (var (tool, i) in Cook.Tools.Keys.Select((t, i) => (t, i)))
+            cells[(1 + i / 2 * 2) * Cook.Columns + (i % 2 == 0 ? 1 : Cook.Columns - 2)] = new CookItem(-1 - i, tool, 1);
         return cells;
     }
 

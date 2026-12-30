@@ -36,5 +36,18 @@ export const mixes = {
   spicystew: { name: "매운탕", of: ["fish1", "veg3"] },
   cheesecake: { name: "치즈케이크", of: ["milk3", "fruit3"] },
   hamburg: { name: "함박스테이크", of: ["meat2", "egg3"] },
+  // ── 카페 ──
+  latte: { name: "카페라테", of: ["coffee3", "milk1"] },
+  mocha: { name: "카페모카", of: ["coffee3", "sweet3"] },
+  macchiato: { name: "캐러멜 마키아토", of: ["coffee3", "sweet2"] },
+  tiramisu: { name: "티라미수", of: ["coffee3", "milk3"] },
+  matchabingsu: { name: "말차빙수", of: ["matcha2", "ice2"] },
+  matcharicecake: { name: "말차 찹쌀떡", of: ["matcha2", "rice2"] },
+  smoothie: { name: "딸기 스무디", of: ["fruit2", "ice2"] },
+  bubbletea: { name: "버블티", of: ["milk1", "sweet2"] },
+  croissant: { name: "크루아상", of: ["wheat3", "milk1"] },
+  macaron: { name: "마카롱", of: ["egg2", "sweet3"] },
+  cupcake: { name: "컵케이크", of: ["wheat3", "sweet3"] },
+  honeybread: { name: "허니브레드", of: ["wheat4", "sweet1"] },
 } as const satisfies Record<string, { name: string; of: readonly [string, string] }>;
 export type MixId = keyof typeof mixes;

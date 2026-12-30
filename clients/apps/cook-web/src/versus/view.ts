@@ -1,5 +1,5 @@
 /** 서버가 보낸 대전 판을 혼자 하기의 규칙(game.ts)으로 다루게 바꾼다. */
-import { chainNames, dishes, type Game, type Item, keyOf, type Order } from "../game";
+import { chainNames, dishes, type Game, type Item, keyOf, noBoosts, type Order } from "../game";
 
 /** 서버(CookDuel.cs)의 Show 와 같은 모양. */
 export interface DuelView {
@@ -39,7 +39,7 @@ export const toGame = (view: DuelView): Game => ({
   nextId: madeId + view.made,
   coins: 0,
   xp: 0,
-  boosts: { sack: 0, basket: 0, fridge: 0, cooler: 0 },
+  boosts: noBoosts(),
   orders: view.orders,
   gifts: [],
 });
