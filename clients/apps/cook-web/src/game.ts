@@ -29,8 +29,8 @@ export const tools = {
   basket: { name: "텃밭 바구니", gives: ["veg", "fruit"] },
   fridge: { name: "냉장고", gives: ["egg", "milk"] },
   cooler: { name: "얼음 상자", gives: ["meat", "fish"] },
-  barista: { name: "커피 도구", gives: ["coffee", "matcha"] },
-  blender: { name: "블렌더", gives: ["sweet", "ice"] },
+  barista: { name: "커피 도구", gives: ["coffee"] },
+  blender: { name: "블렌더", gives: ["sweet", "ice", "matcha"] },
 } as const satisfies Record<string, { name: string; gives: readonly Chain[] }>;
 export type Tool = keyof typeof tools;
 export const toolNames = Object.keys(tools) as Tool[];

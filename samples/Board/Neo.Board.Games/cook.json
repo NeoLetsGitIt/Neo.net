@@ -21,12 +21,12 @@
    "fish"
   ],
   "barista": [
-   "coffee",
-   "matcha"
+   "coffee"
   ],
   "blender": [
    "sweet",
-   "ice"
+   "ice",
+   "matcha"
   ]
  },
  "mixes": {

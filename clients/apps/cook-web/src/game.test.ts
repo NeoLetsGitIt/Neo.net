@@ -1,5 +1,4 @@
 import { expect, test } from "vitest";
-import { drawings } from "./drawings";
 import {
   boostPrices,
   buyBoost,
@@ -18,6 +17,7 @@ import {
   guests,
   hint,
   isDish,
+  isMix,
   isTool,
   type Kind,
   keyOf,
@@ -37,7 +37,9 @@ import {
   settle,
   skip,
   startRows,
+  type Tool,
   toolNames,
+  tools,
   topLevel,
 } from "./game";
 import { guestDrawings } from "./guests";
@@ -107,10 +109,9 @@ test("모든 재료, 요리, 도구, 손님에 그림이 있고 남는 그림은
     ...Object.keys(mixes).map((kind) => `${kind}1`),
     ...toolNames.flatMap((kind) => [1, 2, 3].map((level) => keyOf(kind, level))),
   ];
-  // 아이콘이 있으면 그린 그림은 지운다
   const { coin, ...foods } = icons;
   expect(coin).toBeTruthy();
-  expect([...Object.keys(drawings), ...Object.keys(foods)].sort()).toEqual(names.sort());
+  expect(Object.keys(foods).sort()).toEqual(names.sort());
   expect(Object.keys(foods)).toEqual(expect.arrayContaining(Object.keys(movingIcons)));
   expect(guestDrawings).toHaveLength(guests.length);
 });
@@ -259,6 +260,16 @@ test("첫 판의 저장은 판과 요리책이 그대로 이어지고, 만든 �
   expect(readFirstGame(null)).toBeNull();
 });
 
+/** 아직 못 본 요리에 드는 재료가 나오는 도구. */
+function usefulTools(game: Game) {
+  const chains = new Set(
+    dishes
+      .filter((d) => !game.found.includes(keyOf(d.kind, d.level)))
+      .flatMap((d) => (isMix(d.kind) ? mixes[d.kind].of.map((key) => foodOf(key).kind) : [d.kind])),
+  );
+  return toolNames.filter((tool) => tools[tool].gives.some((chain) => chains.has(chain)));
+}
+
 /** 사람처럼 한다: 주문을 내고, 알려 주는 대로 합치고, 못 본 요리를 섞고, 사고, 막히면 치운다. */
 function play(seed: number, most = 6000) {
   const random = dice(seed);
@@ -282,7 +293,11 @@ function play(seed: number, most = 6000) {
       game = settle(drop(game, ...pair).game);
       continue;
     }
-    const at = game.cells.flatMap((c, i) => (c && isTool(c.kind) ? [i] : []));
+    const every = game.cells.flatMap((c, i) => (c && isTool(c.kind) ? [i] : []));
+    // 넷에 셋은 못 본 요리에 필요한 도구를 고른다
+    const useful = usefulTools(game);
+    const some = every.filter((i) => useful.includes(game.cells[i]?.kind as Tool));
+    const at = some.length > 0 && random() < 0.75 ? some : every;
     const out = pull(game, at[Math.floor(random() * at.length)] ?? 0, random);
     if (out) {
       game = out.game;
