@@ -87,23 +87,34 @@ pass(`연결하면 config.json 에 저장한다: ${file}`);
 // 소셜 로그인: 폰의 브라우저가 앱 위에 열리고, neo-board:// 주소로 앱에 돌아온다 (제공자에서는 취소한 것으로)
 const loginState =
   "Object.entries(localStorage).find(([k]) => k.startsWith('neo.board.login'))?.[1]";
-await page.click("Google");
-const state = await retry("로그인 시작", () => page.ev(loginState));
-await retry("브라우저 열림", () =>
-  page.ev("document.visibilityState === 'hidden' || !document.hasFocus()"),
-);
-const back = (fragment) =>
+// Chrome 의 첫 실행 안내가 늦게 떠 앱을 가리지 않게 한다
+shell("echo 'chrome --disable-fre --no-first-run' > /data/local/tmp/chrome-command-line");
+shell("am", "set-debug-app", "--persistent", "com.android.chrome");
+const front = (name) =>
+  retry(`맨 앞 화면 ${name}`, () =>
+    shell("dumpsys activity activities | grep -m1 topResumedActivity").includes(name),
+  );
+/** 단추를 눌러 브라우저가 앞에 나온 뒤, 그 로그인의 state 를 준다. */
+const leave = async () => {
+  await page.click("Google");
+  await front("com.android.chrome");
+  return page.ev(loginState);
+};
+/** 제공자에게서 돌아온 것처럼 앱 주소를 연다. 브라우저가 걷히고 앱이 앞에 나와야 한다. */
+const back = async (fragment) => {
   // 기기의 셸이 & 를 나누지 않게 따옴표로 감싼다
   shell(`am start -W -a android.intent.action.VIEW -d 'neo-board://auth#${fragment}'`);
-back("error=test&error_description=forged&state=other");
+  await front(`${app}/.MainActivity`);
+};
+const first = await leave();
+await back("error=test&error_description=forged&state=other");
 await page.until(`!(${loginState})`); // 한 번만 쓴다
 if ((await page.text()).includes("forged")) throw new Error("남이 만든 주소를 받아들였습니다");
-await page.click("Google");
-const again = await retry("다시 로그인 시작", () => page.ev(loginState));
-if (again === state) throw new Error("state 가 바뀌지 않았습니다");
-back(`error=test&error_description=cancelled-in-browser&state=${again}`);
+const second = await leave();
+if (!first || !second || first === second) throw new Error("state 가 로그인마다 다르지 않습니다");
+await back(`error=test&error_description=cancelled-in-browser&state=${second}`);
 await page.until('document.body.innerText.includes("cancelled-in-browser")');
-pass("소셜 로그인: 브라우저를 열고, 이 앱이 시작한 로그인만 받는다");
+pass("소셜 로그인: 브라우저를 열고, 이 앱이 시작한 로그인만 받아 앱으로 돌아온다");
 
 const run = Date.now().toString(36).slice(-5);
 await page.fill("[aria-label='아이디']", `${run}앱`);
