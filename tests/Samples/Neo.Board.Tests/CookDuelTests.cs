@@ -29,7 +29,7 @@ public class CookDuelTests
     public void Moves_give_the_same_board_as_the_web_rules()
     {
         var moves = JsonSerializer.Deserialize<Moves>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "cook-moves.json")), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        var id = 1;
+        var id = 1000;   // 꺼낸 것의 번호(1부터)와 겹치지 않게
         var s = Start();
         s.Boards[0] = [.. moves.Start.Split(',').Select(k => Item(k, id++))];
         foreach (var step in moves.Steps)
@@ -55,7 +55,7 @@ public class CookDuelTests
     {
         var s = Start(3);
         Assert.Equal(Board(s.Boards[0]), Board(s.Boards[1]));
-        Assert.Equal(["sack1", "basket1", "fridge1", "cooler1"], s.Boards[0].OfType<CookItem>().Select(c => c.Key));
+        Assert.Equal(["sack1", "basket1", "fridge1", "cooler1", "barista1", "blender1"], s.Boards[0].OfType<CookItem>().Select(c => c.Key));
         Assert.Equal("아직 시작하지 않았어요.", Game.Act(s, 0, Do(new { type = "pull", at = 8 }), At(CookDuel.CountdownMs - 1)));
 
         // 한 사람이 다른 도구를 섞어 눌러도 도구마다 나오는 차례는 같다

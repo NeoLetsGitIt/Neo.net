@@ -40,7 +40,7 @@ export function Orders(props: {
                   key={i}
                   className={whereIs(game, key) >= 0 ? "want have" : "want"}
                 >
-                  <Picture name={key} />
+                  <Picture name={key} moving />
                 </span>
               ))}
             </span>

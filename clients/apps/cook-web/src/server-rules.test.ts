@@ -55,7 +55,7 @@ test("서버가 다시 둘 판을 남긴다", async () => {
   ];
   const cells: Game["cells"] = Array(columns * startRows).fill(null);
   toolNames.forEach((kind, i) => {
-    cells[i * 11 + 3] = { id: i + 1, kind, level: 1 };
+    cells[i * 8 + 3] = { id: i + 1, kind, level: 1 };
   });
   let game: Game = { ...newGame(random), cells, found, nextId: 100 };
   const board = () => game.cells.map((c) => (c ? keyOf(c.kind, c.level) : "")).join(",");

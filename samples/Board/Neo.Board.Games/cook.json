@@ -19,6 +19,14 @@
   "cooler": [
    "meat",
    "fish"
+  ],
+  "barista": [
+   "coffee",
+   "matcha"
+  ],
+  "blender": [
+   "sweet",
+   "ice"
   ]
  },
  "mixes": {
@@ -165,6 +173,54 @@
   "hamburg": [
    "meat2",
    "egg3"
+  ],
+  "latte": [
+   "coffee3",
+   "milk1"
+  ],
+  "mocha": [
+   "coffee3",
+   "sweet3"
+  ],
+  "macchiato": [
+   "coffee3",
+   "sweet2"
+  ],
+  "tiramisu": [
+   "coffee3",
+   "milk3"
+  ],
+  "matchabingsu": [
+   "matcha2",
+   "ice2"
+  ],
+  "matcharicecake": [
+   "matcha2",
+   "rice2"
+  ],
+  "smoothie": [
+   "fruit2",
+   "ice2"
+  ],
+  "bubbletea": [
+   "milk1",
+   "sweet2"
+  ],
+  "croissant": [
+   "wheat3",
+   "milk1"
+  ],
+  "macaron": [
+   "egg2",
+   "sweet3"
+  ],
+  "cupcake": [
+   "wheat3",
+   "sweet3"
+  ],
+  "honeybread": [
+   "wheat4",
+   "sweet1"
   ]
  },
  "dishes": {
@@ -192,6 +248,18 @@
   "fish4": 8,
   "fish5": 16,
   "fish6": 32,
+  "coffee4": 8,
+  "coffee5": 16,
+  "coffee6": 32,
+  "matcha4": 8,
+  "matcha5": 16,
+  "matcha6": 32,
+  "sweet4": 8,
+  "sweet5": 16,
+  "sweet6": 32,
+  "ice4": 8,
+  "ice5": 16,
+  "ice6": 32,
   "pancake1": 8,
   "vegpancake1": 8,
   "cutlet1": 5,
@@ -227,6 +295,18 @@
   "sashimi1": 5,
   "spicystew1": 7,
   "cheesecake1": 10,
-  "hamburg1": 8
+  "hamburg1": 8,
+  "latte1": 7,
+  "mocha1": 10,
+  "macchiato1": 8,
+  "tiramisu1": 10,
+  "matchabingsu1": 6,
+  "matcharicecake1": 6,
+  "smoothie1": 6,
+  "bubbletea1": 5,
+  "croissant1": 7,
+  "macaron1": 8,
+  "cupcake1": 10,
+  "honeybread1": 11
  }
 }

@@ -41,6 +41,7 @@ import {
   topLevel,
 } from "./game";
 import { guestDrawings } from "./guests";
+import { icons, movingIcons } from "./icons";
 import { mixes } from "./mixes";
 
 const cellCount = startRows * columns;
@@ -86,8 +87,8 @@ test("끝까지 키운 것은 더 합쳐지지 않는다", () => {
   expect(hint(board(["wheat", 6], ["wheat", 6]))).toBeNull();
 });
 
-test("요리는 60가지이고, 섞는 짝은 겹치지 않으며 실제로 있는 재료다", () => {
-  expect(dishes).toHaveLength(60);
+test("요리는 84가지이고, 섞는 짝은 겹치지 않으며 실제로 있는 재료다", () => {
+  expect(dishes).toHaveLength(84);
   const pairs = Object.values(mixes).map(({ of }) => [...of].sort().join("+"));
   expect(new Set(pairs).size).toBe(pairs.length);
   for (const { of } of Object.values(mixes)) {
@@ -106,7 +107,11 @@ test("모든 재료, 요리, 도구, 손님에 그림이 있고 남는 그림은
     ...Object.keys(mixes).map((kind) => `${kind}1`),
     ...toolNames.flatMap((kind) => [1, 2, 3].map((level) => keyOf(kind, level))),
   ];
-  expect(Object.keys(drawings).sort()).toEqual(names.sort());
+  // 아이콘이 있으면 그린 그림은 지운다
+  const { coin, ...foods } = icons;
+  expect(coin).toBeTruthy();
+  expect([...Object.keys(drawings), ...Object.keys(foods)].sort()).toEqual(names.sort());
+  expect(Object.keys(foods)).toEqual(expect.arrayContaining(Object.keys(movingIcons)));
   expect(guestDrawings).toHaveLength(guests.length);
 });
 
@@ -225,10 +230,24 @@ test("저장한 판은 그대로 읽고, 이상한 것은 버린다", () => {
   expect(readGame(odd)?.orders).toHaveLength(2);
 });
 
+test("카페가 생기기 전의 저장은 그대로 이어지고, 지나간 카페 도구를 한 번만 받는다", () => {
+  const old = board(["sack", 3], ["cooler", 3], ["egg", 5]);
+  const known = [...chainNames.slice(0, 8).flatMap((kind) => [4, 5, 6].map((l) => keyOf(kind, l)))];
+  const { barista: _, blender: __, ...boosts } = { ...old.boosts, sack: 2 };
+  const saved = { ...old, boosts, found: [...known, "pancake1", "waffle1", "burger1"], coins: 77 };
+  const game = readGame(JSON.parse(JSON.stringify(saved)));
+  expect(game).toMatchObject({ cells: old.cells, found: saved.found, coins: 77, boosts });
+  expect(game?.boosts.barista).toBe(0);
+  expect(game?.gifts).toEqual(["barista", "barista", "blender"]);
+  const placed = settle(game as Game);
+  expect(placed.gifts).toEqual([]);
+  expect(readGame(JSON.parse(JSON.stringify(placed)))).toEqual(placed);
+});
+
 test("첫 판의 저장은 판과 요리책이 그대로 이어지고, 만든 만큼 코인과 얼음 상자를 받는다", () => {
   const cells = board(["sack", 3], ["egg", 5], ["milk", 2]).cells;
   const found = chainNames
-    .filter((kind) => kind !== "meat" && kind !== "fish")
+    .slice(0, 6)
     .flatMap((kind) => [1, 2, 3, 4, 5, 6].map((level) => keyOf(kind, level)));
   const old = { cells, found, served: { egg4: 3 }, nextId: 1000 };
   const game = readFirstGame(JSON.parse(JSON.stringify(old)));
@@ -293,7 +312,7 @@ function newMix(game: Game): [number, number] | null {
 
 // 씨앗마다 따로: 한 테스트에 모으면 느린 CI 에서 제한 시간 5초를 넘는다
 test.each([7, 21, 99, 1234, 5150])(
-  "처음부터 해도 막히지 않고 요리 60가지를 다 채운다 (%i)",
+  "처음부터 해도 막히지 않고 요리 84가지를 다 채운다 (%i)",
   (seed) => {
     const { game, thrown, ...counts } = play(seed);
     expect(foundDishes(game)).toBe(dishes.length);

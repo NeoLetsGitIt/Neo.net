@@ -182,13 +182,9 @@ h1 {
 }
 .coin {
   flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, #ffe9a8 0 34%, #ffb81c 38%);
-  box-shadow:
-    inset 0 0 0 1.5px #fff1d8,
-    0 0 0 1.5px #8a4a10;
+  width: 22px;
+  height: 22px;
+  background: url("./icons/coin.webp") center / contain;
 }
 .flying {
   position: fixed;
@@ -422,6 +418,21 @@ progress::-moz-progress-bar {
   display: block;
   width: 100%;
   height: 100%;
+}
+picture {
+  display: contents;
+}
+.starred {
+  position: relative;
+}
+.starred img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.starred img + img {
+  position: absolute;
+  inset: 0;
 }
 .art.hidden {
   filter: brightness(0) invert(1);

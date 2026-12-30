@@ -16,6 +16,10 @@ export const chains = {
   milk: ["우유", "생크림", "치즈", "푸딩", "아이스크림", "케이크"],
   meat: ["고기", "다진 고기", "양념고기", "떡갈비", "스테이크", "갈비찜"],
   fish: ["생선", "생선살", "어묵", "어묵탕", "생선구이", "해물찜"],
+  coffee: ["커피 원두", "원두 가루", "에스프레소", "커피", "아이스 아메리카노", "아인슈페너"],
+  matcha: ["찻잎", "말차 가루", "말차 크림", "말차 라테", "말차 롤케이크", "말차 파르페"],
+  sweet: ["꿀", "캐러멜 시럽", "초콜릿", "핫초코", "쿠키", "초코케이크"],
+  ice: ["얼음", "간 얼음", "레몬 얼음", "레몬에이드", "블루베리 스무디", "과일빙수"],
 } as const;
 export type Chain = keyof typeof chains;
 export const chainNames = Object.keys(chains) as Chain[];
@@ -25,6 +29,8 @@ export const tools = {
   basket: { name: "텃밭 바구니", gives: ["veg", "fruit"] },
   fridge: { name: "냉장고", gives: ["egg", "milk"] },
   cooler: { name: "얼음 상자", gives: ["meat", "fish"] },
+  barista: { name: "커피 도구", gives: ["coffee", "matcha"] },
+  blender: { name: "블렌더", gives: ["sweet", "ice"] },
 } as const satisfies Record<string, { name: string; gives: readonly Chain[] }>;
 export type Tool = keyof typeof tools;
 export const toolNames = Object.keys(tools) as Tool[];
@@ -81,6 +87,14 @@ export const giftAt: Record<number, Tool> = {
   14: "cooler",
   17: "cooler",
   20: "cooler",
+  22: "barista",
+  24: "blender",
+  26: "barista",
+  29: "blender",
+  32: "barista",
+  35: "blender",
+  38: "barista",
+  41: "blender",
 };
 
 /** 판은 아래로 한 줄씩 넓어진다. */
@@ -176,7 +190,8 @@ export const newDishCoins = 10;
 export const levelReward = (level: number) => 20 * level;
 export const orderSlots = (level: number) => (level >= 4 ? 3 : 2);
 
-const noBoosts = (): Record<Tool, number> => ({ sack: 0, basket: 0, fridge: 0, cooler: 0 });
+export const noBoosts = () =>
+  Object.fromEntries(toolNames.map((tool) => [tool, 0])) as Record<Tool, number>;
 
 export function newGame(random = Math.random): Game {
   const cells: Game["cells"] = Array(startRows * columns).fill(null);
@@ -515,6 +530,9 @@ export function readGame(raw: unknown): Game | null {
       o.wants.length > 0 &&
       o.wants.every((key) => dishKeys.has(key)),
   );
+  const gifts = (Array.isArray(game.gifts) ? game.gifts : []).filter((kind) =>
+    toolNames.includes(kind),
+  );
   const checked: Game = {
     cells: game.cells,
     found: game.found.filter((key) => typeof key === "string"),
@@ -524,9 +542,22 @@ export function readGame(raw: unknown): Game | null {
     xp: count(game.xp),
     boosts,
     orders,
-    gifts: (Array.isArray(game.gifts) ? game.gifts : []).filter((kind) => toolNames.includes(kind)),
+    gifts: [...gifts, ...missedGifts({ ...game, gifts })],
   };
   return fillOrders(checked);
+}
+
+/** 카페 도구가 생기기 전에 이미 지나간 선물. 도구는 버릴 수 없어, 판에 있는 것을 세면 받았는지 안다. */
+function missedGifts(game: Game): Tool[] {
+  const found = foundDishes(game);
+  return (["barista", "blender"] as const).flatMap((tool) => {
+    const due = Object.entries(giftAt).filter(([n, kind]) => kind === tool && Number(n) <= found);
+    const got = game.cells.reduce(
+      (sum, c) => sum + (c?.kind === tool ? 2 ** (c.level - 1) : 0),
+      game.gifts.filter((kind) => kind === tool).length,
+    );
+    return Array<Tool>(Math.max(0, due.length - got)).fill(tool);
+  });
 }
 
 /** 주문과 코인이 없던 첫 판의 저장을 잇는다: 만든 요리만큼 코인과 경험치를, 지나간 만큼 얼음 상자를 준다. */

@@ -1,10 +1,11 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { drawings } from "./drawings";
+import { drawings, starDrawings } from "./drawings";
 import { type Food, foodOf, isDish, isTool, keyOf } from "./game";
 import { guestDrawings } from "./guests";
+import { icons, movingIcons } from "./icons";
 
-/** 테두리 색으로 종류가 갈린다: 재료는 크림색, 요리는 분홍 네온, 도구는 하늘색 네온. */
+/** 그린 그림의 테두리 색으로 종류가 갈린다: 재료는 크림색, 요리는 분홍 네온, 도구는 하늘색 네온. */
 const rims = { food: "#fff1d8", dish: "#ff8cc3", tool: "#6fcbf5" };
 
 /**
@@ -17,6 +18,7 @@ function bake() {
       const food = foodOf(name);
       return { name, body, rim: rims[isTool(food.kind) ? "tool" : isDish(food) ? "dish" : "food"] };
     }),
+    ...Object.entries(starDrawings).map(([name, body]) => ({ name, body, rim: rims.tool })),
     ...guestDrawings.map((body, i) => ({ name: `guest${i}`, body, rim: rims.food })),
   ];
   const host = document.createElement("div");
@@ -55,16 +57,41 @@ function bake() {
 }
 const urls = bake();
 
-/** 이름으로 그린다 ("wheat4", "guest2"). 아직 못 본 것은 그림자로. */
-export const Picture = ({ name, hidden }: { name: string; hidden?: boolean }) => (
-  <img
-    src={urls.get(name)}
-    alt=""
-    draggable={false}
-    decoding="async"
-    className={hidden ? "art hidden" : "art"}
-  />
-);
-export const Art = ({ food, hidden }: { food: Food; hidden?: boolean }) => (
-  <Picture name={keyOf(food.kind, food.level)} hidden={hidden} />
+interface PictureProps {
+  name: string;
+  /** 아직 못 본 것은 그림자로. */
+  hidden?: boolean;
+  /** 움직이는 아이콘이 있으면 그것으로. 움직임을 줄인 기기에서는 받지도 않는다. */
+  moving?: boolean;
+}
+/** 이름으로 그린다 ("wheat4", "guest2"). 입체 아이콘이 있으면 그것을, 없으면 그린 그림을 쓴다. */
+export function Picture({ name, hidden, moving }: PictureProps) {
+  const food = foodOf(name);
+  if (icons[name] && isTool(food.kind))
+    return (
+      <span className="art starred">
+        <img src={icons[name]} alt="" draggable={false} decoding="async" />
+        <img src={urls.get(`stars${food.level}`)} alt="" draggable={false} />
+      </span>
+    );
+  const still = (
+    <img
+      src={icons[name] ?? urls.get(name)}
+      alt=""
+      draggable={false}
+      decoding="async"
+      className={hidden ? "art hidden" : "art"}
+    />
+  );
+  const motion = moving && !hidden && movingIcons[name];
+  if (!motion) return still;
+  return (
+    <picture>
+      <source srcSet={motion} media="(prefers-reduced-motion: no-preference)" />
+      {still}
+    </picture>
+  );
+}
+export const Art = ({ food, ...rest }: { food: Food } & Omit<PictureProps, "name">) => (
+  <Picture name={keyOf(food.kind, food.level)} {...rest} />
 );
