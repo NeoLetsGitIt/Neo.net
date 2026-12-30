@@ -115,7 +115,7 @@ Neo.net/
 │
 ├─ clients/                       # ── TS 클라이언트 (npm 워크스페이스 + Turborepo + Biome) ── §6.4
 │  ├─ openapi/                     # 서비스별 API 계약(OpenAPI) — 서버 테스트가 만들고 검사한다
-│  ├─ packages/                    # @neo/world-protocol(월드 패킷 — neo-codegen protocol 생성), @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/app(작은 앱의 사진 부품 · 서버 연결, §6.8), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
+│  ├─ packages/                    # @neo/world-protocol(월드 패킷 — neo-codegen protocol 생성), @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/app(작은 앱의 사진 부품 · 게임 부품 · 서버 연결, §6.8), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
 │  │                               #   @neo/game-client(게임·앱 TS SDK, §6.6) · @neo/unity-webgl(Unity WebGL 실시간 브리지 JS)
 │  ├─ apps/                        # heroes-web(React, 서버 /app 에서 제공), heroes-mobile(Expo) …
 │  ├─ unity/com.neoletsgitit.client/ # Unity UPM 패키지: 메인 스레드 디스패처 · PlayerPrefs 토큰 저장소 · WebGL HTTP 처리기 · WebGL 실시간 (§6.5)
@@ -1371,6 +1371,14 @@ app.MapGet("/api/things", …).RequireAuthorization(SharedPassword.Policy);
 | `PhotoPins` · `StepTimer` | 사진 위 번호 핀(겹치면 벌린다), 한 단계의 남은 시간(`labels.more` 를 주면 시간을 늘리는 버튼이 생긴다) |
 | `readPhoto` · `shrinkPhoto` · `fitWithin` | 사진을 줄여 JPEG 으로 (찍은 장소 같은 EXIF 는 빠진다) |
 | `useBackToClose` | 폰의 뒤로 가기로 겹쳐 뜬 화면만 닫는다 |
+
+**`@neo/app/play` — 작은 게임 부품** (예: `clients/apps/cook-web`)
+
+| 부품 | 하는 일 |
+|---|---|
+| `useCellDrag` | 칸에서 칸으로 끌어 놓기 (마우스 · 손가락). 판에 `onPointerDown`, 칸에 `data-cell={번호}` 와 CSS `touch-action: none`, 따라 움직일 것에 `data-drag`. 조금 움직인 것은 보통 클릭으로 남아 키보드로도 된다 |
+| `createSounds` | 소리 파일 없이 음 몇 개로 만드는 효과음. 끈 것을 기기에 기억한다 |
+| `savedValue` | localStorage 에 값 하나. 읽을 때 검사하고, 저장소가 막혀도 던지지 않는다 |
 
 **`@neo/app/native` — 웹과 Capacitor 앱에서 같은 코드** (peer: `@neo/client`, `@capacitor/core` · `filesystem` · `share`)
 
