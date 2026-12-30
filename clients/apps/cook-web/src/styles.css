@@ -204,6 +204,35 @@ img.flying {
   height: 26px;
   font-size: 19px;
 }
+/* 보이는 것은 낮아도 누르는 곳은 44px */
+.sort {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px 0 7px;
+  border-radius: 13px;
+  color: var(--green);
+  background: #0a0c22;
+  box-shadow: inset 0 0 0 1.5px var(--green);
+  font-size: 16px;
+  white-space: nowrap;
+}
+.sort::after {
+  content: "";
+  position: absolute;
+  inset: -9px -4px;
+}
+.sort svg {
+  width: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .level {
   color: var(--blue);
 }
@@ -441,6 +470,11 @@ progress::-moz-progress-bar {
   pointer-events: none;
   animation: fly 0.28s cubic-bezier(0.3, 0.7, 0.4, 1.2);
 }
+.slide {
+  z-index: 2;
+  pointer-events: none;
+  animation: slide 0.36s ease-in-out;
+}
 .merged {
   animation: merged 0.4s ease-out;
 }
@@ -486,6 +520,11 @@ progress::-moz-progress-bar {
 @keyframes fly {
   from {
     transform: translate(calc(var(--x) * 108%), calc(var(--y) * 108%)) scale(0.4);
+  }
+}
+@keyframes slide {
+  from {
+    transform: translate(calc(var(--x) * 108%), calc(var(--y) * 108%));
   }
 }
 @keyframes merged {

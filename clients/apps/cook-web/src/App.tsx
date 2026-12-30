@@ -1,9 +1,10 @@
 import { savedValue } from "@neo/app/play";
 import { type CSSProperties, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { currentGame, keepGame, setMuted as keepMuted, useAccount, useSaving } from "./account";
-import { Board, type Flight } from "./Board";
+import { Board, type Flight, popped, SortButton, slid } from "./Board";
 import { Book } from "./Book";
 import {
+  arrange,
   canMerge,
   clear,
   dishes,
@@ -16,6 +17,7 @@ import {
   isDish,
   isMix,
   isTool,
+  layoutOf,
   levelOf,
   levelReward,
   nameOf,
@@ -30,6 +32,7 @@ import {
   rowsOf,
   settle,
   skip,
+  sorted,
   type Tool,
 } from "./game";
 import { ItemInfo, OrderInfo } from "./Info";
@@ -151,6 +154,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
     setOrderId(null);
     setMessage("");
     setUndo(null);
+    setFlew(null);
     const { level } = levelOf(next.xp);
     if (level > levelOf(game.xp).level) {
       setToast({ id: next.nextId, title: `레벨 ${level}!`, text: levelNews(level) });
@@ -199,8 +203,30 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
       return sounds.play("no");
     }
     change(out.game, at);
-    setFlew({ ids: out.to.map((_, i) => game.nextId + i), from: at });
+    setFlew(
+      popped(
+        out.to.map((_, i) => game.nextId + i),
+        at,
+      ),
+    );
     sounds.play(out.to.length > 1 ? "double" : "pull");
+  }
+
+  /** 가지런히 놓는다. 합치지는 않는다. */
+  function sort() {
+    const next = arrange(game, sorted(game));
+    const isSame = layoutOf(next).join() === layoutOf(game).join();
+    sounds.play("place");
+    if (isSame) {
+      setSelected(null);
+      setOrderId(null);
+      return setMessage("이미 가지런해요.");
+    }
+    change(next, null);
+    setFlew(slid(game.cells));
+    setMessage("가지런히 정리했어요.");
+    setUndo(game);
+    buzz(12);
   }
 
   function clearSelected(at: number, item: Item) {
@@ -226,6 +252,11 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
     setMessage(`맛있게 먹고 갔어요! 코인 ${rewardOf(order)}개를 받았어요.`);
     sounds.play("serve");
     buzz([15, 30, 15]);
+  }
+  function takeBack() {
+    if (!undo) return;
+    change(undo, null);
+    setFlew(slid(game.cells));
   }
   const cellAt = (at: number) => board.current?.querySelector(`[data-cell="${at}"]`) ?? null;
 
@@ -309,7 +340,9 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
           </svg>
         </button>
       </header>
-      <Status game={game} coins={coins} />
+      <Status game={game} coins={coins}>
+        <SortButton onClick={sort} />
+      </Status>
       <Orders
         game={game}
         selected={orderId}
@@ -355,7 +388,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
           <div className="line">
             <p>{message || tip(game)}</p>
             {undo && (
-              <button type="button" className="quiet" onClick={() => change(undo, null)}>
+              <button type="button" className="quiet" onClick={takeBack}>
                 되돌리기
               </button>
             )}

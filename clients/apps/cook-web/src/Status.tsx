@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { type Game, levelOf } from "./game";
 
 export const Coins = ({ count, at }: { count: number; at?: RefObject<HTMLSpanElement | null> }) => (
@@ -10,13 +10,19 @@ export const Coins = ({ count, at }: { count: number; at?: RefObject<HTMLSpanEle
   </span>
 );
 
-export function Status({ game, coins }: { game: Game; coins: RefObject<HTMLSpanElement | null> }) {
+export function Status(props: {
+  game: Game;
+  coins: RefObject<HTMLSpanElement | null>;
+  children: ReactNode;
+}) {
+  const { game, coins } = props;
   const { level, left, need } = levelOf(game.xp);
   return (
     <div className="status">
       <span className="level">{`레벨 ${level}`}</span>
       <progress value={left} max={need} aria-label={`다음 레벨까지 ${need - left}`} />
       <Coins count={game.coins} at={coins} />
+      {props.children}
     </div>
   );
 }

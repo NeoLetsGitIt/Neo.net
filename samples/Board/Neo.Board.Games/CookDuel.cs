@@ -117,6 +117,7 @@ public sealed class CookDuel : BoardGame<CookDuelState>
         {
             "pull" => Pull(s, seat, cells, Cell(a, "at"), ctx),
             "drop" => Drop(s, seat, cells, a),
+            "arrange" => Arrange(cells, a.Ints("layout")),
             "clear" => Clear(cells, Cell(a, "at"), a.Need("item")),
             "serve" => Serve(s, seat, cells, a.Need("order"), ctx),
             _ => "알 수 없는 행동입니다.",
@@ -176,6 +177,21 @@ public sealed class CookDuel : BoardGame<CookDuelState>
         }
 
         return best;
+    }
+
+    /// <summary>칸마다 놓을 것의 번호대로 다시 놓는다 (정렬과 되돌리기). 판에 없는 번호는 건너뛰고, 자리를 받지 못한 것은 앞의 빈 칸부터 채운다 — 그사이 나온 재료가 사라지지 않게.</summary>
+    private static string? Arrange(CookItem?[] cells, int[] layout)
+    {
+        if (layout.Length != cells.Length) return "판의 크기가 달라요.";
+        var left = cells.OfType<CookItem>().ToList();
+        for (var at = 0; at < cells.Length; at++)
+        {
+            cells[at] = left.Find(c => c.Id == layout[at]);
+            if (cells[at] is { } item) left.Remove(item);
+        }
+
+        foreach (var item in left) cells[Array.IndexOf(cells, null)] = item;
+        return null;
     }
 
     private static string? Clear(CookItem?[] cells, int at, int id)
