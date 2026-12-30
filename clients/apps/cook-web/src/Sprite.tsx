@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { type Food, foodOf, isTool, keyOf } from "./game";
@@ -60,16 +61,44 @@ window.addEventListener("load", () => {
   }
 });
 
+/** 다 받은 움직이는 그림. 다시 나오면 바로 움직인다. */
+const moved = new Set<string>();
+const saver = () =>
+  (navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
+/**
+ * 움직이는 그림을 그때 받아서, 다 받으면 주소를 준다. 그동안과 받지 못했을 때는 멈춘 그림이 보인다.
+ * 움직임을 줄인 기기와 데이터를 아끼는 기기는 받지 않는다.
+ */
+function useMotion(url: string | undefined) {
+  const [, setReady] = useState("");
+  const calm = saver() || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const wanted = calm ? undefined : url;
+  useEffect(() => {
+    if (!wanted || moved.has(wanted)) return;
+    const image = new Image();
+    image.onload = () => {
+      moved.add(wanted);
+      setReady(wanted);
+    };
+    image.src = wanted;
+    return () => {
+      image.onload = null;
+    };
+  }, [wanted]);
+  return wanted && moved.has(wanted) ? wanted : undefined;
+}
+
 interface PictureProps {
   name: string;
   /** 아직 못 본 것은 그림자로. */
   hidden?: boolean;
-  /** 움직이는 아이콘이 있으면 그것으로. 움직임을 줄인 기기에서는 받지도 않는다. */
+  /** 요리를 움직이는 그림으로. */
   moving?: boolean;
 }
 /** 이름으로 그린다 ("wheat4", "guest2"). 손님만 직접 그린 그림이다. */
 export function Picture({ name, hidden, moving }: PictureProps) {
   const food = foodOf(name);
+  const motion = useMotion(moving && !hidden ? movingIcons[name] : undefined);
   if (isTool(food.kind))
     return (
       <span className="art starred">
@@ -77,22 +106,14 @@ export function Picture({ name, hidden, moving }: PictureProps) {
         <img src={urls.get(`stars${food.level}`)} alt="" draggable={false} />
       </span>
     );
-  const still = (
+  return (
     <img
-      src={icons[name] ?? urls.get(name)}
+      src={motion ?? icons[name] ?? urls.get(name)}
       alt=""
       draggable={false}
       decoding="async"
       className={hidden ? "art hidden" : "art"}
     />
-  );
-  const motion = moving && !hidden && movingIcons[name];
-  if (!motion) return still;
-  return (
-    <picture>
-      <source srcSet={motion} media="(prefers-reduced-motion: no-preference)" />
-      {still}
-    </picture>
   );
 }
 export const Art = ({ food, ...rest }: { food: Food } & Omit<PictureProps, "name">) => (
