@@ -12,6 +12,8 @@ export interface TransportRequest {
   body?: string;
   /** 이 시간이 지나면 TransportTimeoutError. */
   timeoutMs: number;
+  /** 같은 출처면 쿠키를 주고받는다 (기본은 쓰지 않음 — 웹의 소셜 로그인 시작만 필요하다). */
+  cookies?: boolean;
   /** 호출자의 취소 — 취소되면 AbortError 를 던진다. */
   signal?: AbortSignal;
 }
@@ -64,7 +66,7 @@ export function fetchTransport(
         body: request.body,
         signal: controller.signal,
         // 쿠키를 쓰지 않는다 — 토큰만 (게임 · 앱). 같은 출처 웹이어도 Authorization 헤더로 인증한다
-        credentials: "omit",
+        credentials: request.cookies ? "same-origin" : "omit",
       });
       const body = await response.text();
       return { status: response.status, header: (name) => response.headers.get(name), body };

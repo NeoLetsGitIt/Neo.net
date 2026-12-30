@@ -213,6 +213,8 @@ export class NeoAuthSession {
       const result = await this.client.post<{ url: string }>(
         AccountRoutes.externalLoginLink(provider),
         { returnUrl, state },
+        // 응답이 심는 상관 쿠키가 브라우저에 남아야 제공자에게서 돌아왔을 때 서버가 받아 준다
+        { cookies: true },
       );
       return result.isSuccess ? ApiResult.success(result.value.url, result.status) : result;
     }

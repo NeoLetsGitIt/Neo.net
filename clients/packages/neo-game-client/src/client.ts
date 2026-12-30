@@ -73,6 +73,8 @@ export interface RequestOptions {
   /** 토큰을 붙이지 않는다 (로그인 · 가입 등). */
   anonymous?: boolean;
   headers?: Record<string, string>;
+  /** 같은 출처면 쿠키를 주고받는다 (기본은 쓰지 않음). */
+  cookies?: boolean;
   /** 취소 — 취소하면 AbortError 를 던진다 (결과가 아니라 예외). */
   signal?: AbortSignal;
 }
@@ -323,6 +325,7 @@ export class NeoClient {
         headers,
         body,
         timeoutMs: this.options.timeoutMs,
+        cookies: options?.cookies,
         signal: options?.signal,
       });
     } catch (error) {

@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { MemoryDeviceCredentialStore, MemoryTokenStore, NeoClient, newLoginState } from "./index";
+import {
+  fetchTransport,
+  MemoryDeviceCredentialStore,
+  MemoryTokenStore,
+  NeoClient,
+  newLoginState,
+} from "./index";
 
 const clock = Date.parse("2026-12-01T00:00:00Z");
 const later = Math.floor(clock / 1000) + 3600;
@@ -68,6 +74,29 @@ it("guest: links the current account, then becomes a member on this device", asy
     refreshToken: "r",
     user: { id: "u1", displayName: "홍 길동", isGuest: false },
   });
+});
+
+it("keeps the correlation cookie of the link response, and no other cookies", async () => {
+  const sent: [string, RequestCredentials | undefined][] = [];
+  const neo = new NeoClient({
+    baseUrl: "https://api.test",
+    now: () => clock,
+    transport: fetchTransport(async (url, init) => {
+      sent.push([new URL(String(url)).pathname, init?.credentials]);
+      return Response.json({
+        accessToken: "guest",
+        expiresAtUtc: "2026-12-01T01:00:00",
+        user: { id: "u1", email: "", roles: [], isGuest: true },
+        url: "https://provider.test/login",
+      });
+    }),
+  });
+  await neo.auth.loginAsGuest();
+  await neo.auth.startWebLogin("Google", "/app/", "s1");
+  expect(sent).toEqual([
+    ["/api/account/guest", "omit"],
+    ["/api/account/external-login/Google/link", "same-origin"],
+  ]);
 });
 
 it("ignores other fragments and refuses tokens this screen did not ask for", async () => {
