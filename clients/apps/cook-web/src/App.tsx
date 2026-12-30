@@ -435,7 +435,7 @@ function NewDish({ card, count, onClose }: { card: Card; count: number; onClose(
     <dialog ref={box} className="new-dish" aria-label="새 요리" onClose={onClose}>
       <p>{done ? "요리책을 모두 채웠어요!" : `새 요리 완성! ${count}/${dishes.length}`}</p>
       <div className="big">
-        <Art food={item} />
+        <Art food={item} moving />
       </div>
       <h2>{nameOf(item)}</h2>
       <p className="gift">

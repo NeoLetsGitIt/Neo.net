@@ -41,6 +41,7 @@ import {
   topLevel,
 } from "./game";
 import { guestDrawings } from "./guests";
+import { icons, movingIcons } from "./icons";
 import { mixes } from "./mixes";
 
 const cellCount = startRows * columns;
@@ -106,7 +107,11 @@ test("모든 재료, 요리, 도구, 손님에 그림이 있고 남는 그림은
     ...Object.keys(mixes).map((kind) => `${kind}1`),
     ...toolNames.flatMap((kind) => [1, 2, 3].map((level) => keyOf(kind, level))),
   ];
-  expect(Object.keys(drawings).sort()).toEqual(names.sort());
+  // 아이콘이 있으면 그린 그림은 지운다
+  const { coin, ...foods } = icons;
+  expect(coin).toBeTruthy();
+  expect([...Object.keys(drawings), ...Object.keys(foods)].sort()).toEqual(names.sort());
+  expect(Object.keys(foods)).toEqual(expect.arrayContaining(Object.keys(movingIcons)));
   expect(guestDrawings).toHaveLength(guests.length);
 });
 

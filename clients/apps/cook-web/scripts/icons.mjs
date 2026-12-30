@@ -1,0 +1,61 @@
+/**
+ * 네온 레인 입체 아이콘을 게임이 쓰는 이름과 크기로 바꿔 src/icons 에 넣는다 (ffmpeg 가 있어야 한다).
+ * 새 아이콘이 오면 `names` 에 한 줄 더하고, drawings.tsx 에서 그 그림을 지운다.
+ *
+ *   node scripts/icons.mjs <아이콘을 푼 폴더>   # 그 아래 어디든 png/<이름>-256.png, animated/<이름>.webp
+ */
+import { execFileSync } from "node:child_process";
+import { readdirSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+
+/** 아이콘 이름 → 게임의 이름 (game.ts 의 재료와 단계, mixes.ts 의 요리 + 1). */
+const names = {
+  flour: "wheat2",
+  bread: "wheat4",
+  pizza: "wheat6",
+  strawberry: "fruit1",
+  egg: "egg1",
+  milk: "milk1",
+  cheese: "milk3",
+  cake: "milk6",
+  meat: "meat1",
+  fish: "fish1",
+  burger: "burger1",
+  coin: "coin",
+};
+
+const source = process.argv[2];
+if (!source) throw new Error("아이콘을 푼 폴더를 적어 주세요.");
+const icons = join(import.meta.dirname, "../src/icons");
+const run = (from, size, ...rest) =>
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-i",
+    from,
+    "-vf",
+    `crop=iw*0.9:ih*0.9,scale=${size}:${size}:flags=lanczos`,
+    ...rest,
+  ]);
+
+let total = 0;
+for (const file of readdirSync(source, { recursive: true }).map((name) => join(source, name))) {
+  const [icon, kind] =
+    basename(file).split(/-256\.png$|\.webp$/).length > 1
+      ? [
+          basename(file).replace(/-256\.png$|\.webp$/, ""),
+          file.endsWith(".png") ? "still" : "moving",
+        ]
+      : [];
+  const name = names[icon];
+  if (!name || (name === "coin" && kind === "moving")) continue;
+  const to = join(icons, kind === "moving" ? "moving" : "", `${name}.webp`);
+  // 둘레의 빈 곳을 조금 잘라 낸다. 판에서는 폰의 40px(3배 화면이면 120px), PC 의 74px 로 보인다
+  if (kind === "still") run(file, 160, "-c:v", "libwebp", "-quality", "86", to);
+  else run(file, 160, "-c:v", "libwebp_anim", "-quality", "58", "-loop", "0", to);
+  const { size } = statSync(to);
+  total += size;
+  console.log(kind, name, `${Math.round(size / 1024)} KB`);
+}
+console.log(`모두 ${Math.round(total / 1024)} KB`);
