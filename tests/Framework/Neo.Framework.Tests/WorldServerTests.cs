@@ -338,6 +338,33 @@ public sealed class WorldServerTests
         }
     }
 
+    /// <summary>.NET 컨테이너 이미지는 주소를 ASPNETCORE_HTTP_PORTS 로 준다. 월드 TCP 포트를 열어도 그 웹 포트가 열려야 한다.</summary>
+    [Fact]
+    public async Task Http_ports_setting_stays_open_next_to_the_world_port()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // 모든 주소에서 듣는 설정이라 개발 PC 에서는 방화벽 창이 뜬다 — Linux(CI)에서만
+        }
+
+        var (httpPort, tcpPort) = (FreePorts.Tcp(), FreePorts.Tcp());
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseSetting("http_ports", httpPort.ToString());
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Neo:World:TcpAddress"] = "127.0.0.1",
+            ["Neo:World:TcpPort"] = tcpPort.ToString(),
+        });
+        builder.Services.AddNeoWorld(builder.Configuration).UseHandler<EchoHandler>();
+        await using var app = builder.Build();
+        app.MapGet("/api", () => "ok");
+        await app.StartAsync();
+
+        using var http = new HttpClient();
+        Assert.Equal("ok", await http.GetStringAsync($"http://127.0.0.1:{httpPort}/api"));
+    }
+
     [Fact]
     public void Outbound_buffer_rejects_writes_past_the_pending_limit()
     {

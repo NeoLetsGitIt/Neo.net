@@ -2,23 +2,25 @@
 #   서버 빌드 → 서버 창(최소화) → 클라이언트 빌드 · 첫 import → 클라이언트 창 → 클라이언트가 모두 닫히면 서버도 정상 종료
 param(
     [Parameter(Mandatory)][ValidateSet('wander3d', 'wander2d', 'chess', 'clicker', 'drop', 'board', 'boardlive')][string]$Game,
-    [ValidateRange(1, 4)][int]$Players = 1
+    [ValidateRange(1, 4)][int]$Players = 1,
+    # 이 PC 의 서버 대신 인터넷 서버에 붙는다 ($games 의 Online)
+    [switch]$Online
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
 $games = @{
-    wander3d = @{ Title = 'Neo Wander 3D'; Server = 'samples\World\Neo.Wander.Server'; Client = 'samples\World\godot3d'; Port = 5090; ZonePort = 7777; Width = 1440; PairSize = '960x540' }
-    wander2d = @{ Title = 'Neo Wander 2D'; Server = 'samples\World\Neo.Wander.Server'; Client = 'samples\World\godot'; Port = 5090; ZonePort = 7777; Width = 960 }
-    chess    = @{ Title = 'Neo Chess'; Server = 'samples\Chess\Neo.Chess.Server'; Client = 'samples\Chess\godot'; Port = 5070; Width = 900 }
-    clicker  = @{ Title = 'Neo Clicker'; Server = 'samples\Clicker\Neo.Clicker.Server'; Client = 'samples\Clicker\godot'; Port = 5080; Width = 720 }
+    wander3d = @{ Title = 'Neo Wander 3D'; Server = 'samples\World\Neo.Wander.Server'; Client = 'samples\World\godot3d'; Port = 5090; ZonePort = 7777; Width = 1440; PairSize = '960x540'; Online = 'https://games.neo.pe.kr/wander'; OnlineArgs = '--websocket ' }
+    wander2d = @{ Title = 'Neo Wander 2D'; Server = 'samples\World\Neo.Wander.Server'; Client = 'samples\World\godot'; Port = 5090; ZonePort = 7777; Width = 960; Online = 'https://games.neo.pe.kr/wander'; OnlineArgs = '--websocket ' }
+    chess    = @{ Title = 'Neo Chess'; Server = 'samples\Chess\Neo.Chess.Server'; Client = 'samples\Chess\godot'; Port = 5070; Width = 900; Online = 'https://games.neo.pe.kr/chess' }
+    clicker  = @{ Title = 'Neo Clicker'; Server = 'samples\Clicker\Neo.Clicker.Server'; Client = 'samples\Clicker\godot'; Port = 5080; Width = 720; Online = 'https://games.neo.pe.kr/clicker' }
     # Drop 의 원래 포트 5090 은 Wander 와 겹친다
     drop     = @{ Title = 'Neo Drop'; Server = 'samples\Drop\Neo.Drop.Server'; Client = $null; Port = 5095 }
     # Web: 띄우기 전에 빌드할 웹 클라이언트 (clients 의 npm 워크스페이스)
     board    = @{ Title = 'Neo Board'; Server = 'samples\Board\Neo.Board.Server'; Client = $null; Web = '@neo/board-web'; Port = 5230 }
     # 같은 서버에 붙는 전용 앱 (게임 두 가지)
-    boardlive = @{ Title = 'Neo Board Live'; Server = 'samples\Board\Neo.Board.Server'; Client = 'samples\Board\godot'; Port = 5230; Width = 450 }
+    boardlive = @{ Title = 'Neo Board Live'; Server = 'samples\Board\Neo.Board.Server'; Client = 'samples\Board\godot'; Port = 5230; Width = 450; Online = 'https://games.neo.pe.kr' }
 }
 $g = $games[$Game]
 $serverDir = Join-Path $root $g.Server
@@ -101,6 +103,7 @@ if ([Neo.Con]::AttachConsole($($process.Id))) { [void][Neo.Con]::SetConsoleCtrlH
 function Start-Game {
     $Host.UI.RawUI.WindowTitle = "$($g.Title) 실행"
     if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw '.NET SDK(dotnet)를 찾지 못했습니다.' }
+    if ($Online -and -not ($g.Online -and $g.Client)) { throw "$($g.Title) 는 브라우저로 엽니다: https://games.neo.pe.kr" }
     if ($g.Client) { $godot = Find-Godot }
     elseif ($g.Web) {
         if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) { throw "Node.js(npm)를 찾지 못했습니다. 'winget install OpenJS.NodeJS.LTS' 로 설치하세요." }
@@ -117,8 +120,9 @@ function Start-Game {
 
     # 1) 서버
     $started = $false
-    $server = Find-Server
-    if ($server) {
+    $server = if (-not $Online) { Find-Server }
+    if ($Online) { Write-Step "인터넷 서버를 씁니다 ($($g.Online))" }
+    elseif ($server) {
         $commandLine = (Get-CimInstance Win32_Process -Filter "ProcessId = $($server.Id)").CommandLine
         $ports = Get-ListenPorts $server.Id
         if ($commandLine -match '--urls[= ]\S*?:(\d+)') { $port = [int]$Matches[1] }
@@ -155,7 +159,9 @@ function Start-Game {
     }
 
     try {
-        $url = "http://localhost:$port"
+        $url = if ($Online) { $g.Online } else { "http://localhost:$port" }
+        # 이 PC 의 서버와 계정이 섞이지 않게 이름을 따로 쓴다
+        $account = if ($Online) { 'online' } else { 'player' }
         if (-not $g.Client) {
             Write-Step "브라우저로 엽니다: $url"
             if ($Players -eq 1) { Start-Process $url }
@@ -184,7 +190,7 @@ function Start-Game {
         }
 
         # 떠 있는 창과 겹치지 않는 계정 이름 (같은 이름이면 같은 게스트라 앞 창의 접속이 끊긴다)
-        $names = @(1..20 | ForEach-Object { "player$_" } | Where-Object { $n = $_; -not ($running | Where-Object { $_.CommandLine -match "--profile=$n(\s|$)" }) } | Select-Object -First $Players)
+        $names = @(1..20 | ForEach-Object { "$account$_" } | Where-Object { $n = $_; -not ($running | Where-Object { $_.CommandLine -match "--profile=$n(\s|$)" }) } | Select-Object -First $Players)
         Write-Step "클라이언트 창 $Players 개: $($names -join ', ')"
         Add-Type -AssemblyName System.Windows.Forms
         $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -196,7 +202,7 @@ function Start-Game {
                 $x = $area.X + 20 + [int]([Math]::Max(0, $area.Width - $width - 40) * $i / ($Players - 1))
                 $window += "--position $x,$($area.Y + 60) "
             }
-            Start-Process $godot -ArgumentList "$pathArg $window-- --server=$url --profile=$($names[$i])"
+            Start-Process $godot -ArgumentList "$pathArg $window-- --server=$url $(if ($Online) { $g.OnlineArgs })--profile=$($names[$i])"
         }
 
         $gate.ReleaseMutex()
