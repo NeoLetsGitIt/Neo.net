@@ -105,7 +105,7 @@ public static partial class NeoText
 
     /// <summary>
     /// 폴더의 "*.{문화권}.json" 을 모두 읽고 검사한다. Apply 하면 등록된 문구 위에 덮는다 (파일에서 지운 문구는 등록된 것으로 돌아간다).
-    /// 서버는 Neo.Web 의 AddNeoTexts 를 쓴다.
+    /// 서버는 Neo.Web 의 AddNeoTexts 가 설정 폴더로 부른다.
     /// </summary>
     public static NeoSettings.Prepared PrepareOverrides(string directory)
     {
@@ -143,10 +143,26 @@ public static partial class NeoText
         var known = Catalogs.TryGetValue(culture, out var own) && own.TryGetValue(key, out var text) ? text
             : Catalogs.Values.Select(c => c.GetValueOrDefault(key)).FirstOrDefault(v => v is not null);
         if (known is null) return "없는 문구 코드입니다";
+        return SlotProblem(known, value);
+    }
+
+    /// <summary>고친 글에, 원래 글에 없어서 코드가 채워 주지 않는 자리가 있거나 중괄호의 짝이 맞지 않으면 까닭을 돌려준다.</summary>
+    public static string? SlotProblem(string known, string value)
+    {
         var slots = Slot().Matches(known).Select(m => m.Value).ToHashSet();
         if (Slot().Matches(value).FirstOrDefault(m => !slots.Contains(m.Value)) is { } extra) return $"{extra.Value} 자리는 쓸 수 없습니다";
         return Slot().Replace(value, "").AsSpan().ContainsAny('{', '}') && !Slot().Replace(known, "").AsSpan().ContainsAny('{', '}') ? "중괄호의 짝이 맞지 않습니다" : null;
     }
+
+    /// <summary>원래 글에 없는 {이름} 자리. 이름이 아닌 중괄호(JSON 등)는 넘어간다.</summary>
+    public static string? ExtraSlot(string known, string value)
+    {
+        var slots = NamedSlot().Matches(known).Select(m => m.Value).ToHashSet();
+        return NamedSlot().Matches(value).FirstOrDefault(m => !slots.Contains(m.Value))?.Value;
+    }
+
+    [GeneratedRegex(@"\{[A-Za-z]\w*\}")]
+    private static partial Regex NamedSlot();
 
     [GeneratedRegex(@"\{[^{}]*\}")]
     private static partial Regex Slot();

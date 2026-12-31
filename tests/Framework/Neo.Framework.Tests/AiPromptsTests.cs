@@ -26,6 +26,14 @@ public sealed class AiPromptsTests : IDisposable
     }
 
     [Fact]
+    public void An_edited_file_in_the_settings_folder_wins()
+    {
+        var edited = Directory.CreateDirectory(Path.Combine(_root, "settings", AiPrompts.Folder));
+        File.WriteAllText(Path.Combine(edited.FullName, "look.md"), "많아야 {max}개");
+        Assert.Equal("많아야 6개", _prompts.Get("look.md", ("max", 6)));
+    }
+
+    [Fact]
     public void Missing_value_is_an_error()
         => Assert.Contains("{more}", Assert.Throws<InvalidOperationException>(() => _prompts.Get("look.md", ("max", 6))).Message);
 }

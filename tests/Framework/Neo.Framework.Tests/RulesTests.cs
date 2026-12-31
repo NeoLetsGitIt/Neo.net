@@ -89,9 +89,9 @@ public sealed class RulesTests : IDisposable
     public void Files_are_read_again_while_running_and_only_when_all_are_right()
     {
         NeoText.AddJson("ko", """{ "reload.save": "저장", "reload.count": "{0}개" }""");
-        var texts = Directory.CreateDirectory(Path.Combine(_root, "Localization")).FullName;
+        var texts = Directory.CreateDirectory(Path.Combine(_root, "settings", "Localization")).FullName;
         void Text(string json) => File.WriteAllText(Path.Combine(texts, "shop.ko.json"), json);
-        void Rules(string json) => File.WriteAllText(Path.Combine(_root, "rules.json"), json);
+        void Rules(string json) => File.WriteAllText(Path.Combine(_root, "settings", "rules.json"), json);
 
         Text("""{ "reload.save": "저장하기" }""");
         var builder = Builder(Good, "--Rules:Steps:1:Chance=0.1");
@@ -132,6 +132,54 @@ public sealed class RulesTests : IDisposable
         // 앞서 시작한 요청은 쓰던 값, 새 요청은 새 값
         using var after = app.Services.CreateScope();
         Assert.Equal((0.4, 0.6), (old.Coins.SellRate, after.ServiceProvider.GetRequiredService<ShopRules>().Coins.SellRate));
+    }
+
+    [Fact]
+    public async Task The_page_gets_edited_values_and_only_this_computer_can_reload()
+    {
+        void Write(string path, string text)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_root, path))!);
+            File.WriteAllText(Path.Combine(_root, path), text);
+        }
+
+        Write("wwwroot/app/settings.base.json", """{ "rules.json": { "goal": 5, "steps": [1, 2] }, "web.ko.json": { "save": "저장 {0}" } }""");
+        Write("prompts/look.md", "최대 {max}개");
+        var builder = Builder(Good, "--urls=http://127.0.0.1:0");
+        builder.AddNeoRules<ShopRules>();
+        builder.AddNeoWebSettings();
+        await using var app = builder.Build();
+        app.MapNeoSettings();
+        await app.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        async Task<(int, string)> Reload(string query = "", params string[] headers)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, NeoSettingsEndpoints.ReloadRoute + query);
+            foreach (var header in headers) request.Headers.Add(header, header == "Host" ? "shop.example" : "1.2.3.4");
+            using var response = await http.SendAsync(request);
+            return ((int)response.StatusCode, System.Text.RegularExpressions.Regex.Unescape(await response.Content.ReadAsStringAsync()));
+        }
+
+        Assert.Equal(404, (await Reload()).Item1);
+        Assert.Equal(404, (await Reload("", NeoSettingsEndpoints.Header, "X-Forwarded-For")).Item1);
+        Assert.Equal(404, (await Reload("", NeoSettingsEndpoints.Header, "Host")).Item1);
+        Assert.Equal((200, """{"applied":[],"problems":[]}"""), await Reload("", NeoSettingsEndpoints.Header));
+        using (var none = await http.GetAsync("app/settings.json")) Assert.Equal(System.Net.HttpStatusCode.NoContent, none.StatusCode);
+
+        Write("settings/web/app/rules.json", """{ "goal": "7", "steps": [1, "2"], "gaol": 7 }""");
+        Write("settings/web/app/web.ko.json", """{ "save": "보관 {1}" }""");
+        Write("settings/prompts/look.md", "최대 {most}개");
+        var (status, wrong) = await Reload("", NeoSettingsEndpoints.Header);
+        Assert.Equal(422, status);
+        foreach (var expected in new[] { "rules.json: goal: 종류가 다릅니다 (수 이어야 하는데 글)", "rules.json: steps.1: 종류가", "rules.json: gaol: 모르는 항목", "web/app/web.ko.json: save: {1} 자리는", "prompts/look.md: {most} 자리는" })
+            Assert.Contains(expected, wrong);
+
+        Write("settings/web/app/rules.json", """{ "goal": 7, "steps": [1] // 고침\n }""".Replace("\\n", "\n"));
+        Write("settings/web/app/web.ko.json", """{ "save": "보관 {0}" }""");
+        Write("settings/prompts/look.md", "많아야 {max}개");
+        Assert.Equal((200, """{"applied":["prompts","web/app"],"problems":[]}"""), await Reload("?check=true", NeoSettingsEndpoints.Header));
+        Assert.Equal((200, """{"applied":["prompts","web/app"],"problems":[]}"""), await Reload("", NeoSettingsEndpoints.Header));
+        Assert.Equal("""{"rules.json":{"goal":7,"steps":[1]},"web.ko.json":{"save":"보관 {0}"}}""", await http.GetStringAsync("app/settings.json"));
     }
 
     [Fact]

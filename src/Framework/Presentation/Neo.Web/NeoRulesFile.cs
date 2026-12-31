@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.FileProviders;
 using Neo.Core.Configuration;
 
 namespace Neo.Web;
@@ -8,14 +7,14 @@ namespace Neo.Web;
 public sealed class NeoRulesFile<T> where T : class, new()
 {
     private readonly IConfigurationRoot _configuration;
-    private readonly IFileProvider _files;
+    private readonly Func<string> _file;
     private readonly string _path;
     private readonly string _section;
     private readonly FileValues _values = new();
     private volatile T _current = new();
 
-    internal NeoRulesFile(IConfigurationRoot configuration, IFileProvider files, string path, string section)
-        => (_configuration, _files, _path, _section) = (configuration, files, path, section);
+    internal NeoRulesFile(IConfigurationRoot configuration, Func<string> file, string path, string section)
+        => (_configuration, _file, _path, _section) = (configuration, file, path, section);
 
     /// <summary>지금 값. 다시 읽으면 새 객체로 바뀌므로, 여러 값을 함께 쓸 때는 한 번 받아 두고 쓴다.</summary>
     public T Current => _current;
@@ -24,7 +23,7 @@ public sealed class NeoRulesFile<T> where T : class, new()
 
     internal NeoSettings.Prepared Prepare()
     {
-        var file = new ConfigurationBuilder().AddJsonFile(_files, _path, optional: false, reloadOnChange: false).Build().AsEnumerable()
+        var file = new ConfigurationBuilder().AddJsonFile(_file(), optional: false, reloadOnChange: false).Build().AsEnumerable()
             .Where(e => e.Value is not null).ToDictionary(e => $"{_section}:{e.Key}", e => e.Value, StringComparer.OrdinalIgnoreCase);
 
         // 파일 위에 다른 설정(appsettings · 환경 변수 · 명령줄)을 순서대로 덮는다. 아직 바꾸지 않은 값으로 검사해야 해서 직접 합친다
