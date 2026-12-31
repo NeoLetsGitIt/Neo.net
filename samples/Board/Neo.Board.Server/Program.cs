@@ -47,7 +47,7 @@ app.UseNeoWeb();
 app.MapNeoAccountEndpoints();    // 게스트 로그인 · 토큰 갱신 · 소셜 로그인
 app.MapNeoHub<BoardHub>("/" + BoardRoutes.Hub);
 app.MapBoardApi();               // 내 아이디 · 게임 목록 · 세션 · 전적
-app.MapNeoUserSaves<BoardDbContext>(o => { o.Slots["cook"] = 64 * 1024; o.RateLimitPolicy = "saves"; });   // 모락모락 부엌의 혼자 하기
+app.MapNeoUserSaves<BoardDbContext>(o => { o.Slots["cook"] = 64 * 1024; o.RateLimitPolicy = "saves"; });   // 요리 게임(samples/Cook)의 혼자 하기
 app.MapGet("/", () => Results.Redirect("/app/")).ExcludeFromDescription();
 app.MapNeoSpa("app");            // 웹 화면 (clients/apps/board-web 빌드 결과)
 

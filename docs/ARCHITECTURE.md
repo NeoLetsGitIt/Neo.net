@@ -563,7 +563,7 @@ Heroes 예: `/hubs/heroes` — 영웅이 등록되면 `heroes.registered`(`HeroR
 
 ### 계정에 저장 (하던 것을 기기를 옮겨 잇기)
 
-앱마다 JSON 하나를 계정에 둔다. 내용은 앱만 알고, 서버는 크기와 버전만 본다. 예: `samples/Board` 서버의 모락모락 부엌.
+앱마다 JSON 하나를 계정에 둔다. 내용은 앱만 알고, 서버는 크기와 버전만 본다. 예: `samples/Board` 서버의 요리 게임(`samples/Cook`).
 
 | 할 일 | 방법 |
 | --- | --- |

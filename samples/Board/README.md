@@ -120,7 +120,7 @@ tests/Samples/Neo.Board.Tests
 - 주차장 탈출의 문제는 미리 만들어 둔 `Neo.Board.Games/parking-puzzles.txt`(난이도마다 120개, 적힌 수가 가장 짧은 답)에서 뽑는다. 다시 만들려면 환경 변수 `NEO_PARKING_OUT` 에 파일 경로를 주고 `ParkingPuzzleTests` 를 Release 로 돌린다.
 - 표시 이름은 설정 `Board:Names:<게임 id>`, 차례 제한 시간(초)은 `Board:Turns:<게임 id>`, 끊긴 사람을 기다리는 시간은 `Board:Rooms` 로 바꿀 수 있다 (서버를 다시 켜면 적용).
 
-- 자기 화면이 따로 있는 게임은 `GameCatalog.Apart` 에 넣는다 (예: [모락모락 부엌](../Cook/README.md)의 대전). 목록 · 세션 · 비밀번호 · 재접속은 함께 쓰지만 보드게임 화면에는 보이지 않고, 자리가 차면 바로 시작한다. 목록은 `api/board/rooms?game=<id>`, 이어 하기는 허브의 `ResumeIn`, 알림은 `board.apart`.
+- 자기 화면이 따로 있는 게임은 `GameCatalog.Apart` 에 넣는다 (예: [요리 게임](../Cook/README.md)의 대전). 목록 · 세션 · 비밀번호 · 재접속은 함께 쓰지만 보드게임 화면에는 보이지 않고, 자리가 차면 바로 시작한다. 목록은 `api/board/rooms?game=<id>`, 이어 하기는 허브의 `ResumeIn`, 알림은 `board.apart`.
 
 ## 한계
 
