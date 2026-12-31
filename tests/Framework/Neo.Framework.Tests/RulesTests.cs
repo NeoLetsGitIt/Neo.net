@@ -168,12 +168,14 @@ public sealed class RulesTests : IDisposable
 
         Write("settings/web/app/rules.json", """{ "goal": "7", "steps": [1, "2"], "gaol": 7 }""");
         Write("settings/web/app/web.ko.json", """{ "save": "보관 {1}" }""");
+        Write("settings/web/app/old.json", "{}");
         Write("settings/prompts/look.md", "최대 {most}개");
         var (status, wrong) = await Reload("", NeoSettingsEndpoints.Header);
         Assert.Equal(422, status);
-        foreach (var expected in new[] { "rules.json: goal: 종류가 다릅니다 (수 이어야 하는데 글)", "rules.json: steps.1: 종류가", "rules.json: gaol: 모르는 항목", "web/app/web.ko.json: save: {1} 자리는", "prompts/look.md: {most} 자리는" })
+        foreach (var expected in new[] { "rules.json: goal: 종류가 다릅니다 (수 이어야 하는데 글)", "rules.json: steps.1: 종류가", "rules.json: gaol: 모르는 항목", "web/app/web.ko.json: save: {1} 자리는", "prompts/look.md: {most} 자리는", "web/app/old.json: 지금 화면이" })
             Assert.Contains(expected, wrong);
 
+        File.Delete(Path.Combine(_root, "settings/web/app/old.json"));
         Write("settings/web/app/rules.json", """{ "goal": 7, "steps": [1] // 고침\n }""".Replace("\\n", "\n"));
         Write("settings/web/app/web.ko.json", """{ "save": "보관 {0}" }""");
         Write("settings/prompts/look.md", "많아야 {max}개");

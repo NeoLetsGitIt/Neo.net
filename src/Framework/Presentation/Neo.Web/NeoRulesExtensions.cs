@@ -64,9 +64,9 @@ public static class NeoRulesExtensions
     public static WebApplicationBuilder AddNeoWebSettings(this WebApplicationBuilder builder, string spa = "app", Func<IReadOnlyDictionary<string, string>>? shipped = null)
     {
         var web = new NeoWebSettings(spa, Path.Combine(builder.SettingsPath(), "web", spa), shipped ?? (() => NeoWebSettings.ReadBase(builder.Environment.WebRootFileProvider, spa)));
-        web.Prepare().Apply();
+        web.Prepare(isStarting: true).Apply();
         builder.Services.AddSingleton(web);
-        builder.NeoSettings().Add($"web/{spa}", web.Prepare);
+        builder.NeoSettings().Add($"web/{spa}", () => web.Prepare());
         return builder;
     }
 

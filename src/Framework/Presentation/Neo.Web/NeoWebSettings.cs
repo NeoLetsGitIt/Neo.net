@@ -32,10 +32,13 @@ public sealed class NeoWebSettings
         return JsonNode.Parse(stream)!.AsObject().ToDictionary(e => e.Key, e => e.Value!.ToJsonString());
     }
 
-    internal NeoSettings.Prepared Prepare()
+    /// <param name="isStarting">켤 때는 화면이 모르는 파일을 넘어간다 (화면을 아직 새로 빌드하지 않았어도 서버는 켜지게)</param>
+    internal NeoSettings.Prepared Prepare(bool isStarting = false)
     {
-        var (files, problems, isEdited) = (new JsonObject(), new List<string>(), false);
-        foreach (var (name, json) in _shipped())
+        var (files, problems, isEdited, shipped) = (new JsonObject(), new List<string>(), false, _shipped());
+        if (!isStarting && Directory.Exists(_folder))
+            problems.AddRange(Directory.GetFiles(_folder, "*.json").Select(f => Path.GetFileName(f)).Where(f => !shipped.ContainsKey(f)).Select(f => $"{f}: 지금 화면이 받지 않는 파일입니다 (새로 빌드한 화면이 필요합니다)"));
+        foreach (var (name, json) in shipped)
         {
             var path = Path.Combine(_folder, name);
             var original = JsonNode.Parse(json, documentOptions: Read);
