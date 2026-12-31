@@ -174,7 +174,7 @@ BEGIN
 					signal_sec	= CAST(d.d_signal / 1000.0 AS DECIMAL(18,2)),
 					pct			= CAST(100.0 * d.d_wait / NULLIF(SUM(d.d_wait) OVER (), 0) AS DECIMAL(5,2)),
 					-- 코어 전체가 구간 내내 쓸 수 있었던 시간 대비 대기 비중
-					vs_cpu_time	= CAST(100.0 * d.d_wait / NULLIF(@ElapsedSec * 1000.0 * @CpuCount, 0) AS DECIMAL(6,2)),
+					vs_cpu_time	= CAST(100.0 * d.d_wait / NULLIF(@ElapsedSec * 1000.0 * @CpuCount, 0) AS DECIMAL(9,2)),
 					next_proc	= CASE
 									  WHEN d.wait_type LIKE N'LCK[_]M[_]%'            THEN N'uspPerfLocking'
 									  WHEN d.wait_type = N'SOS_SCHEDULER_YIELD'       THEN N'uspPerfCpu'
@@ -293,7 +293,7 @@ BEGIN
 					avg_logical_rd		= d.d_reads / NULLIF(d.d_execs, 0),
 					avg_writes			= d.d_writes / NULLIF(d.d_execs, 0),
 					avg_rows			= d.d_rows / NULLIF(d.d_execs, 0),
-					cpu_vs_window_pct	= CAST(100.0 * d.d_worker / 1000000.0 / NULLIF(@ElapsedSec * @CpuCount, 0) AS DECIMAL(6,2)),
+					cpu_vs_window_pct	= CAST(100.0 * d.d_worker / 1000000.0 / NULLIF(@ElapsedSec * @CpuCount, 0) AS DECIMAL(9,2)),
 					db_name				= DB_NAME(t.dbid),
 					proc_name			= ISNULL(OBJECT_NAME(t.objectid, t.dbid), N'(adhoc)'),
 					stmt				= t.stmt
@@ -384,7 +384,7 @@ BEGIN
 					batch_per_sec	= CAST(d.batch / @ElapsedSec AS DECIMAL(12,2)),
 					tran_per_sec	= CAST(d.tran_cnt / @ElapsedSec AS DECIMAL(12,2)),
 					compile_per_sec	= CAST(d.compile / @ElapsedSec AS DECIMAL(12,2)),
-					compile_pct		= CAST(100.0 * d.compile / NULLIF(d.batch, 0) AS DECIMAL(5,2)),
+					compile_pct		= CAST(100.0 * d.compile / NULLIF(d.batch, 0) AS DECIMAL(9,2)),
 					deadlocks		= d.deadlock,
 					lock_wait_sec	= CAST(d.lockwait / 1000.0 AS DECIMAL(18,2)),
 					blocked_now		= d.blocked,
