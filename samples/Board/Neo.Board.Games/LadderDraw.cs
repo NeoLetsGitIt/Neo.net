@@ -24,9 +24,9 @@ public sealed class LadderDrawState : LuckyDrawState
 public sealed class LadderDraw : LuckyDraw<LadderDrawState>
 {
     public const int Levels = 12;
-    private static readonly LadderDrawRules Rules = BoardRules.Current.LadderDraw;
+    private static LadderDrawRules Rules => BoardRules.Current.LadderDraw;
 
-    public override GameInfo Info { get; } = new("ladder-draw", BoardText.Get("ladder_draw.name"), BoardText.Get("ladder_draw.summary"), 1, MostEntries, false);
+    public override GameInfo Info => new("ladder-draw", BoardText.Get("ladder_draw.name"), BoardText.Get("ladder_draw.summary"), 1, MostEntries, false);
 
     protected override IReadOnlyList<int> Turn(LadderDrawState s)
         => s.StartedAt == 0 ? base.Turn(s) : [.. Enumerable.Range(0, s.Players).Where(i => !s.Away[i] && Enumerable.Range(0, s.Entries.Length).Any(e => CanRide(s, i, e)))];

@@ -28,6 +28,9 @@ public abstract class GameState
 
     public int Players => Names.Length;
 
+    /// <summary>이 판이 쓰는 값. 도중에 설정을 다시 읽어도 시작할 때의 값으로 끝낸다 (저장하지 않으므로 서버를 다시 켜면 그때의 값).</summary>
+    internal BoardRules Rules { get; set; } = BoardRules.Current;
+
     public void Say(string text)
     {
         Log.Add(text);
@@ -103,7 +106,9 @@ public interface IBoardGame
     object View(GameState state, int seat);
 
     string Save(GameState state);
-    GameState Load(string json);
+    /// <param name="json"><see cref="Save"/> 의 결과</param>
+    /// <param name="from">되돌리는 판. 그 판이 쓰던 값을 이어서 쓴다</param>
+    GameState Load(string json, GameState? from = null);
 }
 
 /// <summary>
@@ -112,8 +117,9 @@ public interface IBoardGame
 /// </summary>
 public abstract class BoardGame<TState> : IBoardGame where TState : GameState, new()
 {
-    private static readonly BoardRules Common = BoardRules.Current;
+    private static BoardRules Common => BoardRules.Current;
     private static readonly JsonSerializerOptions Json = new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     public abstract GameInfo Info { get; }
 
@@ -142,6 +148,7 @@ public abstract class BoardGame<TState> : IBoardGame where TState : GameState, n
 
     public string? Act(GameState state, int seat, GameAction action, GameContext ctx)
     {
+        using var _ = state.Rules.Use();
         var s = (TState)state;
         if (s.Result is not null) return BoardText.Get("game.already_over");
         string? error;
@@ -153,25 +160,50 @@ public abstract class BoardGame<TState> : IBoardGame where TState : GameState, n
 
     public void Tick(GameState state, GameContext ctx)
     {
+        using var _ = state.Rules.Use();
         var s = (TState)state;
         if (s.Result is null) TickCore(s, ctx);
     }
 
-    public virtual void Leave(GameState state, int seat, GameContext ctx)
+    public void Leave(GameState state, int seat, GameContext ctx)
+    {
+        using var _ = state.Rules.Use();
+        LeaveCore((TState)state, seat, ctx);
+    }
+
+    protected virtual void LeaveCore(TState state, int seat, GameContext ctx)
     {
         state.Away[seat] = true;
         state.Say(BoardText.Get("game.left_auto", state.Names[seat]));
     }
 
-    public long? NextTick(GameState state) => state.Result is null ? NextTickCore((TState)state) : null;
+    public long? NextTick(GameState state)
+    {
+        using var _ = state.Rules.Use();
+        return state.Result is null ? NextTickCore((TState)state) : null;
+    }
 
-    public IReadOnlyList<int> Waiting(GameState state) => state.Result is null ? Turn((TState)state) : [];
+    public IReadOnlyList<int> Waiting(GameState state)
+    {
+        using var _ = state.Rules.Use();
+        return state.Result is null ? [.. Turn((TState)state)] : [];
+    }
 
-    public object View(GameState state, int seat) => Show((TState)state, seat);
+    /// <summary>보내는 것은 나중이므로 지금의 판으로 다 만들어 둔다.</summary>
+    public object View(GameState state, int seat)
+    {
+        using var _ = state.Rules.Use();
+        return JsonSerializer.SerializeToElement(Show((TState)state, seat), Web);
+    }
 
     public string Save(GameState state) => JsonSerializer.Serialize((TState)state, Json);
 
-    public GameState Load(string json) => JsonSerializer.Deserialize<TState>(json, Json)!;
+    public GameState Load(string json, GameState? from = null)
+    {
+        var state = JsonSerializer.Deserialize<TState>(json, Json)!;
+        if (from is not null) state.Rules = from.Rules;
+        return state;
+    }
 
     protected virtual void TickCore(TState s, GameContext ctx)
     {

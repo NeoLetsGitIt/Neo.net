@@ -1,4 +1,7 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Neo.Core.Configuration;
 
@@ -11,7 +14,45 @@ namespace Neo.Board.Games;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class BoardRules
 {
-    public static BoardRules Current { get; } = Read();
+    /// <summary>고친 파일을 두는 곳에서의 이름 (Neo.Web 의 설정 폴더).</summary>
+    public const string File = "board-rules.json";
+
+    /// <summary>요리 게임의 화면이 받는 파일을 함께 읽는다.</summary>
+    public const string CookFile = "web/cook/rules.json";
+
+    private static volatile BoardRules _latest = Read((string?)null);
+    [ThreadStatic] private static BoardRules? _using;
+
+    /// <summary>지금의 값: 판을 진행하는 동안에는 그 판이 시작할 때의 값, 그 밖에는 마지막으로 읽은 값.</summary>
+    public static BoardRules Current => _using ?? _latest;
+
+    /// <summary>요리 대전의 값.</summary>
+    [JsonIgnore] internal CookRules Cook { get; private set; } = null!;
+
+    /// <summary>규칙 설명의 {자리} 를 채울, 파일 그대로의 값.</summary>
+    [JsonIgnore] internal JsonNode Values { get; private set; } = null!;
+
+    [JsonIgnore] private string Source { get; set; } = "";
+
+    /// <summary>돌려준 것을 닫을 때까지 이 스레드에서 <see cref="Current"/> 가 이 값이다.</summary>
+    internal Scope Use()
+    {
+        var scope = new Scope(_using);
+        _using = this;
+        return scope;
+    }
+
+    internal readonly struct Scope(BoardRules? before) : IDisposable
+    {
+        public void Dispose() => _using = before;
+    }
+
+    /// <summary>설정 폴더의 파일(없으면 함께 배포한 것)을 읽고 검사한다. 적용하면 새로 시작하는 판부터 쓴다.</summary>
+    public static NeoSettings.Prepared Prepare(string? folder)
+    {
+        var next = Read(folder);
+        return new(next.Source != _latest.Source, () => _latest = next);
+    }
 
     public required Dictionary<string, int> TurnSeconds { get; init; }
     [Range(0, 60_000)] public required int AwayDelayMs { get; init; }
@@ -37,10 +78,21 @@ public sealed class BoardRules
     public required PinballDrawRules PinballDraw { get; init; }
     public required LadderDrawRules LadderDraw { get; init; }
 
-    private static BoardRules Read()
+    private static BoardRules Read(string? folder)
     {
-        using var stream = typeof(BoardRules).Assembly.GetManifestResourceStream("board-rules.json")!;
-        return Read(stream);
+        string Text(string file, string shipped)
+        {
+            if (folder is not null && System.IO.File.Exists(Path.Combine(folder, file))) return System.IO.File.ReadAllText(Path.Combine(folder, file));
+            using var reader = new StreamReader(typeof(BoardRules).Assembly.GetManifestResourceStream(shipped)!);
+            return reader.ReadToEnd();
+        }
+
+        var (own, cook) = (Text(File, "board-rules.json"), Text(CookFile, "cook-rules.json"));
+        var rules = Read(new MemoryStream(Encoding.UTF8.GetBytes(own)));
+        rules.Values = JsonNode.Parse(own, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })!;
+        rules.Cook = CookRules.Read(new MemoryStream(Encoding.UTF8.GetBytes(cook)));
+        rules.Source = own + "\0" + cook;
+        return rules;
     }
 
     internal static BoardRules Read(Stream json)

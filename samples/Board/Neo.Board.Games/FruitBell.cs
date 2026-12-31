@@ -28,9 +28,9 @@ public sealed class FruitBellState : GameState
 /// </summary>
 public sealed class FruitBell : BoardGame<FruitBellState>
 {
-    private static readonly FruitBellRules Rules = BoardRules.Current.FruitBell;
+    private static FruitBellRules Rules => BoardRules.Current.FruitBell;
 
-    public override GameInfo Info { get; } = new("fruit-bell", BoardText.Get("fruit_bell.name"), BoardText.Get("fruit_bell.summary"), 2, 6, true);
+    public override GameInfo Info => new("fruit-bell", BoardText.Get("fruit_bell.name"), BoardText.Get("fruit_bell.summary"), 2, 6, true);
 
     protected override IReadOnlyList<int> Turn(FruitBellState s) => [s.Turn];
 

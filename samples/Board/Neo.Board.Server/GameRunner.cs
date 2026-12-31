@@ -51,7 +51,7 @@ public sealed class GameRunner(BoardOptions options, TimeProvider clock, ILogger
         catch (Exception e)
         {
             logger.LogError(e, "게임 처리 오류: {Game} {Room}", room.GameId, room.Id);
-            room.State = room.Game.Load(before);
+            room.State = room.Game.Load(before, room.State);
             return BoardText.Get("room_server.failed_retry");
         }
     }

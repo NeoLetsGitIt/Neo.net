@@ -27,6 +27,11 @@ public static partial class NeoText
     /// <summary>파일에서 읽은 문구 (문화권 → 키 → 글). 등록된 문구를 이기고, 통째로 바꿔 끼운다.</summary>
     private static volatile Dictionary<string, Dictionary<string, string>> _overrides = new(StringComparer.OrdinalIgnoreCase);
 
+    private static int _version;
+
+    /// <summary>파일의 문구를 다시 읽을 때마다 커진다. 문구로 만들어 둔 것이 낡았는지 견준다.</summary>
+    public static int Version => Volatile.Read(ref _version);
+
     static NeoText()
     {
         AddEmbedded(typeof(NeoText).Assembly);
@@ -133,7 +138,11 @@ public static partial class NeoText
         if (problems.Count > 0) throw new InvalidOperationException(string.Join('\n', problems));
         var now = _overrides;
         var changed = next.Count != now.Count || next.Any(c => !now.TryGetValue(c.Key, out var old) || old.Count != c.Value.Count || c.Value.Any(e => !old.TryGetValue(e.Key, out var text) || text != e.Value));
-        return new(changed, () => _overrides = next);
+        return new(changed, () =>
+        {
+            _overrides = next;
+            Interlocked.Increment(ref _version);
+        });
     }
 
     /// <summary>코드가 찾지 않는 키, 코드가 채워 주지 않는 자리({0}, {이름})는 고치다 생긴 잘못이다.</summary>

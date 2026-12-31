@@ -24,9 +24,9 @@ public sealed class DiceCasinoState : GameState
 /// <summary>주사위 카지노: 굴려서 나온 눈 하나를 골라 그 눈을 모두 해당 카지노에. 동수는 서로 지워지고, 많은 순서로 큰 지폐를 가져간다. 4라운드.</summary>
 public sealed class DiceCasino : BoardGame<DiceCasinoState>
 {
-    private static readonly DiceCasinoRules Rules = BoardRules.Current.DiceCasino;
+    private static DiceCasinoRules Rules => BoardRules.Current.DiceCasino;
 
-    public override GameInfo Info { get; } = new("dice-casino", BoardText.Get("dice_casino.name"), BoardText.Get("dice_casino.summary"), 2, 5, false);
+    public override GameInfo Info => new("dice-casino", BoardText.Get("dice_casino.name"), BoardText.Get("dice_casino.summary"), 2, 5, false);
 
     protected override IReadOnlyList<int> Turn(DiceCasinoState s) => [s.Turn];
 

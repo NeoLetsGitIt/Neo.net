@@ -40,20 +40,20 @@ public sealed class PinballDrawState : LuckyDrawState
 public sealed class PinballDraw : LuckyDraw<PinballDrawState>
 {
     /// <summary>시작을 누르고 공이 떨어지기까지.</summary>
-    public static readonly int CountdownMs = BoardRules.Current.PinballDraw.CountdownMs;
+    public static int CountdownMs => BoardRules.Current.PinballDraw.CountdownMs;
 
     /// <summary>마지막 공이 들어온 뒤 결과 창까지.</summary>
-    private static readonly int LingerMs = BoardRules.Current.PinballDraw.LingerMs;
+    private static int LingerMs => BoardRules.Current.PinballDraw.LingerMs;
 
     public const int FrameMs = 40;
 
     /// <summary>느린 화면의 빠르기.</summary>
-    private static readonly double SlowRate = BoardRules.Current.PinballDraw.SlowRate;
+    private static double SlowRate => BoardRules.Current.PinballDraw.SlowRate;
 
     /// <summary>미리 굴려 보는 판 수.</summary>
     private const int Tries = 8;
 
-    public override GameInfo Info { get; } = new("pinball-draw", BoardText.Get("pinball_draw.name"), BoardText.Get("pinball_draw.summary"), 1, MostEntries, false);
+    public override GameInfo Info => new("pinball-draw", BoardText.Get("pinball_draw.name"), BoardText.Get("pinball_draw.summary"), 1, MostEntries, false);
 
     protected override string? Configure(PinballDrawState s, GameAction a)
     {

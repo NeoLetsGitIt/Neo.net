@@ -131,10 +131,10 @@ public static class GoBoard
 /// </summary>
 public sealed class Go : Duel<GoState>
 {
-    private static readonly double Komi = BoardRules.Current.Go.Komi;
+    private static double Komi => BoardRules.Current.Go.Komi;
     public static readonly int[] Sizes = [9, 13, 19];
 
-    public override GameInfo Info { get; } = new("go", BoardText.Get("go.name"), BoardText.Get("go.summary"), 2, 2, false);
+    public override GameInfo Info => new("go", BoardText.Get("go.name"), BoardText.Get("go.summary"), 2, 2, false);
 
     protected override bool CanDraw => false;   // 덤이 반집이라 비기지 않는다
 

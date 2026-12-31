@@ -18,12 +18,12 @@ public abstract class LuckyDrawState : GameState
 /// </summary>
 public abstract class LuckyDraw<TState> : BoardGame<TState> where TState : LuckyDrawState, new()
 {
-    private static readonly DrawRules Draw = BoardRules.Current.Draw;
+    private static DrawRules Draw => BoardRules.Current.Draw;
     protected static int MostEntries => Draw.MostEntries;
     protected static int TextLength => Draw.TextLength;
 
     /// <summary>적는 칸의 크기 (화면이 입력을 막는 데 쓴다).</summary>
-    protected static object Limits { get; } = new { entries = Draw.MostEntries, name = Draw.NameLength, text = Draw.TextLength };
+    protected static object Limits => new { entries = Draw.MostEntries, name = Draw.NameLength, text = Draw.TextLength };
 
     protected override void Setup(TState s, GameContext ctx)
         => s.Entries = s.Players > 1 ? [.. s.Names] : [s.Names[0], BoardText.Get("draw.friend_1"), BoardText.Get("draw.friend_2"), BoardText.Get("draw.friend_3")];

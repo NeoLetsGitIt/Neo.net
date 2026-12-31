@@ -41,7 +41,7 @@ public sealed class CastleRoadsState : GameState
 /// <summary>성과 길: 타일을 이어 도시 · 길 · 수도원 · 들판을 키운다. 완성하면 도시 2점/장(방패 +2) · 길 1점/장 · 수도원 9점, 끝나면 미완성과 들판(완성 도시마다 3점).</summary>
 public sealed class CastleRoads : BoardGame<CastleRoadsState>
 {
-    private static readonly CastleRoadsRules Rules = BoardRules.Current.CastleRoads;
+    private static CastleRoadsRules Rules => BoardRules.Current.CastleRoads;
 
     private static readonly (int X, int Y)[] Sides = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
@@ -74,7 +74,7 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
         new("X", 1, [], [[0], [1], [2], [3]], [[1, 2], [3, 4], [5, 6], [7, 0]], [[], [], [], []]),
     ];
 
-    public override GameInfo Info { get; } = new("castle-roads", BoardText.Get("castle_roads.name"), BoardText.Get("castle_roads.summary"), 2, 5, false);
+    public override GameInfo Info => new("castle-roads", BoardText.Get("castle_roads.name"), BoardText.Get("castle_roads.summary"), 2, 5, false);
 
     protected override IReadOnlyList<int> Turn(CastleRoadsState s) => [s.Turn];
 

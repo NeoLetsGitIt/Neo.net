@@ -37,16 +37,17 @@ public sealed class GemMerchant : BoardGame<GemMerchantState>
 {
     /// <summary>토큰 여섯 가지 가운데 황금의 번호.</summary>
     public const int Gold = 5;
-    private static readonly GemMerchantRules Rules = BoardRules.Current.GemMerchant;
+    private static GemMerchantRules Rules => BoardRules.Current.GemMerchant;
 
-    public static IReadOnlyList<GemCard> AllCards { get; } = Build();
+    private static readonly Derived<IReadOnlyList<GemCard>> CardsNow = new(Build);
+    public static IReadOnlyList<GemCard> AllCards => CardsNow.Value;
 
     /// <summary>귀족(각 3점)이 찾아오는 조건: 색별 카드 수.</summary>
-    public static IReadOnlyList<int[]> AllNobles { get; } = Rules.Nobles;
+    public static IReadOnlyList<int[]> AllNobles => Rules.Nobles;
 
-    private static readonly string[] GemNames = [BoardText.Get("gem_merchant.diamond"), BoardText.Get("gem_merchant.sapphire"), BoardText.Get("gem_merchant.emerald"), BoardText.Get("gem_merchant.ruby"), BoardText.Get("gem_merchant.onyx"), BoardText.Get("gem_merchant.gold")];
+    private static string[] GemNames => [BoardText.Get("gem_merchant.diamond"), BoardText.Get("gem_merchant.sapphire"), BoardText.Get("gem_merchant.emerald"), BoardText.Get("gem_merchant.ruby"), BoardText.Get("gem_merchant.onyx"), BoardText.Get("gem_merchant.gold")];
 
-    public override GameInfo Info { get; } = new("gem-merchant", BoardText.Get("gem_merchant.name"), BoardText.Get("gem_merchant.summary"), 2, 4, false);
+    public override GameInfo Info => new("gem-merchant", BoardText.Get("gem_merchant.name"), BoardText.Get("gem_merchant.summary"), 2, 4, false);
 
     private static List<GemCard> Build()
     {

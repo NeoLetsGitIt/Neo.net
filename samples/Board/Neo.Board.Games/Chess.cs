@@ -17,10 +17,10 @@ public sealed class ChessState : DuelState
 /// <summary>체스. 수의 판정은 체스 샘플의 규칙(samples/Chess/Neo.Chess.Shared)을 그대로 쓰고, 여기서는 3회 반복과 자동 진행을 더한다.</summary>
 public sealed class Chess : Duel<ChessState>
 {
-    private static readonly string[] PieceNames = ["", BoardText.Get("chess.pawn"), BoardText.Get("chess.knight"), BoardText.Get("chess.bishop"), BoardText.Get("chess.rook"), BoardText.Get("chess.queen"), BoardText.Get("chess.king")];
+    private static string[] PieceNames => ["", BoardText.Get("chess.pawn"), BoardText.Get("chess.knight"), BoardText.Get("chess.bishop"), BoardText.Get("chess.rook"), BoardText.Get("chess.queen"), BoardText.Get("chess.king")];
     private static readonly int[] Worth = [0, 1, 3, 3, 5, 9, 100];
 
-    public override GameInfo Info { get; } = new("chess", BoardText.Get("chess.name"), BoardText.Get("chess.summary"), 2, 2, false);
+    public override GameInfo Info => new("chess", BoardText.Get("chess.name"), BoardText.Get("chess.summary"), 2, 2, false);
 
     protected override void Setup(ChessState s, GameContext ctx)
     {

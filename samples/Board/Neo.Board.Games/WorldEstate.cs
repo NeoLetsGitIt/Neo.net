@@ -43,17 +43,18 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
     /// <summary>판의 칸. Kind: start · city · resort · card · fog · festival · fly.</summary>
     public sealed record Tile(string Name, string Kind, int Group = -1, int Price = 0);
 
-    private static readonly WorldEstateRules Rules = BoardRules.Current.WorldEstate;
-    private static readonly WorldEstateRules.CardAmounts Amount = Rules.Cards;
-    private static readonly string[] Buildings = [BoardText.Get("world_estate.land"), BoardText.Get("world_estate.villa"), BoardText.Get("world_estate.building"), BoardText.Get("world_estate.hotel")];
+    private static WorldEstateRules Rules => BoardRules.Current.WorldEstate;
+    private static WorldEstateRules.CardAmounts Amount => Rules.Cards;
+    private static string[] Buildings => [BoardText.Get("world_estate.land"), BoardText.Get("world_estate.villa"), BoardText.Get("world_estate.building"), BoardText.Get("world_estate.hotel")];
 
-    public static readonly Tile[] Tiles = [.. Rules.Tiles.Select(t => new Tile(BoardText.Get("world_estate.tile." + t.Id), t.Kind, t.Group, t.Price))];
+    private static readonly Derived<Tile[]> TilesNow = new(() => [.. Rules.Tiles.Select(t => new Tile(BoardText.Get("world_estate.tile." + t.Id), t.Kind, t.Group, t.Price))]);
+    public static Tile[] Tiles => TilesNow.Value;
 
-    public static readonly int FogTile = Find("fog");
+    public static int FogTile => Find("fog");
 
     private static int Find(string kind) => Array.FindIndex(Tiles, t => t.Kind == kind);
 
-    private static readonly (string Text, Action<WorldEstate, WorldEstateState, int> Do)[] Cards =
+    private static (string Text, Action<WorldEstate, WorldEstateState, int> Do)[] Cards =>
     [
         (BoardText.Get("world_estate.card_photo", Amount.PhotoPrize), (_, s, i) => s.Money[i] += Amount.PhotoPrize),
         (BoardText.Get("world_estate.card_bag", Amount.FoundBag), (_, s, i) => s.Money[i] += Amount.FoundBag),
@@ -78,7 +79,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         (BoardText.Get("world_estate.card_friend", Tiles[^1].Name), (g, s, i) => g.Go(s, i, Tiles.Length - 1)),
     ];
 
-    public override GameInfo Info { get; } = new("world-estate", BoardText.Get("world_estate.name"), BoardText.Get("world_estate.summary"), 2, 4, false);
+    public override GameInfo Info => new("world-estate", BoardText.Get("world_estate.name"), BoardText.Get("world_estate.summary"), 2, 4, false);
 
     protected override void Setup(WorldEstateState s, GameContext ctx)
     {

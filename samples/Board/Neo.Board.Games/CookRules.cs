@@ -3,6 +3,22 @@ using Neo.Core.Configuration;
 
 namespace Neo.Board.Games;
 
+/// <summary>요리 게임(samples/Cook)의 화면을 빌드할 때 쓴 파일들. 이 DLL 에 함께 들어 있다.</summary>
+public static class CookFiles
+{
+    public static IReadOnlyDictionary<string, string> Shipped() => new Dictionary<string, string>
+    {
+        ["rules.json"] = Read("cook-rules.json"),
+        ["cook.ko.json"] = Read("Neo.Localization.cook.ko.json"),
+    };
+
+    private static string Read(string name)
+    {
+        using var reader = new StreamReader(typeof(CookFiles).Assembly.GetManifestResourceStream(name)!);
+        return reader.ReadToEnd();
+    }
+}
+
 /// <summary>요리 게임(samples/Cook)의 값 가운데 대전에 쓰는 것. 파일은 화면과 함께 쓰는 clients/apps/cook-web/rules.json 하나다. 잘못된 값이면 서버가 시작하지 않는다.</summary>
 internal sealed class CookRules
 {
@@ -12,11 +28,7 @@ internal sealed class CookRules
     [MinLength(1)] public Dictionary<string, string[]> Tools { get; init; } = [];
     [MinLength(1)] public Dictionary<string, string[]> Mixes { get; init; } = [];
 
-    public static CookRules Read()
-    {
-        using var stream = typeof(CookRules).Assembly.GetManifestResourceStream("cook-rules.json")!;
-        return NeoRules.Read<CookRules>(stream, "cook-web/rules.json");
-    }
+    internal static CookRules Read(Stream json) => NeoRules.Read<CookRules>(json, "cook-web/rules.json");
 
     internal sealed class CoinRules
     {

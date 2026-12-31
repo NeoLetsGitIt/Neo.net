@@ -34,11 +34,11 @@ public sealed class BugChaseState : GameState
 public sealed class BugChase : BoardGame<BugChaseState>
 {
     public const int Size = 8;
-    private static readonly BugChaseRules Rules = BoardRules.Current.BugChase;
+    private static BugChaseRules Rules => BoardRules.Current.BugChase;
 
     private static readonly (int R, int C)[] Traps = [(0, 0), (7, 7), (0, 7), (7, 0)];
 
-    public override GameInfo Info { get; } = new("bug-chase", BoardText.Get("bug_chase.name"), BoardText.Get("bug_chase.summary"), 2, 4, true);
+    public override GameInfo Info => new("bug-chase", BoardText.Get("bug_chase.name"), BoardText.Get("bug_chase.summary"), 2, 4, true);
 
     protected override IReadOnlyList<int> Turn(BugChaseState s) => [s.Turn];
 

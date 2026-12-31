@@ -89,12 +89,12 @@ public static class BlockPieces
 /// <summary>모퉁이 블록: 내 조각끼리는 모퉁이로만 닿게 놓아 판을 넓게 차지한다.</summary>
 public sealed class CornerBlocks : BoardGame<CornerBlocksState>
 {
-    private static readonly CornerBlocksRules Rules = BoardRules.Current.CornerBlocks;
+    private static CornerBlocksRules Rules => BoardRules.Current.CornerBlocks;
 
     /// <summary>화면에 보내는 조각 모양 (판마다 같다).</summary>
     private static readonly int[][][] Pictures = [.. BlockPieces.All.Select(p => p.Select(c => new[] { c.X, c.Y }).ToArray())];
 
-    public override GameInfo Info { get; } = new("corner-blocks", BoardText.Get("corner_blocks.name"), BoardText.Get("corner_blocks.summary"), 2, 4, false);
+    public override GameInfo Info => new("corner-blocks", BoardText.Get("corner_blocks.name"), BoardText.Get("corner_blocks.summary"), 2, 4, false);
 
     protected override void Setup(CornerBlocksState s, GameContext ctx)
     {

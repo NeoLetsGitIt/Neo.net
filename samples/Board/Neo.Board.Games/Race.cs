@@ -16,8 +16,8 @@ public abstract class RaceState : GameState
 /// </summary>
 public abstract class RaceGame<TState> : BoardGame<TState> where TState : RaceState, new()
 {
-    private static readonly RaceRules Race = BoardRules.Current.Race;
-    protected static readonly string[] LevelNames = [BoardText.Get("race.easy"), BoardText.Get("race.normal"), BoardText.Get("race.hard")];
+    private static RaceRules Race => BoardRules.Current.Race;
+    protected static string[] LevelNames => [BoardText.Get("race.easy"), BoardText.Get("race.normal"), BoardText.Get("race.hard")];
 
     /// <summary>문제를 만들어 모두의 판에 놓는다 (난이도는 이미 정해졌다).</summary>
     protected abstract void Begin(TState s, GameContext ctx);
