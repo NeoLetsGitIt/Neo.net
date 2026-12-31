@@ -126,6 +126,7 @@ public static partial class NeoText
                 foreach (var (key, value) in JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path), Json) ?? new())
                 {
                     if (Problem(culture, key, value) is { } problem) problems.Add($"{file}: {key}: {problem}");
+                    else if (Catalogs.TryGetValue(culture, out var own) && own.TryGetValue(key, out var text) && text == value) catalog.Remove(key);   // 고치지 않은 글
                     else catalog[key] = value;
                 }
             }
@@ -136,6 +137,7 @@ public static partial class NeoText
         }
 
         if (problems.Count > 0) throw new InvalidOperationException(string.Join('\n', problems));
+        foreach (var culture in next.Where(c => c.Value.Count == 0).Select(c => c.Key).ToList()) next.Remove(culture);
         var now = _overrides;
         var changed = next.Count != now.Count || next.Any(c => !now.TryGetValue(c.Key, out var old) || old.Count != c.Value.Count || c.Value.Any(e => !old.TryGetValue(e.Key, out var text) || text != e.Value));
         return new(changed, () =>

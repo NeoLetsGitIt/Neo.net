@@ -91,5 +91,5 @@ Node 시나리오 통과, `Neo.Drop.Tests` 10/10. 네이티브(Android · iOS) �
 
 ## 값과 글
 
-- 점수, 떨어지는 빠르기, 보상: `Neo.Drop.Server/rules.json`. 점수와 빠르기는 새 판과 함께 화면에 보내므로 서버만 다시 켜면 된다. 점수를 바꾸면 `fixtures/replays.json` 을 다시 만든다 (`NEO_DROP_WRITE_FIXTURES=1`).
+- 점수, 떨어지는 빠르기, 보상: `Neo.Drop.Server/rules.json`. 점수와 빠르기는 새 판과 함께 화면에 보내므로 서버만 다시 켜면 된다. 켜 둔 채로 다시 읽힐 수 있다 (docs/ARCHITECTURE.md 6.9). 하던 판은 시작할 때의 값으로 센다. 점수를 바꾸면 `fixtures/replays.json` 을 다시 만든다 (`NEO_DROP_WRITE_FIXTURES=1`).
 - 글: 화면 `cocos/assets/scripts/DropText.ts`, 서버 `Neo.Drop.Server/Localization/drop-server.ko.json`.

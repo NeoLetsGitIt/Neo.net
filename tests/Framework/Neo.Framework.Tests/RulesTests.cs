@@ -166,6 +166,9 @@ public sealed class RulesTests : IDisposable
         Assert.Equal((200, """{"applied":[],"problems":[]}"""), await Reload("", NeoSettingsEndpoints.Header));
         using (var none = await http.GetAsync("app/settings.json")) Assert.Equal(System.Net.HttpStatusCode.NoContent, none.StatusCode);
 
+        Write("settings/prompts/look.md", "최대 {max}개");   // 고치지 않은 사본은 달라진 것이 아니다
+        Assert.Equal((200, """{"applied":[],"problems":[]}"""), await Reload("", NeoSettingsEndpoints.Header));
+
         Write("settings/web/app/rules.json", """{ "goal": "7", "steps": [1, "2"], "gaol": 7 }""");
         Write("settings/web/app/web.ko.json", """{ "save": "보관 {1}" }""");
         Write("settings/web/app/old.json", "{}");

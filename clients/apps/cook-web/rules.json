@@ -1,6 +1,6 @@
 {
   // 게임의 조절할 수 있는 값. 화면과 대전 서버(samples/Board)가 이 파일 하나를 함께 읽는다.
-  // 고친 뒤: 1) clients/apps/cook-web 에서 npm test  2) 화면과 보드게임 서버를 둘 다 다시 빌드한다.
+  // 고친 뒤: 1) clients/apps/cook-web 에서 npm test  2) 화면과 보드게임 서버를 둘 다 다시 빌드한다. 서비스 중이면 켜 둔 채로 다시 읽힌다 (docs/ARCHITECTURE.md 6.9).
   // 잘못된 값(음수 가격, 합이 1이 아닌 확률)이면 빌드가 항목 이름을 알리고 멈춘다. 범위는 src/rules-check.ts 에 있다.
   // 이름과 문구는 localization/cook.ko.json 에 있다.
 
