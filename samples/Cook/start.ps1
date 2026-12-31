@@ -1,4 +1,4 @@
-﻿# 모락모락 부엌: 웹을 빌드하고 브라우저로 연다. -Lan 이면 같은 네트워크의 폰에서도 들어올 수 있다.
+﻿# 퍼즐 까페: 웹을 빌드하고 브라우저로 연다. -Lan 이면 같은 네트워크의 폰에서도 들어올 수 있다.
 # 서버 없이 혼자 하기만 하고 이 브라우저에 저장한다. -Online 이면 보드게임 서버(samples/Board/start.ps1)를 써서 로그인 · 계정 저장 · 대전까지 한다.
 param([int]$Port = 5240, [switch]$Lan, [switch]$Online)
 $ErrorActionPreference = 'Stop'

@@ -3,7 +3,7 @@ using Neo.Core.Configuration;
 
 namespace Neo.Board.Games;
 
-/// <summary>모락모락 부엌의 값 가운데 대전에 쓰는 것. 파일은 화면과 함께 쓰는 clients/apps/cook-web/rules.json 하나다. 잘못된 값이면 서버가 시작하지 않는다.</summary>
+/// <summary>요리 게임(samples/Cook)의 값 가운데 대전에 쓰는 것. 파일은 화면과 함께 쓰는 clients/apps/cook-web/rules.json 하나다. 잘못된 값이면 서버가 시작하지 않는다.</summary>
 internal sealed class CookRules
 {
     public CoinRules Coins { get; init; } = new();

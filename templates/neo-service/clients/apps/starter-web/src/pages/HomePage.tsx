@@ -5,7 +5,7 @@ export function HomePage() {
   const { t } = useNeoI18n();
   return (
     <section className="space-y-2">
-      <h1 className="text-2xl font-bold">{t("app.home.title")}</h1>
+      <h1 className="text-2xl font-bold">{t("app.name")}</h1>
       <p className="text-muted">{t("app.home.text")}</p>
     </section>
   );

@@ -1,4 +1,5 @@
 {
+  "app.name": "Neo Starter",
 //#if (useSample)
   "nav.items": "항목",
 //#endif
@@ -22,7 +23,6 @@
   "item.delete": "삭제",
   "item.back": "목록으로",
 //#else
-  "home.title": "Neo Starter",
   "home.text": "아직 화면이 없습니다. 서비스의 첫 화면을 여기에 만드세요.",
 //#endif
   "error.page_title": "오류",

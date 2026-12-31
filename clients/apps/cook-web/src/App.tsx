@@ -1,6 +1,5 @@
 import { savedValue } from "@neo/app/play";
 import { type CSSProperties, lazy, Suspense, useEffect, useRef, useState } from "react";
-import app from "../app.json";
 import { screen } from "../rules.json";
 import { currentGame, keepGame, setMuted as keepMuted, useAccount, useSaving } from "./account";
 import { Board, type Flight, popped, SortButton, slid } from "./Board";
@@ -46,7 +45,7 @@ import { canBuy, Shop } from "./Shop";
 import { Art } from "./Sprite";
 import { Coins, Status } from "./Status";
 import { sounds } from "./sound";
-import { t } from "./text";
+import { appName, t } from "./text";
 
 type Card = { item: Item; gift?: Tool };
 
@@ -291,7 +290,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
   return (
     <main style={{ "--rows": rowsOf(game) } as CSSProperties}>
       <header>
-        <h1>{app.name}</h1>
+        <h1>{appName}</h1>
         <button
           type="button"
           className="round"

@@ -1,3 +1,4 @@
 {
-  "name": "Neo Starter"
+  // 문구 코드. 이름은 starter-client.ko.json · en.json 의 "app.name" 을 고친다
+  "name": "app.name"
 }

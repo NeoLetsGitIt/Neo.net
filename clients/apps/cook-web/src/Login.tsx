@@ -1,10 +1,9 @@
 import { SocialLoginButtons } from "@neo/react/social";
 import { useState } from "react";
-import app from "../app.json";
 import { choose, type Kitchen, retry, signIn, signOut, useAccount, useSaving } from "./account";
 import { dishes, foundDishes, levelOf } from "./game";
 import { Coins } from "./Status";
-import { locale, t } from "./text";
+import { appName, locale, t } from "./text";
 
 /** 부엌에 들어가기 전: 로그인, 연결하지 못했을 때. */
 export function Login() {
@@ -13,7 +12,7 @@ export function Login() {
   if (phase === "loading") return <p className="entry-wait">{t("login.loading")}</p>;
   return (
     <main className="entry">
-      <h1>{app.name}</h1>
+      <h1>{appName}</h1>
       <section>
         {phase === "out" && (
           <>
@@ -60,7 +59,7 @@ export function Choice(props: { mine: Kitchen; theirs: Kitchen; theirsAt: string
   const [picked, setPicked] = useState<"mine" | "theirs">("theirs");
   return (
     <main className="entry">
-      <h1>{app.name}</h1>
+      <h1>{appName}</h1>
       <section>
         <h2>{t("choice.title")}</h2>
         <p>{t("choice.text")}</p>
