@@ -24,11 +24,9 @@ public sealed class TileRummyState : GameState
 /// </summary>
 public sealed class TileRummy : BoardGame<TileRummyState>
 {
-    public const int JokerPoints = 30;
+    private static readonly TileRummyRules Rules = BoardRules.Current.TileRummy;
 
     public override GameInfo Info { get; } = new("tile-rummy", "숫자 타일 러미", "숫자를 조합하고 바닥을 재배치하며 타일을 먼저 비우세요.", 2, 4, false);
-
-    protected override int TurnSeconds => 120;
 
     public static bool IsJoker(int tile) => tile >= 104;
     public static int Number(int tile) => tile % 13 + 1;
@@ -39,7 +37,7 @@ public sealed class TileRummy : BoardGame<TileRummyState>
     protected override void Setup(TileRummyState s, GameContext ctx)
     {
         s.Pool = ctx.Rng.Shuffled(Enumerable.Range(0, 106));
-        s.Hands = [.. s.Names.Select(_ => Enumerable.Range(0, 14).Select(_ => s.Pool.Pop()).ToList())];
+        s.Hands = [.. s.Names.Select(_ => Enumerable.Range(0, Rules.HandSize).Select(_ => s.Pool.Pop()).ToList())];
         s.Opened = new bool[s.Players];
         s.Turn = ctx.Rng.Next(s.Players);
     }
@@ -85,7 +83,7 @@ public sealed class TileRummy : BoardGame<TileRummyState>
 
     private static int Sum(int first, int count) => count * (2 * first + count - 1) / 2;
 
-    public static int HandPoints(IEnumerable<int> hand) => hand.Sum(t => IsJoker(t) ? JokerPoints : Number(t));
+    public static int HandPoints(IEnumerable<int> hand) => hand.Sum(t => IsJoker(t) ? Rules.JokerPoints : Number(t));
 
     protected override string? Play(TileRummyState s, int seat, GameAction a, GameContext ctx)
     {
@@ -122,7 +120,7 @@ public sealed class TileRummy : BoardGame<TileRummyState>
             }
 
             if (kept != s.Table.Count) return "첫 등록 전에는 바닥의 세트를 건드릴 수 없습니다.";
-            if (opening < 30) return $"첫 등록은 내 패만으로 합이 30 이상이어야 합니다 (지금 {opening}).";
+            if (opening < Rules.FirstMeld) return $"첫 등록은 내 패만으로 합이 {Rules.FirstMeld} 이상이어야 합니다 (지금 {opening}).";
         }
 
         Commit(s, seat, [.. arranged.Select(x => x!.Value.Tiles)], added);
@@ -181,7 +179,7 @@ public sealed class TileRummy : BoardGame<TileRummyState>
             rest.RemoveAll(set.Contains);
         }
 
-        if (!s.Opened[seat] && sets.Sum(x => Arrange(x)!.Value.Value) < 30) { Draw(s, seat); return; }
+        if (!s.Opened[seat] && sets.Sum(x => Arrange(x)!.Value.Value) < Rules.FirstMeld) { Draw(s, seat); return; }
 
         var table = s.Table.Select(x => x.ToList()).Concat(sets).ToList();
         foreach (var tile in rest.ToList())
@@ -226,6 +224,7 @@ public sealed class TileRummy : BoardGame<TileRummyState>
         hand = seat < 0 ? [] : s.Hands[seat],
         counts = s.Hands.Select(h => h.Count),
         opened = s.Opened,
+        firstMeld = Rules.FirstMeld,
         pool = s.Pool.Count,
         turn = s.Turn,
         fresh = s.Fresh,

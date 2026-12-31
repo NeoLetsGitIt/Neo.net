@@ -37,7 +37,7 @@ public static class SudokuMaker
     private static bool Share(int a, int b) => a / 9 == b / 9 || a % 9 == b % 9 || (a / 27 == b / 27 && a % 9 / 3 == b % 9 / 3);
 
     /// <summary>처음에 보여 줄 숫자의 수. 쉬움 · 보통은 "여기에는 이 숫자뿐"이라는 추리만으로 풀린다.</summary>
-    private static readonly int[] Givens = [42, 33, 26];
+    private static readonly int[] Givens = BoardRules.Current.Sudoku.Givens;
 
     public static (string Puzzle, string Solution) Make(int level, Random rng)
     {
@@ -131,7 +131,7 @@ public static class SudokuMaker
 /// </summary>
 public sealed class Sudoku : RaceGame<SudokuState>
 {
-    public const int PenaltyMs = 5_000;
+    private static readonly int PenaltyMs = BoardRules.Current.Sudoku.PenaltySeconds * 1000;
 
     public override GameInfo Info { get; } = new("sudoku", "스도쿠", "가로 · 세로 · 상자마다 1~9를 한 번씩. 혼자 풀거나 같은 문제로 겨루세요.", 1, 6, false);
 

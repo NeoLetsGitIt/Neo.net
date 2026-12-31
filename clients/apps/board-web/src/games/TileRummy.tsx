@@ -4,6 +4,8 @@ import { Art, Avatar, Btn } from "../ui";
 import { arrange, isJoker, sortHand, tileColor, tileNumber } from "./rummy";
 
 interface View {
+  /** 첫 등록에 필요한 합. */
+  firstMeld: number;
   table: number[][];
   hand: number[];
   counts: number[];
@@ -109,7 +111,7 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
         {mine ? (
           <>
             <Btn
-              disabled={!added || !valid || (!view.opened[you] && opening < 30)}
+              disabled={!added || !valid || (!view.opened[you] && opening < view.firstMeld)}
               onClick={() => void act({ type: "play", sets })}
             >
               내려놓기{added ? ` (${added}장)` : ""}

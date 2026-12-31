@@ -43,62 +43,47 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
     /// <summary>판의 칸. Kind: start · city · resort · card · fog · festival · fly.</summary>
     public sealed record Tile(string Name, string Kind, int Group = -1, int Price = 0);
 
-    public const int Rounds = 20;
-    public const int FogTile = 7;
-    public const int FogFee = 50;
-    private const int StartMoney = 1500;
-    private const int Salary = 200;
-    private const int Resort = 6;
-
-    /// <summary>빈 땅 · 별장 · 빌딩 · 호텔의 통행료 (땅값의 백분율).</summary>
-    private static readonly int[] RentRates = [20, 60, 120, 200];
+    private static readonly WorldEstateRules Rules = BoardRules.Current.WorldEstate;
+    private static readonly WorldEstateRules.CardAmounts Amount = Rules.Cards;
     private static readonly string[] Buildings = ["땅", "별장", "빌딩", "호텔"];
 
-    public static readonly Tile[] Tiles =
-    [
-        new("출발", "start"),
-        new("하노이", "city", 0, 60), new("마닐라", "city", 0, 60), new("행운 카드", "card"), new("방콕", "city", 0, 80), new("제주 바다", "resort", Resort, 150), new("카이로", "city", 1, 100),
-        new("안개 공항", "fog"),
-        new("아테네", "city", 1, 100), new("이스탄불", "city", 1, 120), new("프라하", "city", 2, 140), new("행운 카드", "card"), new("빈", "city", 2, 140), new("베를린", "city", 2, 160),
-        new("세계 축제", "festival"),
-        new("상파울루", "city", 3, 180), new("하와이 바다", "resort", Resort, 150), new("토론토", "city", 3, 180), new("시드니", "city", 3, 200), new("마드리드", "city", 4, 240), new("행운 카드", "card"),
-        new("전세기", "fly"),
-        new("로마", "city", 4, 240), new("런던", "city", 4, 260), new("파리", "city", 5, 300), new("몰디브 바다", "resort", Resort, 150), new("뉴욕", "city", 5, 320), new("서울", "city", 5, 350),
-    ];
+    public static readonly Tile[] Tiles = [.. Rules.Tiles.Select(t => new Tile(BoardText.Get("world_estate.tile." + t.Id), t.Kind, t.Group, t.Price))];
+
+    public static readonly int FogTile = Find("fog");
+
+    private static int Find(string kind) => Array.FindIndex(Tiles, t => t.Kind == kind);
 
     private static readonly (string Text, Action<WorldEstate, WorldEstateState, int> Do)[] Cards =
     [
-        ("여행 사진이 상을 받았습니다. 100만을 받습니다.", (_, s, i) => s.Money[i] += 100),
-        ("잃어버린 가방을 찾았습니다. 50만을 받습니다.", (_, s, i) => s.Money[i] += 50),
-        ("길거리 공연이 대성공! 150만을 받습니다.", (_, s, i) => s.Money[i] += 150),
-        ("생일입니다! 모두에게 30만씩 받습니다.", (_, s, i) =>
+        ($"여행 사진이 상을 받았습니다. {Amount.PhotoPrize}만을 받습니다.", (_, s, i) => s.Money[i] += Amount.PhotoPrize),
+        ($"잃어버린 가방을 찾았습니다. {Amount.FoundBag}만을 받습니다.", (_, s, i) => s.Money[i] += Amount.FoundBag),
+        ($"길거리 공연이 대성공! {Amount.StreetShow}만을 받습니다.", (_, s, i) => s.Money[i] += Amount.StreetShow),
+        ($"생일입니다! 모두에게 {Amount.BirthdayGift}만씩 받습니다.", (_, s, i) =>
         {
             for (var other = 0; other < s.Players; other++)
             {
                 if (other == i || s.Out[other]) continue;
-                var gift = Math.Min(30, s.Money[other]);
+                var gift = Math.Min(Amount.BirthdayGift, s.Money[other]);
                 s.Money[other] -= gift;
                 s.Money[i] += gift;
             }
         }),
-        ("기념품을 너무 많이 샀습니다. 50만을 냅니다.", (g, s, i) => g.Pay(s, i, 50, -1)),
-        ("여권을 잃어버렸습니다. 100만을 냅니다.", (g, s, i) => g.Pay(s, i, 100, -1)),
-        ("태풍이 지나갔습니다. 건물 하나에 30만씩 고칩니다.", (g, s, i) => g.Pay(s, i, 30 * Lands(s, i).Sum(t => s.Level[t]), -1)),
+        ($"기념품을 너무 많이 샀습니다. {Amount.Souvenirs}만을 냅니다.", (g, s, i) => g.Pay(s, i, Amount.Souvenirs, -1)),
+        ($"여권을 잃어버렸습니다. {Amount.LostPassport}만을 냅니다.", (g, s, i) => g.Pay(s, i, Amount.LostPassport, -1)),
+        ($"태풍이 지나갔습니다. 건물 하나에 {Amount.Typhoon}만씩 고칩니다.", (g, s, i) => g.Pay(s, i, Amount.Typhoon * Lands(s, i).Sum(t => s.Level[t]), -1)),
         ("비행기가 안개에 묶였습니다. 안개 공항으로 갑니다.", (_, s, i) => Fog(s, i)),
         ("고향에서 부릅니다. 출발로 갑니다.", (g, s, i) => g.Go(s, i, 0)),
-        ("축제에 초대받았습니다. 세계 축제로 갑니다.", (g, s, i) => g.Go(s, i, 14)),
-        ("공짜 비행기표! 전세기로 갑니다.", (g, s, i) => g.Go(s, i, 21)),
-        ("친구가 서울로 초대했습니다.", (g, s, i) => g.Go(s, i, 27)),
+        ("축제에 초대받았습니다. 세계 축제로 갑니다.", (g, s, i) => g.Go(s, i, Find("festival"))),
+        ("공짜 비행기표! 전세기로 갑니다.", (g, s, i) => g.Go(s, i, Find("fly"))),
+        ($"친구가 {Tiles[^1].Name}로 초대했습니다.", (g, s, i) => g.Go(s, i, Tiles.Length - 1)),
     ];
 
     public override GameInfo Info { get; } = new("world-estate", "세계 땅부자", "세계를 돌며 도시를 사고 건물을 올려 통행료를 받으세요.", 2, 4, false);
 
-    protected override int TurnSeconds => 45;
-
     protected override void Setup(WorldEstateState s, GameContext ctx)
     {
         s.At = new int[s.Players];
-        s.Money = [.. s.Names.Select(_ => StartMoney)];
+        s.Money = [.. s.Names.Select(_ => Rules.StartMoney)];
         s.Out = new bool[s.Players];
         s.Stuck = new int[s.Players];
         s.Owner = [.. Tiles.Select(_ => -1)];
@@ -119,16 +104,16 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         var land = Tiles[tile];
         if (land.Price == 0) return 0;
         var rent = land.Kind == "resort"
-            ? 50 * Math.Max(1, s.Owner[tile] < 0 ? 1 : Lands(s, s.Owner[tile]).Count(t => Tiles[t].Kind == "resort"))
-            : land.Price * RentRates[s.Level[tile]] / 100 * (Whole(s, tile) ? 2 : 1);
+            ? Rules.SeaRent * Math.Max(1, s.Owner[tile] < 0 ? 1 : Lands(s, s.Owner[tile]).Count(t => Tiles[t].Kind == "resort"))
+            : land.Price * Rules.RentPercents[s.Level[tile]] / 100 * (Whole(s, tile) ? 2 : 1);
         return s.Festival == tile ? rent * 2 : rent;
     }
 
     /// <summary>다음 건물을 올리는 값.</summary>
-    private static int BuildCost(int tile) => Tiles[tile].Price / 2;
+    private static int BuildCost(int tile) => Tiles[tile].Price * Rules.BuildPercent / 100;
 
-    /// <summary>은행에 팔면 받는 돈: 들인 돈의 절반.</summary>
-    public static int SaleValue(WorldEstateState s, int tile) => (Tiles[tile].Price + s.Level[tile] * BuildCost(tile)) / 2;
+    /// <summary>은행에 팔면 받는 돈: 들인 돈의 salePercent.</summary>
+    public static int SaleValue(WorldEstateState s, int tile) => (Tiles[tile].Price + s.Level[tile] * BuildCost(tile)) * Rules.SalePercent / 100;
 
     /// <summary>가진 돈 + 땅과 건물에 들인 돈.</summary>
     private static int Wealth(WorldEstateState s, int seat) => s.Out[seat] ? 0 : s.Money[seat] + Lands(s, seat).Sum(t => Tiles[t].Price + s.Level[t] * BuildCost(t));
@@ -143,10 +128,10 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
                 return null;
             case ("roll", "fee"):
                 if (s.Stuck[seat] == 0) return "안개에 묶여 있지 않습니다.";
-                if (s.Money[seat] < FogFee) return "돈이 모자랍니다.";
-                s.Money[seat] -= FogFee;
+                if (s.Money[seat] < Rules.FogFee) return "돈이 모자랍니다.";
+                s.Money[seat] -= Rules.FogFee;
                 s.Stuck[seat] = 0;
-                s.Say($"{s.Names[seat]} — {FogFee}만을 내고 안개 공항을 나섭니다.");
+                s.Say($"{s.Names[seat]} — {Rules.FogFee}만을 내고 안개 공항을 나섭니다.");
                 return null;
             case ("buy", "buy"):
                 if (s.Money[seat] < Tiles[s.At[seat]].Price) return "돈이 모자랍니다.";
@@ -215,7 +200,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
     private static void Fog(WorldEstateState s, int seat)
     {
         s.At[seat] = FogTile;
-        s.Stuck[seat] = 2;
+        s.Stuck[seat] = Rules.FogTurns;
         s.Again = false;
     }
 
@@ -224,8 +209,8 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
     {
         if (to <= s.At[seat])
         {
-            s.Money[seat] += Salary;
-            s.Say($"{s.Names[seat]} — 출발을 지나 {Salary}만을 받습니다.");
+            s.Money[seat] += Rules.Salary;
+            s.Say($"{s.Names[seat]} — 출발을 지나 {Rules.Salary}만을 받습니다.");
         }
 
         s.At[seat] = to;
@@ -365,9 +350,9 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
             if (s.Turn == 0) s.Round++;
         }
         while (s.Out[s.Turn]);
-        if (s.Round > Rounds)
+        if (s.Round > Rules.Rounds)
         {
-            s.Round = Rounds;
+            s.Round = Rules.Rounds;
             s.Say("정한 바퀴가 끝나 재산을 셉니다.");
             s.FinishByScore([.. Enumerable.Range(0, s.Players).Select(i => Wealth(s, i))]);
             return;
@@ -411,9 +396,9 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         dice = s.Dice,
         rolls = s.Rolls,
         round = s.Round,
-        rounds = Rounds,
+        rounds = Rules.Rounds,
         cost = s.Phase switch { "buy" => Tiles[s.At[s.Turn]].Price, "build" => BuildCost(s.At[s.Turn]), "sell" => s.Owed, _ => 0 },
-        fee = FogFee,
+        fee = Rules.FogFee,
         card = s.Card,
     };
 }

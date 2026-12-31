@@ -131,12 +131,10 @@ public static class GoBoard
 /// </summary>
 public sealed class Go : Duel<GoState>
 {
-    public const double Komi = 6.5;
+    private static readonly double Komi = BoardRules.Current.Go.Komi;
     public static readonly int[] Sizes = [9, 13, 19];
 
     public override GameInfo Info { get; } = new("go", "바둑", "돌로 둘러싸 상대보다 넓은 집을 지으세요. 9줄 · 13줄 · 19줄.", 2, 2, false);
-
-    protected override int TurnSeconds => 120;
 
     protected override bool CanDraw => false;   // 덤이 반집이라 비기지 않는다
 
@@ -205,7 +203,7 @@ public sealed class Go : Duel<GoState>
     {
         Clear(s, size);
         s.Phase = "play";
-        s.Say($"{size}줄 바둑 — {s.Names[s.First]}님이 흑으로 먼저 둡니다. 백에게 덤 6집 반.");
+        s.Say($"{size}줄 바둑 — {s.Names[s.First]}님이 흑으로 먼저 둡니다. 백에게 덤 {Math.Floor(Komi)}집{(Komi % 1 == 0 ? "" : " 반")}.");
     }
 
     private static string? Put(GoState s, int at)

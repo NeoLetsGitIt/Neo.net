@@ -112,15 +112,13 @@ public interface IBoardGame
 /// </summary>
 public abstract class BoardGame<TState> : IBoardGame where TState : GameState, new()
 {
-    /// <summary>빈자리를 대신 두기까지 기다리는 시간 — 너무 빠르면 무슨 일이 있었는지 볼 수 없다.</summary>
-    protected const int AwayDelayMs = 1200;
-
+    private static readonly BoardRules Common = BoardRules.Current;
     private static readonly JsonSerializerOptions Json = new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
 
     public abstract GameInfo Info { get; }
 
-    /// <summary>한 번의 선택에 주는 시간의 기본값.</summary>
-    protected virtual int TurnSeconds => 60;
+    /// <summary>한 번의 선택에 주는 시간. 뽑기와 퍼즐처럼 제한 시간을 스스로 정하는 게임은 rules.json 에 없다.</summary>
+    protected virtual int TurnSeconds => Common.TurnSeconds.GetValueOrDefault(Info.Id, 60);
 
     protected abstract void Setup(TState s, GameContext ctx);
     protected abstract string? Play(TState s, int seat, GameAction a, GameContext ctx);
@@ -178,7 +176,7 @@ public abstract class BoardGame<TState> : IBoardGame where TState : GameState, n
     protected virtual void TickCore(TState s, GameContext ctx)
     {
         var late = ctx.Now >= s.Deadline;
-        foreach (var seat in Turn(s).Where(i => late || (s.Away[i] && ctx.Now >= s.ChangedAt + AwayDelayMs)).ToList())
+        foreach (var seat in Turn(s).Where(i => late || (s.Away[i] && ctx.Now >= s.ChangedAt + Common.AwayDelayMs)).ToList())
         {
             if (s.Result is not null || !Turn(s).Contains(seat)) break;
             if (late && !s.Away[seat]) s.Say($"{s.Names[seat]} — 시간이 지나 자동으로 진행합니다.");
@@ -188,7 +186,7 @@ public abstract class BoardGame<TState> : IBoardGame where TState : GameState, n
     }
 
     protected virtual long? NextTickCore(TState s)
-        => Turn(s).Any(i => s.Away[i]) ? Math.Min(s.ChangedAt + AwayDelayMs, s.Deadline ?? long.MaxValue) : s.Deadline;
+        => Turn(s).Any(i => s.Away[i]) ? Math.Min(s.ChangedAt + Common.AwayDelayMs, s.Deadline ?? long.MaxValue) : s.Deadline;
 
     protected virtual void Changed(TState s, GameContext ctx)
     {

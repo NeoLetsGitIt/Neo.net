@@ -34,14 +34,11 @@ public sealed class BugChaseState : GameState
 public sealed class BugChase : BoardGame<BugChaseState>
 {
     public const int Size = 8;
-    public const int Goal = 5;
-    public const int StepMs = 550;
+    private static readonly BugChaseRules Rules = BoardRules.Current.BugChase;
 
     private static readonly (int R, int C)[] Traps = [(0, 0), (7, 7), (0, 7), (7, 0)];
 
     public override GameInfo Info { get; } = new("bug-chase", "벌레 몰이", "식기를 돌려 길을 바꾸고, 기어다니는 벌레를 내 함정으로 모세요!", 2, 4, true);
-
-    protected override int TurnSeconds => 7;
 
     protected override IReadOnlyList<int> Turn(BugChaseState s) => [s.Turn];
 
@@ -97,12 +94,12 @@ public sealed class BugChase : BoardGame<BugChaseState>
     protected override void Auto(BugChaseState s, int seat, GameContext ctx)
         => Rotate(s, ctx.Rng.Pick(Enumerable.Range(0, s.Pieces.Length).Where(i => s.Die == 3 || s.Pieces[i].Kind == s.Die).ToList()), ctx);
 
-    protected override long? NextTickCore(BugChaseState s) => Math.Min(base.NextTickCore(s) ?? long.MaxValue, s.MovedAt + StepMs);
+    protected override long? NextTickCore(BugChaseState s) => Math.Min(base.NextTickCore(s) ?? long.MaxValue, s.MovedAt + Rules.StepMs);
 
     protected override void TickCore(BugChaseState s, GameContext ctx)
     {
         base.TickCore(s, ctx);
-        if (s.Result is not null || ctx.Now < s.MovedAt + StepMs) return;
+        if (s.Result is not null || ctx.Now < s.MovedAt + Rules.StepMs) return;
         Step(s, ctx);
         s.Version++;
     }
@@ -121,7 +118,7 @@ public sealed class BugChase : BoardGame<BugChaseState>
         if (open.Count == 0) { (s.FromR, s.FromC) = (s.BugR, s.BugC); return; }   // 갇혔다 — 누가 돌려 줄 때까지
 
         var ahead = open.Where(d => d != (-dr, -dc)).ToList();
-        var go = ahead.Count == 0 ? open[0] : ahead.Contains((dr, dc)) && ctx.Rng.Next(100) < 55 ? (dr, dc) : ctx.Rng.Pick(ahead);
+        var go = ahead.Count == 0 ? open[0] : ahead.Contains((dr, dc)) && ctx.Rng.Next(100) < Rules.StraightPercent ? (dr, dc) : ctx.Rng.Pick(ahead);
         (s.FromR, s.FromC) = (s.BugR, s.BugC);
         (s.BugR, s.BugC) = (s.BugR + go.Item1, s.BugC + go.Item2);
 
@@ -129,8 +126,8 @@ public sealed class BugChase : BoardGame<BugChaseState>
         if (caught < 0) return;
         s.Caught[caught]++;
         s.LastCatch = caught;
-        s.Say($"{s.Names[caught]} — 벌레를 잡았습니다! ({s.Caught[caught]}/{Goal})");
-        if (s.Caught[caught] >= Goal) s.Finish([.. s.Caught], [caught]);
+        s.Say($"{s.Names[caught]} — 벌레를 잡았습니다! ({s.Caught[caught]}/{Rules.Goal})");
+        if (s.Caught[caught] >= Rules.Goal) s.Finish([.. s.Caught], [caught]);
         else Center(s, ctx);
     }
 
@@ -139,9 +136,9 @@ public sealed class BugChase : BoardGame<BugChaseState>
         pieces = s.Pieces.Select(p => new[] { p.R, p.C, p.Kind, p.Vertical ? 1 : 0 }),
         bug = new[] { s.BugR, s.BugC, s.FromR, s.FromC },
         movedAt = s.MovedAt,
-        stepMs = StepMs,
+        stepMs = Rules.StepMs,
         caught = s.Caught,
-        goal = Goal,
+        goal = Rules.Goal,
         turn = s.Turn,
         die = s.Die,
         lastCatch = s.LastCatch,

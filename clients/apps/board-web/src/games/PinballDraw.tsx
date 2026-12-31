@@ -68,6 +68,7 @@ function Setup({ view, players, act }: Pick<GameProps<View>, "view" | "players" 
   return (
     <DrawSetup
       lines={draft.lines}
+      limits={view.limits}
       onLines={(lines) => setDraft({ ...draft, lines })}
       onStart={() =>
         act({
@@ -113,7 +114,7 @@ function Setup({ view, players, act }: Pick<GameProps<View>, "view" | "players" 
       </div>
       <input
         value={draft.prize}
-        maxLength={20}
+        maxLength={view.limits.text}
         placeholder="상품이나 벌칙 (비우면 “당첨”)"
         aria-label="상품이나 벌칙"
         onChange={(e) => setDraft({ ...draft, prize: e.target.value })}

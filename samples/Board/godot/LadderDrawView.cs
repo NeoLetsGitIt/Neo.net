@@ -19,7 +19,7 @@ public partial class LadderDrawView : DrawView
     private int _arrived;
     private bool _still;
 
-    protected override (List<string>, int, double) Head => (_s!.Entries, _s.Leader, _s.StartedAt);
+    protected override (List<string> Entries, DrawLimits Limits, int Leader, double StartedAt) Head => (_s!.Entries, _s.Limits, _s.Leader, _s.StartedAt);
 
     protected override bool Prizes => true;
 

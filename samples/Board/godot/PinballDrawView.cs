@@ -29,7 +29,7 @@ public partial class PinballDrawView : DrawView
     private List<int> _ranks = [];
     private int _tick;
 
-    protected override (List<string>, int, double) Head => (_s!.Entries, _s.Leader, _s.StartedAt);
+    protected override (List<string> Entries, DrawLimits Limits, int Leader, double StartedAt) Head => (_s!.Entries, _s.Limits, _s.Leader, _s.StartedAt);
 
     protected override bool Prizes => false;
 
@@ -72,7 +72,7 @@ public partial class PinballDrawView : DrawView
         _less = row.Add(Ui.Button("  −  ", () => Change(-1), plain: true));
         _count = row.Add(Ui.Text("", 30, center: true));
         _more = row.Add(Ui.Button("  +  ", () => Change(1), plain: true));
-        var prize = form.Add(Ui.Input("상품이나 벌칙 (비우면 ‘당첨’)", Written.Prize, 20));
+        var prize = form.Add(Ui.Input("상품이나 벌칙 (비우면 ‘당첨’)", Written.Prize, Head.Limits.Text));
         prize.TextChanged += text => Written.Prize = text;
         Changed();
     }

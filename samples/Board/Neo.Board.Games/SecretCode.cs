@@ -35,8 +35,6 @@ public sealed class SecretCode : BoardGame<SecretCodeState>
 {
     public override GameInfo Info { get; } = new("secret-code", "비밀 코드", "상대가 세워 둔 타일의 숫자를 추리해 모두 밝혀내세요.", 2, 4, false);
 
-    protected override int TurnSeconds => 75;
-
     protected override IReadOnlyList<int> Turn(SecretCodeState s)
         => s.Phase == "setup" ? [.. Enumerable.Range(0, s.Players).Where(i => s.Loose[i].Count > 0)] : [s.Turn];
 
@@ -47,7 +45,7 @@ public sealed class SecretCode : BoardGame<SecretCodeState>
         s.Loose = [.. s.Names.Select(_ => new List<CodeTile>())];
         for (var seat = 0; seat < s.Players; seat++)
         {
-            for (var i = 0; i < (s.Players == 4 ? 3 : 4); i++)
+            for (var i = 0; i < BoardRules.Current.SecretCode.HandSize[s.Players]; i++)
             {
                 var tile = s.Pool.Pop();
                 if (tile.Number < 0) s.Loose[seat].Add(tile);

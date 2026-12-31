@@ -136,7 +136,7 @@ public static class ParkingLot
 /// <summary>주차장 탈출: 막아선 차들을 앞뒤로 밀어 내 차를 오른쪽 문으로 내보낸다. 세 문제를 먼저 푼 사람이 이긴다.</summary>
 public sealed class ParkingEscape : RaceGame<ParkingEscapeState>
 {
-    public const int Stages = 3;
+    private static readonly int Stages = BoardRules.Current.ParkingEscape.Stages;
     private const int MostUndo = 200;
 
     public override GameInfo Info { get; } = new("parking-escape", "주차장 탈출", "막아선 차들을 밀어 내 차를 내보내세요. 혼자 풀거나 같은 문제로 겨루세요.", 1, 6, false);

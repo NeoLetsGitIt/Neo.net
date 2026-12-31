@@ -16,8 +16,7 @@ public abstract class RaceState : GameState
 /// </summary>
 public abstract class RaceGame<TState> : BoardGame<TState> where TState : RaceState, new()
 {
-    public const int LimitMs = 60 * 60_000;
-    private const int SetupMs = 10 * 60_000;
+    private static readonly RaceRules Race = BoardRules.Current.Race;
     protected static readonly string[] LevelNames = ["쉬움", "보통", "어려움"];
 
     /// <summary>문제를 만들어 모두의 판에 놓는다 (난이도는 이미 정해졌다).</summary>
@@ -64,7 +63,7 @@ public abstract class RaceGame<TState> : BoardGame<TState> where TState : RaceSt
     protected override void Auto(TState s, int seat, GameContext ctx)
     {
         if (s.Level < 0) { Start(s, 1, ctx); return; }
-        s.Ending = "한 시간이 지났습니다";
+        s.Ending = Race.LimitMinutes == 60 ? "한 시간이 지났습니다" : $"{Race.LimitMinutes}분이 지났습니다";
         s.Say(s.Ending);
         if (s.Players > 1) s.FinishByScore(Scores(s));
         else s.Result = new GameResult(Scores(s), []);
@@ -82,6 +81,6 @@ public abstract class RaceGame<TState> : BoardGame<TState> where TState : RaceSt
     protected override void Changed(TState s, GameContext ctx)
     {
         base.Changed(s, ctx);
-        if (s.Result is null) s.Deadline = s.Level < 0 ? ctx.Now + SetupMs : s.StartedAt + LimitMs;
+        if (s.Result is null) s.Deadline = s.Level < 0 ? ctx.Now + Race.SetupMinutes * 60_000L : s.StartedAt + Race.LimitMinutes * 60_000L;
     }
 }

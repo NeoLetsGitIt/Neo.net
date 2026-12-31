@@ -14,10 +14,10 @@ export interface DrawView {
   entries: string[];
   leader: number;
   startedAt: number;
+  /** 적을 수 있는 이름의 수, 이름과 상품의 글자 수 (서버의 rules.json). */
+  limits: { entries: number; name: number; text: number };
   outcome: DrawOutcome[] | null;
 }
-
-export const mostEntries = 10;
 
 /** 다시 뽑을 때 적어 둔 것을 되살린다 (같은 사람들일 때만). */
 const drafts = new Map<string, unknown>();
@@ -44,12 +44,13 @@ export const line = (name: string, prize = ""): Line => ({ id: ++made, name, pri
 /** 이름(과 결과)을 적는 표. */
 export function DrawSetup(props: {
   lines: Line[];
+  limits: DrawView["limits"];
   onLines: (lines: Line[]) => void;
   prizes?: boolean;
   children?: ReactNode;
   onStart: () => Promise<boolean>;
 }) {
-  const { lines, onLines } = props;
+  const { lines, onLines, limits } = props;
   const [busy, setBusy] = useState(false);
   const edit = (id: number, change: Partial<Line>) =>
     onLines(lines.map((l) => (l.id === id ? { ...l, ...change } : l)));
@@ -68,7 +69,7 @@ export function DrawSetup(props: {
             <Avatar seat={i} />
             <input
               value={l.name}
-              maxLength={12}
+              maxLength={limits.name}
               placeholder="이름"
               aria-label={`${i + 1}번째 이름`}
               onChange={(e) => edit(l.id, { name: e.target.value })}
@@ -76,7 +77,7 @@ export function DrawSetup(props: {
             {props.prizes && (
               <input
                 value={l.prize}
-                maxLength={20}
+                maxLength={limits.text}
                 placeholder="통과"
                 aria-label={`${i + 1}번째 결과`}
                 onChange={(e) => edit(l.id, { prize: e.target.value })}
@@ -95,10 +96,12 @@ export function DrawSetup(props: {
       </ul>
       <Btn
         kind="plain"
-        disabled={lines.length >= mostEntries}
+        disabled={lines.length >= limits.entries}
         onClick={() => onLines([...lines, line("")])}
       >
-        {lines.length >= mostEntries ? `${mostEntries}명까지 적을 수 있습니다` : "+ 이름 더하기"}
+        {lines.length >= limits.entries
+          ? `${limits.entries}명까지 적을 수 있습니다`
+          : "+ 이름 더하기"}
       </Btn>
       {props.prizes && (
         <p className="hint">오른쪽 결과는 섞여서 놓입니다. 비워 두면 “통과”입니다.</p>

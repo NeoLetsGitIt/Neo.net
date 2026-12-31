@@ -25,7 +25,7 @@ public sealed class ColorCards : BoardGame<ColorCardsState>
 
     public override GameInfo Info { get; } = new("color-cards", "컬러 원카드", "색이나 숫자를 맞춰 손패를 먼저 털어내세요. 한 장 남으면 외치기!", 2, 10, false);
 
-    protected override int TurnSeconds => 30;
+    private static readonly ColorCardsRules Rules = BoardRules.Current.ColorCards;
 
     protected override IReadOnlyList<int> Turn(ColorCardsState s) => [s.Turn];
 
@@ -40,7 +40,7 @@ public sealed class ColorCards : BoardGame<ColorCardsState>
 
         for (var i = 0; i < 4; i++) cards.AddRange(["w", "wD"]);
         s.Deck = ctx.Rng.Shuffled(cards);
-        s.Hands = [.. s.Names.Select(_ => Enumerable.Range(0, 7).Select(_ => s.Deck.Pop()).ToList())];
+        s.Hands = [.. s.Names.Select(_ => Enumerable.Range(0, Rules.HandSize).Select(_ => s.Deck.Pop()).ToList())];
         s.Called = new bool[s.Players];
 
         // 첫 카드는 숫자가 나올 때까지
@@ -71,8 +71,8 @@ public sealed class ColorCards : BoardGame<ColorCardsState>
                 return null;
             case "catch":
                 if (s.Forgot < 0 || s.Forgot == seat) return "잡을 사람이 없습니다.";
-                s.Say($"{s.Names[seat]} — 외치지 않은 {s.Names[s.Forgot]} 적발! 벌칙 두 장");
-                Give(s, s.Forgot, 2, ctx);
+                s.Say($"{s.Names[seat]} — 외치지 않은 {s.Names[s.Forgot]} 적발! 벌칙 {Rules.ForgotCards}장");
+                Give(s, s.Forgot, Rules.ForgotCards, ctx);
                 s.Forgot = -1;
                 return null;
         }
@@ -163,7 +163,7 @@ public sealed class ColorCards : BoardGame<ColorCardsState>
         return last;
     }
 
-    public static int Points(string card) => card[0] == 'w' ? 50 : char.IsDigit(card[1]) ? card[1] - '0' : 20;
+    public static int Points(string card) => card[0] == 'w' ? Rules.WildPoints : char.IsDigit(card[1]) ? card[1] - '0' : Rules.ActionPoints;
 
     private static string ColorName(char c) => c switch { 'r' => "빨강", 'y' => "노랑", 'g' => "초록", _ => "파랑" };
 

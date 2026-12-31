@@ -54,37 +54,30 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
 {
     public override GameInfo Info { get; } = new("wild-shootout", "황야의 결투", "정체를 숨긴 채 총격전! 보안관·무법자·배신자가 서로를 노립니다.", 4, 7, false);
 
-    protected override int TurnSeconds => 45;
-
-    private static readonly (string Kind, int Count)[] Composition =
-    [
-        ("fire", 25), ("missed", 12), ("beer", 6), ("saloon", 1), ("stage", 2), ("bank", 1), ("store", 2), ("steal", 4), ("drop", 4),
-        ("duel", 3), ("raid", 2), ("gatling", 1), ("barrel", 2), ("mustang", 2), ("scope", 1), ("jail", 3), ("dynamite", 1),
-        ("gun1", 2), ("gun2", 3), ("gun3", 1), ("gun4", 1), ("gun5", 1),
-    ];
+    private static readonly WildShootoutRules Rules = BoardRules.Current.WildShootout;
 
     /// <summary>카드 80장. 무늬와 숫자는 고르게 새로 배정했다 (판정 확률은 하트 1/4, 다이너마이트 폭발은 스페이드 2–9).</summary>
     public static IReadOnlyList<ShootoutCard> Cards { get; } =
-        [.. Composition.SelectMany(c => Enumerable.Repeat(c.Kind, c.Count)).Select((kind, i) => new ShootoutCard(i, kind, "HSDC"[i % 4], i * 5 % 13 + 2))];
+        [.. Rules.Deck.SelectMany(c => Enumerable.Repeat(c.Key, c.Value)).Select((kind, i) => new ShootoutCard(i, kind, "HSDC"[i % 4], i * 5 % 13 + 2))];
 
     public static IReadOnlyList<ShootoutCharacter> Characters { get; } =
     [
-        new("tough", "흉터 사나이", 4, "피해 1마다 카드 한 장을 뽑습니다."),
-        new("gambler", "카드 도박사", 4, "차례에 두 번째로 뽑은 카드가 빨간색이면 한 장 더 뽑습니다."),
-        new("juggler", "양손잡이 곡예사", 4, "총격과 회피를 서로 바꿔 쓸 수 있습니다."),
-        new("avenger", "앙갚음하는 목동", 3, "나를 다치게 한 사람의 손에서 카드를 가져옵니다."),
-        new("pickpocket", "기차역 소매치기", 4, "첫 카드를 다른 사람의 손에서 뽑을 수 있습니다."),
-        new("shadow", "술집 그림자", 4, "언제나 술통이 있는 것으로 칩니다."),
-        new("scout", "언덕 위 정찰병", 4, "세 장을 보고 두 장을 고릅니다."),
-        new("lucky", "네잎클로버 행운아", 4, "판정할 때 두 장을 뒤집어 좋은 쪽을 씁니다."),
-        new("rider", "모래바람 기수", 3, "다른 사람에게는 거리가 1 더 멀어 보입니다."),
-        new("scavenger", "고물 수집가", 4, "첫 카드를 버린 더미에서 뽑을 수 있습니다."),
-        new("hawkeye", "매의 눈 사냥꾼", 4, "다른 사람이 거리 1만큼 가깝게 보입니다."),
-        new("medic", "마을 약초꾼", 4, "카드 두 장을 버리고 생명 1을 회복합니다."),
-        new("marksman", "꿰뚫는 명사수", 4, "내 총격은 회피 두 장이 있어야 피합니다."),
-        new("quickhand", "빈손의 마술사", 4, "손이 비면 곧바로 한 장을 뽑습니다."),
-        new("undertaker", "말 없는 장의사", 4, "쓰러진 사람의 카드를 모두 가져갑니다."),
-        new("wildfire", "불꽃 난사꾼", 4, "한 차례에 총격을 몇 번이든 쓸 수 있습니다."),
+        new("tough", "흉터 사나이", Rules.Lives["tough"], "피해 1마다 카드 한 장을 뽑습니다."),
+        new("gambler", "카드 도박사", Rules.Lives["gambler"], "차례에 두 번째로 뽑은 카드가 빨간색이면 한 장 더 뽑습니다."),
+        new("juggler", "양손잡이 곡예사", Rules.Lives["juggler"], "총격과 회피를 서로 바꿔 쓸 수 있습니다."),
+        new("avenger", "앙갚음하는 목동", Rules.Lives["avenger"], "나를 다치게 한 사람의 손에서 카드를 가져옵니다."),
+        new("pickpocket", "기차역 소매치기", Rules.Lives["pickpocket"], "첫 카드를 다른 사람의 손에서 뽑을 수 있습니다."),
+        new("shadow", "술집 그림자", Rules.Lives["shadow"], "언제나 술통이 있는 것으로 칩니다."),
+        new("scout", "언덕 위 정찰병", Rules.Lives["scout"], "세 장을 보고 두 장을 고릅니다."),
+        new("lucky", "네잎클로버 행운아", Rules.Lives["lucky"], "판정할 때 두 장을 뒤집어 좋은 쪽을 씁니다."),
+        new("rider", "모래바람 기수", Rules.Lives["rider"], "다른 사람에게는 거리가 1 더 멀어 보입니다."),
+        new("scavenger", "고물 수집가", Rules.Lives["scavenger"], "첫 카드를 버린 더미에서 뽑을 수 있습니다."),
+        new("hawkeye", "매의 눈 사냥꾼", Rules.Lives["hawkeye"], "다른 사람이 거리 1만큼 가깝게 보입니다."),
+        new("medic", "마을 약초꾼", Rules.Lives["medic"], "카드 두 장을 버리고 생명 1을 회복합니다."),
+        new("marksman", "꿰뚫는 명사수", Rules.Lives["marksman"], "내 총격은 회피 두 장이 있어야 피합니다."),
+        new("quickhand", "빈손의 마술사", Rules.Lives["quickhand"], "손이 비면 곧바로 한 장을 뽑습니다."),
+        new("undertaker", "말 없는 장의사", Rules.Lives["undertaker"], "쓰러진 사람의 카드를 모두 가져갑니다."),
+        new("wildfire", "불꽃 난사꾼", Rules.Lives["wildfire"], "한 차례에 총격을 몇 번이든 쓸 수 있습니다."),
     ];
 
     private static Gunman G(WildShootoutState s, int seat) => s.Gunmen[seat];
@@ -105,7 +98,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         s.Deck = ctx.Rng.Shuffled(Enumerable.Range(0, Cards.Count));
         s.Gunmen = [.. dealt.Select((role, i) =>
         {
-            var hp = characters[i].Hp + (role == Role.Sheriff ? 1 : 0);
+            var hp = characters[i].Hp + (role == Role.Sheriff ? Rules.SheriffExtraLife : 0);
             return new Gunman { Role = role, Character = characters[i].Id, Hp = hp, MaxHp = hp, Hand = [.. Enumerable.Range(0, hp).Select(_ => s.Deck.Pop())] };
         })];
         s.Turn = dealt.IndexOf(Role.Sheriff);
@@ -301,7 +294,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         }
         else
         {
-            Give(s, seat, 2, ctx);
+            Give(s, seat, Rules.DrawCards, ctx);
             if (Is(s, seat, "gambler") && me.Hand.Count > 0 && (Cards[me.Hand[^1]].Suit is 'H' or 'D')) Give(s, seat, 1, ctx);
         }
 
@@ -379,8 +372,8 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
             case "duel": s.Asks.Add(new Ask { Kind = "duel", Seat = to, Source = seat }); break;
             case "beer": me.Hp++; break;
             case "saloon": foreach (var i in Alive(s)) G(s, i).Hp = Math.Min(G(s, i).MaxHp, G(s, i).Hp + 1); break;
-            case "stage": Give(s, seat, 2, ctx); break;
-            case "bank": Give(s, seat, 3, ctx); break;
+            case "stage": Give(s, seat, Rules.StageCards, ctx); break;
+            case "bank": Give(s, seat, Rules.BankCards, ctx); break;
             case "store":
                 List<int> order = [seat, .. Others(s, seat)];
                 foreach (var _ in order) if (DrawOne(s, ctx) is { } open) s.Open.Add(open);
@@ -437,7 +430,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         me.Table.Clear();
 
         if (CheckWin(s) || killer < 0 || killer == seat || !G(s, killer).Alive) return;
-        if (me.Role == Role.Outlaw) Give(s, killer, 3, ctx);
+        if (me.Role == Role.Outlaw) Give(s, killer, Rules.OutlawReward, ctx);
         else if (me.Role == Role.Deputy && G(s, killer).Role == Role.Sheriff)
         {
             s.Say($"{s.Names[killer]} — 부관을 쏘아 카드를 모두 버립니다.");
@@ -488,7 +481,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
                 {
                     s.Discard.Add(dynamite);
                     s.Say("쾅! 다이너마이트가 터졌습니다.");
-                    Hurt(s, s.Turn, 3, -1, ctx);
+                    Hurt(s, s.Turn, Rules.DynamiteDamage, -1, ctx);
                     if (s.Result is not null) return;
                     if (!me.Alive) continue;
                 }

@@ -24,9 +24,7 @@ public sealed class LadderDrawState : LuckyDrawState
 public sealed class LadderDraw : LuckyDraw<LadderDrawState>
 {
     public const int Levels = 12;
-    public const int RideMs = 5000;
-    private const int LingerMs = 1200;
-    private const int PickMs = 90_000;
+    private static readonly LadderDrawRules Rules = BoardRules.Current.LadderDraw;
 
     public override GameInfo Info { get; } = new("ladder-draw", "사다리 타기", "이름과 결과를 적고, 사다리를 타고 내려가 누가 무엇에 걸리는지 보세요!", 1, MostEntries, false);
 
@@ -58,7 +56,7 @@ public sealed class LadderDraw : LuckyDraw<LadderDrawState>
         for (var level = 0; level < Levels; level++)
             for (var c = ctx.Rng.Next(2); c < columns - 1; c++)
             {
-                if (ctx.Rng.Next(100) >= 45) continue;
+                if (ctx.Rng.Next(100) >= Rules.RungPercent) continue;
                 rungs.Add([level, c]);
                 c++;   // 같은 층에서 이웃한 가로대가 이어지지 않게
             }
@@ -111,7 +109,7 @@ public sealed class LadderDraw : LuckyDraw<LadderDrawState>
 
     private static bool AllGone(LadderDrawState s) => s.Rides.Count == s.Entries.Length;
 
-    private static long EndAt(LadderDrawState s) => s.Rides.Max(r => r.At) + RideMs + LingerMs;
+    private static long EndAt(LadderDrawState s) => s.Rides.Max(r => r.At) + Rules.RideMs + Rules.LingerMs;
 
     protected override long? NextTickCore(LadderDrawState s) => s.StartedAt != 0 && AllGone(s) ? EndAt(s) : s.Deadline;
 
@@ -131,7 +129,7 @@ public sealed class LadderDraw : LuckyDraw<LadderDrawState>
     protected override void Changed(LadderDrawState s, GameContext ctx)
     {
         base.Changed(s, ctx);
-        if (s.Result is null && s.StartedAt != 0 && !AllGone(s)) s.Deadline = ctx.Now + PickMs;
+        if (s.Result is null && s.StartedAt != 0 && !AllGone(s)) s.Deadline = ctx.Now + Rules.PickSeconds * 1000L;
     }
 
     protected override IReadOnlyList<DrawOutcome> Outcome(LadderDrawState s)
@@ -141,10 +139,11 @@ public sealed class LadderDraw : LuckyDraw<LadderDrawState>
     protected override object Show(LadderDrawState s, int seat) => new
     {
         entries = s.Entries,
+        limits = Limits,
         leader = Leader(s),
         startedAt = s.StartedAt,
         levels = Levels,
-        rideMs = RideMs,
+        rideMs = Rules.RideMs,
         prizes = s.Prizes,
 
         // 첫 사람이 출발하기 전에는 가로대를 보내지 않는다 (화면에서는 구름이 가린다)

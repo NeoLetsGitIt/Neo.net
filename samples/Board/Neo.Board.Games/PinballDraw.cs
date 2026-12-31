@@ -40,15 +40,15 @@ public sealed class PinballDrawState : LuckyDrawState
 public sealed class PinballDraw : LuckyDraw<PinballDrawState>
 {
     /// <summary>시작을 누르고 공이 떨어지기까지.</summary>
-    public const int CountdownMs = 3000;
+    public static readonly int CountdownMs = BoardRules.Current.PinballDraw.CountdownMs;
 
     /// <summary>마지막 공이 들어온 뒤 결과 창까지.</summary>
-    private const int LingerMs = 1500;
+    private static readonly int LingerMs = BoardRules.Current.PinballDraw.LingerMs;
 
     public const int FrameMs = 40;
 
     /// <summary>느린 화면의 빠르기.</summary>
-    private const double SlowRate = 0.4;
+    private static readonly double SlowRate = BoardRules.Current.PinballDraw.SlowRate;
 
     /// <summary>미리 굴려 보는 판 수.</summary>
     private const int Tries = 8;
@@ -129,6 +129,7 @@ public sealed class PinballDraw : LuckyDraw<PinballDrawState>
     protected override object Show(PinballDrawState s, int seat) => new
     {
         entries = s.Entries,
+        limits = Limits,
         leader = Leader(s),
         startedAt = s.StartedAt,
         first = s.First,

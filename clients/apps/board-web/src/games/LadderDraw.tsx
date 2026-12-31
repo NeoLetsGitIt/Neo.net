@@ -33,6 +33,7 @@ function Setup({ view, players, act }: Pick<GameProps<View>, "view" | "players" 
   return (
     <DrawSetup
       lines={lines}
+      limits={view.limits}
       onLines={setLines}
       prizes
       onStart={() =>

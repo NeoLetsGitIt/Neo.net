@@ -16,6 +16,8 @@ interface Offer {
 }
 
 interface View {
+  /** 값: 나무 · 벽돌 · 양털 · 밀 · 돌. */
+  costs: { road: number[]; village: number[]; town: number[]; card: number[] };
   lands: [x: number, y: number, good: number, number: number][];
   corners: [number, number][];
   edges: [number, number][];
@@ -53,12 +55,11 @@ interface View {
 
 const goods = ["나무", "벽돌", "양털", "밀", "돌"];
 const none = [0, 0, 0, 0, 0];
-const builds: [mode: Mode, name: string, cost: number[]][] = [
-  ["road", "길", [1, 1, 0, 0, 0]],
-  ["village", "마을", [1, 1, 1, 1, 0]],
-  ["town", "읍내", [0, 0, 0, 2, 3]],
+const builds: [mode: Mode, name: string][] = [
+  ["road", "길"],
+  ["village", "마을"],
+  ["town", "읍내"],
 ];
-const cardCost = [0, 0, 1, 1, 1];
 type Mode = "road" | "village" | "town";
 type Dialog = "trade" | "cards" | "harvest" | "gather" | null;
 
@@ -400,7 +401,7 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
           )}
           {main &&
             view.freeRoads === 0 &&
-            builds.map(([m, name, cost]) => (
+            builds.map(([m, name]) => (
               <Btn
                 key={m}
                 kind={mode === m ? "main" : "plain"}
@@ -409,7 +410,7 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
                 onClick={() => setMode(mode === m ? null : m)}
               >
                 {name}
-                <Goods list={cost} size={17} />
+                <Goods list={view.costs[m]} size={17} />
               </Btn>
             ))}
           {main && (
@@ -420,7 +421,7 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
               onClick={() => void send({ type: "card" })}
             >
               카드 사기
-              <Goods list={cardCost} size={17} />
+              <Goods list={view.costs.card} size={17} />
             </Btn>
           )}
           {main && (

@@ -16,6 +16,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="parking-puzzles.txt" LogicalName="parking-puzzles.txt" />
+    <!-- 게임들의 값과 문구 -->
+    <EmbeddedResource Include="rules.json" LogicalName="board-rules.json" />
+    <EmbeddedResource Include="Localization/*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />
     <!-- 요리 대전의 값과 문구. 화면(clients/apps/cook-web)과 같은 파일이다 -->
     <EmbeddedResource Include="$(CookSettings)rules.json" LogicalName="cook-rules.json" />
     <EmbeddedResource Include="$(CookSettings)localization/*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />

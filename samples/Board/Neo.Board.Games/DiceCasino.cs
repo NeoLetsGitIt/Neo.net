@@ -24,19 +24,15 @@ public sealed class DiceCasinoState : GameState
 /// <summary>주사위 카지노: 굴려서 나온 눈 하나를 골라 그 눈을 모두 해당 카지노에. 동수는 서로 지워지고, 많은 순서로 큰 지폐를 가져간다. 4라운드.</summary>
 public sealed class DiceCasino : BoardGame<DiceCasinoState>
 {
-    public const int Rounds = 4;
-    public const int DicePerPlayer = 8;
+    private static readonly DiceCasinoRules Rules = BoardRules.Current.DiceCasino;
 
     public override GameInfo Info { get; } = new("dice-casino", "주사위 카지노", "주사위를 카지노에 걸어 큰 지폐를 노리세요. 동수가 되면 둘 다 빈손!", 2, 5, false);
-
-    protected override int TurnSeconds => 40;
 
     protected override IReadOnlyList<int> Turn(DiceCasinoState s) => [s.Turn];
 
     protected override void Setup(DiceCasinoState s, GameContext ctx)
     {
-        (int Value, int Count)[] bills = [(1, 6), (2, 8), (3, 8), (4, 6), (5, 6), (6, 5), (7, 5), (8, 5), (9, 5)];
-        s.Bills = ctx.Rng.Shuffled(bills.SelectMany(b => Enumerable.Repeat(b.Value, b.Count)));
+        s.Bills = ctx.Rng.Shuffled(Rules.Bills.SelectMany(b => Enumerable.Repeat(b.Key, b.Value)));
         s.Money = [.. s.Names.Select(_ => new List<int>())];
         s.First = s.Turn = ctx.Rng.Next(s.Players);
         Deal(s);
@@ -47,11 +43,11 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
         s.Casinos = [.. Enumerable.Range(0, 6).Select(_ =>
         {
             var bills = new List<int>();
-            while (bills.Sum() < 5 && s.Bills.Count > 0) bills.Add(s.Bills.Pop());
+            while (bills.Sum() < Rules.CasinoMoney && s.Bills.Count > 0) bills.Add(s.Bills.Pop());
             return bills.OrderDescending().ToList();
         })];
         s.Dice = [.. Enumerable.Range(0, 6).Select(_ => new int[s.Players])];
-        s.Left = [.. Enumerable.Repeat(DicePerPlayer, s.Players)];
+        s.Left = [.. Enumerable.Repeat(Rules.DicePerPlayer, s.Players)];
         s.Rolled = null;
     }
 
@@ -89,7 +85,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
         }
 
         PayOut(s);
-        if (s.Round == Rounds)
+        if (s.Round == Rules.Rounds)
         {
             var scores = s.Money.Select(m => m.Sum()).ToArray();
             var best = Enumerable.Range(0, s.Players).Max(i => (scores[i], s.Money[i].Count));
@@ -132,7 +128,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
     protected override object Show(DiceCasinoState s, int seat) => new
     {
         round = s.Round,
-        rounds = Rounds,
+        rounds = Rules.Rounds,
         turn = s.Turn,
         casinos = s.Casinos,
         dice = s.Dice,

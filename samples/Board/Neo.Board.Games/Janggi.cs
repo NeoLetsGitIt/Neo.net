@@ -172,10 +172,10 @@ public static class JanggiBoard
         return true;
     }
 
-    public static int Worth(char piece) => char.ToUpperInvariant(piece) switch { 'R' => 13, 'C' => 7, 'H' => 5, 'E' => 3, 'G' => 3, 'P' => 2, _ => 0 };
+    public static int Worth(char piece) => BoardRules.Current.Janggi.Worth.GetValueOrDefault(char.ToUpperInvariant(piece));
 
     /// <summary>남은 말의 점수. 나중에 두는 한은 덤 1.5점.</summary>
-    public static double Points(string board, bool cho) => board.Where(p => p != '.' && IsCho(p) == cho).Sum(Worth) + (cho ? 0 : 1.5);
+    public static double Points(string board, bool cho) => board.Where(p => p != '.' && IsCho(p) == cho).Sum(Worth) + (cho ? 0 : BoardRules.Current.Janggi.Komi);
 }
 
 /// <summary>
@@ -184,11 +184,9 @@ public static class JanggiBoard
 /// </summary>
 public sealed class Janggi : Duel<JanggiState>
 {
-    public const int MostMoves = 200;
+    private static readonly JanggiRules Rules = BoardRules.Current.Janggi;
 
     public override GameInfo Info { get; } = new("janggi", "장기", "상차림을 고르고 상대 궁을 꼼짝 못 하게 몰아넣으세요.", 2, 2, false);
-
-    protected override int TurnSeconds => 180;
 
     private static bool ChoTurn(JanggiState s) => s.Turn == s.First;
 
@@ -282,7 +280,7 @@ public sealed class Janggi : Duel<JanggiState>
         s.Say($"{s.Names[mover]}: {Name(piece)} 이동{(taken != '.' ? $", {Name(taken)} 잡음" : "")}{(check ? " — 장군!" : JanggiBoard.Facing(s.Board) ? " — 빅장!" : "")}");
         Next(s);
         if (s.Result is null && !CanPass(s) && Moves(s).Count == 0) Win(s, mover, "외통수");
-        else if (s.Result is null && s.Count >= MostMoves) ByPoints(s, $"{MostMoves}수를 두었습니다");
+        else if (s.Result is null && s.Count >= Rules.MostMoves) ByPoints(s, $"{Rules.MostMoves}수를 두었습니다");
     }
 
     private static void Pass(JanggiState s)
@@ -293,7 +291,7 @@ public sealed class Janggi : Duel<JanggiState>
         s.Passed = true;
         s.Last = [];
         Next(s);
-        if (s.Count >= MostMoves) ByPoints(s, $"{MostMoves}수를 두었습니다");
+        if (s.Count >= Rules.MostMoves) ByPoints(s, $"{Rules.MostMoves}수를 두었습니다");
     }
 
     private static void Next(JanggiState s)

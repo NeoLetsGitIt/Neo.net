@@ -22,8 +22,6 @@ public sealed class Chess : Duel<ChessState>
 
     public override GameInfo Info { get; } = new("chess", "체스", "상대 킹을 꼼짝 못 하게 만드세요. 서양의 장기입니다.", 2, 2, false);
 
-    protected override int TurnSeconds => 180;
-
     protected override void Setup(ChessState s, GameContext ctx)
     {
         base.Setup(s, ctx);

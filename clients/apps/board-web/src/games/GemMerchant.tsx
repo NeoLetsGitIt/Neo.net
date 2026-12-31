@@ -13,6 +13,8 @@ interface Card {
 type Reserved = Card | { tier: number; hidden: true };
 
 interface View {
+  /** 가질 수 있는 토큰, 예약할 수 있는 카드, 같은 보석 2개를 가져가려면 남아야 하는 수, 귀족의 점수. */
+  limits: { tokens: number; reserved: number; pair: number; noble: number };
   market: (Card | null)[][];
   decks: number[];
   nobles: { id: number; need: number[] }[];
@@ -80,7 +82,7 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
   const mineGems = view.gems[you] ?? [];
   const total = mineGems.reduce((a, b) => a + b, 0);
   const returned = back.reduce((a, b) => a + b, 0);
-  const canReserve = (view.reserved[you]?.length ?? 0) < 3;
+  const canReserve = (view.reserved[you]?.length ?? 0) < view.limits.reserved;
   const kinds = view.bank.slice(0, 5).filter((n) => n > 0).length;
   const same = picked.length === 2 && picked[0] === picked[1];
   const ready =
@@ -89,7 +91,8 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
   const pick = (c: number) => {
     const has = picked.filter((x) => x === c).length;
     if (has === 0 && picked.length < 3 && !same) setPicked([...picked, c]);
-    else if (has === 1 && picked.length === 1 && (view.bank[c] ?? 0) >= 4) setPicked([c, c]);
+    else if (has === 1 && picked.length === 1 && (view.bank[c] ?? 0) >= view.limits.pair)
+      setPicked([c, c]);
     else setPicked(picked.filter((x) => x !== c));
   };
 
@@ -107,7 +110,7 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
         {view.nobles.map((n) => (
           <div className="noble" key={n.id}>
             <Art id={`${guests[n.id % guests.length]}-happy`} />
-            <b>3</b>
+            <b>{view.limits.noble}</b>
             {n.need.map((count, c) =>
               count ? (
                 <span key={gemNames[c]} className="cost">
@@ -261,7 +264,7 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
       )}
 
       {mine && view.returning && (
-        <Modal title={`토큰 ${total - 10}개를 돌려놓으세요`}>
+        <Modal title={`토큰 ${total - view.limits.tokens}개를 돌려놓으세요`}>
           <div className="bank">
             {mineGems.map((n, c) => (
               <button
@@ -271,7 +274,9 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
                 disabled={n === 0}
                 onClick={() =>
                   setBack(
-                    back.map((b, i) => (i !== c ? b : b < n && returned < total - 10 ? b + 1 : 0)),
+                    back.map((b, i) =>
+                      i !== c ? b : b < n && returned < total - view.limits.tokens ? b + 1 : 0,
+                    ),
                   )
                 }
               >
@@ -282,7 +287,7 @@ export function GemMerchant({ view, you, players, act, over }: GameProps<View>) 
             ))}
           </div>
           <Btn
-            disabled={returned !== total - 10}
+            disabled={returned !== total - view.limits.tokens}
             onClick={() => void send({ type: "return", gems: back })}
           >
             돌려놓기

@@ -58,7 +58,7 @@ public partial class GemMerchantView : TableView
             var level = tier;
             var row = Middle.Add(new HBoxContainer());
             row.AddThemeConstantOverride("separation", 8);
-            var can = MyTurn && _s.Reserved[You].Count < 3 && _s.Decks[tier] > 0;
+            var can = MyTurn && _s.Reserved[You].Count < _s.Limits.Reserved && _s.Decks[tier] > 0;
             var deck = row.Add(Face($"deck-{tier}", new Vector2(72, 158), Tiers[tier], can ? () => ReserveDeck(level) : null, new Color(Colors.White, 0.6f), 22, 4));
             Fill(deck, Ui.Text($"{tier + 1}단계\n{_s.Decks[tier]}장", 20, Colors.White, center: true, wrap: false));
             foreach (var card in _s.Market[tier])
@@ -81,7 +81,7 @@ public partial class GemMerchantView : TableView
         if (MyTurn && _picked.Count > 0) Bottom.Add(Ui.Button("보석 가져가기", () => Send("take", ("colors", Array(_picked))))).Disabled = !Complete;
         if (_s.CanPass && Mine) Bottom.Add(Ui.Button("넘기기", () => Send("pass")));
         if (Mine && _s.Returning) Return();
-        Hint(!Mine ? WaitingFor() : _s.Returning ? "토큰을 10개까지 돌려놓으세요" : _picked.Count > 0 ? "같은 보석을 두 번 누르면 2개입니다" : "보석을 고르거나 카드를 누르세요", Mine && _s.Returning);
+        Hint(!Mine ? WaitingFor() : _s.Returning ? $"토큰을 {_s.Limits.Tokens}개까지 돌려놓으세요" : _picked.Count > 0 ? "같은 보석을 두 번 누르면 2개입니다" : "보석을 고르거나 카드를 누르세요", Mine && _s.Returning);
     }
 
     protected override void Auto()
@@ -116,7 +116,7 @@ public partial class GemMerchantView : TableView
         var has = _picked.Count(p => p == c);
         var pair = _picked.Count == 2 && _picked[0] == _picked[1];
         if (has == 0 && _picked.Count < 3 && !pair) _picked.Add(c);
-        else if (has == 1 && _picked.Count == 1 && _s.Bank[c] >= 4) _picked.Add(c);
+        else if (has == 1 && _picked.Count == 1 && _s.Bank[c] >= _s.Limits.Pair) _picked.Add(c);
         else _picked.RemoveAll(p => p == c);
         Sfx.Tap();
         Redraw();
@@ -188,7 +188,7 @@ public partial class GemMerchantView : TableView
         side.Add(Ui.Button("사기", () => Answer("buy", ("card", card.Id)))).Disabled = !MyTurn || !_s.Buyable.Contains(card.Id);
         if (Open(_s).Contains(card.Id))
         {
-            side.Add(Ui.Button("예약하기" + (_s.Bank[5] > 0 ? " (+황금 1)" : ""), () => Answer("reserve", ("card", card.Id)), plain: true, size: 25)).Disabled = !MyTurn || _s.Reserved[You].Count >= 3;
+            side.Add(Ui.Button("예약하기" + (_s.Bank[5] > 0 ? " (+황금 1)" : ""), () => Answer("reserve", ("card", card.Id)), plain: true, size: 25)).Disabled = !MyTurn || _s.Reserved[You].Count >= _s.Limits.Reserved;
         }
 
         if (!MyTurn) side.Add(Ui.Text("내 차례에 할 수 있습니다.", 21, Ui.Ink));
@@ -196,7 +196,7 @@ public partial class GemMerchantView : TableView
 
     private void Return()
     {
-        var over = _s.Gems[You].Sum() - 10;
+        var over = _s.Gems[You].Sum() - _s.Limits.Tokens;
         Bottom.Add(Ui.Text($"내 토큰 {over}개를 돌려놓으세요", 27, Ui.Bad, center: true));
         Tokens(Bottom, "back", _s.Gems[You], c => _back[c], c => _s.Gems[You][c] > 0, c =>
         {

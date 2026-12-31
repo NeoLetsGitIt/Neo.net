@@ -78,7 +78,7 @@ public partial class TileRummyView : TableView
         if (Mine)
         {
             var play = actions.Add(Ui.Button("내려놓기" + (added > 0 ? $" ({added}장)" : ""), () => Send("play", ("sets", Json()))));
-            play.Disabled = added == 0 || _sets.Any(s => Arrange(s) is null) || (!_s.Opened[You] && opening < 30);
+            play.Disabled = added == 0 || _sets.Any(s => Arrange(s) is null) || (!_s.Opened[You] && opening < _s.FirstMeld);
             if (_picked.Any(t => placed.Contains(t) && !_original.Contains(t))) actions.Add(Ui.Button("패로 되돌리기", () => Move(-1), plain: true, size: 25));
             if (_moved)
             {
@@ -118,7 +118,7 @@ public partial class TileRummyView : TableView
         var free = _s.Hand.Except(_sets.SelectMany(s => s)).ToList();
         var sets = Finds(free);
         var worth = _sets.Where(s => !s.Any(_original.Contains)).Sum(s => Arrange(s)!.Value.Value);
-        if (sets.Count > 0 && (_s.Opened[You] || worth + sets.Sum(s => Arrange(s)!.Value.Value) >= 30))
+        if (sets.Count > 0 && (_s.Opened[You] || worth + sets.Sum(s => Arrange(s)!.Value.Value) >= _s.FirstMeld))
         {
             foreach (var tile in sets[0]) Press($"tile-{tile}.");
             return;

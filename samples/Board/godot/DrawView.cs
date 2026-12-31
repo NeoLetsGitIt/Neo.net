@@ -13,8 +13,6 @@ namespace NeoBoard;
 /// </summary>
 public abstract partial class DrawView : TableView
 {
-    protected const int MostEntries = 10;
-
     /// <summary>적던 것. 같은 사람들과 다시 뽑을 때 되살린다.</summary>
     protected sealed class Draft
     {
@@ -40,7 +38,7 @@ public abstract partial class DrawView : TableView
 
     protected sealed override Control MakeBoard() => _holder;
 
-    protected abstract (List<string> Entries, int Leader, double StartedAt) Head { get; }
+    protected abstract (List<string> Entries, DrawLimits Limits, int Leader, double StartedAt) Head { get; }
 
     /// <summary>결과도 사람마다 적는가 (사다리).</summary>
     protected abstract bool Prizes { get; }
@@ -70,7 +68,7 @@ public abstract partial class DrawView : TableView
 
     protected sealed override void Build()
     {
-        var (entries, leader, startedAt) = Head;
+        var (entries, _, leader, startedAt) = Head;
         Running = startedAt > 0;
         var stage = Running ? $"run{startedAt}" : leader == You ? "setup" : $"wait{leader}";
         if (stage != _stage)
@@ -133,11 +131,11 @@ public abstract partial class DrawView : TableView
             var row = _rows.Add(new HBoxContainer());
             row.AddThemeConstantOverride("separation", 10);
             row.Add(Ui.Avatar(i, size: 64));
-            var name = row.Add(Ui.Input("이름", Written.Lines[i].Name, 12));
+            var name = row.Add(Ui.Input("이름", Written.Lines[i].Name, Head.Limits.Name));
             name.TextChanged += text => Written.Lines[at] = (text, Written.Lines[at].Prize);
             if (Prizes)
             {
-                var prize = row.Add(Ui.Input("통과", Written.Lines[i].Prize, 20));
+                var prize = row.Add(Ui.Input("통과", Written.Lines[i].Prize, Head.Limits.Text));
                 prize.TextChanged += text => Written.Lines[at] = (Written.Lines[at].Name, text);
             }
 
@@ -148,8 +146,8 @@ public abstract partial class DrawView : TableView
             }, plain: true, size: 32)).Disabled = Written.Lines.Count <= 2;
         }
 
-        var full = Written.Lines.Count >= MostEntries;
-        _rows.Add(Ui.Button(full ? $"{MostEntries}명까지 적을 수 있습니다" : "+ 이름 더하기", () =>
+        var full = Written.Lines.Count >= Head.Limits.Entries;
+        _rows.Add(Ui.Button(full ? $"{Head.Limits.Entries}명까지 적을 수 있습니다" : "+ 이름 더하기", () =>
         {
             Written.Lines.Add(("", ""));
             MakeRows();
@@ -202,7 +200,7 @@ public abstract partial class DrawView : TableView
             input.Text = names[blank % names.Length] + (blank > 6 ? "2" : "");
             input.EmitSignal(LineEdit.SignalName.TextChanged, input.Text);
         }
-        else if (_autoStep == 0 && Press("+ 이름 더하기")) _autoStep = Written.Lines.Count + 1 < (Room.Players.Count == 1 ? MostEntries : 4) ? 0 : 1;
+        else if (_autoStep == 0 && Press("+ 이름 더하기")) _autoStep = Written.Lines.Count + 1 < (Room.Players.Count == 1 ? Head.Limits.Entries : 4) ? 0 : 1;
         else if (_autoStep == 1 && Press("×")) _autoStep = 2;
         else Press("시작!");
     }

@@ -28,14 +28,9 @@ public sealed class FruitBellState : GameState
 /// </summary>
 public sealed class FruitBell : BoardGame<FruitBellState>
 {
-    /// <summary>뒤집고 나서 다음 카드까지 최소 시간 — 볼 틈을 준다.</summary>
-    public const int FlipGapMs = 900;
-
-    private const int LateRingMs = 900;
+    private static readonly FruitBellRules Rules = BoardRules.Current.FruitBell;
 
     public override GameInfo Info { get; } = new("fruit-bell", "과일 종치기", "같은 과일이 정확히 5개 보이면 누구보다 빨리 종을 치세요!", 2, 6, true);
-
-    protected override int TurnSeconds => 5;
 
     protected override IReadOnlyList<int> Turn(FruitBellState s) => [s.Turn];
 
@@ -58,7 +53,7 @@ public sealed class FruitBell : BoardGame<FruitBellState>
         {
             case "flip":
                 if (s.Turn != seat) return "내 차례가 아닙니다.";
-                if (ctx.Now < s.FlippedAt + FlipGapMs) return "조금만 천천히!";
+                if (ctx.Now < s.FlippedAt + Rules.FlipGapMs) return "조금만 천천히!";
                 Flip(s, seat, ctx);
                 return null;
             case "ring":
@@ -88,7 +83,7 @@ public sealed class FruitBell : BoardGame<FruitBellState>
             foreach (var pile in s.Piles) pile.Clear();
             s.Decks[seat].InsertRange(0, won);
             s.LastCards = won.Count;
-            s.RingGraceUntil = ctx.Now + LateRingMs;
+            s.RingGraceUntil = ctx.Now + Rules.LateRingMs;
             s.FlippedAt = ctx.Now;
             s.Say($"🔔 {s.Names[seat]} — 정답! {won.Count}장 획득");
 
@@ -152,6 +147,6 @@ public sealed class FruitBell : BoardGame<FruitBellState>
         lastRight = s.LastRight,
         lastCards = s.LastCards,
         rings = s.Rings,
-        flipReadyAt = s.FlippedAt + FlipGapMs,
+        flipReadyAt = s.FlippedAt + Rules.FlipGapMs,
     };
 }

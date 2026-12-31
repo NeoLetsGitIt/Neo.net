@@ -41,7 +41,7 @@ public sealed class CastleRoadsState : GameState
 /// <summary>성과 길: 타일을 이어 도시 · 길 · 수도원 · 들판을 키운다. 완성하면 도시 2점/장(방패 +2) · 길 1점/장 · 수도원 9점, 끝나면 미완성과 들판(완성 도시마다 3점).</summary>
 public sealed class CastleRoads : BoardGame<CastleRoadsState>
 {
-    public const int FollowersPerPlayer = 7;
+    private static readonly CastleRoadsRules Rules = BoardRules.Current.CastleRoads;
 
     private static readonly (int X, int Y)[] Sides = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
@@ -75,8 +75,6 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
     ];
 
     public override GameInfo Info { get; } = new("castle-roads", "성과 길", "타일을 이어 붙여 도시와 길, 수도원을 키우고 말을 놓아 점수를 얻으세요.", 2, 5, false);
-
-    protected override int TurnSeconds => 90;
 
     protected override IReadOnlyList<int> Turn(CastleRoadsState s) => [s.Turn];
 
@@ -161,7 +159,7 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
     /// <summary>방금 놓은 타일에서 말을 놓을 수 있는 특징 — 이어진 곳에 아무 말도 없어야 한다.</summary>
     public static List<int> FollowerSpots(CastleRoadsState s, int seat)
     {
-        if (s.Current >= 0 || s.Followers.Count(f => f.Seat == seat) >= FollowersPerPlayer) return [];
+        if (s.Current >= 0 || s.Followers.Count(f => f.Seat == seat) >= Rules.Followers) return [];
         var map = new FeatureMap(s.Board);
         var last = s.Board.Count - 1;
         var taken = s.Followers.Select(f => map.Root(f.Tile, f.Feature)).ToHashSet();
@@ -177,9 +175,9 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
         {
             Award(s, region, region.Kind switch
             {
-                'C' => (region.Tiles.Count + region.Shields) * 2,
+                'C' => (region.Tiles.Count + region.Shields) * Rules.CityTile,
                 'R' => region.Tiles.Count,
-                _ => 9,
+                _ => Rules.Monastery,
             }, region.Kind switch { 'C' => "도시 완성", 'R' => "길 완성", _ => "수도원 완성" });
         }
 
@@ -217,7 +215,7 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
                 'C' => region.Tiles.Count + region.Shields,
                 'R' => region.Tiles.Count,
                 'M' => s.Board.Count(t => Near(t, s.Board[region.Tiles.First()])),
-                _ => region.Cities.Count(c => map.Regions[c].Closed) * 3,
+                _ => region.Cities.Count(c => map.Regions[c].Closed) * Rules.FieldCity,
             };
             Award(s, region, points, region.Kind switch { 'C' => "미완성 도시", 'R' => "미완성 길", 'M' => "미완성 수도원", _ => "들판" });
         }
@@ -242,7 +240,7 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
         current = s.Current < 0 ? null : Kinds[s.Current].Id,
         placements = seat == s.Turn && s.Current >= 0 ? Placements(s, s.Current).Select(p => new[] { p.X, p.Y, p.Rot }).ToArray() : [],
         spots = seat == s.Turn && s.Current < 0 && s.Result is null ? FollowerSpots(s, seat) : [],
-        left = Enumerable.Range(0, s.Players).Select(i => FollowersPerPlayer - s.Followers.Count(f => f.Seat == i)),
+        left = Enumerable.Range(0, s.Players).Select(i => Rules.Followers - s.Followers.Count(f => f.Seat == i)),
         scores = s.Scores,
         deck = s.Deck.Count,
         turn = s.Turn,

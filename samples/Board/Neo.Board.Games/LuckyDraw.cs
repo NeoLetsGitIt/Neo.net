@@ -18,12 +18,12 @@ public abstract class LuckyDrawState : GameState
 /// </summary>
 public abstract class LuckyDraw<TState> : BoardGame<TState> where TState : LuckyDrawState, new()
 {
-    public const int MostEntries = 10;
-    public const int NameLength = 12;
-    public const int TextLength = 20;
+    private static readonly DrawRules Draw = BoardRules.Current.Draw;
+    protected static int MostEntries => Draw.MostEntries;
+    protected static int TextLength => Draw.TextLength;
 
-    /// <summary>적는 시간은 넉넉히.</summary>
-    protected const int SetupMs = 10 * 60_000;
+    /// <summary>적는 칸의 크기 (화면이 입력을 막는 데 쓴다).</summary>
+    protected static object Limits { get; } = new { entries = Draw.MostEntries, name = Draw.NameLength, text = Draw.TextLength };
 
     protected override void Setup(TState s, GameContext ctx)
         => s.Entries = s.Players > 1 ? [.. s.Names] : [s.Names[0], "친구 1", "친구 2", "친구 3"];
@@ -48,8 +48,8 @@ public abstract class LuckyDraw<TState> : BoardGame<TState> where TState : Lucky
         if (s.StartedAt != 0) return "이미 시작했습니다.";
         if (seat != Leader(s)) return $"{s.Names[Leader(s)]}님이 준비하고 있습니다.";
         var names = a.Texts("names").Select(n => n.Trim()).ToArray();
-        if (names.Length is < 2 or > MostEntries) return $"이름을 2~{MostEntries}개 적으세요.";
-        if (names.Any(n => n.Length is 0 or > NameLength)) return $"이름은 1~{NameLength}자로 적으세요.";
+        if (names.Length < 2 || names.Length > MostEntries) return $"이름을 2~{MostEntries}개 적으세요.";
+        if (names.Any(n => n.Length == 0 || n.Length > Draw.NameLength)) return $"이름은 1~{Draw.NameLength}자로 적으세요.";
         if (names.Distinct().Count() != names.Length) return "같은 이름이 두 번 있습니다.";
         if (Configure(s, a) is { } error) return error;
         s.Entries = names;
@@ -88,6 +88,6 @@ public abstract class LuckyDraw<TState> : BoardGame<TState> where TState : Lucky
     protected override void Changed(TState s, GameContext ctx)
     {
         base.Changed(s, ctx);
-        if (s.Result is null) s.Deadline = s.StartedAt == 0 ? ctx.Now + SetupMs : null;
+        if (s.Result is null) s.Deadline = s.StartedAt == 0 ? ctx.Now + Draw.SetupMinutes * 60_000L : null;
     }
 }
