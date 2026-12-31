@@ -1131,7 +1131,7 @@ C# DTO (Neo.Heroes.Contracts) ──► Swagger ──► clients/openapi/heroes
 |---|---|
 | `@neo/client` | `neoFetch`: 기준 주소, 쿠키(웹) 또는 `Authorization: Bearer`(앱), `Accept-Language`, 오류 → `ApiError`(ProblemDetails·`code`·필드 오류), 401 알림. 회원 API `neoAccount`(쿠키 로그인·2단계·JWT 발급·가입 — 서비스 SDK 와 무관하게 프레임워크 화면이 쓴다) |
 | `@neo/i18n` | Neo 카탈로그(`*.ko.json`/`*.en.json`, `{0}` 자리표시자)를 그대로 쓰는 작은 번역기 — 없는 키는 기본 언어 → 키 (NeoText 와 같은 규칙) |
-| `@neo/settings` | 설정 파일용 Vite 플러그인과 검사 (6.9): `app.json` 의 이름을 화면에, `rules.json` 의 범위 검사, 코드에 박힌 문구 찾기 |
+| `@neo/settings` | 설정 파일용 Vite 플러그인과 검사 (6.9): `app.json` 의 문구 코드로 찾은 이름을 화면에, `rules.json` 의 범위 검사, 코드에 박힌 문구 찾기 |
 | `@neo/heroes-api` | orval 생성 SDK + 앱 문구 카탈로그(`Neo.Heroes.App/Localization` — MAUI 앱과 같은 파일) |
 | `@neo/config-api` | 설정 API(`api/config/…`, Neo.Config) 의 orval 생성 SDK — 계약 `clients/openapi/neo-config.json` 은 `ConfigOpenApiContractTests` 가 만들고 검사한다 (서버 쪽은 엔티티 XML 에서 생성, docs/ENTITY_CODEGEN.md) |
 | `@neo/react` | React 기반 코드 — Blazor 의 `Neo.Blazor` 에 해당. 루트는 웹·Expo 공통(`NeoI18nProvider`, `useServerErrors`, `currentUserQueryOptions` …), `@neo/react/web` 은 웹 컴포넌트(`Field`, `Alert`, `Pager` …)와 로그인 화면 `NeoLoginPage` |
@@ -1412,10 +1412,10 @@ app.MapGet("/api/things", …).RequireAuthorization(SharedPassword.Policy);
 
 | 파일 | 무엇 | 바꾼 뒤 |
 |---|---|---|
-| `app.json` | 앱 이름 · 소개 · 색. 이름을 적는 곳은 여기뿐이다 | 화면을 다시 빌드 |
+| `app.json` | 앱의 색, 그리고 이름 · 소개의 문구 코드 (`"name": "app.name"`) | 화면을 다시 빌드 |
 | `appsettings.json` | 운영: 포트 · DB · 키 · 테마 | 서버를 다시 켠다 |
 | `rules.json` | 업무 값: 가격 · 확률 · 시간 · 개수. 갈래로 묶고 `//` 로 뜻을 적는다 | 서버를 다시 켠다. 화면이 직접 읽으면 다시 빌드 |
-| `Localization/*.ko.json` · `*.en.json` | 문구와 이름 (5.1). `//` 를 쓸 수 있다 | 다시 빌드 |
+| `Localization/*.ko.json` · `*.en.json` | 모든 문구. 앱 이름 · 소개도 언어마다 여기에 (`"app.name"`) (5.1). `//` 를 쓸 수 있다 | 다시 빌드 |
 
 코드에 남기는 것: 알고리즘 안의 수, 바꾸면 규칙이 달라지는 것(판의 크기), API 주소와 오류 코드, DB 열의 길이.
 
@@ -1436,8 +1436,8 @@ builder.AddNeoRules<ShopRules>();                            // 콘텐츠 폴더
 **화면** (Vite)
 
 ```ts
-// vite.config.ts — index.html 의 {{name}} 이 app.json 의 값이 되고, 값이 잘못되었으면 개발 서버와 빌드가 멈춘다
-neoSettings({ app: "app.json", checks: { "rules.json": (rules) => ruleProblems(rules, { "coins.sellRate": between(0, 1) }) } })
+// vite.config.ts — index.html 의 {{name}} 에 app.json 의 코드로 texts 에서 찾은 이름이 들어가고, 값이 잘못되었으면 개발 서버와 빌드가 멈춘다
+neoSettings({ app: "app.json", texts: "localization/shop.ko.json", checks: { "rules.json": (rules) => ruleProblems(rules, { "coins.sellRate": between(0, 1) }) } })
 
 import rules from "../rules.json";                           // // 가 있어도 된다
 

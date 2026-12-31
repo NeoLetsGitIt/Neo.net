@@ -25,14 +25,16 @@ test("범위를 벗어난 값, 이름을 잘못 적은 항목을 항목 이름�
   ]);
 });
 
-test("빌드가 앱 이름을 넣고, 설명이 있는 값을 읽고, 잘못된 값이면 멈춘다", async () => {
-  write("app.json", '{ "name": "빵 & 밥" } // 앱 이름');
+test("빌드가 문구 코드로 앱 이름을 찾아 넣고, 설명이 있는 값을 읽고, 잘못된 값이면 멈춘다", async () => {
+  write("app.json", '{ "name": "app.name" } // 문구 코드');
+  write("shop.ko.json", '{ "app.name": "빵 & 밥" } // 앱 이름');
   write("index.html", '<title>{{name}}</title><script type="module" src="./main.js"></script>');
   write("main.js", 'import rules from "./rules.json"; console.log(rules.coins.rate, rules.link);');
   const run = async (rate: number) => {
     write("rules.json", `{ /* 코인 */ "coins": { "rate": ${rate} }, "link": "http://a//b" }`);
     const plugin = neoSettings({
       app: "app.json",
+      texts: "shop.ko.json",
       checks: { "rules.json": (rules) => ruleProblems(rules, { "coins.rate": between(0, 1) }) },
     });
     const built = await build({
@@ -50,7 +52,9 @@ test("빌드가 앱 이름을 넣고, 설명이 있는 값을 읽고, 잘못된 
   expect(output).toMatch(/0?\.25/);
   expect(output).toContain("http://a//b");
   await expect(run(2)).rejects.toThrow("coins.rate: 0 이상 1 이하여야 합니다 (지금 2)");
-  expect(readSettings(join(root, "app.json"))).toEqual({ name: "빵 & 밥" });
+  expect(readSettings(join(root, "app.json"))).toEqual({ name: "app.name" });
+  write("shop.ko.json", "{}");
+  await expect(run(0.25)).rejects.toThrow('문구 코드 "app.name" 이 shop.ko.json 에 없습니다');
 });
 
 test("화면 코드에 적힌 글자만 찾고 주석은 넘어간다", () => {

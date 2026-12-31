@@ -71,8 +71,8 @@ powershell -ExecutionPolicy Bypass -File samples/Cook/start.ps1 -Online
 | 파일 | 무엇 |
 | --- | --- |
 | `rules.json` | 가격과 보상, 확률, 레벨, 대전, 도움말이 나오는 시간, 도구 선물, 재료 · 도구 · 섞는 요리. 화면과 대전 서버가 함께 읽는다 |
-| `localization/cook.ko.json` | 재료 · 요리 · 도구 · 손님의 이름과 모든 문구 (대전 서버의 말도) |
-| `app.json` | 앱 이름, 소개, 색 |
+| `localization/cook.ko.json` | 게임 이름(`app.name` 한 줄)과 소개, 재료 · 요리 · 도구 · 손님의 이름, 모든 문구 (대전 서버의 말도) |
+| `app.json` | 이름과 소개의 문구 코드, 색 |
 
 - 고친 뒤 `npm test` 를 돌리고, **화면과 보드게임 서버를 둘 다** 다시 빌드한다. 두 쪽의 파일이 다르면 대전이 어긋난다.
 - 음수 가격이나 합이 1이 아닌 확률처럼 잘못된 값이면 빌드가 항목 이름을 알리고 멈춘다. 범위는 `src/rules-check.ts` 에 있다.

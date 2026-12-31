@@ -3,6 +3,7 @@ import { LanguageSelect } from "@neo/react/web";
 import { useCookieLogout } from "@neo/starter-api";
 import { Button } from "@neo/ui";
 import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { Link, Navigate, Outlet, Route, Routes } from "react-router";
 import app from "../app.json";
 //#if (useSample)
@@ -35,6 +36,9 @@ export function App() {
 
 function Layout() {
   const { t } = useNeoI18n();
+  useEffect(() => {
+    document.title = t(app.name);
+  }, [t]);
   const { user } = useSession();
   const queryClient = useQueryClient();
   const logout = useCookieLogout({ mutation: { onSuccess: () => queryClient.resetQueries() } });
@@ -44,7 +48,7 @@ function Layout() {
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-3xl items-center gap-4 px-4 py-3">
           <Link to="/" className="font-bold">
-            {app.name}
+            {t(app.name)}
           </Link>
           <span className="flex-1" />
           <LanguageSelect />

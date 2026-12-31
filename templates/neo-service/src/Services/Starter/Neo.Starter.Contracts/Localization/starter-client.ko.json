@@ -1,4 +1,5 @@
 {
+  "app.name": "Neo Starter",
   "app.common.loading": "불러오는 중...",
   "app.common.api_error": "서버에 연결할 수 없습니다. API 서버가 켜져 있는지 확인하세요.",
   "app.common.back": "목록으로",
@@ -25,7 +26,6 @@
   "app.item.delete": "삭제",
   "app.item.delete_confirm": "'{0}' 을(를) 삭제할까요?",
 //#else
-  "app.home.title": "Neo Starter",
   "app.home.text": "아직 화면이 없습니다. 서비스의 첫 화면을 여기에 만드세요.",
 //#endif
   "app.dialog.cancel": "취소",

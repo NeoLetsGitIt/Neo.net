@@ -1,4 +1,5 @@
 {
+  "app.name": "Neo Starter",
   "app.common.loading": "Loading...",
   "app.common.api_error": "Cannot reach the server. Make sure the API server is running.",
   "app.common.back": "Back to list",
@@ -25,7 +26,6 @@
   "app.item.delete": "Delete",
   "app.item.delete_confirm": "Delete '{0}'?",
 //#else
-  "app.home.title": "Neo Starter",
   "app.home.text": "No screens yet. Build the first screen of your service here.",
 //#endif
   "app.dialog.cancel": "Cancel",

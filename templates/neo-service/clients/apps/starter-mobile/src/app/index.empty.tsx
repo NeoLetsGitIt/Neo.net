@@ -28,7 +28,7 @@ export default function HomeScreen() {
     <View style={styles.container}>
       <Stack.Screen
         options={{
-          headerTitle: t("app.home.title"),
+          headerTitle: t("app.name"),
           headerRight: () => (
             <Pressable onPress={() => void signOut()} hitSlop={8} accessibilityRole="button">
               <Text style={styles.link}>{t("app.login.logout")}</Text>

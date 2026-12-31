@@ -6,9 +6,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { type Plugin, parseSync } from "vite";
 
-/** app.json: 앱 이름이 적힌 단 한 곳. */
+/** app.json. 이름과 소개는 문구 코드이고, 글은 언어마다 문구 파일에 있다. */
 export interface AppInfo {
+  /** 문구 코드 (예: "app.name") */
   name: string;
+  /** 문구 코드 */
   description?: string;
   themeColor?: string;
 }
@@ -81,9 +83,11 @@ export function ruleProblems(rules: unknown, ranges: Record<string, Range>): str
  * - `import rules from "../rules.json"` 의 JSON 에 설명(//)을 쓸 수 있다.
  * - `checks`: 파일마다 검사. 잘못된 곳이 있으면 개발 서버와 빌드가 그 항목을 알리고 멈춘다.
  * - `app`: index.html 의 {{name}} · {{description}} · {{themeColor}} 를 app.json 의 값으로 바꾼다.
+ * - `texts`: 기본 언어의 문구 파일. app.json 의 name 과 description 은 여기서 찾을 문구 코드다. 없는 코드면 멈춘다.
  */
 export function neoSettings(options: {
   app?: string;
+  texts?: string;
   // biome-ignore lint/suspicious/noExplicitAny: 파일의 모양은 검사하는 쪽이 안다
   checks?: Record<string, (value: any) => string[]>;
 }): Plugin {
@@ -109,10 +113,17 @@ export function neoSettings(options: {
       order: "pre",
       handler(html) {
         if (!options.app) return html;
-        const app = readSettings(resolve(root, options.app)) as Record<string, string>;
+        const read = (file: string) => readSettings(resolve(root, file)) as Record<string, string>;
+        const app = read(options.app);
+        const texts = options.texts ? read(options.texts) : {};
         return html.replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
-          const value = app[key];
-          if (value === undefined) throw new Error(`${options.app} 에 "${key}" 가 없습니다.`);
+          const own = app[key];
+          if (own === undefined) throw new Error(`${options.app} 에 "${key}" 가 없습니다.`);
+          const value = key === "name" || key === "description" ? texts[own] : own;
+          if (value === undefined)
+            throw new Error(
+              `${options.app} 의 ${key}: 문구 코드 "${own}" 이 ${options.texts} 에 없습니다.`,
+            );
           return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
         });
       },
