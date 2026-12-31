@@ -184,9 +184,9 @@ public static class JanggiBoard
 /// </summary>
 public sealed class Janggi : Duel<JanggiState>
 {
-    private static readonly JanggiRules Rules = BoardRules.Current.Janggi;
+    private static JanggiRules Rules => BoardRules.Current.Janggi;
 
-    public override GameInfo Info { get; } = new("janggi", BoardText.Get("janggi.name"), BoardText.Get("janggi.summary"), 2, 2, false);
+    public override GameInfo Info => new("janggi", BoardText.Get("janggi.name"), BoardText.Get("janggi.summary"), 2, 2, false);
 
     private static bool ChoTurn(JanggiState s) => s.Turn == s.First;
 

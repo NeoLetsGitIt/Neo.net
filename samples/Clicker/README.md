@@ -75,5 +75,5 @@ godot --headless --path samples/Clicker/godot -- --scenario --server=http://loca
 
 ## 값과 글
 
-- 상점 가격과 클릭 한 번의 골드: `Neo.Clicker.Server/rules.json`. 바꾼 뒤 서버를 다시 켠다.
+- 상점 가격과 클릭 한 번의 골드: `Neo.Clicker.Server/rules.json`. 바꾼 뒤 서버를 다시 켜거나, 켜 둔 채로 다시 읽힐 수 있다 (docs/ARCHITECTURE.md 6.9).
 - 글: 화면 `godot/localization/clicker.ko.json`, 서버와 물건 이름 `Neo.Clicker.Server/Localization/clicker-server.ko.json`.

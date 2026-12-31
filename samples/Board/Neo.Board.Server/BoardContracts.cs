@@ -103,7 +103,7 @@ public static class BoardRoutes
 /// <summary>게임 목록 + 설정으로 바꾼 표시 이름 (Board:Names:{Id}).</summary>
 public sealed class BoardGames(IConfiguration configuration)
 {
-    public IReadOnlyList<GameInfo> Infos { get; } =
+    public IReadOnlyList<GameInfo> Infos =>
         [.. GameCatalog.All.Select(g => configuration[$"Board:Names:{g.Info.Id}"] is { Length: > 0 } name ? g.Info with { Name = name } : g.Info)];
 
     public GameInfo? Find(string? id) => Infos.FirstOrDefault(i => i.Id == id) ?? GameCatalog.Apart.FirstOrDefault(g => g.Info.Id == id)?.Info;

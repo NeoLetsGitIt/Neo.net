@@ -23,9 +23,9 @@ public sealed class ColorCards : BoardGame<ColorCardsState>
 {
     private const string Colors = "rygb";
 
-    public override GameInfo Info { get; } = new("color-cards", BoardText.Get("color_cards.name"), BoardText.Get("color_cards.summary"), 2, 10, false);
+    public override GameInfo Info => new("color-cards", BoardText.Get("color_cards.name"), BoardText.Get("color_cards.summary"), 2, 10, false);
 
-    private static readonly ColorCardsRules Rules = BoardRules.Current.ColorCards;
+    private static ColorCardsRules Rules => BoardRules.Current.ColorCards;
 
     protected override IReadOnlyList<int> Turn(ColorCardsState s) => [s.Turn];
 

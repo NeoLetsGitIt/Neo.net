@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
-using Neo.Core.Localization;
 using Neo.Data;
 using Neo.Data.EntityFramework;
 using Neo.Drop.Server;
@@ -19,7 +18,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();
 builder.AddNeoRules<DropGameRules>();                  // 업무 값: rules.json
-NeoText.AddEmbedded(typeof(DropGameRules).Assembly);   // 글: Localization/drop-server.ko.json
+builder.AddNeoTexts(typeof(DropGameRules).Assembly);   // 글: Localization/drop-server.ko.json
 
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -54,6 +53,7 @@ app.MapNeoAccountEndpoints();    // 게스트 로그인 · 토큰 갱신 · 내 
 app.MapNeoEconomyEndpoints();    // 내 지갑 · 원장
 app.MapNeoHub<DropHub>("/" + DropRoutes.Hub);
 app.MapNeoPresenceEndpoints();   // 접속자 수 · 목록
+app.MapNeoSettings();            // 값과 글을 서비스 중에 다시 읽기 (이 컴퓨터에서만)
 app.MapDropApi();                // 새 판 · 결과 제출 · 순위표
 
 app.Run();

@@ -6,7 +6,7 @@ namespace Neo.Board.Tests;
 /// <summary>rules.json 은 사람이 고치는 파일이다. 잘못 고치면 어디가 틀렸는지 알려야 한다.</summary>
 public class BoardRulesTests
 {
-    private static readonly string File_ = Read();
+    internal static readonly string File_ = Read();
 
     [Theory]
     [InlineData("\"goalPoints\": 15", "\"goalPoints\": -1", "gemMerchant.goalPoints")]

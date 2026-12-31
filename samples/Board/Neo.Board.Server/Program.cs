@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Neo.Board.Games;
 using Neo.Board.Server;
 using Neo.Data;
 using Neo.Data.EntityFramework;
@@ -37,6 +38,14 @@ builder.Services.AddSingleton<RoomLobby>();
 builder.Services.AddHostedService<RoomStorage>();
 builder.Services.AddScoped<ProfileService>();
 
+// 게임의 값과 문구: 설정 폴더의 board-rules.json · Localization/ · web/. 서비스 중에 POST /neo/settings/reload 로 다시 읽는다 (진행 중인 판은 시작할 때의 값으로 끝난다)
+var folder = builder.SettingsPath();
+BoardRules.Prepare(folder).Apply();
+builder.NeoSettings().Add(BoardRules.File, () => BoardRules.Prepare(folder));
+builder.AddNeoTexts(typeof(BoardRules).Assembly);
+builder.AddNeoWebSettings();                              // 보드게임 화면
+builder.AddNeoWebSettings("cook", CookFiles.Shipped);     // 요리 게임 화면 (samples/Cook). 대전의 값과 같은 파일이다
+
 var app = builder.Build();
 
 await app.Services.InitializeNeoDatabaseAsync<BoardDbContext>(DatabaseInitializeMode.EnsureCreated);
@@ -46,6 +55,7 @@ app.UseNeoWeb();
 
 app.MapNeoAccountEndpoints();    // 게스트 로그인 · 토큰 갱신 · 소셜 로그인
 app.MapNeoHub<BoardHub>("/" + BoardRoutes.Hub);
+app.MapNeoSettings();
 app.MapBoardApi();               // 내 아이디 · 게임 목록 · 세션 · 전적
 app.MapNeoUserSaves<BoardDbContext>(o => { o.Slots["cook"] = 64 * 1024; o.RateLimitPolicy = "saves"; });   // 요리 게임(samples/Cook)의 혼자 하기
 app.MapGet("/", () => Results.Redirect("/app/")).ExcludeFromDescription();

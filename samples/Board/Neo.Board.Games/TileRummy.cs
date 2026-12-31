@@ -24,9 +24,9 @@ public sealed class TileRummyState : GameState
 /// </summary>
 public sealed class TileRummy : BoardGame<TileRummyState>
 {
-    private static readonly TileRummyRules Rules = BoardRules.Current.TileRummy;
+    private static TileRummyRules Rules => BoardRules.Current.TileRummy;
 
-    public override GameInfo Info { get; } = new("tile-rummy", BoardText.Get("tile_rummy.name"), BoardText.Get("tile_rummy.summary"), 2, 4, false);
+    public override GameInfo Info => new("tile-rummy", BoardText.Get("tile_rummy.name"), BoardText.Get("tile_rummy.summary"), 2, 4, false);
 
     public static bool IsJoker(int tile) => tile >= 104;
     public static int Number(int tile) => tile % 13 + 1;

@@ -119,24 +119,24 @@ public static class IslandMap
 /// <summary>섬마을 만들기: 주사위가 부른 땅에서 자원을 얻고, 서로 바꿔 가며 길과 마을을 넓힌다.</summary>
 public sealed class IslandVillage : BoardGame<IslandVillageState>
 {
-    private static readonly IslandVillageRules Rules = BoardRules.Current.IslandVillage;
-    private static readonly string[] Names = [BoardText.Get("island_village.wood"), BoardText.Get("island_village.brick"), BoardText.Get("island_village.wool"), BoardText.Get("island_village.wheat"), BoardText.Get("island_village.stone")];
+    private static IslandVillageRules Rules => BoardRules.Current.IslandVillage;
+    private static string[] Names => [BoardText.Get("island_village.wood"), BoardText.Get("island_village.brick"), BoardText.Get("island_village.wool"), BoardText.Get("island_village.wheat"), BoardText.Get("island_village.stone")];
 
     /// <summary>카드: guard 파수꾼 · treasure 보물 · roads 길 닦기 · harvest 풍년 · gather 몽땅 모으기.</summary>
     private static string About(string card) => BoardText.Get("island_village.about_" + card, card == "guard" ? [Rules.GuardsFrom, Rules.AwardPoints] : []);
 
-    private static readonly Dictionary<string, string> CardNames = new()
+    private static Dictionary<string, string> CardNames => new()
     {
         ["guard"] = BoardText.Get("island_village.guard"), ["treasure"] = BoardText.Get("island_village.treasure"), ["roads"] = BoardText.Get("island_village.roads"), ["harvest"] = BoardText.Get("island_village.harvest"), ["gather"] = BoardText.Get("island_village.gather"),
     };
 
-    private static readonly int[] RoadCost = Rules.RoadCost;
-    private static readonly int[] VillageCost = Rules.VillageCost;
-    private static readonly int[] TownCost = Rules.TownCost;
-    private static readonly int[] CardCost = Rules.CardCost;
-    private static readonly object Costs = new { road = RoadCost, village = VillageCost, town = TownCost, card = CardCost };
+    private static int[] RoadCost => Rules.RoadCost;
+    private static int[] VillageCost => Rules.VillageCost;
+    private static int[] TownCost => Rules.TownCost;
+    private static int[] CardCost => Rules.CardCost;
+    private static object Costs => new { road = RoadCost, village = VillageCost, town = TownCost, card = CardCost };
 
-    public override GameInfo Info { get; } = new("island-village", BoardText.Get("island_village.name"), BoardText.Get("island_village.summary", BoardRules.Current.IslandVillage.Goal), 2, 4, false);
+    public override GameInfo Info => new("island-village", BoardText.Get("island_village.name"), BoardText.Get("island_village.summary", BoardRules.Current.IslandVillage.Goal), 2, 4, false);
 
     protected override void Setup(IslandVillageState s, GameContext ctx)
     {

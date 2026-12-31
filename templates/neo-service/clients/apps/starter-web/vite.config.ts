@@ -15,7 +15,7 @@ const apiTarget = process.env.NEO_API_URL ?? "http://localhost:5299";
 export default defineConfig({
   // 서버의 MapNeoSpa("app") 와 같은 경로. 화면 주소는 /app/items, /app/login …
   base: "/app/",
-  plugins: [react(), tailwindcss(), neoSettings({ app: "app.json", texts })],
+  plugins: [react(), tailwindcss(), neoSettings({ app: "app.json", texts, live: [texts] })],
   server: {
     port: 5173,
     fs: { allow: [repoRoot] },

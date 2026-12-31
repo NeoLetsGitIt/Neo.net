@@ -57,13 +57,15 @@ public sealed class CookDuel : BoardGame<CookDuelState>
     private const int FirstDish = 4;
     private const int Guests = 6;
 
-    internal static readonly CookRules Rules = CookRules.Read();
-    private static readonly Dictionary<string, string> MixOf = Rules.Mixes
-        .SelectMany(m => new[] { (Pair: $"{m.Value[0]}+{m.Value[1]}", m.Key), (Pair: $"{m.Value[1]}+{m.Value[0]}", m.Key) }).ToDictionary(p => p.Pair, p => p.Key);
+    internal static CookRules Rules => BoardRules.Current.Cook;
+    private static readonly Derived<Dictionary<string, string>> MixesNow = new(() => Rules.Mixes
+        .SelectMany(m => new[] { (Pair: $"{m.Value[0]}+{m.Value[1]}", m.Key), (Pair: $"{m.Value[1]}+{m.Value[0]}", m.Key) }).ToDictionary(p => p.Pair, p => p.Key));
+    private static Dictionary<string, string> MixOf => MixesNow.Value;
 
     /// <summary>요리마다 들어간 1단계 재료의 수.</summary>
-    internal static readonly IReadOnlyDictionary<string, int> Dishes = Rules.Chains
-        .SelectMany(c => Enumerable.Range(FirstDish, TopLevel - FirstDish + 1).Select(level => c + level)).Concat(Rules.Mixes.Keys.Select(m => m + 1)).ToDictionary(key => key, Worth);
+    private static readonly Derived<IReadOnlyDictionary<string, int>> DishesNow = new(() => Rules.Chains
+        .SelectMany(c => Enumerable.Range(FirstDish, TopLevel - FirstDish + 1).Select(level => c + level)).Concat(Rules.Mixes.Keys.Select(m => m + 1)).ToDictionary(key => key, Worth));
+    internal static IReadOnlyDictionary<string, int> Dishes => DishesNow.Value;
 
     static CookDuel() => NeoText.AddEmbedded(typeof(CookDuel).Assembly);
 
@@ -75,7 +77,7 @@ public sealed class CookDuel : BoardGame<CookDuelState>
     private static int Worth(string key)
         => Rules.Mixes.TryGetValue(key[..^1], out var of) ? Worth(of[0]) + Worth(of[1]) + Rules.Coins.MixBonus : 1 << (key[^1] - '1');
 
-    public override GameInfo Info { get; } = new(Id, NeoText.Get("cook_duel.name"), NeoText.Get("cook_duel.summary", Rules.Duel.Goal), 2, 2, true);
+    public override GameInfo Info => new(Id, NeoText.Get("cook_duel.name"), NeoText.Get("cook_duel.summary", Rules.Duel.Goal), 2, 2, true);
 
     /// <summary>한 판의 제한 시간. 다 되면 점수가 높은 쪽이 이긴다.</summary>
     protected override int TurnSeconds => Rules.Duel.LimitSeconds;
@@ -235,9 +237,8 @@ public sealed class CookDuel : BoardGame<CookDuelState>
         s.Finish(s.Scores, winners);
     }
 
-    public override void Leave(GameState state, int seat, GameContext ctx)
+    protected override void LeaveCore(CookDuelState s, int seat, GameContext ctx)
     {
-        var s = (CookDuelState)state;
         if (s.Result is null) End(s, "left", [1 - seat]);
     }
 

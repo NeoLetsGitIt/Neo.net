@@ -1414,8 +1414,9 @@ app.MapGet("/api/things", …).RequireAuthorization(SharedPassword.Policy);
 |---|---|---|
 | `app.json` | 앱의 색, 그리고 이름 · 소개의 문구 코드 (`"name": "app.name"`) | 화면을 다시 빌드 |
 | `appsettings.json` | 운영: 포트 · DB · 키 · 테마 | 서버를 다시 켠다 |
-| `rules.json` | 업무 값: 가격 · 확률 · 시간 · 개수. 갈래로 묶고 `//` 로 뜻을 적는다 | 서버를 다시 켠다. 화면이 직접 읽으면 다시 빌드 |
-| `Localization/*.ko.json` · `*.en.json` | 모든 문구. 앱 이름 · 소개도 언어마다 여기에 (`"app.name"`) (5.1). `//` 를 쓸 수 있다 | 다시 빌드 |
+| `rules.json` | 업무 값: 가격 · 확률 · 시간 · 개수. 갈래로 묶고 `//` 로 뜻을 적는다 | 켜 둔 채로 다시 읽힌다 (아래) |
+| `Localization/*.ko.json` · `*.en.json` | 모든 문구. 앱 이름 · 소개도 언어마다 여기에 (`"app.name"`) (5.1). `//` 를 쓸 수 있다 | 켜 둔 채로 다시 읽힌다 (아래) |
+| `prompts/*` | AI 지시문 (서버) | 다음 요청부터 |
 
 코드에 남기는 것: 알고리즘 안의 수, 바꾸면 규칙이 달라지는 것(판의 크기), API 주소와 오류 코드, DB 열의 길이.
 
@@ -1427,7 +1428,11 @@ public sealed class ShopRules : IValidatableObject          // 여러 값을 함
     [Range(0.0, 1.0)] public double SellRate { get; init; }
 }
 
-builder.AddNeoRules<ShopRules>();                            // 콘텐츠 폴더의 rules.json. 필요한 곳에서 ShopRules 를 주입받는다
+builder.AddNeoRules<ShopRules>();                            // 콘텐츠 폴더의 rules.json. 필요한 곳에서 ShopRules 를 주입받는다 (요청마다 하나)
+builder.AddNeoTexts(typeof(ShopRules).Assembly);             // DLL 에 넣은 Localization/*.json
+builder.AddNeoWebSettings();                                 // 화면("app")이 열릴 때 받아 갈 값과 문구
+…
+app.MapNeoSettings();                                        // 다시 읽는 주소
 ```
 
 - appsettings · 환경 변수 · 명령줄이 파일을 이긴다: `Rules__SellRate=0.5`.
@@ -1450,6 +1455,28 @@ expect(hardcodedText("src")).toEqual([]);
 - AI 지시문은 서버의 `prompts/` 에 글 파일로 두고 `AiPrompts`(`Neo.Ai`)로 읽는다: `prompts.Get("look.md", ("maxItems", 6))` 이 글 안의 `{maxItems}` 를 채운다. 고치면 다음 요청부터 바뀐다. `.md` 는 csproj 에 `<Content Include="prompts/**" CopyToPublishDirectory="PreserveNewest" />` 가 있어야 배포본에 들어간다.
 - 화면이 서버와 같은 값을 써야 하면 서버가 응답에 실어 보낸다 (예: `samples/Drop` 의 점수 · 빠르기, 보드게임의 `limits`) — 파일을 두 벌 두지 않는다.
 - 홈 화면에 설치하는 웹 앱은 `neoSettings({ …, manifest: "manifest.webmanifest" })`: manifest 에도 `{{name}}` · `{{shortName}}` · `{{description}}` 을 쓴다.
+
+**서비스 중에 바꾸기** — 서버를 끄지 않고, 화면을 다시 빌드하지 않는다.
+
+1. 고친 파일을 설정 폴더(`Neo:Settings:Path`, 기본 콘텐츠 폴더의 `settings/`)에 둔다. 여기에 있는 파일이 함께 배포한 것을 이긴다: `rules.json`, `Localization/*.{문화권}.json`, `prompts/*`, `web/{화면}/*.json`.
+2. 서버와 같은 컴퓨터(컨테이너)에서 부른다. `?check=true` 는 검사만 한다.
+
+```bash
+curl -X POST -H "X-Neo-Settings: 1" http://localhost:5000/neo/settings/reload
+# {"applied":["rules.json","web/app"],"problems":[]}      잘못되었으면 422 와 problems
+```
+
+- 모두 읽어 검사한 뒤 한꺼번에 바꾼다. 하나라도 잘못되었으면(범위, 모르는 항목, 없는 문구 코드, 코드가 채워 주지 않는 `{자리}`) 아무것도 바꾸지 않고 쓰던 값으로 계속 돈다. 서버를 켤 때 잘못되어 있으면 켜지지 않는다.
+- 주소는 루프백에서 직접 부를 때만 있다. 프록시를 거친 요청에는 404 이고, 헤더는 다른 사이트의 페이지가 브라우저로 부르는 것을 막는다. 프록시가 `X-Forwarded-For` 를 붙이지 않는 환경에서 같은 컴퓨터의 프록시 뒤에 두면 이 주소를 프록시에서 막는다.
+- 한 요청은 처음부터 끝까지 같은 값을 쓴다. 싱글톤은 `ShopRules` 대신 `NeoRulesFile<ShopRules>` 를 받아 쓸 때마다 `Current` 를 읽는다. 값을 정적 필드에 담아 두지 않는다.
+- 시작과 끝의 요청이 다른 일은 시작할 때의 값으로 마친다: `file.At(game.StartedAtUtc)` (예: `samples/Drop` 의 점수 검사). 보드게임은 판마다 시작할 때의 값을 들고 있다 (`GameState.Rules`). 서버를 다시 켜면 그때의 값을 쓴다.
+- DLL 에 넣은 파일처럼 직접 읽는 것은 `builder.NeoSettings().Add("이름", () => new NeoSettings.Prepared(달라졌는지, 바꾸는 일))`.
+- 화면은 `neoSettings({ …, live: ["rules.json", "localization/shop.ko.json"] })`: 빌드한 화면이 열릴 때 `/app/settings.json` 을 받아 빌드할 때의 값 위에 덮는다. 서버가 3초 안에 답하지 않거나 모양이 다르면 빌드할 때의 값을 쓴다. 이미 열려 있는 화면은 새로 고칠 때 바뀐다.
+- 폰 앱처럼 화면이 서버 밖에 있으면 `server: "src/connection.ts#serverUrl"`. 그 파일은 `live` 의 파일(문구 등)을 읽지 않아야 한다.
+- 화면 값의 범위(`checks`)는 서버가 모른다. 서버에 두기 전에 같은 검사 함수를 부른다.
+- 바뀌지 않는 것: 홈 화면에 설치된 웹 앱의 이름(manifest), `app.json`, `appsettings.json`, 게임 클라이언트(Godot · Unity · Cocos) 안의 문구.
+- 서버가 여러 대면 대마다 부른다.
+
 - 예: `clients/apps/board-web`, `clients/apps/cook-web` (화면과 서버가 `rules.json` 하나를 함께 읽는다), 새 서비스 견본(`StarterRules`).
 
 ## 7. 외부 서비스 연결 (설정만으로 교체)

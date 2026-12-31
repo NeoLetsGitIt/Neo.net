@@ -8,6 +8,7 @@ using Neo.Economy.Contracts;
 using Neo.Identity;
 using Neo.Infrastructure.Realtime;
 using Neo.Realtime;
+using Neo.Web;
 using Neo.Web.Errors;
 using Neo.Web.Idempotency;
 
@@ -74,13 +75,14 @@ public static class DropApi
         // 결과 제출 — 입력 기록을 다시 두어 점수를 계산하고, 보상을 원장에 (판 ID 가 참조 ID 라 한 판에 한 번만).
         // Idempotency-Key 필수: 응답을 못 받아 다시 보내도 같은 응답 (보상 두 번 없음).
         api.MapPost(DropRoutes.Result, async (string gameId, DropResultRequest request, ClaimsPrincipal user, DropDbContext db, ILedgerService ledger,
-            IRealtimeNotifier realtime, TimeProvider clock, DropGameRules rules, HttpContext http, CancellationToken ct) =>
+            IRealtimeNotifier realtime, TimeProvider clock, NeoRulesFile<DropGameRules> file, HttpContext http, CancellationToken ct) =>
         {
             if (UserId(user) is not { } userId) return Results.Unauthorized();
             var game = await db.Games.FirstOrDefaultAsync(g => g.Id == gameId && g.UserId == userId, ct);
             if (game is null) return NeoResults.Problem(Error.NotFound(DropRoutes.GameNotFound, NeoText.Get("drop.no_game")), http);
             if (game.SubmittedAtUtc is not null) return NeoResults.Problem(Error.Conflict(DropRoutes.AlreadySubmitted, NeoText.Get("drop.already_submitted")), http);
 
+            var rules = file.At(game.StartedAtUtc);   // 그사이 값을 바꿨어도 이 판은 시작할 때의 값으로 센다
             var actions = request.Actions ?? "";
             if (actions.Length is 0 or > DropRoutes.MaxActions)
                 return NeoResults.Problem(Error.Failure(DropRoutes.InvalidActions, NeoText.Get("drop.actions_length", DropRoutes.MaxActions)), http);

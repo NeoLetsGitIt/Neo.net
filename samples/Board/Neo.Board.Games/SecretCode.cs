@@ -33,7 +33,7 @@ public sealed class SecretCodeState : GameState
 /// <summary>비밀 코드: 숫자 순서로 세운 상대 타일을 추리한다. 왼쪽이 작고, 같은 숫자면 검정이 왼쪽. 조커는 아무 데나.</summary>
 public sealed class SecretCode : BoardGame<SecretCodeState>
 {
-    public override GameInfo Info { get; } = new("secret-code", BoardText.Get("secret_code.name"), BoardText.Get("secret_code.summary"), 2, 4, false);
+    public override GameInfo Info => new("secret-code", BoardText.Get("secret_code.name"), BoardText.Get("secret_code.summary"), 2, 4, false);
 
     protected override IReadOnlyList<int> Turn(SecretCodeState s)
         => s.Phase == "setup" ? [.. Enumerable.Range(0, s.Players).Where(i => s.Loose[i].Count > 0)] : [s.Turn];

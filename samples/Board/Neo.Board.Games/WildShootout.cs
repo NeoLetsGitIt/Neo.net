@@ -52,15 +52,16 @@ public sealed class WildShootoutState : GameState
 /// </summary>
 public sealed class WildShootout : BoardGame<WildShootoutState>
 {
-    public override GameInfo Info { get; } = new("wild-shootout", BoardText.Get("wild_shootout.name"), BoardText.Get("wild_shootout.summary"), 4, 7, false);
+    public override GameInfo Info => new("wild-shootout", BoardText.Get("wild_shootout.name"), BoardText.Get("wild_shootout.summary"), 4, 7, false);
 
-    private static readonly WildShootoutRules Rules = BoardRules.Current.WildShootout;
+    private static WildShootoutRules Rules => BoardRules.Current.WildShootout;
 
     /// <summary>카드 80장. 무늬와 숫자는 고르게 새로 배정했다 (판정 확률은 하트 1/4, 다이너마이트 폭발은 스페이드 2–9).</summary>
-    public static IReadOnlyList<ShootoutCard> Cards { get; } =
-        [.. Rules.Deck.SelectMany(c => Enumerable.Repeat(c.Key, c.Value)).Select((kind, i) => new ShootoutCard(i, kind, "HSDC"[i % 4], i * 5 % 13 + 2))];
+    private static readonly Derived<IReadOnlyList<ShootoutCard>> CardsNow = new(() =>
+        [.. Rules.Deck.SelectMany(c => Enumerable.Repeat(c.Key, c.Value)).Select((kind, i) => new ShootoutCard(i, kind, "HSDC"[i % 4], i * 5 % 13 + 2))]);
+    public static IReadOnlyList<ShootoutCard> Cards => CardsNow.Value;
 
-    public static IReadOnlyList<ShootoutCharacter> Characters { get; } =
+    private static readonly Derived<IReadOnlyList<ShootoutCharacter>> CharactersNow = new(() =>
     [
         new("tough", BoardText.Get("wild_shootout.tough"), Rules.Lives["tough"], BoardText.Get("wild_shootout.tough_about")),
         new("gambler", BoardText.Get("wild_shootout.gambler"), Rules.Lives["gambler"], BoardText.Get("wild_shootout.gambler_about")),
@@ -78,7 +79,8 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         new("quickhand", BoardText.Get("wild_shootout.quickhand"), Rules.Lives["quickhand"], BoardText.Get("wild_shootout.quickhand_about")),
         new("undertaker", BoardText.Get("wild_shootout.undertaker"), Rules.Lives["undertaker"], BoardText.Get("wild_shootout.undertaker_about")),
         new("wildfire", BoardText.Get("wild_shootout.wildfire"), Rules.Lives["wildfire"], BoardText.Get("wild_shootout.wildfire_about")),
-    ];
+    ]);
+    public static IReadOnlyList<ShootoutCharacter> Characters => CharactersNow.Value;
 
     private static Gunman G(WildShootoutState s, int seat) => s.Gunmen[seat];
 

@@ -13,6 +13,10 @@ try {
 }
 finally { Remove-Item Env:NEO_SPA_OUT -ErrorAction SilentlyContinue; Pop-Location }
 
+# 방금 원본으로 다시 빌드한다 — 켜 둔 동안 적용했던 설정 사본은 버린다
+$settings = Join-Path $server 'settings'
+if (Test-Path $settings) { Remove-Item -Recurse -Force $settings }
+
 $address = if ($Lan) { '0.0.0.0' } else { 'localhost' }
 Write-Host "http://localhost:$Port/app/  (여러 명으로 시험: ?profile=a, ?profile=b)"
 Push-Location $server

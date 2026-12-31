@@ -34,9 +34,9 @@ public sealed class PlaneSpinState : GameState
 public sealed class PlaneSpin : BoardGame<PlaneSpinState>
 {
     public const double CoinOffset = 18;
-    private static readonly PlaneSpinRules Rules = BoardRules.Current.PlaneSpin;
+    private static PlaneSpinRules Rules => BoardRules.Current.PlaneSpin;
 
-    public override GameInfo Info { get; } = new("plane-spin", BoardText.Get("plane_spin.name"), BoardText.Get("plane_spin.summary"), 2, 4, true);
+    public override GameInfo Info => new("plane-spin", BoardText.Get("plane_spin.name"), BoardText.Get("plane_spin.summary"), 2, 4, true);
 
     protected override void Setup(PlaneSpinState s, GameContext ctx)
     {

@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Neo.Chess.Server;
 using Neo.Chess.Shared;
-using Neo.Core.Localization;
 using Neo.Data;
 using Neo.Data.EntityFramework;
 using Neo.Identity;
@@ -17,7 +16,7 @@ Neo.Samples.ProcessSpeed.UseAllCores();   // 백그라운드 · 최소화된 창
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();
-NeoText.AddEmbedded(typeof(ChessService).Assembly);   // 글: Localization/chess-server.ko.json
+builder.AddNeoTexts(typeof(ChessService).Assembly);   // 글: Localization/chess-server.ko.json
 
 builder.Services.AddSingleton(TimeProvider.System);
 var connection = SqliteFile.ConnectionString(builder.Configuration["Chess:Database"] ?? "chess.db", builder.Environment.ContentRootPath);
@@ -38,6 +37,7 @@ app.UseNeoWeb();
 app.MapNeoAccountEndpoints();    // 게스트 로그인 · 토큰 갱신 · 내 정보
 app.MapNeoHub<ChessHub>("/" + ChessRoutes.Hub);
 app.MapNeoPresenceEndpoints();   // 접속자 목록 · 수
+app.MapNeoSettings();            // 글을 서비스 중에 다시 읽기 (이 컴퓨터에서만)
 app.MapChessApi();               // 방 · 빠른 대전 · 이어 두기
 
 app.Run();

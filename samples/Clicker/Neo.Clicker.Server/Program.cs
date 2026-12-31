@@ -3,7 +3,6 @@ using Neo.Clicker;
 using Neo.Clicker.Contracts;
 using Neo.Clicker.Server;
 using Neo.Clicker.Web;
-using Neo.Core.Localization;
 using Neo.Data;
 using Neo.Data.EntityFramework;
 using Neo.Economy;
@@ -20,7 +19,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();
 builder.AddNeoRules<ClickerRules>();                             // 업무 값: rules.json
-NeoText.AddEmbedded(typeof(ClickerRules).Assembly);              // 글: Localization/clicker-server.ko.json
+builder.AddNeoTexts(typeof(ClickerRules).Assembly);              // 글: Localization/clicker-server.ko.json
 
 var connection = SqliteFile.ConnectionString(builder.Configuration["Clicker:Database"] ?? "clicker.db", builder.Environment.ContentRootPath);
 builder.Services.AddNeoDbContext<ClickerDbContext>((_, o) => o.UseSqlite(connection));
@@ -42,6 +41,7 @@ app.MapNeoAccountEndpoints();    // 게스트 로그인 · 토큰 갱신 · 내 
 app.MapNeoEconomyEndpoints();    // 내 지갑 · 원장
 app.MapNeoHub<ClickerHub>("/" + ClickerRoutes.Hub);
 app.MapNeoPresenceEndpoints();   // 접속자 목록 · 수 (서버가 여러 대여도 같은 값)
+app.MapNeoSettings();            // 값과 글을 서비스 중에 다시 읽기 (이 컴퓨터에서만)
 app.MapClickerApi();             // 상점 (손코드)
 app.MapClickerActions();         // 클릭 · 구매 (모델의 액션 → 생성 엔드포인트)
 

@@ -138,6 +138,8 @@ function Start-Game {
             Write-Step '웹 빌드'
             Build-Web $g.Web
         }
+        # 원본으로 다시 빌드했으므로 켜 둔 동안 적용했던 설정 사본은 버린다
+        if (Test-Path "$serverDir\settings") { Remove-Item -Recurse -Force "$serverDir\settings" }
         $dll = Get-ChildItem "$serverDir\bin\Debug\net*\$serverName.dll" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 
         $port = Get-FreePort $g.Port
