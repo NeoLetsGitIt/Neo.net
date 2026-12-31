@@ -1,0 +1,170 @@
+{
+  // 모락모락 부엌의 조절할 수 있는 값. 화면과 대전 서버(samples/Board)가 이 파일 하나를 함께 읽는다.
+  // 고친 뒤: 1) clients/apps/cook-web 에서 npm test  2) 화면과 보드게임 서버를 둘 다 다시 빌드한다.
+  // 잘못된 값(음수 가격, 합이 1이 아닌 확률)이면 빌드가 항목 이름을 알리고 멈춘다. 범위는 src/rules-check.ts 에 있다.
+  // 이름과 문구는 localization/cook.ko.json, 앱 이름은 app.json 에 있다.
+
+  // ── 코인: 가격과 보상 ──
+  // 요리의 값 = 들어간 1단계 재료의 수. 식빵(4단계)은 8, 샌드위치는 16, 피자는 32
+  "coins": {
+    "mixBonus": 2, // 섞은 요리는 두 재료의 값에 이만큼 더한다
+    "sellRate": 0.4, // 주문 없이 팔 때: 값 × 0.4 (올림)
+    "orderRate": 1.5, // 주문으로 낼 때: 값 × 1.5 (올림)
+    "orderPerDish": 4, // 주문의 요리마다 더 준다
+    "orderForTwo": 8, // 두 가지를 함께 시킨 주문이면 더 준다
+    "newDish": 10, // 새 요리를 처음 만들었을 때
+    "levelUpPerLevel": 20, // 레벨이 오르면 레벨 × 20
+    // 도구 강화 1 · 2 · 3번째. 저장된 부엌이 있어 셋보다 줄일 수 없다 (늘리는 것은 된다)
+    "boostPrices": [120, 350, 900],
+    // 판 한 줄 늘리기: 살 수 있는 레벨과 가격. 둘보다 줄일 수 없다
+    "rowPrices": [{ "level": 3, "coins": 250 }, { "level": 7, "coins": 800 }]
+  },
+
+  // ── 확률 (0 ~ 1) ──
+  "chance": {
+    // 별 1 · 2 · 3개 도구가 1 · 2 · 3단계 재료를 줄 확률. 줄마다 합이 1
+    "toolLevels": [[1], [0.65, 0.35], [0.4, 0.35, 0.25]],
+    "doubleItemPerBoost": 0.15, // 강화 한 번마다 재료가 두 개 나올 확률이 이만큼 는다
+    "twoDishOrder": 0.35, // 손님이 두 가지를 함께 시킬 확률
+    "knownDish": 0.65 // 만들어 본 요리를 시킬 확률
+  },
+
+  // ── 레벨과 주문 ──
+  "levels": {
+    "xpPerLevel": 40, // 다음 레벨까지: 레벨 × 40. 경험치는 낸 요리의 값만큼
+    "sellXpRate": 0.5, // 주문 없이 팔면 경험치는 값 × 0.5 (올림)
+    "twoDishFrom": 3, // 두 가지를 함께 시키는 손님이 오는 레벨
+    // 이 레벨부터 손님 자리의 수
+    "orderSlots": [{ "from": 1, "slots": 2 }, { "from": 4, "slots": 3 }],
+    // 이 레벨부터 시키는 요리의 가장 큰 값
+    "orderWorth": [{ "from": 1, "max": 8 }, { "from": 2, "max": 16 }, { "from": 4, "max": 40 }]
+  },
+
+  // ── 대전 ──
+  "duel": {
+    "goal": 5, // 먼저 이만큼 얻으면 이긴다
+    "orderSlots": 2, // 함께 보는 주문의 수
+    "countdownSeconds": 5, // 시작하기 전에 센다
+    "limitSeconds": 600, // 한 판의 시간. 다 되면 점수로 가린다
+    "hurrySeconds": 60, // 이만큼 남으면 시계가 빨개진다
+    "goneSeconds": 15, // 연결이 끊긴 것을 안 뒤 더 기다리는 시간
+    "minWorth": 7, // 주문하는 요리의 가장 작은 값
+    // 두 사람 점수의 합이 이만큼일 때부터 주문하는 요리의 가장 큰 값
+    "orderWorth": [{ "from": 0, "max": 8 }, { "from": 3, "max": 12 }, { "from": 6, "max": 16 }]
+  },
+
+  // ── 화면 ──
+  "screen": {
+    "hintAfterSeconds": 6, // 이만큼 가만히 있으면 합칠 짝을 흔들어 보여 준다
+    "comboSeconds": 2.5, // 이 안에 이어서 합치면 소리가 한 음씩 높아진다
+    "comboMax": 7 // 가장 많이 높아지는 음의 수
+  },
+
+  // ── 도구 선물 ──
+  // 요리를 몇 가지 찾으면 어떤 도구를 받나. 처음 받는 startTool 을 더해 도구마다 넷이어야 한다 (넷을 합치면 별 셋 하나)
+  "startTool": "sack",
+  "gifts": {
+    "1": "sack",
+    "2": "basket",
+    "3": "basket",
+    "4": "fridge",
+    "5": "fridge",
+    "6": "sack",
+    "7": "sack",
+    "8": "basket",
+    "9": "basket",
+    "10": "fridge",
+    "11": "fridge",
+    "12": "cooler",
+    "14": "cooler",
+    "17": "cooler",
+    "20": "cooler",
+    "22": "barista",
+    "24": "blender",
+    "26": "barista",
+    "29": "blender",
+    "32": "barista",
+    "35": "blender",
+    "38": "barista",
+    "41": "blender"
+  },
+
+  // ── 재료와 도구 ──
+  // 이름을 바꾸거나 지우면 저장된 부엌을 읽지 못한다. 더할 때는 그림(src/icons)과 이름(localization)도 더한다
+  // 재료의 갈래. 요리책에 나오는 차례. 갈래마다 여섯 단계이고 4단계부터 요리다
+  "chains": [
+    "wheat", // 밀 이삭 → 밀가루 → 반죽 → 식빵 → 샌드위치 → 피자
+    "rice", // 벼 이삭 → 쌀 → 밥 → 주먹밥 → 김밥 → 모둠초밥
+    "veg", // 새싹 → 상추 → 썬 채소 → 샐러드 → 채소볶음 → 비빔밥
+    "fruit", // 딸기 → 썬 딸기 → 딸기잼 → 딸기주스 → 딸기타르트 → 딸기빙수
+    "egg", // 달걀 → 깬 달걀 → 달걀물 → 달걀프라이 → 달걀말이 → 오므라이스
+    "milk", // 우유 → 생크림 → 치즈 → 푸딩 → 아이스크림 → 케이크
+    "meat", // 고기 → 다진 고기 → 양념고기 → 떡갈비 → 스테이크 → 갈비찜
+    "fish", // 생선 → 생선살 → 어묵 → 어묵탕 → 생선구이 → 해물찜
+    "coffee", // 커피 원두 → 원두 가루 → 에스프레소 → 커피 → 아이스 아메리카노 → 아인슈페너
+    "matcha", // 찻잎 → 말차 가루 → 말차 크림 → 말차 라테 → 말차 롤케이크 → 말차 파르페
+    "sweet", // 꿀 → 캐러멜 시럽 → 초콜릿 → 핫초코 → 쿠키 → 초코케이크
+    "ice" // 얼음 → 간 얼음 → 레몬 얼음 → 레몬에이드 → 블루베리 스무디 → 과일빙수
+  ],
+  // 도구가 주는 재료
+  "tools": {
+    "sack": ["wheat", "rice"], // 곡식 자루
+    "basket": ["veg", "fruit"], // 텃밭 바구니
+    "fridge": ["egg", "milk"], // 냉장고
+    "cooler": ["meat", "fish"], // 얼음 상자
+    "barista": ["coffee"], // 커피 도구
+    "blender": ["sweet", "ice", "matcha"] // 블렌더
+  },
+  // 섞는 요리: 서로 다른 두 재료의 이름과 단계 (wheat2 = 밀가루)
+  "mixes": {
+    "pancake": ["wheat2", "egg3"], // 팬케이크
+    "vegpancake": ["wheat2", "veg3"], // 채소전
+    "cutlet": ["wheat2", "meat1"], // 돈가스
+    "fishfry": ["wheat2", "fish2"], // 생선가스
+    "waffle": ["wheat2", "milk1"], // 와플
+    "dumpling": ["wheat3", "meat2"], // 만두
+    "noodle": ["wheat3", "veg3"], // 칼국수
+    "donut": ["wheat3", "fruit3"], // 딸기도넛
+    "creampasta": ["wheat3", "milk2"], // 크림파스타
+    "spaghetti": ["wheat3", "meat3"], // 미트스파게티
+    "seanoodle": ["wheat3", "fish2"], // 짬뽕
+    "jamtoast": ["wheat4", "fruit3"], // 딸기잼토스트
+    "burger": ["wheat4", "meat2"], // 햄버거
+    "frenchtoast": ["wheat4", "egg3"], // 프렌치토스트
+    "eggrice": ["rice3", "egg4"], // 달걀밥
+    "meatrice": ["rice3", "meat3"], // 불고기덮밥
+    "fishrice": ["rice3", "fish2"], // 회덮밥
+    "friedrice": ["rice3", "veg3"], // 볶음밥
+    "risotto": ["rice3", "milk3"], // 치즈리소토
+    "porridge": ["rice2", "veg3"], // 채소죽
+    "ricecake": ["rice2", "fruit2"], // 딸기찹쌀떡
+    "tteokbokki": ["rice2", "fish3"], // 떡볶이
+    "steamedegg": ["egg3", "veg2"], // 달걀찜
+    "eggtart": ["egg3", "milk2"], // 에그타르트
+    "berrymilk": ["milk1", "fruit1"], // 딸기우유
+    "parfait": ["milk2", "fruit2"], // 딸기파르페
+    "fondue": ["milk3", "veg3"], // 치즈퐁뒤
+    "seastew": ["milk2", "fish2"], // 해물크림스튜
+    "soup": ["milk2", "veg3"], // 채소수프
+    "meatwrap": ["meat3", "veg2"], // 고기쌈
+    "skewer": ["meat1", "veg3"], // 꼬치구이
+    "glassnoodle": ["meat3", "veg3"], // 잡채
+    "sashimi": ["fish2", "veg1"], // 모둠회
+    "spicystew": ["fish1", "veg3"], // 매운탕
+    "cheesecake": ["milk3", "fruit3"], // 치즈케이크
+    "hamburg": ["meat2", "egg3"], // 함박스테이크
+    // 카페
+    "latte": ["coffee3", "milk1"], // 카페라테
+    "mocha": ["coffee3", "sweet3"], // 카페모카
+    "macchiato": ["coffee3", "sweet2"], // 캐러멜 마키아토
+    "tiramisu": ["coffee3", "milk3"], // 티라미수
+    "matchabingsu": ["matcha2", "ice2"], // 말차빙수
+    "matcharicecake": ["matcha2", "rice2"], // 말차 찹쌀떡
+    "smoothie": ["fruit2", "ice2"], // 딸기 스무디
+    "bubbletea": ["milk1", "sweet2"], // 버블티
+    "croissant": ["wheat3", "milk1"], // 크루아상
+    "macaron": ["egg2", "sweet3"], // 마카롱
+    "cupcake": ["wheat3", "sweet3"], // 컵케이크
+    "honeybread": ["wheat4", "sweet1"] // 허니브레드
+  }
+}

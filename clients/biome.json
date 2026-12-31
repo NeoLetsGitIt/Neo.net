@@ -28,6 +28,9 @@
   "javascript": {
     "formatter": { "quoteStyle": "double", "semicolons": "always" }
   },
+  "json": {
+    "parser": { "allowComments": true }
+  },
   "linter": {
     "enabled": true,
     "rules": { "preset": "recommended" }

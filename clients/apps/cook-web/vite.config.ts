@@ -1,6 +1,8 @@
+import { neoSettings } from "@neo/settings";
 import { neoStaticTheme } from "@neo/ui/static-theme";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { cookProblems } from "./src/rules-check.ts";
 
 const framework = "../../../src/Framework";
 
@@ -17,6 +19,8 @@ export default defineConfig({
   base: "./",
   plugins: [
     react(),
+    // 앱 이름(app.json)을 index.html 에 넣고, rules.json 의 값이 잘못되었으면 멈춘다
+    neoSettings({ app: "app.json", checks: { "rules.json": cookProblems } }),
     neoStaticTheme({
       theme: `${framework}/Core/Neo.Core/Theming/Themes/neon-rain.json`,
       fonts: `${framework}/Presentation/Neo.Web/Theming/Fonts`,

@@ -1,7 +1,7 @@
 /**
- * 대전은 서버(samples/Board/Neo.Board.Games/CookDuel.cs)가 판정한다. 재료 · 섞는 법은 여기서 만든 cook.json 을 서버가 읽고,
- * 꺼내 놓기 · 합치기가 두 언어에서 같은지는 cook-moves.json 을 C# 테스트가 다시 두어 확인한다.
- * 규칙을 바꿨으면 `npx vitest run -u` 로 두 파일을 새로 만든다.
+ * 대전은 서버(samples/Board/Neo.Board.Games/CookDuel.cs)가 판정한다. 재료 · 섞는 법은 서버도 같은 rules.json 을 읽고,
+ * 꺼내 놓기 · 합치기와 요리의 값이 두 언어에서 같은지는 cook-moves.json 을 C# 테스트가 다시 두어 확인한다.
+ * 규칙을 바꿨으면 `npx vitest run -u` 로 새로 만든다.
  */
 import { expect, test } from "vitest";
 import {
@@ -12,7 +12,6 @@ import {
   dishes,
   drop,
   type Game,
-  guests,
   type Item,
   isTool,
   keyOf,
@@ -23,26 +22,10 @@ import {
   startRows,
   toolNames,
   tools,
-  topLevel,
   worth,
 } from "./game";
-import { type MixId, mixes } from "./mixes";
 
 const repo = "../../../..";
-const json = (value: unknown) => `${JSON.stringify(value, null, 1)}\n`;
-
-test("서버가 읽는 재료와 섞는 법이 화면의 규칙과 같다", async () => {
-  const rules = {
-    columns,
-    rows: startRows,
-    guests: guests.length,
-    topLevel,
-    tools: Object.fromEntries(toolNames.map((name) => [name, tools[name].gives])),
-    mixes: Object.fromEntries((Object.keys(mixes) as MixId[]).map((id) => [id, mixes[id].of])),
-    dishes: Object.fromEntries(dishes.map((d) => [keyOf(d.kind, d.level), worth(d)])),
-  };
-  await expect(json(rules)).toMatchFileSnapshot(`${repo}/samples/Board/Neo.Board.Games/cook.json`);
-});
 
 test("서버가 다시 둘 판을 남긴다", async () => {
   let seed = 7;
@@ -86,7 +69,7 @@ test("서버가 다시 둘 판을 남긴다", async () => {
     const from = filled[pick(filled.length)] as number;
     const item = game.cells[from] as Item;
     if (isTool(item.kind) && filled.length < 44) {
-      const { length } = tools[item.kind].gives;
+      const { length } = tools[item.kind];
       const give = pick(length);
       const out = pull(game, from, () => (give + 0.5) / length);
       if (!out) continue;
@@ -113,8 +96,10 @@ test("서버가 다시 둘 판을 남긴다", async () => {
   }
   expect(game.gifts).toEqual([]);
   // 한 걸음이 한 줄
+  const worths = Object.fromEntries(dishes.map((d) => [keyOf(d.kind, d.level), worth(d)]));
   const lines = steps.map((step) => JSON.stringify(step)).join(",\n");
-  await expect(`{"start":${JSON.stringify(start)},"steps":[\n${lines}\n]}\n`).toMatchFileSnapshot(
+  await expect(`{"worths":${JSON.stringify(worths)},
+"start":${JSON.stringify(start)},"steps":[\n${lines}\n]}\n`).toMatchFileSnapshot(
     `${repo}/tests/Samples/Neo.Board.Tests/cook-moves.json`,
   );
 });

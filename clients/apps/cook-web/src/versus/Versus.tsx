@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { duel } from "../../rules.json";
+import { t } from "../text";
 import { Duel } from "./Duel";
 import {
   breakIn,
@@ -11,6 +13,10 @@ import {
   useVersus,
 } from "./session";
 import "./versus.css";
+
+/** 별명과 비밀번호의 길이. 서버(samples/Board)가 정한 것과 같다. */
+const nameLength = { min: 2, max: 12 };
+const passwordLength = 50;
 
 /** 대전의 모든 것: 상대 목록 창과, 난입하면 바뀌는 대전 화면. */
 export default function Versus(props: {
@@ -54,26 +60,20 @@ function Lobby({ onClose }: { onClose(): void }) {
     if (!box.current?.open) box.current?.showModal();
   }, []);
   return (
-    <dialog ref={box} className="versus" aria-label="대전" onClose={onClose}>
-      <h2>대전</h2>
-      {phase === "loading" && <p>연결하는 중이에요.</p>}
+    <dialog ref={box} className="versus" aria-label={t("versus.title")} onClose={onClose}>
+      <h2>{t("versus.title")}</h2>
+      {phase === "loading" && <p>{t("versus.loading")}</p>}
       {(phase === "failed" || phase === "kicked") && (
         <>
-          <p>
-            {phase === "failed"
-              ? "대전 서버에 연결하지 못했어요. 혼자 하기는 그대로 할 수 있어요."
-              : "다른 창이나 보드게임에서 같은 계정으로 접속했어요."}
-          </p>
+          <p>{t(`versus.${phase}`)}</p>
           <button type="button" className="serve wide" onClick={() => void retry()}>
-            {phase === "failed" ? "다시 연결" : "여기서 하기"}
+            {t(phase === "failed" ? "common.reconnect" : "versus.play_here")}
           </button>
         </>
       )}
       {phase === "name" && (
         <>
-          <p>
-            같은 주문을 먼저 만들어 내면 1점, 먼저 5점이면 이겨요. 상대에게 보일 별명을 정하세요.
-          </p>
+          <p>{t("versus.name_why", duel.goal)}</p>
           <NameForm />
         </>
       )}
@@ -85,7 +85,7 @@ function Lobby({ onClose }: { onClose(): void }) {
         </p>
       )}
       <button type="button" className="quiet wide" onClick={() => box.current?.close()}>
-        부엌으로
+        {t("common.to_kitchen")}
       </button>
     </dialog>
   );
@@ -105,13 +105,13 @@ function NameForm({ onDone }: { onDone?(): void }) {
       <input
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        maxLength={12}
-        placeholder="한글·영문·숫자 2~12자"
-        aria-label="별명"
+        maxLength={nameLength.max}
+        placeholder={t("versus.name_rule", nameLength.min, nameLength.max)}
+        aria-label={t("versus.name")}
         autoComplete="off"
       />
-      <button type="submit" className="serve" disabled={value.trim().length < 2}>
-        정하기
+      <button type="submit" className="serve" disabled={value.trim().length < nameLength.min}>
+        {t("versus.name_set")}
       </button>
     </form>
   );
@@ -129,28 +129,23 @@ function Ready() {
     <>
       <div className="line">
         <p>
-          내 별명 <b>{name}</b>
+          {t("versus.my_name")} <b>{name}</b>
           <small>
-            {`${record.wins}승 ${record.losses}패`}
-            {record.draws > 0 && ` ${record.draws}무`}
+            {t("versus.record", record.wins, record.losses)}
+            {record.draws > 0 && t("versus.record_draws", record.draws)}
           </small>
         </p>
         <button type="button" className="quiet" onClick={() => setRenaming(true)}>
-          바꾸기
+          {t("versus.name_change")}
         </button>
       </div>
 
-      <h3>난입 받기</h3>
+      <h3>{t("versus.open")}</h3>
       {room ? (
         <div className="line">
-          <p>
-            {room.mode === "password"
-              ? "비밀번호를 아는 사람을 기다려요."
-              : "누구든 들어올 수 있어요."}{" "}
-            요리하고 있으면 돼요.
-          </p>
+          <p>{t(room.mode === "password" ? "versus.waiting_password" : "versus.waiting_anyone")}</p>
           <button type="button" className="quiet" onClick={() => void closeKitchen()}>
-            그만 받기
+            {t("versus.close")}
           </button>
         </div>
       ) : (
@@ -164,38 +159,34 @@ function Ready() {
           <input
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            maxLength={50}
-            placeholder="비밀번호 (없어도 돼요)"
-            aria-label="난입 비밀번호, 없어도 돼요"
+            maxLength={passwordLength}
+            placeholder={t("versus.password_optional")}
+            aria-label={t("versus.password_optional_label")}
             autoComplete="off"
           />
           <button type="submit" className="serve" disabled={!online}>
-            난입 받기
+            {t("versus.open")}
           </button>
         </form>
       )}
 
-      <h3>요리하는 사람들</h3>
-      {others.length === 0 && (
-        <p className="none">
-          지금은 난입을 받는 사람이 없어요. 친구에게 난입 받기를 눌러 달라고 하세요.
-        </p>
-      )}
+      <h3>{t("versus.others")}</h3>
+      {others.length === 0 && <p className="none">{t("versus.nobody")}</p>}
       <ul>
         {others.map((rival) => (
           <li key={rival.id}>
             <div className="line">
               <span>
                 <b>{rival.host}</b>
-                {rival.mode === "password" && <small>비밀번호</small>}
+                {rival.mode === "password" && <small>{t("versus.password")}</small>}
               </span>
               {rival.status === "playing" ? (
-                <small>대전 중</small>
+                <small>{t("versus.playing")}</small>
               ) : (
                 <button
                   type="button"
                   className="serve"
-                  aria-label={`${rival.host}에게 난입`}
+                  aria-label={t("versus.break_in_label", rival.host)}
                   disabled={!rival.canJoin || !online}
                   onClick={() =>
                     rival.mode === "password"
@@ -203,7 +194,7 @@ function Ready() {
                       : void breakIn(rival.id)
                   }
                 >
-                  난입
+                  {t("versus.break_in")}
                 </button>
               )}
             </div>
@@ -231,13 +222,13 @@ function PasswordForm({ rival }: { rival: Rival }) {
         ref={field}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        maxLength={50}
-        placeholder="비밀번호"
-        aria-label={`${rival.host}의 비밀번호`}
+        maxLength={passwordLength}
+        placeholder={t("versus.password")}
+        aria-label={t("versus.password_label", rival.host)}
         autoComplete="off"
       />
       <button type="submit" className="serve" disabled={!password}>
-        들어가기
+        {t("versus.enter")}
       </button>
     </form>
   );

@@ -7,8 +7,6 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useSession } from "../session";
 
-const PAGE_SIZE = 20;
-
 export function ItemsPage() {
   const { t } = useNeoI18n();
   const { user } = useSession();
@@ -19,7 +17,7 @@ export function ItemsPage() {
 
   // 검색어·쪽이 주소(?q=&page=)에 있어서 새로고침·뒤로 가기·링크 공유가 된다.
   const items = useGetItems(
-    { q: q || undefined, page, size: PAGE_SIZE },
+    { q: q || undefined, page },
     { query: { placeholderData: keepPreviousData } },
   );
 

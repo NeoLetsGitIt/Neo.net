@@ -1,0 +1,72 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build } from "vite";
+import { afterAll, expect, test } from "vitest";
+import { between, hardcodedText, neoSettings, readSettings, ruleProblems, whole } from "./index";
+
+const root = mkdtempSync(join(tmpdir(), "neo-settings-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+const write = (name: string, text: string) => writeFileSync(join(root, name), text);
+
+const ranges = { "coins.rate": between(0, 1), "coins.prices.*": whole(1, 1000) };
+
+test("범위를 벗어난 값, 이름을 잘못 적은 항목을 항목 이름으로 알린다", () => {
+  expect(ruleProblems({ coins: { rate: 0.4, prices: [10, 20] } }, ranges)).toEqual([]);
+  expect(ruleProblems({ coins: { rate: -3, prices: [10, 0.5, 1.5] } }, ranges)).toEqual([
+    "coins.rate: 0 이상 1 이하여야 합니다 (지금 -3)",
+    "coins.prices.1: 1 이상 1000 이하여야 합니다 (지금 0.5)",
+    "coins.prices.2: 정수여야 합니다 (지금 1.5)",
+  ]);
+  expect(ruleProblems({ coins: { rat: 0.4, prices: ["10"] } }, ranges)).toEqual([
+    "coins.rat: 범위를 정하지 않은 값입니다",
+    'coins.prices.0: 1 이상 1000 이하여야 합니다 (지금 "10")',
+    "coins.rate: 값이 없습니다",
+  ]);
+});
+
+test("빌드가 앱 이름을 넣고, 설명이 있는 값을 읽고, 잘못된 값이면 멈춘다", async () => {
+  write("app.json", '{ "name": "빵 & 밥" } // 앱 이름');
+  write("index.html", '<title>{{name}}</title><script type="module" src="./main.js"></script>');
+  write("main.js", 'import rules from "./rules.json"; console.log(rules.coins.rate, rules.link);');
+  const run = async (rate: number) => {
+    write("rules.json", `{ /* 코인 */ "coins": { "rate": ${rate} }, "link": "http://a//b" }`);
+    const plugin = neoSettings({
+      app: "app.json",
+      checks: { "rules.json": (rules) => ruleProblems(rules, { "coins.rate": between(0, 1) }) },
+    });
+    const built = await build({
+      root,
+      configFile: false,
+      logLevel: "silent",
+      build: { write: false },
+      plugins: [plugin],
+    });
+    if (!("output" in built)) throw new Error("결과가 하나여야 한다");
+    return built.output.map((o) => (o.type === "chunk" ? o.code : String(o.source))).join("\n");
+  };
+  const output = await run(0.25);
+  expect(output).toContain("<title>빵 &amp; 밥</title>");
+  expect(output).toMatch(/0?\.25/);
+  expect(output).toContain("http://a//b");
+  await expect(run(2)).rejects.toThrow("coins.rate: 0 이상 1 이하여야 합니다 (지금 2)");
+  expect(readSettings(join(root, "app.json"))).toEqual({ name: "빵 & 밥" });
+});
+
+test("화면 코드에 적힌 글자만 찾고 주석은 넘어간다", () => {
+  write(
+    "Screen.tsx",
+    [
+      "// 설명",
+      'const a = <p title="제목">{/* 설명 */}본문</p>;',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: 검사할 코드다
+      "const b = `${a}개`;",
+      'const c = "ok" as const;',
+    ].join("\n"),
+  );
+  expect(hardcodedText(root)).toEqual([
+    "Screen.tsx:2 제목",
+    "Screen.tsx:2 본문",
+    "Screen.tsx:3 개",
+  ]);
+});

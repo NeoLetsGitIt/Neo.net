@@ -64,12 +64,27 @@ powershell -ExecutionPolicy Bypass -File samples/Cook/start.ps1 -Online
 
 화면을 고칠 때는 `clients` 에서 `npm run dev -w @neo/cook-web`. 빌드 결과(`dist`)는 상대 주소라 어느 경로에나 올릴 수 있다. 서버 없는 곳에 올릴 것은 `VITE_NO_ACCOUNT=1` 로 빌드한다.
 
+## 값 · 이름 · 문구 고치기
+
+코드를 열지 않고 `clients/apps/cook-web` 의 파일 셋만 고친다. 항목마다 뜻이 적혀 있다.
+
+| 파일 | 무엇 |
+| --- | --- |
+| `rules.json` | 가격과 보상, 확률, 레벨, 대전, 도움말이 나오는 시간, 도구 선물, 재료 · 도구 · 섞는 요리. 화면과 대전 서버가 함께 읽는다 |
+| `localization/cook.ko.json` | 재료 · 요리 · 도구 · 손님의 이름과 모든 문구 (대전 서버의 말도) |
+| `app.json` | 앱 이름, 소개, 색 |
+
+- 고친 뒤 `npm test` 를 돌리고, **화면과 보드게임 서버를 둘 다** 다시 빌드한다. 두 쪽의 파일이 다르면 대전이 어긋난다.
+- 음수 가격이나 합이 1이 아닌 확률처럼 잘못된 값이면 빌드가 항목 이름을 알리고 멈춘다. 범위는 `src/rules-check.ts` 에 있다.
+- 저장된 부엌이 있어 강화와 판 늘리기의 단계는 줄일 수 없고, 재료 · 도구 · 섞는 요리의 영어 이름은 바꾸거나 지우지 않는다. 화면에 나오는 이름은 마음대로 바꿔도 된다.
+- 문구를 코드에 적으면 테스트가 실패한다. 다른 언어는 `cook.en.json` 을 만들어 `src/text.ts` 에 더한다.
+
 ## 코드 둘러보기
 
 ```
 clients/apps/cook-web/src
-├─ game.ts        # 규칙만: 재료 · 도구 · 합치기 · 주문 · 코인 · 레벨 · 저장 읽기
-├─ mixes.ts       # 섞는 요리 48가지: 이름과 두 재료
+├─ game.ts        # 규칙만: 합치기 · 주문 · 코인 · 레벨 · 저장 읽기
+├─ text.ts        # 문구 꺼내기, rules-check.ts 는 rules.json 의 검사
 ├─ icons/         # 네온 레인 입체 아이콘 (scripts/icons.mjs 가 만든다). moving/ 은 움직이는 것
 ├─ guests.tsx     # 손님, stars.tsx 는 도구의 별 (직접 그린 SVG)
 ├─ Sprite.tsx     # 그림에 테두리를 둘러 이미지로 한 번만 만든다
@@ -85,9 +100,9 @@ clients/packages/ui/static-theme.mjs       # 서버 없는 웹에서 프레임�
 ```
 
 - **디자인**은 프레임워크의 `neon-rain` 테마다. `vite.config.ts` 의 테마 파일을 바꾸면 색과 글꼴이 바뀐다.
-- **섞는 요리를 더하려면** `mixes.ts` 에 한 줄, 아이콘 하나(`이름1`). 이름에 숫자는 쓰지 않는다.
-- **재료 갈래를 더하려면** `game.ts` 의 `chains` 에 이름 여섯, 그것을 주는 도구의 `gives`, 그림 여섯.
+- **섞는 요리를 더하려면** `rules.json` 의 `mixes` 와 `cook.ko.json` 의 `food.이름1` 에 한 줄씩, 아이콘 하나(`이름1`). 이름에 숫자는 쓰지 않는다.
+- **재료 갈래를 더하려면** `rules.json` 의 `chains` 와 그것을 주는 `tools`, `cook.ko.json` 에 이름 여섯, 그림 여섯.
 - **아이콘을 바꾸려면** 파일 이름을 게임의 이름(`wheat2`, `pancake`, `sack`)으로 하고 `node scripts/icons.mjs <아이콘을 푼 폴더>`. 움직이는 것(`animated/<이름>.webp`)은 요리만 넣는다. 한 개가 100KB 쯤이라 주문과 새 요리 창에 나올 때 받고, 움직임을 줄이거나 데이터를 아끼는 기기는 받지 않는다.
 - 빠진 그림이나 겹치는 짝은 테스트가 잡는다 (`npm test -w @neo/cook-web`).
-- **규칙을 바꿨으면** `clients/apps/cook-web` 에서 `npx vitest run -u`. 대전 서버가 읽는 `cook.json` 과, C# 이 같은 규칙인지 확인하는 `cook-moves.json` 을 새로 만든다.
+- **규칙을 바꿨으면** `clients/apps/cook-web` 에서 `npx vitest run -u`. C# 이 같은 규칙인지 확인하는 `cook-moves.json` 을 새로 만든다.
 - **저장 형식**을 바꾸면 `readGame` 이 예전 것도 읽게 한다. 로그인이 없던 때의 저장은 `neo-cook-game-2`. 주문과 코인이 없던 첫 판의 저장(`neo-cook-game`)이 있으면 판과 요리책을 그대로 이어받는다. 카페 도구가 생기기 전의 저장은 이미 지나간 카페 도구를 읽을 때 받는다.

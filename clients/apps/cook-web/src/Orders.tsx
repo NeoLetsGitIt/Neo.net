@@ -1,7 +1,17 @@
-import { foodOf, type Game, guests, isMix, nameOf, ready, rewardOf, whereIs } from "./game";
-import { mixes } from "./mixes";
+import {
+  foodOf,
+  type Game,
+  guestName,
+  isMix,
+  mixes,
+  nameOf,
+  ready,
+  rewardOf,
+  whereIs,
+} from "./game";
 import { Picture } from "./Sprite";
 import { Coins } from "./Status";
+import { t } from "./text";
 
 /** 창가에 앉은 손님들. 누르면 만드는 법을 보여 주고, 다 준비되었으면 바로 낸다. */
 export function Orders(props: {
@@ -14,7 +24,7 @@ export function Orders(props: {
 }) {
   const { game, selected, onPick, onServe, prize } = props;
   return (
-    <section className="orders" aria-label="손님 주문">
+    <section className="orders" aria-label={t("order.title")}>
       {game.orders.map((order) => {
         const isReady = ready(game, order) !== null;
         const names = order.wants.map((key) => nameOf(foodOf(key))).join(", ");
@@ -27,7 +37,12 @@ export function Orders(props: {
             className={["order", isReady && "ready", selected === order.id && "selected"]
               .filter(Boolean)
               .join(" ")}
-            aria-label={`${guests[order.guest]}의 주문: ${names}, ${prize ?? `코인 ${reward}개`}${isReady ? ", 눌러서 내기" : ""}`}
+            aria-label={t(
+              isReady ? "order.label_ready" : "order.label",
+              guestName(order.guest),
+              names,
+              prize ?? t("common.coins", reward),
+            )}
             onClick={(e) => (isReady ? onServe(order.id, e.currentTarget) : onPick(order.id))}
           >
             <span className="guest">
@@ -45,7 +60,7 @@ export function Orders(props: {
               ))}
             </span>
             <span className="pay">
-              {isReady ? <em>내기</em> : null}
+              {isReady ? <em>{t("order.serve")}</em> : null}
               {prize ? <b>{prize}</b> : <Coins count={reward} />}
             </span>
           </button>
@@ -66,18 +81,22 @@ export function MixButton(props: {
   const { game, dish, without } = props;
   const { kind } = foodOf(dish);
   if (!isMix(kind)) return null;
-  const { of } = mixes[kind];
+  const of = mixes[kind];
   const [a, b] = of.map((key) => whereIs(game, key));
   const canMix = a !== undefined && b !== undefined && a >= 0 && b >= 0;
   const known = game.found.includes(dish);
   const shown = without === undefined ? of : of.filter((key) => key !== without);
-  const names = shown.map((key) => nameOf(foodOf(key))).join(" 더하기 ");
+  const names = shown.map((key) => nameOf(foodOf(key))).join(t("mix.plus"));
   return (
     <button
       type="button"
       className={canMix ? "mix can" : "mix"}
       aria-disabled={!canMix}
-      aria-label={`${names}, 섞으면 ${known ? nameOf(foodOf(dish)) : "새 요리"}${canMix ? ", 눌러서 섞기" : ""}`}
+      aria-label={t(
+        canMix ? "mix.label_ready" : "mix.label",
+        names,
+        known ? nameOf(foodOf(dish)) : t("mix.unknown"),
+      )}
       onClick={() => canMix && props.onMix(a, b)}
     >
       {shown.map((key, i) => (

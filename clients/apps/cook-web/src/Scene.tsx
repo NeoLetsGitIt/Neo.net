@@ -1,3 +1,5 @@
+import { t } from "./text";
+
 /** 비 오는 밤 골목. 그림은 멈춰 있고 비만 움직인다 (transform 만 써서 폰에서도 가볍다). */
 const pink = "#ff8cc3";
 const blue = "#6fcbf5";
@@ -63,7 +65,7 @@ export function Scene() {
   return (
     <div className="scene" aria-hidden="true">
       <svg viewBox="0 0 1200 900" preserveAspectRatio="xMidYMax slice">
-        <title>비 오는 밤 골목</title>
+        <title>{t("scene.title")}</title>
         <defs>
           <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#0a0c22" />

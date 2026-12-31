@@ -15,7 +15,7 @@ import {
   fulfil,
   type Game,
   giftAt,
-  guests,
+  guestCount,
   hint,
   isDish,
   isMix,
@@ -25,6 +25,7 @@ import {
   layoutOf,
   levelOf,
   levelReward,
+  mixes,
   mixFor,
   newDishCoins,
   newGame,
@@ -47,7 +48,6 @@ import {
 } from "./game";
 import { guestDrawings } from "./guests";
 import { icons, movingIcons } from "./icons";
-import { mixes } from "./mixes";
 
 const cellCount = startRows * columns;
 
@@ -122,9 +122,9 @@ test("끝까지 키운 것은 더 합쳐지지 않는다", () => {
 
 test("요리는 84가지이고, 섞는 짝은 겹치지 않으며 실제로 있는 재료다", () => {
   expect(dishes).toHaveLength(84);
-  const pairs = Object.values(mixes).map(({ of }) => [...of].sort().join("+"));
+  const pairs = Object.values(mixes).map((of) => [...of].sort().join("+"));
   expect(new Set(pairs).size).toBe(pairs.length);
-  for (const { of } of Object.values(mixes)) {
+  for (const of of Object.values(mixes)) {
     const [a, b] = of.map(foodOf);
     expect(a?.kind).not.toBe(b?.kind);
     for (const food of [a, b]) {
@@ -144,7 +144,7 @@ test("모든 재료, 요리, 도구, 손님에 그림이 있고 남는 그림은
   expect(coin).toBeTruthy();
   expect(Object.keys(foods).sort()).toEqual(names.sort());
   expect(Object.keys(movingIcons).sort()).toEqual(dishes.map((d) => keyOf(d.kind, d.level)).sort());
-  expect(guestDrawings).toHaveLength(guests.length);
+  expect(guestDrawings).toHaveLength(guestCount);
 });
 
 test("새 요리는 처음 한 번만 선물을 준다", () => {
@@ -296,9 +296,9 @@ function usefulTools(game: Game) {
   const chains = new Set(
     dishes
       .filter((d) => !game.found.includes(keyOf(d.kind, d.level)))
-      .flatMap((d) => (isMix(d.kind) ? mixes[d.kind].of.map((key) => foodOf(key).kind) : [d.kind])),
+      .flatMap((d) => (isMix(d.kind) ? mixes[d.kind].map((key) => foodOf(key).kind) : [d.kind])),
   );
-  return toolNames.filter((tool) => tools[tool].gives.some((chain) => chains.has(chain)));
+  return toolNames.filter((tool) => tools[tool].some((chain) => chains.has(chain)));
 }
 
 /** 사람처럼 한다: 주문을 내고, 알려 주는 대로 합치고, 못 본 요리를 섞고, 사고, 막히면 치운다. */

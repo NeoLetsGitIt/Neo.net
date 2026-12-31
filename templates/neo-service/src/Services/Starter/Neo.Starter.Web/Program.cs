@@ -6,9 +6,7 @@ using Neo.Starter.Infrastructure;
 #if (useSample)
 using Neo.Starter.Web.Api;
 #endif
-#if (useModel && useSample)
 using Neo.Starter.Web;
-#endif
 #if (useBlazor)
 using Neo.Identity.Blazor;
 using Neo.Starter.Web.Components;
@@ -30,7 +28,8 @@ builder.Services.AddNeoAccountPages();
 builder.AddNeoWeb(o => o.ErrorPagePath = null);   // 서버에 오류 화면이 없다 — 모든 예외를 ProblemDetails 로
 #endif
 
-// 3) 서비스 계층
+// 3) 업무 값 (rules.json) 과 서비스 계층
+builder.AddNeoRules<StarterRules>();
 builder.Services.AddStarterApplication();
 builder.Services.AddStarterInfrastructure(builder.Configuration);
 
@@ -57,7 +56,7 @@ app.MapNoteApi();               // /api/starter/notes — model/Starter 에서 �
 app.MapStarterActions();        // /api/starter/notes/count — model/Starter 의 액션 (구현: Application/StarterActions.cs)
 #endif
 #elif (useModel)
-// model/Starter 에 엔티티를 더하고 생성하면 Generated/ 에 <엔티티>Api 가 생긴다. 여기서 등록한다: app.Map<엔티티>Api(); (using Neo.Starter.Web;)
+// model/Starter 에 엔티티를 더하고 생성하면 Generated/ 에 <엔티티>Api 가 생긴다. 여기서 등록한다: app.Map<엔티티>Api();
 #else
 // 서비스 API 를 여기서 등록한다 (예: app.MapGroup("api/starter").MapGet(...)). 엔티티 모델로 만들려면 scripts/new-service.ps1 -Model
 #endif

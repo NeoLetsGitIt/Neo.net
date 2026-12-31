@@ -15,8 +15,8 @@ public static class ItemsApi
     {
         var items = app.MapGroup(ItemRoutes.Items).WithTags("Items");
 
-        items.MapGet("", async (string? q, int? page, int? size, IItemService service, HttpContext http, CancellationToken ct)
-            => NeoResults.From(await service.SearchAsync(q, new PageRequest(page ?? 1, size ?? 20), ct), http))
+        items.MapGet("", async (string? q, int? page, int? size, IItemService service, StarterRules rules, HttpContext http, CancellationToken ct)
+            => NeoResults.From(await service.SearchAsync(q, new PageRequest(page ?? 1, size ?? rules.Items.PageSize), ct), http))
             .WithName("GetItems").Produces<PagedResult<ItemDto>>().ProducesValidationProblem();
 
         items.MapGet("{id:int}", async (int id, IItemService service, HttpContext http, CancellationToken ct)

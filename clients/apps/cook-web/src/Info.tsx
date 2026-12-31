@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import {
   type Chain,
-  chains,
   foodOf,
   type Game,
-  guests,
+  guestName,
   type Item,
   isDish,
   isMix,
@@ -15,11 +14,13 @@ import {
   type Order,
   priceOf,
   tools,
+  topLevel,
   topToolLevel,
 } from "./game";
 import { MixButton } from "./Orders";
 import { Art } from "./Sprite";
 import { Coins } from "./Status";
+import { t } from "./text";
 
 type OnMix = (from: number, to: number) => void;
 
@@ -35,17 +36,11 @@ export function ItemInfo(props: {
   const { game, item, message, onClear, onMix, noCoins } = props;
   const { kind } = item;
   if (isTool(kind)) {
-    const { name, gives } = tools[kind];
+    const gives = tools[kind].map((chain) => nameOf({ kind: chain, level: 1 })).join("·");
+    const about = item.level < topToolLevel ? "info.tool_more" : "info.tool_best";
     return (
-      <Panel title={name}>
-        <p>
-          {message ||
-            `눌러서 ${gives.map((g) => chains[g][0]).join("·")} 갈래를 꺼내요. ${
-              item.level < topToolLevel
-                ? "둘을 합치면 더 좋은 재료도 나와요."
-                : "가장 좋은 도구예요!"
-            }`}
-        </p>
+      <Panel title={nameOf(item)}>
+        <p>{message || t(about, gives)}</p>
       </Panel>
     );
   }
@@ -62,10 +57,10 @@ export function ItemInfo(props: {
         >
           {isDish(item) && !noCoins ? (
             <>
-              팔기 <Coins count={priceOf(item)} />
+              {t("info.sell")} <Coins count={priceOf(item)} />
             </>
           ) : (
-            "버리기"
+            t("info.throw")
           )}
         </button>
       }
@@ -98,11 +93,11 @@ export function OrderInfo(props: { game: Game; order: Order; onSkip?(): void; on
   const { game, order } = props;
   return (
     <Panel
-      title={guests[order.guest] ?? "손님"}
+      title={guestName(order.guest)}
       action={
         props.onSkip && (
           <button type="button" className="quiet" onClick={props.onSkip}>
-            다른 손님 받기
+            {t("info.other_guest")}
           </button>
         )
       }
@@ -139,12 +134,14 @@ const Panel = (props: { title: string; action?: ReactNode; children: ReactNode }
 function Steps({ kind, found, at }: { kind: Chain; found: string[]; at: number }) {
   return (
     <ol className="steps">
-      {chains[kind].map((name, i) => {
-        const known = found.includes(keyOf(kind, i + 1));
+      {Array.from({ length: topLevel }, (_, i) => {
+        const food = { kind, level: i + 1 };
+        const key = keyOf(kind, food.level);
+        const known = found.includes(key);
         return (
-          <li key={name} className={i + 1 === at ? "now" : undefined}>
-            <Art food={{ kind, level: i + 1 }} hidden={!known} />
-            <span className="sr">{known ? name : "아직 모름"}</span>
+          <li key={key} className={food.level === at ? "now" : undefined}>
+            <Art food={food} hidden={!known} />
+            <span className="sr">{known ? nameOf(food) : t("info.unknown")}</span>
           </li>
         );
       })}

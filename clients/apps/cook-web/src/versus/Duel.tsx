@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { duel } from "../../rules.json";
 import { Board, type Flight, popped, SortButton, slid } from "../Board";
 import {
   arrange,
@@ -21,8 +22,9 @@ import { buzz, fly } from "../juice";
 import { Orders } from "../Orders";
 import { Picture } from "../Sprite";
 import { sounds } from "../sound";
+import { t } from "../text";
 import { act, again, leave, notify, type Room, serverNow, useVersus } from "./session";
-import { clock, type DuelView, type Pending, predict } from "./view";
+import { clock, type DuelView, madeId, type Pending, predict } from "./view";
 
 /** 서버 시각. `every` 밀리초마다 다시 그린다. */
 function useNow(every: number) {
@@ -56,7 +58,7 @@ export function Duel({ room, play }: { room: Room; play: NonNullable<Room["play"
   useEffect(() => {
     const ids = view.cells.flatMap((c) => (c && c.id > 0 && !seen.current.has(c.id) ? [c.id] : []));
     for (const id of ids) seen.current.add(id);
-    const pulled = ids.filter((id) => id < 1_000_000);
+    const pulled = ids.filter((id) => id < madeId);
     if (pulled.length > 0) setFlew(popped(pulled, view.lastPull));
     setPending((all) =>
       all.some((p) => p.n <= view.acked) ? all.filter((p) => p.n > view.acked) : all,
@@ -121,7 +123,7 @@ export function Duel({ room, play }: { room: Room; play: NonNullable<Room["play"
     }
     setSelected(null);
     if (game.cells.every(Boolean)) {
-      notify("자리가 없어요. 합치거나 버려 보세요.");
+      notify(t("duel.full"));
       return sounds.play("no");
     }
     send({ type: "pull", at });
@@ -185,15 +187,15 @@ export function Duel({ room, play }: { room: Room; play: NonNullable<Room["play"
         >
           {news ? (
             <p key={news.id} className={news.mine ? "news" : "news lost"}>
-              {news.mine ? `${news.dish}, 1점!` : `상대가 먼저 냈어요: ${news.dish}`}
+              {t(news.mine ? "duel.i_served" : "duel.rival_served", news.dish)}
             </p>
           ) : (
-            <p className="tip">먼저 만들어 내면 1점!</p>
+            <p className="tip">{t("duel.tip")}</p>
           )}
         </Trouble>
         <SortButton undo={!!unsorted} onClick={sort} />
         <button type="button" className="quiet" onClick={() => giveUp.current?.showModal()}>
-          그만하기
+          {t("duel.quit")}
         </button>
       </div>
       <div className="table">
@@ -205,9 +207,9 @@ export function Duel({ room, play }: { room: Room; play: NonNullable<Room["play"
             setOrderId(id);
           }}
           onServe={serve}
-          prize="1점"
+          prize={t("duel.point")}
         />
-        <RivalBoard cells={view.rival} name={room.players[other]?.name ?? "상대"} />
+        <RivalBoard cells={view.rival} name={room.players[other]?.name ?? t("duel.rival")} />
       </div>
 
       <Board
@@ -238,15 +240,15 @@ export function Duel({ room, play }: { room: Room; play: NonNullable<Room["play"
       {!result && <Countdown startsAt={view.startsAt} room={room} />}
       {result && <Result room={room} view={view} winners={result.winners} />}
 
-      <dialog ref={giveUp} aria-label="그만하기">
-        <h2>그만할까요?</h2>
-        <p>지금 나가면 상대가 이겨요.</p>
+      <dialog ref={giveUp} aria-label={t("duel.quit")}>
+        <h2>{t("duel.quit_ask")}</h2>
+        <p>{t("duel.quit_warning")}</p>
         <div className="line">
           <button type="button" className="quiet" onClick={() => giveUp.current?.close()}>
-            계속하기
+            {t("duel.quit_no")}
           </button>
           <button type="button" className="serve" onClick={() => void leave()}>
-            나가기
+            {t("duel.quit_yes")}
           </button>
         </div>
       </dialog>
@@ -259,7 +261,7 @@ function Score(props: { name?: string; count: number; goal: number; isRival?: bo
   return (
     <div className={isRival ? "score rival" : "score"}>
       <b>{name}</b>
-      <span className="pips" role="img" aria-label={`${count}점`}>
+      <span className="pips" role="img" aria-label={t("duel.score", count)}>
         {Array.from({ length: goal }, (_, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 점수 칸은 차례가 곧 이름이다
           <i key={i} className={i < count ? "on" : undefined} />
@@ -272,7 +274,9 @@ function Score(props: { name?: string; count: number; goal: number; isRival?: bo
 function Clock({ deadline, startsAt }: { deadline: number | null; startsAt: number }) {
   const now = useNow(500);
   const left = (deadline ?? now) - Math.max(now, startsAt);
-  return <time className={left < 60_000 ? "hurry" : undefined}>{clock(left)}</time>;
+  return (
+    <time className={left < duel.hurrySeconds * 1000 ? "hurry" : undefined}>{clock(left)}</time>
+  );
 }
 
 function Trouble(props: {
@@ -283,14 +287,14 @@ function Trouble(props: {
   children: ReactNode;
 }) {
   const now = useNow(500);
-  if (!props.online) return <p>연결이 끊겼어요. 다시 잇는 중이에요.</p>;
+  if (!props.online) return <p>{t("duel.offline")}</p>;
   if (!props.isGone) return props.children;
   return (
     <p>
-      상대 연결이 끊겼어요.{" "}
+      {t("duel.rival_offline")}{" "}
       {props.loseAt > 0
-        ? `${Math.max(0, Math.ceil((props.loseAt - now) / 1000))}초 뒤에도 안 오면 이겨요.`
-        : "잠시 기다려요."}
+        ? t("duel.rival_wait", Math.max(0, Math.ceil((props.loseAt - now) / 1000)))
+        : t("duel.rival_wait_short")}
     </p>
   );
 }
@@ -300,7 +304,7 @@ const RivalBoard = ({ cells, name }: { cells: string[]; name: string }) => (
   <div
     className="rival-board"
     role="img"
-    aria-label={`${name}의 판, ${cells.filter(Boolean).length}칸`}
+    aria-label={t("duel.rival_board", name, cells.filter(Boolean).length)}
   >
     {cells.map((key, at) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: 칸은 자리가 곧 이름이다
@@ -320,22 +324,15 @@ function Countdown({ startsAt, room }: { startsAt: number; room: Room }) {
   const [host, guest] = room.players;
   return (
     <div className="countdown" role="alert">
-      <h2>{room.you === 0 ? "난입!" : "대전!"}</h2>
+      <h2>{t(room.you === 0 ? "duel.start_host" : "duel.start_guest")}</h2>
       <p>
-        <b>{host?.name}</b> 대 <b>{guest?.name}</b>
+        <b>{host?.name}</b> {t("duel.against")} <b>{guest?.name}</b>
       </p>
-      <strong key={left}>{left > 3 ? "준비" : left}</strong>
-      <p>같은 주문을 먼저 만들어 내세요. 먼저 5점이면 이겨요!</p>
+      <strong key={left}>{left > 3 ? t("duel.get_ready") : left}</strong>
+      <p>{t("duel.how", duel.goal)}</p>
     </div>
   );
 }
-
-const endings = {
-  goal: "",
-  time: "시간이 다 됐어요.",
-  left: "상대가 나갔어요.",
-  gone: "연결이 끊겨 끝났어요.",
-};
 
 function Result({ room, view, winners }: { room: Room; view: DuelView; winners: number[] }) {
   const box = useRef<HTMLDialogElement>(null);
@@ -349,15 +346,16 @@ function Result({ room, view, winners }: { room: Room; view: DuelView; winners: 
     buzz(isWon ? [20, 40, 40] : 30);
   }, [isWon]);
   const wants = room.players[me]?.again;
+  const { ending } = view;
   return (
     <dialog
       ref={box}
       className="new-dish result"
-      aria-label="대전 결과"
+      aria-label={t("duel.result")}
       onCancel={(e) => e.preventDefault()}
     >
-      <h2>{isDraw ? "비겼어요!" : isWon ? "이겼어요!" : "졌어요"}</h2>
-      <p>{endings[view.ending ?? "goal"]}</p>
+      <h2>{t(isDraw ? "duel.draw" : isWon ? "duel.won" : "duel.lost")}</h2>
+      <p>{ending && ending !== "goal" && t(`duel.ending_${ending}`)}</p>
       <div className="final">
         <span>{room.players[me]?.name}</span>
         <b>{`${view.scores[me]} : ${view.scores[1 - me]}`}</b>
@@ -365,20 +363,20 @@ function Result({ room, view, winners }: { room: Room; view: DuelView; winners: 
       </div>
       <p role="status">
         {rival?.left
-          ? "상대는 부엌으로 돌아갔어요."
+          ? t("duel.rival_left")
           : rival?.again
-            ? "상대가 한 판 더 하자고 해요!"
+            ? t("duel.rival_again")
             : wants
-              ? "상대의 대답을 기다려요."
+              ? t("duel.waiting_answer")
               : ""}
       </p>
       {!rival?.left && (
         <button type="button" className="serve wide" disabled={wants} onClick={() => void again()}>
-          한 판 더
+          {t("duel.again")}
         </button>
       )}
       <button type="button" className="quiet wide" onClick={() => void leave()}>
-        내 부엌으로
+        {t("duel.my_kitchen")}
       </button>
     </dialog>
   );

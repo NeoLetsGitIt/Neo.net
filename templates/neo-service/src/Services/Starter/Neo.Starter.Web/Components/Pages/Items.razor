@@ -2,6 +2,7 @@
 @page "/items"
 @rendermode InteractiveServer
 @inherits NeoComponentBase
+@inject StarterRules Rules
 
 <PageTitle>@T["items.title"]</PageTitle>
 
@@ -55,7 +56,7 @@ else
 
     private async Task LoadAsync()
     {
-        var result = await Use<IItemService>().GetAsync(s => s.SearchAsync(keyword, new PageRequest(page, 10)));
+        var result = await Use<IItemService>().GetAsync(s => s.SearchAsync(keyword, new PageRequest(page, Rules.Items.PageSize)));
         items = result.Value;
     }
 

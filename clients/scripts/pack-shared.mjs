@@ -1,4 +1,4 @@
-// 공용 TS 패키지(@neo/client, @neo/game-client, @neo/world-protocol, @neo/world-client, @neo/i18n, @neo/ui, @neo/react, @neo/app, @neo/react-native)를 다른 저장소에서 받을 수 있는 npm 패키지로 만든다.
+// 공용 TS 패키지(@neo/client, @neo/game-client, @neo/world-protocol, @neo/world-client, @neo/i18n, @neo/settings, @neo/ui, @neo/react, @neo/app, @neo/react-native)를 다른 저장소에서 받을 수 있는 npm 패키지로 만든다.
 //
 //   node scripts/pack-shared.mjs --version 1.2.0                 → artifacts/npm/*.tgz
 //   (올리기는 .github/workflows/publish-framework.yml 이 이 묶음으로 한다 — scripts/pack-framework.ps1 참고)
@@ -52,6 +52,7 @@ const packages = [
   // 존 서버 클라이언트 (WebSocket — 입장 · 존 이동 · 재접속 · 보간 · 예측). game-client · world-protocol 을 peer 로
   { dir: "neo-world-client", name: "world-client" }, // peer(game-client · world-protocol)는 워크스페이스에서 TS 소스라 Node 로 불러 보지 않는다 (Cocos · 번들러가 쓴다)
   { dir: "neo-i18n", name: "i18n", node: true },
+  { dir: "neo-settings", name: "settings", node: true }, // 설정 파일(app.json · rules.json)용 Vite 플러그인과 검사. vite 를 peer 로
   { dir: "ui", name: "ui" },
   { dir: "neo-react", name: "react" }, // client·i18n·ui 를 peer 로 쓴다
   { dir: "neo-app", name: "app" }, // 작은 앱의 화면 부품. client 와 Capacitor 는 선택 peer ("./native" 를 쓸 때)

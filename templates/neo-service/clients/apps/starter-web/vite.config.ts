@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { neoSettings } from "@neo/settings";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
@@ -12,7 +13,7 @@ const apiTarget = process.env.NEO_API_URL ?? "http://localhost:5299";
 export default defineConfig({
   // 서버의 MapNeoSpa("app") 와 같은 경로. 화면 주소는 /app/items, /app/login …
   base: "/app/",
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), neoSettings({ app: "app.json" })],
   server: {
     port: 5173,
     fs: { allow: [repoRoot] },

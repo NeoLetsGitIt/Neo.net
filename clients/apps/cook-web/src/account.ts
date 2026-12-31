@@ -14,6 +14,7 @@ import {
 import { useSyncExternalStore } from "react";
 import { foundDishes, type Game, newGame, readFirstGame, readGame, settle } from "./game";
 import { sounds } from "./sound";
+import { locale, t } from "./text";
 
 /** 서버 없이 혼자 하기만 보여 주는 미리보기 빌드: VITE_NO_ACCOUNT=1. 이 브라우저에만 저장한다. */
 const noAccount = Boolean(import.meta.env.VITE_NO_ACCOUNT);
@@ -48,7 +49,7 @@ const suffix = profile ? `.${profile}` : "";
 
 export const neo = new NeoClient({
   baseUrl: window.location.origin,
-  language: "ko",
+  language: locale,
   deviceName: "web",
   tokenStore: new StorageTokenStore(window.localStorage, `neo.board.tokens${suffix}`),
   deviceCredentialStore: new StorageDeviceCredentialStore(
@@ -159,7 +160,7 @@ async function open(): Promise<void> {
   const { conflict } = save.state;
   if (conflict && isFresh(conflict.theirs.game)) save.keep("mine");
   use(opened.value ?? { game: newGame(), muted: sounds.isMuted() });
-  set({ name: user.isGuest ? null : user.displayName || user.email || "내 계정" });
+  set({ name: user.isGuest ? null : user.displayName || user.email || t("account.title") });
   // 겹쳤으면 고른 뒤에 (choose)
   if (!save.state.conflict) moved.save(true);
   set({ phase: "in", round: state.round + 1 });
@@ -197,7 +198,7 @@ neo.auth.onSessionEnded((reason) => {
   if (reason !== "expired" || state.phase === "loading") return;
   cloud?.close();
   cloud = null;
-  set({ notice: "로그인이 끝났어요. 다시 로그인하면 이어서 해요." });
+  set({ notice: t("login.ended") });
   void askLogin();
 });
 document.addEventListener("visibilitychange", () => {

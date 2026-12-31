@@ -1,18 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    보드게임 18종과 뽑기 2종의 규칙 (순수 C#, 외부 의존 없음). 서버(Neo.Board.Server)가 판정에 쓰고, 테스트는 자동 진행으로 수백 판을 끝까지 둔다.
+    보드게임 18종과 뽑기 2종의 규칙 (순수 C#, 의존은 Neo.Core 뿐: 문구와 설정 파일 읽기). 서버(Neo.Board.Server)가 판정에 쓰고, 테스트는 자동 진행으로 수백 판을 끝까지 둔다.
     게임을 더하려면 BoardGame<TState> 를 상속하고 GameCatalog 에 한 줄 넣는다.
   -->
+  <PropertyGroup>
+    <CookSettings>$(MSBuildThisFileDirectory)../../../clients/apps/cook-web/</CookSettings>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- 체스 규칙은 체스 샘플의 것을 함께 쓴다 -->
     <ProjectReference Include="..\..\Chess\Neo.Chess.Shared\Neo.Chess.Shared.csproj" />
+    <ProjectReference Include="..\..\..\src\Framework\Core\Neo.Core\Neo.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="parking-puzzles.txt" LogicalName="parking-puzzles.txt" />
-    <!-- 요리 대전의 재료와 섞는 법. 손으로 고치지 않는다: clients/apps/cook-web 의 테스트가 game.ts 에서 만든다 (npx vitest run -u) -->
-    <EmbeddedResource Include="cook.json" LogicalName="cook.json" />
+    <!-- 요리 대전의 값과 문구. 화면(clients/apps/cook-web)과 같은 파일이다 -->
+    <EmbeddedResource Include="$(CookSettings)rules.json" LogicalName="cook-rules.json" />
+    <EmbeddedResource Include="$(CookSettings)localization/*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />
     <InternalsVisibleTo Include="Neo.Board.Tests" />
   </ItemGroup>
 
