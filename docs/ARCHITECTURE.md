@@ -115,7 +115,7 @@ Neo.net/
 │
 ├─ clients/                       # ── TS 클라이언트 (npm 워크스페이스 + Turborepo + Biome) ── §6.4
 │  ├─ openapi/                     # 서비스별 API 계약(OpenAPI) — 서버 테스트가 만들고 검사한다
-│  ├─ packages/                    # @neo/world-protocol(월드 패킷 — neo-codegen protocol 생성), @neo/client, @neo/i18n, @neo/react(Neo.Blazor 대응), @neo/app(작은 앱의 사진 부품 · 게임 부품 · 서버 연결, §6.8), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
+│  ├─ packages/                    # @neo/world-protocol(월드 패킷 — neo-codegen protocol 생성), @neo/client, @neo/i18n, @neo/settings(설정 파일), @neo/react(Neo.Blazor 대응), @neo/app(작은 앱의 사진 부품 · 게임 부품 · 서버 연결, §6.8), @neo/react-native, @neo/ui, @neo/heroes-api · @neo/config-api(orval 생성 SDK)
 │  │                               #   @neo/game-client(게임·앱 TS SDK, §6.6) · @neo/unity-webgl(Unity WebGL 실시간 브리지 JS)
 │  ├─ apps/                        # heroes-web(React, 서버 /app 에서 제공), heroes-mobile(Expo) …
 │  ├─ unity/com.neoletsgitit.client/ # Unity UPM 패키지: 메인 스레드 디스패처 · PlayerPrefs 토큰 저장소 · WebGL HTTP 처리기 · WebGL 실시간 (§6.5)
@@ -1131,6 +1131,7 @@ C# DTO (Neo.Heroes.Contracts) ──► Swagger ──► clients/openapi/heroes
 |---|---|
 | `@neo/client` | `neoFetch`: 기준 주소, 쿠키(웹) 또는 `Authorization: Bearer`(앱), `Accept-Language`, 오류 → `ApiError`(ProblemDetails·`code`·필드 오류), 401 알림. 회원 API `neoAccount`(쿠키 로그인·2단계·JWT 발급·가입 — 서비스 SDK 와 무관하게 프레임워크 화면이 쓴다) |
 | `@neo/i18n` | Neo 카탈로그(`*.ko.json`/`*.en.json`, `{0}` 자리표시자)를 그대로 쓰는 작은 번역기 — 없는 키는 기본 언어 → 키 (NeoText 와 같은 규칙) |
+| `@neo/settings` | 설정 파일용 Vite 플러그인과 검사 (6.9): `app.json` 의 이름을 화면에, `rules.json` 의 범위 검사, 코드에 박힌 문구 찾기 |
 | `@neo/heroes-api` | orval 생성 SDK + 앱 문구 카탈로그(`Neo.Heroes.App/Localization` — MAUI 앱과 같은 파일) |
 | `@neo/config-api` | 설정 API(`api/config/…`, Neo.Config) 의 orval 생성 SDK — 계약 `clients/openapi/neo-config.json` 은 `ConfigOpenApiContractTests` 가 만들고 검사한다 (서버 쪽은 엔티티 XML 에서 생성, docs/ENTITY_CODEGEN.md) |
 | `@neo/react` | React 기반 코드 — Blazor 의 `Neo.Blazor` 에 해당. 루트는 웹·Expo 공통(`NeoI18nProvider`, `useServerErrors`, `currentUserQueryOptions` …), `@neo/react/web` 은 웹 컴포넌트(`Field`, `Alert`, `Pager` …)와 로그인 화면 `NeoLoginPage` |
@@ -1404,6 +1405,48 @@ app.MapGet("/api/things", …).RequireAuthorization(SharedPassword.Policy);
 - Android 는 `targetSdkVersion` 37 부터 집 안 서버(192.168.…)에 붙을 때 실행 중 권한(`ACCESS_LOCAL_NETWORK`)이 필요하다. 그 창을 만들기 전에는 36 으로 둔다.
 
 ---
+
+### 6.9 설정 파일 (`app.json` · `rules.json` · 문구, `@neo/settings`)
+
+알고리즘이 아닌 값은 코드에 적지 않는다. 앱마다 같은 이름의 파일에 둔다.
+
+| 파일 | 무엇 | 바꾼 뒤 |
+|---|---|---|
+| `app.json` | 앱 이름 · 소개 · 색. 이름을 적는 곳은 여기뿐이다 | 화면을 다시 빌드 |
+| `appsettings.json` | 운영: 포트 · DB · 키 · 테마 | 서버를 다시 켠다 |
+| `rules.json` | 업무 값: 가격 · 확률 · 시간 · 개수. 갈래로 묶고 `//` 로 뜻을 적는다 | 서버를 다시 켠다. 화면이 직접 읽으면 다시 빌드 |
+| `Localization/*.ko.json` · `*.en.json` | 문구와 이름 (5.1). `//` 를 쓸 수 있다 | 다시 빌드 |
+
+코드에 남기는 것: 알고리즘 안의 수, 바꾸면 규칙이 달라지는 것(판의 크기), API 주소와 오류 코드, DB 열의 길이.
+
+**서버** — 범위는 읽어 담는 클래스에 적는다. 잘못된 값과 모르는 항목은 이름을 알리고 시작하지 않는다.
+
+```csharp
+public sealed class ShopRules : IValidatableObject          // 여러 값을 함께 볼 것이 있으면
+{
+    [Range(0.0, 1.0)] public double SellRate { get; init; }
+}
+
+builder.AddNeoRules<ShopRules>();                            // 콘텐츠 폴더의 rules.json. 필요한 곳에서 ShopRules 를 주입받는다
+```
+
+- appsettings · 환경 변수 · 명령줄이 파일을 이긴다: `Rules__SellRate=0.5`.
+- 화면과 함께 쓰는 파일을 DLL 에 넣었으면 `NeoRules.Read<T>(stream)` (Neo.Core). 클래스에 없는 항목은 넘어간다.
+
+**화면** (Vite)
+
+```ts
+// vite.config.ts — index.html 의 {{name}} 이 app.json 의 값이 되고, 값이 잘못되었으면 개발 서버와 빌드가 멈춘다
+neoSettings({ app: "app.json", checks: { "rules.json": (rules) => ruleProblems(rules, { "coins.sellRate": between(0, 1) }) } })
+
+import rules from "../rules.json";                           // // 가 있어도 된다
+
+// 앱의 테스트 — 화면 코드에 박힌 한글이 있으면 파일과 줄을 알린다
+expect(hardcodedText("src")).toEqual([]);
+```
+
+- `ruleProblems` 는 범위를 정하지 않은 수와 빠진 항목도 알린다. `*` 는 목록의 모든 것 (`"coins.prices.*"`).
+- 예: `clients/apps/cook-web` (화면과 서버가 `rules.json` 하나를 함께 읽는다), 새 서비스 견본(`StarterRules`).
 
 ## 7. 외부 서비스 연결 (설정만으로 교체)
 

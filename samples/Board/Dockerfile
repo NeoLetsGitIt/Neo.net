@@ -22,6 +22,9 @@ COPY samples/Directory.Build.props samples/
 COPY samples/Shared/ProcessSpeed.cs samples/Shared/
 COPY samples/Chess/Neo.Chess.Shared/ samples/Chess/Neo.Chess.Shared/
 COPY samples/Board/Neo.Board.Games/ samples/Board/Neo.Board.Games/
+# 요리 대전은 화면과 같은 값 · 문구 파일을 읽는다
+COPY clients/apps/cook-web/rules.json clients/apps/cook-web/
+COPY clients/apps/cook-web/localization/ clients/apps/cook-web/localization/
 COPY samples/Board/Neo.Board.Server/ samples/Board/Neo.Board.Server/
 RUN dotnet publish samples/Board/Neo.Board.Server/Neo.Board.Server.csproj \
     -c Release -o /app -p:UseAppHost=false

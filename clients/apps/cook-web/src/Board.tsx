@@ -1,7 +1,9 @@
 import { useCellDrag } from "@neo/app/play";
 import type { CSSProperties, RefObject } from "react";
 import { canMerge, columns, type Item, isDish, isTool, mixFor, nameOf } from "./game";
+
 import { Art } from "./Sprite";
+import { t } from "./text";
 
 /** 자리를 옮긴 것들이 어느 칸에서 왔나 (번호로). */
 export interface Flight {
@@ -31,7 +33,7 @@ export const SortButton = ({ undo, onClick }: { undo?: boolean; onClick(): void 
         }
       />
     </svg>
-    {undo ? "되돌리기" : "정렬"}
+    {t(undo ? "common.undo" : "board.sort")}
   </button>
 );
 
@@ -80,7 +82,7 @@ export function Board(props: {
             type="button"
             className={names.join(" ")}
             data-cell={at}
-            aria-label={item ? label(item) : "빈 칸"}
+            aria-label={item ? label(item) : t("board.empty")}
             onClick={() => props.onTap(at)}
           >
             {item && (
@@ -110,7 +112,7 @@ export function Board(props: {
 }
 
 const label = (item: Item) =>
-  isTool(item.kind) ? `${nameOf(item)} ${item.level}단계, 눌러서 재료 꺼내기` : nameOf(item);
+  isTool(item.kind) ? t("board.tool", nameOf(item), item.level) : nameOf(item);
 
 const sparks = [0, 1, 2, 3, 4, 5, 6, 7];
 const Burst = () => (

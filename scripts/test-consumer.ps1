@@ -123,9 +123,7 @@ try {
         $code = [IO.File]::ReadAllText($program)
         $mapAnchor = 'app.MapNeoAccountEndpoints();'
         if (-not $code.Contains($mapAnchor)) { throw "Program.cs 에 '$mapAnchor' 가 없습니다." }
-        $usingAnchor = 'using Neo.Tasks.Infrastructure;'
-        if (-not $code.Contains($usingAnchor)) { throw "Program.cs 에 '$usingAnchor' 가 없습니다." }
-        $code = $code.Replace($usingAnchor, "$usingAnchor`nusing Neo.Tasks.Web;").Replace($mapAnchor, "$mapAnchor`napp.MapBoardApi();`napp.MapCardApi();`napp.MapCardTagApi();")
+        $code = $code.Replace($mapAnchor, "$mapAnchor`napp.MapBoardApi();`napp.MapCardApi();`napp.MapCardTagApi();")
         [IO.File]::WriteAllText($program, $code, [Text.UTF8Encoding]::new($false))
 
         $test = @'

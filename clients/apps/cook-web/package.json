@@ -14,12 +14,14 @@
     "@microsoft/signalr": "^11.0.0",
     "@neo/app": "*",
     "@neo/game-client": "*",
+    "@neo/i18n": "*",
     "@neo/react": "*",
     "@neo/ui": "*",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@neo/settings": "*",
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

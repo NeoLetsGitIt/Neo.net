@@ -8,17 +8,18 @@ import {
   isMix,
   keyOf,
   mixedDishes,
+  mixes,
   nameOf,
 } from "./game";
-import { mixes } from "./mixes";
 import { Art, Picture } from "./Sprite";
+import { t } from "./text";
 
 export function Book({ game }: { game: Game }) {
   return (
     <div className="book">
-      <h2>{`요리책 ${foundDishes(game)}/${dishes.length}`}</h2>
-      <Page title="키우는 요리" list={grownDishes} game={game} />
-      <Page title="섞는 요리" list={mixedDishes} game={game} />
+      <h2>{t("book.title", foundDishes(game), dishes.length)}</h2>
+      <Page title={t("book.grown")} list={grownDishes} game={game} />
+      <Page title={t("book.mixed")} list={mixedDishes} game={game} />
     </div>
   );
 }
@@ -42,17 +43,17 @@ function Page({ title, list, game }: { title: string; list: Food[]; game: Game }
               <span>{known ? nameOf(dish) : "?"}</span>
               {isMix(dish.kind) && (
                 <span className="from">
-                  {mixes[dish.kind].of.map((of) => (
+                  {mixes[dish.kind].map((of) => (
                     <span key={of}>
                       <Picture name={of} hidden={!seen(of)} />
                       <span className="sr">
-                        {seen(of) ? nameOf(foodOf(of)) : "아직 모르는 재료"}
+                        {seen(of) ? nameOf(foodOf(of)) : t("book.unknown")}
                       </span>
                     </span>
                   ))}
                 </span>
               )}
-              {times > 0 && <small>{`${times}번 냄`}</small>}
+              {times > 0 && <small>{t("book.served", times)}</small>}
             </li>
           );
         })}

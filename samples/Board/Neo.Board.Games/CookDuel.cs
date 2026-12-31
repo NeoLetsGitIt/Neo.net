@@ -1,4 +1,4 @@
-using System.Text.Json;
+using Neo.Core.Localization;
 
 namespace Neo.Board.Games;
 
@@ -43,35 +43,42 @@ public sealed class CookDuelState : GameState
 
 /// <summary>
 /// 요리 대전 (화면은 clients/apps/cook-web): 같은 새 판에서 같은 주문을 두고 먼저 만들어 낸 사람이 1점, 먼저 5점이면 이긴다.
-/// 재료와 섞는 법은 화면의 규칙(game.ts)에서 뽑은 cook.json 을 읽고, 꺼내기 · 합치기 · 내기는 모두 여기서 판정한다.
+/// 재료 · 섞는 법 · 대전의 값은 화면과 같은 rules.json 을, 문구는 cook.ko.json 을 읽는다. 꺼내기 · 합치기 · 내기는 모두 여기서 판정한다.
 /// </summary>
 public sealed class CookDuel : BoardGame<CookDuelState>
 {
     public const string Id = "cook-duel";
-    public const int Goal = 5;
-    public const int OrderSlots = 2;
     public const int MadeId = 1_000_000;
-    public const int CountdownMs = 5000;
 
-    /// <summary>끊긴 것으로 본 뒤(서버 설정 AwayAfterSeconds) 더 기다리는 시간.</summary>
-    public const int GoneMs = 15_000;
+    // 판의 크기와 단계는 규칙이라 화면(game.ts)과 여기에 정해 둔다. 같은지는 cook-moves.json 을 다시 두어 확인한다
+    private const int Columns = 7;
+    private const int Rows = 7;
+    private const int TopLevel = 6;
+    private const int FirstDish = 4;
+    private const int Guests = 6;
 
-    private sealed record Rules(int Columns, int Rows, int Guests, int TopLevel, Dictionary<string, string[]> Tools, Dictionary<string, string[]> Mixes, Dictionary<string, int> Dishes);
-
-    private static readonly Rules Cook = Read();
-    private static readonly Dictionary<string, string> MixOf = Cook.Mixes
+    internal static readonly CookRules Rules = CookRules.Read();
+    private static readonly Dictionary<string, string> MixOf = Rules.Mixes
         .SelectMany(m => new[] { (Pair: $"{m.Value[0]}+{m.Value[1]}", m.Key), (Pair: $"{m.Value[1]}+{m.Value[0]}", m.Key) }).ToDictionary(p => p.Pair, p => p.Key);
 
-    private static Rules Read()
-    {
-        using var stream = typeof(CookDuel).Assembly.GetManifestResourceStream("cook.json")!;
-        return JsonSerializer.Deserialize<Rules>(stream, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    }
+    /// <summary>요리마다 들어간 1단계 재료의 수.</summary>
+    internal static readonly IReadOnlyDictionary<string, int> Dishes = Rules.Chains
+        .SelectMany(c => Enumerable.Range(FirstDish, TopLevel - FirstDish + 1).Select(level => c + level)).Concat(Rules.Mixes.Keys.Select(m => m + 1)).ToDictionary(key => key, Worth);
 
-    public override GameInfo Info { get; } = new(Id, "요리 대전", "같은 주문을 먼저 만들어 내세요. 먼저 5점!", 2, 2, true);
+    static CookDuel() => NeoText.AddEmbedded(typeof(CookDuel).Assembly);
+
+    public static int CountdownMs => Rules.Duel.CountdownSeconds * 1000;
+
+    /// <summary>끊긴 것으로 본 뒤(서버 설정 AwayAfterSeconds) 더 기다리는 시간.</summary>
+    public static int GoneMs => Rules.Duel.GoneSeconds * 1000;
+
+    private static int Worth(string key)
+        => Rules.Mixes.TryGetValue(key[..^1], out var of) ? Worth(of[0]) + Worth(of[1]) + Rules.Coins.MixBonus : 1 << (key[^1] - '1');
+
+    public override GameInfo Info { get; } = new(Id, NeoText.Get("cook_duel.name"), NeoText.Get("cook_duel.summary", Rules.Duel.Goal), 2, 2, true);
 
     /// <summary>한 판의 제한 시간. 다 되면 점수가 높은 쪽이 이긴다.</summary>
-    protected override int TurnSeconds => 600;
+    protected override int TurnSeconds => Rules.Duel.LimitSeconds;
 
     protected override IReadOnlyList<int> Turn(CookDuelState s) => [];
 
@@ -79,39 +86,39 @@ public sealed class CookDuel : BoardGame<CookDuelState>
     {
         s.Boards = [.. s.Names.Select(_ => NewBoard())];
         s.Scores = new int[s.Players];
-        s.Pulled = [.. s.Names.Select(_ => Cook.Tools.Keys.ToDictionary(t => t, _ => 0))];
-        s.Luck = Cook.Tools.Keys.ToDictionary(t => t, _ => new List<int>());
+        s.Pulled = [.. s.Names.Select(_ => Rules.Tools.Keys.ToDictionary(t => t, _ => 0))];
+        s.Luck = Rules.Tools.Keys.ToDictionary(t => t, _ => new List<int>());
         s.Made = new int[s.Players];
         s.Acked = new int[s.Players];
         s.LastPull = new int[s.Players];
         s.LoseAt = new long[s.Players];
         s.StartsAt = ctx.Now + CountdownMs;
-        while (s.Orders.Count < OrderSlots) s.Orders.Add(NextOrder(s, ctx));
+        while (s.Orders.Count < Rules.Duel.OrderSlots) s.Orders.Add(NextOrder(s, ctx));
     }
 
     /// <summary>도구를 하나씩, 판의 왼쪽과 오른쪽에 한 줄 걸러 놓는다.</summary>
     private static CookItem?[] NewBoard()
     {
-        var cells = new CookItem?[Cook.Columns * Cook.Rows];
-        foreach (var (tool, i) in Cook.Tools.Keys.Select((t, i) => (t, i)))
-            cells[(1 + i / 2 * 2) * Cook.Columns + (i % 2 == 0 ? 1 : Cook.Columns - 2)] = new CookItem(-1 - i, tool, 1);
+        var cells = new CookItem?[Columns * Rows];
+        foreach (var (tool, i) in Rules.Tools.Keys.Select((t, i) => (t, i)))
+            cells[(1 + i / 2 * 2) * Columns + (i % 2 == 0 ? 1 : Columns - 2)] = new CookItem(-1 - i, tool, 1);
         return cells;
     }
 
     /// <summary>점수가 오를수록 손이 더 가는 요리. 지금 주문과 겹치거나 누가 이미 만들어 둔 것은 시키지 않는다.</summary>
     private static CookOrder NextOrder(CookDuelState s, GameContext ctx)
     {
-        var limit = s.Scores.Sum() switch { < 3 => 8, < 6 => 12, _ => 16 };
+        var limit = Rules.Duel.OrderWorth.Last(step => step.From <= s.Scores.Sum()).Max;
         var taken = s.Orders.Append(s.LastOrder).SelectMany(o => o?.Wants ?? []).Concat(s.Boards.SelectMany(b => b).Select(c => c?.Key)).ToHashSet();
-        var all = Cook.Dishes.Where(d => d.Value >= 7 && d.Value <= limit).Select(d => d.Key).ToList();
+        var all = Dishes.Where(d => d.Value >= Rules.Duel.MinWorth && d.Value <= limit).Select(d => d.Key).ToList();
         var fresh = all.Where(d => !taken.Contains(d)).ToList();
-        var guests = Enumerable.Range(0, Cook.Guests).Except(s.Orders.Append(s.LastOrder).Select(o => o?.Guest ?? -1)).ToList();
+        var guests = Enumerable.Range(0, Guests).Except(s.Orders.Append(s.LastOrder).Select(o => o?.Guest ?? -1)).ToList();
         return new CookOrder(++s.Ordered, ctx.Rng.Pick(guests), [ctx.Rng.Pick(fresh.Count > 0 ? fresh : all)]);
     }
 
     protected override string? Play(CookDuelState s, int seat, GameAction a, GameContext ctx)
     {
-        if (ctx.Now < s.StartsAt) return "아직 시작하지 않았어요.";
+        if (ctx.Now < s.StartsAt) return NeoText.Get("cook_duel.not_started");
         var cells = s.Boards[seat];
         var error = a.Type switch
         {
@@ -120,20 +127,20 @@ public sealed class CookDuel : BoardGame<CookDuelState>
             "arrange" => Arrange(cells, a.Ints("layout")),
             "clear" => Clear(cells, Cell(a, "at"), a.Need("item")),
             "serve" => Serve(s, seat, cells, a.Need("order"), ctx),
-            _ => "알 수 없는 행동입니다.",
+            _ => NeoText.Get("cook_duel.unknown_action"),
         };
         if (error is null) s.Acked[seat] = a.Int("n") ?? s.Acked[seat];
         return error;
     }
 
     private static int Cell(GameAction a, string name)
-        => a.Need(name) is var at && at >= 0 && at < Cook.Columns * Cook.Rows ? at : throw new BadActionException(name);
+        => a.Need(name) is var at && at >= 0 && at < Columns * Rows ? at : throw new BadActionException(name);
 
     private static string? Pull(CookDuelState s, int seat, CookItem?[] cells, int at, GameContext ctx)
     {
-        if (cells[at] is not { } tool || !Cook.Tools.TryGetValue(tool.Kind, out var gives)) return "도구가 아니에요.";
+        if (cells[at] is not { } tool || !Rules.Tools.TryGetValue(tool.Kind, out var gives)) return NeoText.Get("cook_duel.not_tool");
         var to = NearestEmpty(cells, at);
-        if (to < 0) return "자리가 없어요.";
+        if (to < 0) return NeoText.Get("cook_duel.full");
         var luck = s.Luck[tool.Kind];
         var turn = s.Pulled[seat][tool.Kind]++;
         if (turn == luck.Count) luck.Add(ctx.Rng.Next(gives.Length));
@@ -146,7 +153,7 @@ public sealed class CookDuel : BoardGame<CookDuelState>
     private static string? Drop(CookDuelState s, int seat, CookItem?[] cells, GameAction a)
     {
         var (from, to) = (Cell(a, "from"), Cell(a, "to"));
-        if (from == to || cells[from] is not { } item || item.Id != a.Need("item") || (cells[to]?.Id ?? 0) != a.Need("onto")) return "판이 그사이 바뀌었어요.";
+        if (from == to || cells[from] is not { } item || item.Id != a.Need("item") || (cells[to]?.Id ?? 0) != a.Need("onto")) return NeoText.Get("cook_duel.changed");
         if (Drop(cells, from, to, MadeId + s.Made[seat])) s.Made[seat]++;
         return null;
     }
@@ -157,7 +164,7 @@ public sealed class CookDuel : BoardGame<CookDuelState>
         var (a, b) = (cells[from]!, cells[to]);
         var made = b is null ? null
             : MixOf.TryGetValue($"{a.Key}+{b.Key}", out var mix) ? new CookItem(id, mix, 1)
-            : a.Key == b.Key && !Cook.Mixes.ContainsKey(a.Kind) && !Cook.Tools.ContainsKey(a.Kind) && a.Level < Cook.TopLevel ? new CookItem(id, a.Kind, a.Level + 1)
+            : a.Key == b.Key && !Rules.Mixes.ContainsKey(a.Kind) && !Rules.Tools.ContainsKey(a.Kind) && a.Level < TopLevel ? new CookItem(id, a.Kind, a.Level + 1)
             : null;
         cells[from] = made is null ? b : null;
         cells[to] = made ?? a;
@@ -171,7 +178,7 @@ public sealed class CookDuel : BoardGame<CookDuelState>
         for (var at = 0; at < cells.Length; at++)
         {
             if (cells[at] is not null) continue;
-            var (x, y) = (at % Cook.Columns - from % Cook.Columns, at / Cook.Columns - from / Cook.Columns);
+            var (x, y) = (at % Columns - from % Columns, at / Columns - from / Columns);
             if (x * x + y * y >= least) continue;
             (best, least) = (at, x * x + y * y);
         }
@@ -182,7 +189,7 @@ public sealed class CookDuel : BoardGame<CookDuelState>
     /// <summary>칸마다 놓을 것의 번호대로 다시 놓는다 (정렬과 되돌리기). 판에 없는 번호는 건너뛰고, 자리를 받지 못한 것은 앞의 빈 칸부터 채운다 — 그사이 나온 재료가 사라지지 않게.</summary>
     private static string? Arrange(CookItem?[] cells, int[] layout)
     {
-        if (layout.Length != cells.Length) return "판의 크기가 달라요.";
+        if (layout.Length != cells.Length) return NeoText.Get("cook_duel.wrong_size");
         var left = cells.OfType<CookItem>().ToList();
         for (var at = 0; at < cells.Length; at++)
         {
@@ -196,8 +203,8 @@ public sealed class CookDuel : BoardGame<CookDuelState>
 
     private static string? Clear(CookItem?[] cells, int at, int id)
     {
-        if (cells[at] is not { } item || item.Id != id) return "판이 그사이 바뀌었어요.";
-        if (Cook.Tools.ContainsKey(item.Kind)) return "도구는 치울 수 없어요.";
+        if (cells[at] is not { } item || item.Id != id) return NeoText.Get("cook_duel.changed");
+        if (Rules.Tools.ContainsKey(item.Kind)) return NeoText.Get("cook_duel.keep_tool");
         cells[at] = null;
         return null;
     }
@@ -205,19 +212,19 @@ public sealed class CookDuel : BoardGame<CookDuelState>
     private static string? Serve(CookDuelState s, int seat, CookItem?[] cells, int orderId, GameContext ctx)
     {
         var slot = s.Orders.FindIndex(o => o.Id == orderId);
-        if (slot < 0) return "한발 늦었어요!";
+        if (slot < 0) return NeoText.Get("cook_duel.too_late");
         var order = s.Orders[slot];
         var left = cells.ToArray();
         foreach (var want in order.Wants)
         {
             var at = Array.FindIndex(left, c => c?.Key == want);
-            if (at < 0) return "아직 다 만들지 않았어요.";
+            if (at < 0) return NeoText.Get("cook_duel.not_made");
             left[at] = null;
         }
 
         left.CopyTo(cells, 0);
         (s.LastSeat, s.LastOrder) = (seat, order);
-        if (++s.Scores[seat] >= Goal) { End(s, "goal", [seat]); return null; }
+        if (++s.Scores[seat] >= Rules.Duel.Goal) { End(s, "goal", [seat]); return null; }
         s.Orders[slot] = NextOrder(s, ctx);
         return null;
     }
@@ -280,7 +287,7 @@ public sealed class CookDuel : BoardGame<CookDuelState>
         acked = s.Acked[Math.Max(0, seat)],
         lastPull = s.LastPull[Math.Max(0, seat)],
         scores = s.Scores,
-        goal = Goal,
+        goal = Rules.Duel.Goal,
         orders = s.Orders,
         startsAt = s.StartsAt,
         loseAt = s.LoseAt,

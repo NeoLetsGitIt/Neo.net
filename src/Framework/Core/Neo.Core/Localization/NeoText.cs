@@ -18,6 +18,7 @@ namespace Neo.Core.Localization;
 public static class NeoText
 {
     private const string EmbeddedPrefix = "Neo.Localization.";
+    private static readonly JsonSerializerOptions Json = new() { ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
     private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> Catalogs = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<Assembly, bool> LoadedAssemblies = new();
 
@@ -77,9 +78,9 @@ public static class NeoText
         }
     }
 
-    /// <summary>{"키": "문자열"} JSON 을 추가한다 (기본: 같은 키는 덮어쓴다 → 서비스가 프레임워크 문구를 바꿀 수 있다).</summary>
+    /// <summary>{"키": "문자열"} JSON 을 추가한다. 설명(//)을 쓸 수 있다 (기본: 같은 키는 덮어쓴다 → 서비스가 프레임워크 문구를 바꿀 수 있다).</summary>
     public static void AddJson(string culture, string json, bool overwrite = true)
-        => Add(culture, JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>(), overwrite);
+        => Add(culture, JsonSerializer.Deserialize<Dictionary<string, string>>(json, Json) ?? new Dictionary<string, string>(), overwrite);
 
     /// <summary>폴더의 "*.{문화권}.json" 파일을 모두 읽는다 (예: Resources/heroes.en.json).</summary>
     public static void AddJsonDirectory(string directory)

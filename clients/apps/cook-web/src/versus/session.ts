@@ -6,6 +6,7 @@ import type { ApiResult } from "@neo/game-client";
 import { NeoRealtimeConnection } from "@neo/game-client/realtime";
 import { useSyncExternalStore } from "react";
 import { neo } from "../account";
+import { t } from "../text";
 import type { DuelView } from "./view";
 
 export const gameId = "cook-duel";
@@ -141,7 +142,7 @@ async function join() {
   hub.on("board.lobby", () => void refresh());
   hub.onKicked(() => {
     set({ phase: "kicked", online: false, room: null });
-    notify("다른 창이나 보드게임에서 같은 계정으로 접속했어요.");
+    notify(t("versus.kicked"));
   });
   hub.onStateChanged((next) => {
     if (next !== "connected") return set({ online: false });
@@ -150,7 +151,7 @@ async function join() {
   hub.onClosed(() => {
     if (state.phase !== "ready") return;
     set({ phase: "failed", online: false, room: null });
-    notify("대전 서버와 연결이 끊겼어요.");
+    notify(t("versus.lost"));
   });
   const started = await hub.start();
   if (!started.isSuccess) set({ phase: "failed" });
@@ -234,10 +235,10 @@ export async function leave() {
 
 /** 행동 하나. 거절되면 까닭. */
 export async function act(action: Record<string, unknown>): Promise<string | null> {
-  if (!hub || !state.room) return "연결이 끊겼어요.";
+  if (!hub || !state.room) return t("duel.no_room");
   try {
     return (await hub.invoke<{ error: string | null }>("Act", state.room.id, action)).error;
   } catch {
-    return "연결이 끊겼어요. 다시 잇는 중이에요.";
+    return t("duel.offline");
   }
 }

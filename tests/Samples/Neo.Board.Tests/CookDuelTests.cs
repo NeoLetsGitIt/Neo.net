@@ -21,7 +21,7 @@ public class CookDuelTests
 
     private static CookItem? Item(string key, int id) => key == "" ? null : new CookItem(id, key[..^1], key[^1] - '0');
 
-    private sealed record Moves(string Start, List<Step> Steps);
+    private sealed record Moves(Dictionary<string, int> Worths, string Start, List<Step> Steps);
     private sealed record Step(string Board, int? At, int? Give, int? From, int? To, int[]? Layout);
 
     /// <summary>cook-moves.json 은 화면의 규칙(game.ts)이 둔 판이다. 같은 순서로 두면 걸음마다 같은 판이어야 한다.</summary>
@@ -29,6 +29,7 @@ public class CookDuelTests
     public void Moves_give_the_same_board_as_the_web_rules()
     {
         var moves = JsonSerializer.Deserialize<Moves>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "cook-moves.json")), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(moves.Worths, CookDuel.Dishes);
         var id = 1000;   // 꺼낸 것의 번호(1부터)와 겹치지 않게
         var s = Start();
         s.Boards[0] = [.. moves.Start.Split(',').Select(k => Item(k, id++))];
@@ -96,7 +97,7 @@ public class CookDuelTests
         Assert.Equal([1, 0], s.Scores);
         Assert.Null(s.Boards[0][0]);
         Assert.Equal((0, first), (s.LastSeat, s.LastOrder));
-        Assert.Equal(CookDuel.OrderSlots, s.Orders.Select(o => o.Wants[0]).Distinct().Count());
+        Assert.Equal(CookDuel.Rules.Duel.OrderSlots, s.Orders.Select(o => o.Wants[0]).Distinct().Count());
         Assert.DoesNotContain(first, s.Orders);
 
         // 같은 요리를 들고 있던 상대는 늦었고, 요리는 그대로 남는다

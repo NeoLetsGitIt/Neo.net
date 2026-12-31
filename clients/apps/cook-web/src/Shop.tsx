@@ -7,19 +7,20 @@ import {
   type Game,
   isTool,
   levelOf,
+  nameOf,
   rowPrice,
   rowsOf,
   toolNames,
-  tools,
 } from "./game";
 import { Picture } from "./Sprite";
 import { Coins } from "./Status";
+import { t } from "./text";
 
 /** 지금 살 수 있는 것이 있는가. */
 export const canBuy = (game: Game) =>
   buyRow(game) !== game || owned(game).some((tool) => buyBoost(game, tool) !== game);
 
-const owned = (game: Game) => toolNames.filter((t) => game.cells.some((c) => c?.kind === t));
+const owned = (game: Game) => toolNames.filter((tool) => game.cells.some((c) => c?.kind === tool));
 const best = (game: Game, tool: string) =>
   Math.max(...game.cells.flatMap((c) => (c && isTool(c.kind) && c.kind === tool ? [c.level] : [])));
 const percent = (boost: number) => `${Math.round(boost * boostChance * 100)}%`;
@@ -31,16 +32,16 @@ export function Shop({ game, onBuy }: { game: Game; onBuy(next: Game): void }) {
   return (
     <div className="shop">
       <div className="line">
-        <h2>가게 늘리기</h2>
+        <h2>{t("top.shop")}</h2>
         <Coins count={game.coins} />
       </div>
       <ul>
         <Ware
           icon={<span className="grid-icon" />}
-          name="판 한 줄 늘리기"
-          about={row ? `${rows}줄에서 ${rows + 1}줄로` : "가장 넓은 판이에요"}
+          name={t("shop.row")}
+          about={row ? t("shop.row_about", rows, rows + 1) : t("shop.row_max")}
           price={row?.coins}
-          note={locked ? `레벨 ${row.level}부터` : undefined}
+          note={locked ? t("common.level_from", row.level) : undefined}
           disabled={buyRow(game) === game}
           onBuy={() => onBuy(buyRow(game))}
         />
@@ -50,11 +51,11 @@ export function Shop({ game, onBuy }: { game: Game; onBuy(next: Game): void }) {
             <Ware
               key={tool}
               icon={<Picture name={`${tool}${best(game, tool)}`} />}
-              name={`${tools[tool].name} 강화`}
+              name={t("shop.boost", nameOf({ kind: tool, level: 1 }))}
               about={
                 boost < boostPrices.length
-                  ? `두 개 나올 확률 ${percent(boost)} → ${percent(boost + 1)}`
-                  : `두 개 나올 확률 ${percent(boost)}, 끝까지 강화했어요`
+                  ? t("shop.boost_about", percent(boost), percent(boost + 1))
+                  : t("shop.boost_max", percent(boost))
               }
               price={boostPrices[boost]}
               disabled={buyBoost(game, tool) === game}
@@ -88,7 +89,9 @@ function Ware(props: {
           type="button"
           className="serve"
           disabled={props.disabled}
-          aria-label={`${props.name}, 코인 ${props.price}개${props.note ? `, ${props.note}` : ""}`}
+          aria-label={[t("shop.price_label", props.name, props.price), props.note]
+            .filter(Boolean)
+            .join(", ")}
           onClick={props.onBuy}
         >
           {props.note ?? <Coins count={props.price} />}

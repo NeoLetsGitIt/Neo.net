@@ -1,5 +1,9 @@
-/** 규칙만: 화면 · 저장 · 시간을 모른다. 상태는 늘 새로 만들어 돌려준다. */
-import { type MixId, mixes } from "./mixes";
+/**
+ * 규칙만: 화면 · 저장 · 시간을 모른다. 상태는 늘 새로 만들어 돌려준다.
+ * 가격 · 확률 · 재료 · 섞는 법은 rules.json, 이름은 localization/cook.ko.json 에 있다.
+ */
+import rules from "../rules.json";
+import { t } from "./text";
 
 export const columns = 7;
 /** 재료 갈래의 단계 수. 이 가운데 `firstDish` 부터가 요리다. */
@@ -7,33 +11,18 @@ export const topLevel = 6;
 export const firstDish = 4;
 export const topToolLevel = 3;
 
-export const chains = {
-  wheat: ["밀 이삭", "밀가루", "반죽", "식빵", "샌드위치", "피자"],
-  rice: ["벼 이삭", "쌀", "밥", "주먹밥", "김밥", "모둠초밥"],
-  veg: ["새싹", "상추", "썬 채소", "샐러드", "채소볶음", "비빔밥"],
-  fruit: ["딸기", "썬 딸기", "딸기잼", "딸기주스", "딸기타르트", "딸기빙수"],
-  egg: ["달걀", "깬 달걀", "달걀물", "달걀프라이", "달걀말이", "오므라이스"],
-  milk: ["우유", "생크림", "치즈", "푸딩", "아이스크림", "케이크"],
-  meat: ["고기", "다진 고기", "양념고기", "떡갈비", "스테이크", "갈비찜"],
-  fish: ["생선", "생선살", "어묵", "어묵탕", "생선구이", "해물찜"],
-  coffee: ["커피 원두", "원두 가루", "에스프레소", "커피", "아이스 아메리카노", "아인슈페너"],
-  matcha: ["찻잎", "말차 가루", "말차 크림", "말차 라테", "말차 롤케이크", "말차 파르페"],
-  sweet: ["꿀", "캐러멜 시럽", "초콜릿", "핫초코", "쿠키", "초코케이크"],
-  ice: ["얼음", "간 얼음", "레몬 얼음", "레몬에이드", "블루베리 스무디", "과일빙수"],
-} as const;
-export type Chain = keyof typeof chains;
-export const chainNames = Object.keys(chains) as Chain[];
+export type Chain = string;
+export const chainNames: readonly Chain[] = rules.chains;
 
-export const tools = {
-  sack: { name: "곡식 자루", gives: ["wheat", "rice"] },
-  basket: { name: "텃밭 바구니", gives: ["veg", "fruit"] },
-  fridge: { name: "냉장고", gives: ["egg", "milk"] },
-  cooler: { name: "얼음 상자", gives: ["meat", "fish"] },
-  barista: { name: "커피 도구", gives: ["coffee"] },
-  blender: { name: "블렌더", gives: ["sweet", "ice", "matcha"] },
-} as const satisfies Record<string, { name: string; gives: readonly Chain[] }>;
-export type Tool = keyof typeof tools;
+export type Tool = keyof typeof rules.tools;
+/** 도구가 주는 재료. */
+export const tools: Record<Tool, readonly Chain[]> = rules.tools;
 export const toolNames = Object.keys(tools) as Tool[];
+
+export type MixId = keyof typeof rules.mixes;
+/** 섞는 요리: 서로 다른 두 재료의 이름과 단계 ("wheat2" = 밀가루). */
+export const mixes = rules.mixes as unknown as Record<MixId, readonly [string, string]>;
+const mixNames = Object.keys(mixes) as MixId[];
 
 /** `mix` 는 서로 다른 재료를 섞은 요리. 단계 없이 늘 1이고 더 자라지 않는다. */
 export type Kind = Chain | Tool | MixId;
@@ -67,54 +56,18 @@ export interface Game {
   gifts: Tool[];
 }
 
-/** 도구가 단계마다 1 · 2 · 3단계 재료를 줄 확률. */
-const odds = [[1], [0.65, 0.35], [0.4, 0.35, 0.25]];
-
 /** 요리를 몇 가지 찾으면 받는 도구. 모두 모으면 도구마다 최고 단계 하나가 된다. */
-export const giftAt: Record<number, Tool> = {
-  1: "sack",
-  2: "basket",
-  3: "basket",
-  4: "fridge",
-  5: "fridge",
-  6: "sack",
-  7: "sack",
-  8: "basket",
-  9: "basket",
-  10: "fridge",
-  11: "fridge",
-  12: "cooler",
-  14: "cooler",
-  17: "cooler",
-  20: "cooler",
-  22: "barista",
-  24: "blender",
-  26: "barista",
-  29: "blender",
-  32: "barista",
-  35: "blender",
-  38: "barista",
-  41: "blender",
-};
+export const giftAt = rules.gifts as Record<string, Tool>;
 
 /** 판은 아래로 한 줄씩 넓어진다. */
 export const startRows = 7;
-export const rowPrices = [
-  { level: 3, coins: 250 },
-  { level: 7, coins: 800 },
-];
+export const { rowPrices, boostPrices, newDish: newDishCoins } = rules.coins;
 export const maxRows = startRows + rowPrices.length;
 /** 도구 강화: 한 단계마다 재료가 두 개 나올 확률이 는다. */
-export const boostPrices = [120, 350, 900];
-export const boostChance = 0.15;
-export const guests = [
-  "비옷 고양이",
-  "우산 개구리",
-  "헤드폰 너구리",
-  "목도리 토끼",
-  "털모자 곰",
-  "나비넥타이 펭귄",
-];
+export const boostChance = rules.chance.doubleItemPerBoost;
+/** 손님은 그림의 수만큼 (guests.tsx). */
+export const guestCount = 6;
+export const guestName = (guest: number) => t(`guest.${guest}` as "guest.0");
 
 export const isTool = (kind: Kind): kind is Tool => kind in tools;
 export const isMix = (kind: Kind): kind is MixId => kind in mixes;
@@ -126,11 +79,7 @@ export const foodOf = (key: string): Food => ({
   level: Number(key.slice(-1)),
 });
 export const nameOf = ({ kind, level }: Food) =>
-  isTool(kind)
-    ? tools[kind].name
-    : isMix(kind)
-      ? mixes[kind].name
-      : (chains[kind][level - 1] ?? "");
+  isTool(kind) ? t(`tool.${kind}`) : t(`food.${keyOf(kind, level)}` as "food.wheat1");
 export const topOf = (kind: Kind) => (isTool(kind) ? topToolLevel : isMix(kind) ? 1 : topLevel);
 export const rowsOf = (game: Game) => game.cells.length / columns;
 
@@ -138,10 +87,7 @@ export const rowsOf = (game: Game) => game.cells.length / columns;
 export const grownDishes: Food[] = chainNames.flatMap((kind) =>
   Array.from({ length: topLevel - firstDish + 1 }, (_, i) => ({ kind, level: firstDish + i })),
 );
-export const mixedDishes: Food[] = (Object.keys(mixes) as MixId[]).map((kind) => ({
-  kind,
-  level: 1,
-}));
+export const mixedDishes: Food[] = mixNames.map((kind) => ({ kind, level: 1 }));
 export const dishes = [...grownDishes, ...mixedDishes];
 const dishKeys = new Set(dishes.map((d) => keyOf(d.kind, d.level)));
 export const foundDishes = (game: Pick<Game, "found">) =>
@@ -149,17 +95,17 @@ export const foundDishes = (game: Pick<Game, "found">) =>
 
 /** 두 재료 → 섞은 요리. */
 const mixOf = new Map<string, MixId>();
-for (const kind of Object.keys(mixes) as MixId[]) {
-  const [a, b] = mixes[kind].of;
+for (const kind of mixNames) {
+  const [a, b] = mixes[kind];
   mixOf.set(`${a}+${b}`, kind);
   mixOf.set(`${b}+${a}`, kind);
 }
 /** 이 재료로 섞을 수 있는 것: 짝 재료와 나오는 요리. */
 export const mixesWith = (food: Food) => {
   const key = keyOf(food.kind, food.level);
-  return (Object.keys(mixes) as MixId[]).flatMap((kind) => {
-    const { of } = mixes[kind];
-    const at = of.indexOf(key as never);
+  return mixNames.flatMap((kind) => {
+    const of = mixes[kind];
+    const at = of.indexOf(key);
     return at < 0 ? [] : [{ kind, partner: foodOf(of[1 - at] as string) }];
   });
 };
@@ -168,34 +114,39 @@ export const mixesWith = (food: Food) => {
 export function worth(food: Food): number {
   if (isTool(food.kind)) return 0;
   if (!isMix(food.kind)) return 2 ** (food.level - 1);
-  const [a, b] = mixes[food.kind].of;
-  return worth(foodOf(a)) + worth(foodOf(b)) + 2;
+  const [a, b] = mixes[food.kind];
+  return worth(foodOf(a)) + worth(foodOf(b)) + rules.coins.mixBonus;
 }
 /** 주문 없이 팔 때와 주문으로 낼 때의 코인. */
-export const priceOf = (food: Food) => Math.ceil(worth(food) * 0.4);
-export const rewardOf = (order: Order) =>
-  order.wants.reduce((sum, key) => sum + Math.ceil(worth(foodOf(key)) * 1.5) + 4, 0) +
-  (order.wants.length > 1 ? 8 : 0);
+export const priceOf = (food: Food) => Math.ceil(worth(food) * rules.coins.sellRate);
+export function rewardOf({ wants }: Order) {
+  const { orderRate, orderPerDish, orderForTwo } = rules.coins;
+  return wants.reduce(
+    (sum, key) => sum + Math.ceil(worth(foodOf(key)) * orderRate) + orderPerDish,
+    wants.length > 1 ? orderForTwo : 0,
+  );
+}
 
 /** 다음 레벨까지 필요한 경험치. */
-const need = (level: number) => 40 * level;
+const need = (level: number) => rules.levels.xpPerLevel * level;
 export function levelOf(xp: number) {
   let level = 1;
   let left = xp;
   while (left >= need(level)) left -= need(level++);
   return { level, left, need: need(level) };
 }
-/** 새 요리를 찾으면 받는 코인. 경험치는 요리의 값만큼. */
-export const newDishCoins = 10;
-export const levelReward = (level: number) => 20 * level;
-export const orderSlots = (level: number) => (level >= 4 ? 3 : 2);
+export const levelReward = (level: number) => rules.coins.levelUpPerLevel * level;
+/** 이 레벨에 맞는 줄 (`from` 이 작은 것부터 적혀 있다). */
+const stepAt = <T extends { from: number }>(steps: T[], level: number) =>
+  steps.filter((step) => step.from <= level).at(-1);
+export const orderSlots = (level: number) => stepAt(rules.levels.orderSlots, level)?.slots ?? 0;
 
 export const noBoosts = () =>
   Object.fromEntries(toolNames.map((tool) => [tool, 0])) as Record<Tool, number>;
 
 export function newGame(random = Math.random): Game {
   const cells: Game["cells"] = Array(startRows * columns).fill(null);
-  cells[Math.floor(cells.length / 2)] = { id: 1, kind: "sack", level: 1 };
+  cells[Math.floor(cells.length / 2)] = { id: 1, kind: rules.startTool, level: 1 };
   return fillOrders(
     {
       cells,
@@ -215,17 +166,16 @@ export function newGame(random = Math.random): Game {
 /** 지금 가진 도구로 만들 수 있는 재료 갈래. */
 function openChains(game: Game) {
   const owned = new Set(game.cells.flatMap((c) => (c && isTool(c.kind) ? [c.kind] : [])));
-  return new Set<string>(toolNames.filter((t) => owned.has(t)).flatMap((t) => [...tools[t].gives]));
+  return new Set<string>(toolNames.filter((t) => owned.has(t)).flatMap((t) => tools[t]));
 }
 
 /** 손님이 시킬 만한 요리. 레벨이 낮을 때는 손이 많이 가는 것을 시키지 않는다. */
 function orderable(game: Game) {
   const open = openChains(game);
-  const { level } = levelOf(game.xp);
-  const limit = level < 2 ? 8 : level < 4 ? 16 : 40;
+  const limit = stepAt(rules.levels.orderWorth, levelOf(game.xp).level)?.max ?? 0;
   return dishes.filter((d) => {
     if (worth(d) > limit) return false;
-    if (isMix(d.kind)) return mixes[d.kind].of.every((key) => open.has(foodOf(key).kind));
+    if (isMix(d.kind)) return mixes[d.kind].every((key) => open.has(foodOf(key).kind));
     return open.has(d.kind);
   });
 }
@@ -242,14 +192,20 @@ export function fillOrders(game: Game, random = Math.random): Game {
     const fresh = all.filter((key) => !taken.has(key));
     const pick = () => {
       const known = fresh.filter((key) => game.found.includes(key));
-      const from = known.length > 0 && random() < 0.65 ? known : fresh.length > 0 ? fresh : all;
+      const from =
+        known.length > 0 && random() < rules.chance.knownDish
+          ? known
+          : fresh.length > 0
+            ? fresh
+            : all;
       const key = from[Math.floor(random() * from.length)] ?? all[0] ?? "wheat4";
       if (fresh.includes(key)) fresh.splice(fresh.indexOf(key), 1);
       return key;
     };
-    const two = levelOf(game.xp).level >= 3 && random() < 0.35;
+    const two =
+      levelOf(game.xp).level >= rules.levels.twoDishFrom && random() < rules.chance.twoDishOrder;
     const seated = new Set(orders.map((o) => o.guest));
-    const free = [...guests.keys()].filter((g) => !seated.has(g));
+    const free = [...Array(guestCount).keys()].filter((g) => !seated.has(g));
     orders.push({
       id: nextId++,
       guest: free[Math.floor(random() * free.length)] ?? 0,
@@ -287,7 +243,7 @@ const find = (found: string[], key: string) => (found.includes(key) ? found : [.
 export function pull(game: Game, at: number, random = Math.random) {
   const tool = game.cells[at];
   if (!tool || !isTool(tool.kind)) return null;
-  const { gives } = tools[tool.kind];
+  const gives = tools[tool.kind];
   const count = random() < game.boosts[tool.kind] * boostChance ? 2 : 1;
   const cells = [...game.cells];
   const to: number[] = [];
@@ -295,10 +251,10 @@ export function pull(game: Game, at: number, random = Math.random) {
   while (to.length < count) {
     const empty = nearestEmpty(cells, at);
     if (empty < 0) break;
-    const kind = gives[Math.floor(random() * gives.length)] ?? gives[0];
+    const kind = gives[Math.floor(random() * gives.length)] ?? "";
     let roll = random();
     let level = 1;
-    for (const chance of odds[tool.level - 1] ?? []) {
+    for (const chance of rules.chance.toolLevels[tool.level - 1] ?? []) {
       if (roll < chance) break;
       roll -= chance;
       level++;
@@ -401,7 +357,7 @@ export function arrange(game: Game, layout: number[]): Game {
 }
 
 const kindOrder = new Map(
-  [...toolNames, ...chainNames, ...Object.keys(mixes)].map((kind, i) => [kind as Kind, i]),
+  [...toolNames, ...chainNames, ...mixNames].map((kind, i) => [kind as Kind, i]),
 );
 /** 가지런히 놓은 차례: 도구(별이 많은 것부터), 갈래마다 단계 차례로 재료와 요리, 섞은 요리. */
 export function sorted(game: Game): number[] {
@@ -422,7 +378,7 @@ export function clear(game: Game, at: number): Game {
   cells[at] = null;
   if (!isDish(item)) return { ...game, cells };
   const next = { ...game, cells, served: serve(game.served, keyOf(item.kind, item.level)) };
-  return earn(next, priceOf(item), Math.ceil(worth(item) / 2));
+  return earn(next, priceOf(item), Math.ceil(worth(item) * rules.levels.sellXpRate));
 }
 
 /** 주문한 요리가 놓인 칸들. 하나라도 없으면 null. */
@@ -503,7 +459,7 @@ export function hint(game: Game): [number, number] | null {
   for (const key of game.orders.flatMap((o) => o.wants)) {
     const { kind } = foodOf(key);
     if (!isMix(kind) || at.has(key)) continue;
-    const [a, b] = mixes[kind].of.map((of) => at.get(of)?.[0]);
+    const [a, b] = mixes[kind].map((of) => at.get(of)?.[0]);
     if (a !== undefined && b !== undefined) return [a, b];
   }
   let best: [number, number] | null = null;
@@ -538,7 +494,7 @@ export function readGame(raw: unknown): Game | null {
   for (const item of game.cells) {
     if (item === null) continue;
     if (typeof item !== "object") return null;
-    if (![tools, chains, mixes].some((names) => Object.hasOwn(names, item.kind))) return null;
+    if (![...toolNames, ...chainNames, ...mixNames].includes(item.kind)) return null;
     if (!Number.isInteger(item.level) || item.level < 1 || item.level > topOf(item.kind))
       return null;
     if (!Number.isInteger(item.id) || item.id >= game.nextId || ids.has(item.id)) return null;
@@ -554,7 +510,9 @@ export function readGame(raw: unknown): Game | null {
     (o) =>
       Number.isInteger(o?.id) &&
       o.id < game.nextId &&
-      o.guest in guests &&
+      Number.isInteger(o.guest) &&
+      o.guest >= 0 &&
+      o.guest < guestCount &&
       Array.isArray(o.wants) &&
       o.wants.length > 0 &&
       o.wants.every((key) => dishKeys.has(key)),

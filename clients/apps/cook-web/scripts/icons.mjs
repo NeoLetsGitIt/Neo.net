@@ -7,7 +7,9 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { mixes } from "../src/mixes.ts";
+import { readSettings } from "@neo/settings";
+
+const { chains: chainNames, mixes } = readSettings(join(import.meta.dirname, "../rules.json"));
 
 /** 아이콘 이름이 게임의 이름과 다른 것. 단계마다 다른 그림이 없으면 같은 그림을 쓴다. 별은 화면이 붙인다. */
 const renamed = {
@@ -22,7 +24,6 @@ const renamed = {
     ]),
   ),
 };
-const chainNames = "wheat rice veg fruit egg milk meat fish coffee matcha sweet ice".split(" ");
 /** 게임의 이름 ("wheat4", "pancake1", "coin"). 게임에 없는 아이콘은 넣지 않는다. */
 const namesOf = (icon) =>
   renamed[icon] ??

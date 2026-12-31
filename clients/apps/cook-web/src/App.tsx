@@ -1,5 +1,7 @@
 import { savedValue } from "@neo/app/play";
 import { type CSSProperties, lazy, Suspense, useEffect, useRef, useState } from "react";
+import app from "../app.json";
+import { screen } from "../rules.json";
 import { currentGame, keepGame, setMuted as keepMuted, useAccount, useSaving } from "./account";
 import { Board, type Flight, popped, SortButton, slid } from "./Board";
 import { Book } from "./Book";
@@ -44,11 +46,7 @@ import { canBuy, Shop } from "./Shop";
 import { Art } from "./Sprite";
 import { Coins, Status } from "./Status";
 import { sounds } from "./sound";
-
-/** 이만큼 가만히 있으면 합칠 수 있는 짝을 흔들어 보여 준다. */
-const hintAfter = 6000;
-/** 이 안에 이어서 합치면 소리가 한 음씩 높아진다. */
-const comboFor = 2500;
+import { t } from "./text";
 
 type Card = { item: Item; gift?: Tool };
 
@@ -129,7 +127,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
 
   useEffect(() => {
     setPair(null);
-    const timer = setTimeout(() => setPair(hint(game)), hintAfter);
+    const timer = setTimeout(() => setPair(hint(game)), screen.hintAfterSeconds * 1000);
     return () => clearTimeout(timer);
   }, [game]);
 
@@ -157,7 +155,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
     setFlew(null);
     const { level } = levelOf(next.xp);
     if (level > levelOf(game.xp).level) {
-      setToast({ id: next.nextId, title: `레벨 ${level}!`, text: levelNews(level) });
+      setToast({ id: next.nextId, title: t("level.title", level), text: levelNews(level) });
     }
   }
 
@@ -174,13 +172,14 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
     }
     const now = Date.now();
     const { count, at } = combo.current;
-    combo.current = { count: now - at < comboFor ? Math.min(count + 1, 7) : 0, at: now };
+    const isCombo = now - at < screen.comboSeconds * 1000;
+    combo.current = { count: isCombo ? Math.min(count + 1, screen.comboMax) : 0, at: now };
     sounds.play("merge", 2 ** ((made.level * 2 + combo.current.count * 2) / 12));
     buzz(12);
     if (isMix(made.kind)) {
       // 끌다가 잘못 섞을 수 있어 한 번 되돌릴 수 있게 한다
       setSelected(null);
-      setMessage(`${nameOf(made)} 완성!`);
+      setMessage(t("board.mixed", nameOf(made)));
       setUndo(game);
     }
   }
@@ -198,7 +197,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
     const out = pull(game, at);
     if (!out) {
       setSelected(at);
-      setMessage("자리가 없어요. 합치거나, 요리를 내거나 팔아 보세요.");
+      setMessage(t("board.full"));
       buzz([10, 40, 10]);
       return sounds.play("no");
     }
@@ -220,11 +219,11 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
     if (isSame) {
       setSelected(null);
       setOrderId(null);
-      return setMessage("이미 가지런해요.");
+      return setMessage(t("board.already_sorted"));
     }
     change(next, null);
     setFlew(slid(game.cells));
-    setMessage("가지런히 정리했어요.");
+    setMessage(t("board.sorted"));
     setUndo(game);
     buzz(12);
   }
@@ -234,9 +233,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
     change(clear(game, at), null);
     setUndo(game);
     const name = nameOf(item);
-    setMessage(
-      isDish(item) ? `${name}, 코인 ${priceOf(item)}개에 팔았어요.` : `${name}, 버렸어요.`,
-    );
+    setMessage(isDish(item) ? t("board.sold", name, priceOf(item)) : t("board.thrown", name));
     sounds.play(isDish(item) ? "coins" : "place");
   }
 
@@ -249,7 +246,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
     }
     fly(element, coins.current, coin, 6);
     change(fulfil(game, id), null);
-    setMessage(`맛있게 먹고 갔어요! 코인 ${rewardOf(order)}개를 받았어요.`);
+    setMessage(t("board.served", rewardOf(order)));
     sounds.play("serve");
     buzz([15, 30, 15]);
   }
@@ -276,7 +273,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
   const more = (
     <>
       <button type="button" className="quiet" onClick={askRestart}>
-        처음부터 다시
+        {t("restart.title")}
       </button>
       <button
         type="button"
@@ -286,7 +283,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
           account.current?.showModal();
         }}
       >
-        내 계정
+        {t("account.title")}
       </button>
     </>
   );
@@ -294,11 +291,11 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
   return (
     <main style={{ "--rows": rowsOf(game) } as CSSProperties}>
       <header>
-        <h1>모락모락 부엌</h1>
+        <h1>{app.name}</h1>
         <button
           type="button"
           className="round"
-          aria-label={muted ? "소리 켜기" : "소리 끄기"}
+          aria-label={t(muted ? "top.sound_on" : "top.sound_off")}
           onClick={() => {
             keepMuted(!muted);
             setMuted(!muted);
@@ -312,7 +309,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
         <button
           type="button"
           className={isWaiting ? "round open-versus news" : "round open-versus"}
-          aria-label={isWaiting ? "대전, 난입을 기다리는 중" : "대전"}
+          aria-label={t(isWaiting ? "top.versus_waiting" : "top.versus")}
           onClick={onVersus}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -322,7 +319,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
         <button
           type="button"
           className={canBuy(game) ? "round open-shop news" : "round open-shop"}
-          aria-label={canBuy(game) ? "가게 늘리기, 살 수 있는 것이 있어요" : "가게 늘리기"}
+          aria-label={t(canBuy(game) ? "top.shop_can_buy" : "top.shop")}
           onClick={() => shop.current?.showModal()}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -332,7 +329,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
         <button
           type="button"
           className="round open-book"
-          aria-label={`요리책 ${count}/${dishes.length}`}
+          aria-label={t("book.title", count, dishes.length)}
           onClick={openBook}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -389,7 +386,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
             <p>{message || tip(game)}</p>
             {undo && (
               <button type="button" className="quiet" onClick={takeBack}>
-                되돌리기
+                {t("common.undo")}
               </button>
             )}
           </div>
@@ -401,17 +398,17 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
         <div className="line">{more}</div>
       </aside>
 
-      <dialog ref={book} aria-label="요리책" className="sheet">
+      <dialog ref={book} aria-label={t("top.book")} className="sheet">
         <Book game={game} />
         <div className="line foot">
           {more}
           <button type="button" className="serve" onClick={() => book.current?.close()}>
-            부엌으로
+            {t("common.to_kitchen")}
           </button>
         </div>
       </dialog>
 
-      <dialog ref={shop} aria-label="가게 늘리기">
+      <dialog ref={shop} aria-label={t("top.shop")}>
         <Shop
           game={game}
           onBuy={(next) => {
@@ -421,23 +418,23 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
           }}
         />
         <button type="button" className="quiet wide" onClick={() => shop.current?.close()}>
-          부엌으로
+          {t("common.to_kitchen")}
         </button>
       </dialog>
 
-      <dialog ref={account} aria-label="내 계정">
+      <dialog ref={account} aria-label={t("account.title")}>
         <MyAccount />
         <button type="button" className="serve wide" onClick={() => account.current?.close()}>
-          부엌으로
+          {t("common.to_kitchen")}
         </button>
       </dialog>
 
-      <dialog ref={restart} aria-label="처음부터 다시">
-        <h2>처음부터 다시 할까요?</h2>
-        <p>판, 요리책, 레벨, 코인이 모두 처음으로 돌아가요. 되돌릴 수 없어요.</p>
+      <dialog ref={restart} aria-label={t("restart.title")}>
+        <h2>{t("restart.ask")}</h2>
+        <p>{t("restart.warning")}</p>
         <div className="line">
           <button type="button" className="quiet" onClick={() => restart.current?.close()}>
-            아니요
+            {t("restart.no")}
           </button>
           <button
             type="button"
@@ -447,7 +444,7 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
               change(newGame(), null);
             }}
           >
-            다시 시작
+            {t("restart.yes")}
           </button>
         </div>
       </dialog>
@@ -465,19 +462,18 @@ function Kitchen({ isWaiting, onVersus }: { isWaiting: boolean; onVersus(): void
 }
 
 function levelNews(level: number) {
-  const news = [`코인 ${levelReward(level)}개`];
-  if (orderSlots(level) > orderSlots(level - 1)) news.push("손님 자리가 하나 늘었어요");
-  if (rowPrices.some((row) => row.level === level)) news.push("판을 한 줄 늘릴 수 있어요");
+  const news = [t("common.coins", levelReward(level))];
+  if (orderSlots(level) > orderSlots(level - 1)) news.push(t("level.more_guests"));
+  if (rowPrices.some((row) => row.level === level)) news.push(t("level.more_rows"));
   return news.join(", ");
 }
 
 /** 아무것도 고르지 않았을 때의 한마디. */
 function tip(game: Game) {
-  if (game.gifts.length > 0) return "선물이 기다려요. 빈 칸이 생기면 놓여요.";
-  if (game.orders.some((order) => ready(game, order)))
-    return "주문한 요리가 다 됐어요. 손님을 눌러 내 주세요!";
-  if (foundDishes(game) === 0) return "도구를 눌러 재료를 꺼내고, 같은 것끼리 끌어다 합쳐 보세요.";
-  return "손님을 누르면 만드는 법이 나와요. 서로 다른 재료도 섞여요.";
+  if (game.gifts.length > 0) return t("tip.gift");
+  if (game.orders.some((order) => ready(game, order))) return t("tip.ready");
+  if (foundDishes(game) === 0) return t("tip.first");
+  return t("tip.usual");
 }
 
 function NewDish({ card, count, onClose }: { card: Card; count: number; onClose(): void }) {
@@ -486,8 +482,8 @@ function NewDish({ card, count, onClose }: { card: Card; count: number; onClose(
   const { item, gift } = card;
   const done = count === dishes.length;
   return (
-    <dialog ref={box} className="new-dish" aria-label="새 요리" onClose={onClose}>
-      <p>{done ? "요리책을 모두 채웠어요!" : `새 요리 완성! ${count}/${dishes.length}`}</p>
+    <dialog ref={box} className="new-dish" aria-label={t("new.title")} onClose={onClose}>
+      <p>{done ? t("new.all_done") : t("new.done", count, dishes.length)}</p>
       <div className="big">
         <Art food={item} moving />
       </div>
@@ -498,11 +494,11 @@ function NewDish({ card, count, onClose }: { card: Card; count: number; onClose(
       {gift && (
         <p className="gift">
           <Art food={{ kind: gift, level: 1 }} />
-          <span>{`선물: ${nameOf({ kind: gift, level: 1 })}`}</span>
+          <span>{t("new.gift", nameOf({ kind: gift, level: 1 }))}</span>
         </p>
       )}
       <button type="button" className="serve wide" onClick={() => box.current?.close()}>
-        {done ? "계속 요리하기" : "좋아요"}
+        {t(done ? "new.close_all_done" : "new.close")}
       </button>
     </dialog>
   );
