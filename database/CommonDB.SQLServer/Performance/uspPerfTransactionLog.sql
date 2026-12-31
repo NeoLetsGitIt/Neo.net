@@ -362,7 +362,7 @@ BEGIN
 					avg_elapsed_ms	= CAST(ps.total_elapsed_time / 1000.0 / NULLIF(ps.execution_count, 0) AS DECIMAL(18,3)),
 					avg_cpu_ms		= CAST(ps.total_worker_time / 1000.0 / NULLIF(ps.execution_count, 0) AS DECIMAL(18,3)),
 					avg_wait_ms		= CAST((ps.total_elapsed_time - ps.total_worker_time) / 1000.0 / NULLIF(ps.execution_count, 0) AS DECIMAL(18,3)),
-					wait_pct		= CAST(100.0 * (ps.total_elapsed_time - ps.total_worker_time) / NULLIF(ps.total_elapsed_time, 0) AS DECIMAL(5,2)),
+					wait_pct		= CAST(100.0 * (ps.total_elapsed_time - ps.total_worker_time) / NULLIF(ps.total_elapsed_time, 0) AS DECIMAL(9,2)),
 					avg_writes		= ps.total_logical_writes / NULLIF(ps.execution_count, 0),
 					total_writes	= ps.total_logical_writes,
 					note			= CASE WHEN 100.0 * (ps.total_elapsed_time - ps.total_worker_time) / NULLIF(ps.total_elapsed_time, 0) > 70
