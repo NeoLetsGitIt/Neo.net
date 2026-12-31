@@ -12,8 +12,8 @@ import {
   Director,
   director,
   type EventKeyboard,
-  game,
   Graphics,
+  game,
   HorizontalTextAlignment,
   Input,
   input,
@@ -30,6 +30,7 @@ import {
 } from "cc";
 import type { DropGameDto, DropResultDto, LeaderboardPeriod } from "./DropApi";
 import { DropSession } from "./DropSession";
+import { t } from "./DropText";
 import { planMove } from "./game/DropBot";
 import { DropEngine, Height, shapeCells, Width } from "./game/DropRules";
 import { createCocosNeoClient } from "./NeoCocos";
@@ -77,7 +78,7 @@ class DropView {
   private botQueue = "";
   private botMs = 0;
   private period: LeaderboardPeriod = "all";
-  private status = "로그인 중…";
+  private status = t("drop.logging_in");
   private coins: number | null = null;
   private online: number | null = null;
   private best: number | null = null;
@@ -120,14 +121,14 @@ class DropView {
     const signedIn = await this.session.signIn();
     this.log(signedIn.isSuccess, "로그인 (지난 세션 또는 게스트)");
     if (!signedIn.isSuccess) {
-      this.fail(`로그인 실패: ${signedIn.error.message}`);
+      this.fail(t("drop.login_failed", signedIn.error.message));
       return;
     }
 
     this.session.leaderboardChanged.add(() => void this.refreshBoard());
     this.session.onlineChanged.add(() => void this.refreshOnline());
     this.session.kicked.add(() => {
-      this.status = "다른 곳에서 같은 계정으로 접속해 연결이 끊겼습니다.";
+      this.status = t("drop.kicked");
     });
     const hub = await this.session.connect({ webSocketsOnly: sys.isNative });
     this.log(hub.isSuccess, "실시간 허브 연결");
@@ -135,7 +136,7 @@ class DropView {
     await Promise.all([this.refreshCoins(), this.refreshOnline(), this.refreshBoard()]);
     this.log(this.online !== null && this.online >= 1, `접속자 수 ${this.online}`);
     this.phase = "ready";
-    this.status = "Enter: 새 판";
+    this.status = t("drop.ready");
     if (this.bot) void this.newGame();
   }
 
@@ -153,21 +154,21 @@ class DropView {
 
   private async newGame() {
     if (this.phase === "loading" || this.phase === "playing" || this.phase === "submitting") return;
-    this.status = "새 판 받는 중…";
+    this.status = t("drop.starting");
     const game = await this.session.startGame();
     if (!game.isSuccess) {
       this.status = game.error.isRateLimited
-        ? "너무 자주 시작했습니다. 잠시 뒤에."
-        : `시작 실패: ${game.error.message}`;
+        ? t("drop.start_too_often")
+        : t("drop.start_failed", game.error.message);
       return;
     }
     this.game = game.value;
-    this.engine = new DropEngine(game.value.seed);
+    this.engine = new DropEngine(game.value.seed, game.value.points);
     this.actions = "";
     this.gravityMs = 0;
     this.botQueue = "";
     this.phase = "playing";
-    this.status = this.bot ? `자동 플레이 (조각 ${this.botPieces}개)` : "";
+    this.status = this.bot ? t("drop.bot_playing", this.botPieces) : "";
   }
 
   /** 동작을 판에 두고 기록한다 — 서버가 같은 기록을 다시 둔다. */
@@ -184,11 +185,11 @@ class DropView {
     const engine = this.engine;
     if (engine.pieces === 0) {
       this.phase = "ready";
-      this.status = "놓은 조각이 없습니다. Enter: 새 판";
+      this.status = t("drop.nothing_placed");
       return;
     }
     this.phase = "submitting";
-    this.status = "점수 제출 중…";
+    this.status = t("drop.submitting");
     const result = await this.session.submit(
       this.game.gameId,
       this.actions,
@@ -199,8 +200,8 @@ class DropView {
       this.log(false, `제출 ${result.error.code}`);
       this.phase = "result";
       this.status = result.error.isRateLimited
-        ? "제출이 너무 잦습니다."
-        : `제출 실패: ${result.error.message} (${result.error.code})`;
+        ? t("drop.submit_too_often")
+        : t("drop.submit_failed", result.error.message, result.error.code);
       if (this.bot) this.finishCheck();
       return;
     }
@@ -214,7 +215,14 @@ class DropView {
     this.coins = r.coins;
     this.best = r.best;
     this.phase = "result";
-    this.status = `${r.newBest ? "최고 기록! " : ""}점수 ${r.score} · +${r.reward} coin · 전체 ${r.rank}위 · 오늘 ${r.dailyRank}위\nEnter: 새 판`;
+    this.status = t(
+      "drop.result",
+      r.newBest ? t("drop.new_best") : "",
+      r.score,
+      r.reward,
+      r.rank,
+      r.dailyRank,
+    );
     await this.refreshBoard();
     if (this.bot) {
       const board = await this.session.leaderboard("all", 100);
@@ -239,7 +247,7 @@ class DropView {
   private async refreshBoard() {
     const result = await this.session.leaderboard(this.period, 10);
     if (!result.isSuccess) {
-      this.board = `순위표를 읽지 못했습니다 (${result.error.code})`;
+      this.board = t("board.failed", result.error.code);
       return;
     }
     const lines = result.value.entries.map(
@@ -247,7 +255,12 @@ class DropView {
     );
     const me = result.value.me;
     if (me) this.best = this.period === "all" ? me.score : this.best;
-    this.board = `${this.period === "all" ? "전체" : "오늘"} 순위 (Tab 전환)\n\n${lines.join("\n") || "아직 기록이 없습니다"}\n\n내 순위: ${me ? `${me.rank}위 · ${me.score}` : "-"}`;
+    this.board = t(
+      "board.text",
+      t(this.period === "all" ? "board.all" : "board.daily"),
+      lines.join("\n") || t("board.empty"),
+      me ? t("board.my_rank", me.rank, me.score) : "-",
+    );
   }
 
   private onKey(key: KeyCode) {
@@ -298,7 +311,11 @@ class DropView {
         }
       } else {
         this.gravityMs += dt * 1000;
-        const interval = Math.max(120, 800 - (engine.level - 1) * 60);
+        const { fall } = this.game!;
+        const interval = Math.max(
+          fall.fastestMs,
+          fall.slowestMs - (engine.level - 1) * fall.fasterPerLevelMs,
+        );
         if (this.gravityMs >= interval) this.act("D");
       }
     }
@@ -343,14 +360,14 @@ class DropView {
     }
 
     this.hud.string = [
-      `Neo Drop`,
-      ``,
-      `점수  ${engine?.score ?? 0}`,
-      `줄    ${engine?.lines ?? 0}`,
-      `단계  ${engine?.level ?? 1}`,
-      `최고  ${this.best ?? "-"}`,
-      `coin  ${this.coins ?? "-"}`,
-      `접속  ${this.online ?? "-"}명`,
+      t("app.name"),
+      "",
+      t("hud.score", engine?.score ?? 0),
+      t("hud.lines", engine?.lines ?? 0),
+      t("hud.level", engine?.level ?? 1),
+      t("hud.best", this.best ?? "-"),
+      t("hud.coin", this.coins ?? "-"),
+      t("hud.online", this.online ?? "-"),
     ].join("\n");
     this.ranking.string = this.board;
     this.message.string = this.status;

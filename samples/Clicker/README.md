@@ -72,3 +72,8 @@ godot --headless --path samples/Clicker/godot -- --scenario --server=http://loca
 | 5 | 핸들러가 Idempotency-Key 를 원장 참조 ID 로 쓰려면 헤더를 직접 읽어야 했다 | 헤더 이름 · 공백 처리를 매번 | ✅ `HttpContext.GetIdempotencyKey()` 추가 |
 | 6 | 샘플 DTO(Contracts)에 System.Text.Json 소스 생성 컨텍스트가 없다 | Godot 데스크톱은 리플렉션으로 되지만, IL2CPP · AOT(Unity · iOS)에서는 `JsonTypeInfoResolvers` 에 컨텍스트를 넣어야 한다 | ✅ `ClickerJsonContext` (Contracts) — Godot 클라이언트 · 샘플 테스트가 `AllowReflectionSerialization = false` 로 쓴다. 템플릿 Contracts 에도 `StarterJsonContext`. 리플렉션을 끄고 돌리다 SDK 의 실시간 kick · 접속 알림이 컨텍스트에 없던 것을 찾아 고쳤다 |
 | 7 | TestServer 에 허브로 붙으려면 `WebSocketFactory` · 쿼리 토큰 코드를 직접 써야 한다 (`tests/Samples` · `Neo.Client.Tests` 에 같은 코드) | 테스트 보일러플레이트 | 제안: `Neo.Testing` 에 `NewHub(server, client, path)` 도우미 |
+
+## 값과 글
+
+- 상점 가격과 클릭 한 번의 골드: `Neo.Clicker.Server/rules.json`. 바꾼 뒤 서버를 다시 켠다.
+- 글: 화면 `godot/localization/clicker.ko.json`, 서버와 물건 이름 `Neo.Clicker.Server/Localization/clicker-server.ko.json`.

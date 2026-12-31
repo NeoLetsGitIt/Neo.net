@@ -71,7 +71,7 @@ public sealed class ClickerSession : IAsyncDisposable
     }
 
     /// <summary>처음 가입할 때 쓸 이름 — "손님" + 네 자리.</summary>
-    public static string NewGuestName() => "손님" + Random.Shared.Next(1000, 10000);
+    public static string NewGuestName() => Texts.Get("clicker.guest_name", Random.Shared.Next(1000, 10000));
 
     public Task<ApiResult> ConnectAsync() => Hub.StartAsync();
 

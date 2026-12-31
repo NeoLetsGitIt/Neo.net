@@ -73,3 +73,7 @@ godot --path samples/Chess/godot --headless -- --scenario --server=http://localh
 | 3 | 본문 없는 POST 가 응답을 받는 오버로드가 없다 | `PostAsync<object?, ChessGameDto>(path, null)` 로 써야 한다 | 제안: `PostAsync<TResponse>(path, options)` (Drop 샘플 #2 와 같은 항목) |
 | 4 | 게스트에 표시 이름이 없다 (Clicker #2) | 상대 이름이 `guest-…` 로 보인다 | 그대로 — Clicker 샘플의 제안 |
 | 5 | TestServer 에 허브로 붙는 코드가 테스트마다 반복된다 (Clicker #7) | 테스트 보일러플레이트 | 그대로 — Clicker 샘플의 제안 |
+
+## 값과 글
+
+- 글: 화면 `godot/localization/chess.ko.json`, 서버 `Neo.Chess.Server/Localization/chess-server.ko.json`. 체스 규칙 말고 조절할 값은 없다.

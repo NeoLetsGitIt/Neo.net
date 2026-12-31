@@ -175,7 +175,7 @@ public partial class Hud : Control
         _log.AddThemeConstantOverride("outline_size", 4);
         _log.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.8f));
         chat.AddChild(_log);
-        _chat = new LineEdit { PlaceholderText = "Enter 채팅 (/z 존, /w 이름 귓속말, /p 파티, /g 길드)" };
+        _chat = new LineEdit { PlaceholderText = Texts.Get("hud.chat_hint") };
         _chat.TextSubmitted += SendChat;
         chat.AddChild(_chat);
         Place(_game, chat, LayoutPreset.BottomLeft, new Vector2(14, -14), new Vector2(380, 0));
@@ -184,7 +184,7 @@ public partial class Hud : Control
         var menu = new HBoxContainer();
         foreach (var (text, action) in new (string, Action)[]
                  {
-                     ("가방 I", ToggleBag), ("퀘스트 Q", ToggleQuest), ("파티 P", ToggleParty), ("길드 G", ToggleGuild), ("우편 M", ToggleMail), ("경매 N", ToggleAuction),
+                     (Texts.Get("hud.bag_button"), ToggleBag), (Texts.Get("hud.quest_button"), ToggleQuest), (Texts.Get("hud.party_button"), ToggleParty), (Texts.Get("hud.guild_button"), ToggleGuild), (Texts.Get("hud.mail_button"), ToggleMail), (Texts.Get("hud.auction_button"), ToggleAuction),
                  }) menu.AddChild(MakeButton(text, action));
         Place(_game, menu, LayoutPreset.BottomRight, new Vector2(-14, -14), Vector2.Zero);
 
@@ -202,11 +202,11 @@ public partial class Hud : Control
         _bagInfo = new Label();
         bag.AddChild(_bagInfo);
         bag.AddChild(_bag);
-        var hint = new Label { Text = "한 번: 고르기 (거래 · 창고 · 우편 · 경매에 쓴다)\n두 번: 끼기 · 빼기" };
+        var hint = new Label { Text = Texts.Get("hud.bag_tip") };
         hint.AddThemeFontSizeOverride("font_size", 12);
         hint.AddThemeColorOverride("font_color", new Color("a09078"));
         bag.AddChild(hint);
-        _bagWindow = Window("가방", bag, LayoutPreset.BottomRight, new Vector2(-14, -62), 320);
+        _bagWindow = Window(Texts.Get("hud.bag"), bag, LayoutPreset.BottomRight, new Vector2(-14, -62), 320);
 
         var party = new VBoxContainer();
         _partyTitle = new Label();
@@ -215,25 +215,25 @@ public partial class Hud : Control
         _party.ItemActivated += index => PromoteOrKick(_party.GetItemMetadata((int)index).AsString());
         party.AddChild(_party);
         var row = new HBoxContainer();
-        _partyName = new LineEdit { PlaceholderText = "초대할 이름", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _partyName = new LineEdit { PlaceholderText = Texts.Get("common.invite_hint"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _partyName.TextSubmitted += _ => InviteToParty();
         row.AddChild(_partyName);
-        row.AddChild(MakeButton("초대", InviteToParty));
-        row.AddChild(MakeButton("떠나기", () => _main.Connection?.LeaveParty()));
+        row.AddChild(MakeButton(Texts.Get("common.invite"), InviteToParty));
+        row.AddChild(MakeButton(Texts.Get("common.leave"), () => _main.Connection?.LeaveParty()));
         party.AddChild(row);
-        var partyHint = new Label { Text = "파티장: 두 번 눌러 파티장 넘기기 · Shift + 두 번 눌러 내보내기" };
+        var partyHint = new Label { Text = Texts.Get("hud.party_tip") };
         partyHint.AddThemeFontSizeOverride("font_size", 12);
         party.AddChild(partyHint);
-        _partyWindow = Window("파티", party, LayoutPreset.TopLeft, new Vector2(14, 14), 360);
-        _questWindow = Window("퀘스트 · 거래", _tradeQuest, LayoutPreset.CenterLeft, new Vector2(14, -70), 380);
-        _guildWindow = Window("길드 · 창고", _guildStorage, LayoutPreset.CenterLeft, new Vector2(410, -70), 380);
-        _marketWindow = Window("우편 · 경매장", _market, LayoutPreset.CenterLeft, new Vector2(410, -70), 480, () => _market.Visible = false);
+        _partyWindow = Window(Texts.Get("hud.party"), party, LayoutPreset.TopLeft, new Vector2(14, 14), 360);
+        _questWindow = Window(Texts.Get("hud.quest_title"), _tradeQuest, LayoutPreset.CenterLeft, new Vector2(14, -70), 380);
+        _guildWindow = Window(Texts.Get("hud.guild_title"), _guildStorage, LayoutPreset.CenterLeft, new Vector2(410, -70), 380);
+        _marketWindow = Window(Texts.Get("hud.mail_title"), _market, LayoutPreset.CenterLeft, new Vector2(410, -70), 480, () => _market.Visible = false);
 
         var invite = new HBoxContainer();
         _inviteText = new Label();
         invite.AddChild(_inviteText);
-        invite.AddChild(MakeButton("수락", () => AnswerInvite(true)));
-        invite.AddChild(MakeButton("거절", () => AnswerInvite(false)));
+        invite.AddChild(MakeButton(Texts.Get("common.accept"), () => AnswerInvite(true)));
+        invite.AddChild(MakeButton(Texts.Get("common.decline"), () => AnswerInvite(false)));
         _invite = new PanelContainer { Visible = false };
         _invite.AddChild(invite);
         Place(_game, _invite, LayoutPreset.CenterTop, new Vector2(0, 90), Vector2.Zero);
@@ -243,9 +243,9 @@ public partial class Hud : Control
         _title = Place(_game, Shadowed(46, WanderTheme.Gold), LayoutPreset.CenterTop, new Vector2(0, 190), new Vector2(700, 0));
         var death = new VBoxContainer { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
         var fell = Shadowed(44, new Color("d8453a"));
-        fell.Text = "쓰러졌습니다";
+        fell.Text = Texts.Get("hud.down");
         death.AddChild(fell);
-        _respawn = MakeButton("부활 (R)", () => _main.Connection?.Respawn());
+        _respawn = MakeButton(Texts.Get("hud.revive"), () => _main.Connection?.Respawn());
         _respawn.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         death.AddChild(_respawn);
         _death = Place(_game, death, LayoutPreset.Center, new Vector2(0, -60), new Vector2(400, 0));
@@ -259,20 +259,20 @@ public partial class Hud : Control
         var title = Shadowed(38, WanderTheme.Gold);
         title.Text = "NEO WANDER";
         box.AddChild(title);
-        _lobbyStatus = new Label { Text = "서버에 로그인하는 중…", AutowrapMode = TextServer.AutowrapMode.WordSmart, HorizontalAlignment = HorizontalAlignment.Center };
+        _lobbyStatus = new Label { Text = Texts.Get("hud.logging_in"), AutowrapMode = TextServer.AutowrapMode.WordSmart, HorizontalAlignment = HorizontalAlignment.Center };
         box.AddChild(_lobbyStatus);
         box.AddChild(new HSeparator());
         _characters = new ItemList { CustomMinimumSize = new Vector2(0, 170) };
         _characters.ItemActivated += _ => EnterSelected();
         box.AddChild(_characters);
-        _enter = MakeButton("들어가기", EnterSelected);
+        _enter = MakeButton(Texts.Get("common.enter"), EnterSelected);
         _enter.CustomMinimumSize = new Vector2(0, 42);
         box.AddChild(_enter);
         var row = new HBoxContainer();
-        _newName = new LineEdit { PlaceholderText = "새 캐릭터 이름 (2~16자)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _newName = new LineEdit { PlaceholderText = Texts.Get("common.new_character"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _newName.TextSubmitted += _ => _main.CreateCharacter(_newName.Text.Trim());
         row.AddChild(_newName);
-        row.AddChild(MakeButton("만들기", () => _main.CreateCharacter(_newName.Text.Trim())));
+        row.AddChild(MakeButton(Texts.Get("common.create"), () => _main.CreateCharacter(_newName.Text.Trim())));
         box.AddChild(row);
         _lobby = Place(this, panel, LayoutPreset.Center, Vector2.Zero, new Vector2(430, 0));
     }
@@ -312,7 +312,7 @@ public partial class Hud : Control
         _game.Visible = true;
         GetViewport().GuiReleaseFocus();
         _mini.Connection = c;
-        c.ChatRejected += r => Log($"(보내지 못함: {WanderText.RejectReason(r.Code)})");
+        c.ChatRejected += r => Log(Texts.Get("hud.chat_failed", WanderText.RejectReason(r.Code)));
         c.Combat.InventoryChanged += RefreshBag;
         c.Combat.StatsChanged += RefreshBag;
         c.Party.Changed += RefreshParty;
@@ -320,9 +320,9 @@ public partial class Hud : Control
         c.Party.Invited += _ => RefreshParty();
         c.Party.Result += r =>
         {
-            if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Invite) Log($"({r.Name} 에게 초대를 보냈습니다)");
-            else if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Kick) Log("(파티에서 내보내졌습니다)");
-            else if (r.Code != WorldPartyResultCodes.Ok) Notice($"파티: {(r.Name.Length > 0 ? r.Name + " — " : "")}{WanderText.PartyReason(r.Code)}");
+            if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Invite) Log(Texts.Get("hud.invite_sent", r.Name));
+            else if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Kick) Log(Texts.Get("hud.party_kicked"));
+            else if (r.Code != WorldPartyResultCodes.Ok) Notice(Texts.Get("hud.party_log", r.Name.Length > 0 ? r.Name + " — " : "", WanderText.PartyReason(r.Code)));
         };
         c.Quests.DialogOpened += _ => _questWindow.Visible = true;
         c.Trade.Requested += _ => _questWindow.Visible = true;
@@ -361,18 +361,18 @@ public partial class Hud : Control
         _hp.Text.Text = $"{combat.Hp}\n/ {combat.MaxHp}";
         _exp.MaxValue = Math.Max(1, combat.ExpToNext);
         _exp.Value = combat.Exp;
-        _level.Text = $"레벨 {combat.Level}  ·  공격 {combat.Attack}  ·  방어 {combat.Defense}";
+        _level.Text = Texts.Get("hud.stats_line", combat.Level, combat.Attack, combat.Defense);
         for (var i = 0; i < _skills.Length; i++) _skills[i].Update(combat.CooldownOf(WanderSkills.All[i].Id), combat.IsDead);
 
         _target.Visible = combat.TargetId != 0;
         if (_target.Visible)
         {
-            _targetName.Text = c.Entities.TryGet(combat.TargetId, out var e) && e.Name.Length > 0 ? e.Name : combat.TargetKind == WorldEntityKinds.Monster ? "몬스터" : "플레이어";
+            _targetName.Text = c.Entities.TryGet(combat.TargetId, out var e) && e.Name.Length > 0 ? e.Name : combat.TargetKind == WorldEntityKinds.Monster ? Texts.Get("common.monster") : Texts.Get("common.player");
             _targetHp.MaxValue = Math.Max(1, combat.TargetMaxHp);
             _targetHp.Value = combat.TargetHp;
         }
 
-        _place.Text = $"{_main.Map?.Name} · 채널 {c.Zone!.Channel} · {c.RoundTripMilliseconds:0}ms";
+        _place.Text = Texts.Get("hud.place_line", _main.Map?.Name, c.Zone!.Channel, c.RoundTripMilliseconds);
         _tracker.Text = Tracker(c);
         _mini.QueueRedraw();
         _marketWindow.Visible = _market.Visible;
@@ -381,7 +381,7 @@ public partial class Hud : Control
         {
             var left = combat.RespawnIn.TotalSeconds;
             _respawn.Disabled = left > 0;
-            _respawn.Text = left > 0 ? $"부활까지 {left:0}초" : "부활 (R)";
+            _respawn.Text = left > 0 ? Texts.Get("hud.revive_in", left) : Texts.Get("hud.revive");
         }
 
         _noticeLeft -= delta;
@@ -395,7 +395,7 @@ public partial class Hud : Control
         {
             var quest = c.Quests.Find(progress.Id);
             if (quest is null) continue;
-            lines.Add(progress.IsReady ? $"✔ {quest.Name} — {c.Quests.FindNpc(quest.Info.TurnIn)?.Name} 에게" : quest.Name);
+            lines.Add(progress.IsReady ? Texts.Get("hud.turn_in_line", quest.Name, c.Quests.FindNpc(quest.Info.TurnIn)?.Name) : quest.Name);
             if (!progress.IsReady) lines.AddRange(quest.Objectives.Select(o => $"{TradeQuestPanel.ObjectiveName(c, o)}  {progress.Count(o.Index)}/{o.Count}"));
         }
 
@@ -484,7 +484,7 @@ public partial class Hud : Control
             else slot.Set(items[i].Key, items[i].Value, c.Combat.Equipped.Values.Contains(items[i].Key), items[i].Key == _picked);
         }
 
-        _bagInfo.Text = $"골드 {c.Combat.Gold}{(_picked == 0 ? "" : $"  ·  고른 것: {WanderItems.Name(_picked)}")}";
+        _bagInfo.Text = Texts.Get("hud.gold_line", c.Combat.Gold, _picked == 0 ? "" : Texts.Get("hud.picked_tag", WanderItems.Name(_picked)));
     }
 
     private void InviteToParty()
@@ -516,17 +516,17 @@ public partial class Hud : Control
         var c = _main.Connection;
         if (c is null) return;
         var party = c.Party;
-        _partyTitle.Text = party.InParty ? $"파티 {party.Members.Count}명 · 분배 {(party.LootRule == WorldPartyLootRules.RoundRobin ? "차례" : "자유")}" : "파티 없음 — 이름으로 초대하세요";
+        _partyTitle.Text = party.InParty ? Texts.Get("common.party_line", party.Members.Count, party.LootRule == WorldPartyLootRules.RoundRobin ? Texts.Get("common.round_robin") : Texts.Get("common.free_loot")) : Texts.Get("hud.no_party");
         _party.Clear();
         foreach (var member in party.Members)
         {
-            var where = member.Id == c.CharacterId ? "나"
-                : party.TryGetVitals(member.Id, out var v) ? $"{(v.Dead ? "쓰러짐" : $"HP {v.HpPct}%")} · {WanderMaps.Of(v.MapId, 1, 1).Name} · Lv {v.Level}"
+            var where = member.Id == c.CharacterId ? Texts.Get("common.me")
+                : party.TryGetVitals(member.Id, out var v) ? $"{(v.Dead ? Texts.Get("common.down") : $"HP {v.HpPct}%")} · {WanderMaps.Of(v.MapId, 1, 1).Name} · Lv {v.Level}"
                 : "…";
             _party.SetItemMetadata(_party.AddItem($"{(party.IsLeader(member.Id) ? "★ " : "")}{member.Name} — {where}"), member.Id);
         }
 
         _invite.Visible = party.Invites.Count > 0;
-        if (_invite.Visible) _inviteText.Text = $"{party.Invites[^1].FromName} 이(가) 파티에 초대했습니다";
+        if (_invite.Visible) _inviteText.Text = Texts.Get("hud.party_invite", party.Invites[^1].FromName);
     }
 }

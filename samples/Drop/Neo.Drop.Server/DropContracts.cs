@@ -32,8 +32,8 @@ public static class DropRoutes
     public const string TooFast = "drop.too_fast";
 }
 
-/// <summary>새 판: 이 시드로 조각 순서가 정해진다.</summary>
-public sealed record DropGameDto(string GameId, uint Seed, int Width, int Height, int RulesVersion);
+/// <summary>새 판: 이 시드로 조각 순서가 정해진다. 점수와 빠르기는 서버의 rules.json 값.</summary>
+public sealed record DropGameDto(string GameId, uint Seed, int Width, int Height, int RulesVersion, DropPoints Points, DropFall Fall);
 
 /// <summary>입력 기록 (L · R · C · D · H) 과 클라이언트가 계산한 점수 · 줄 수 — 서버가 다시 둔 결과와 같아야 받는다.</summary>
 public sealed record DropResultRequest(string Actions, long Score, int Lines);

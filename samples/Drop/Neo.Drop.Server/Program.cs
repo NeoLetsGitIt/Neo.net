@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
+using Neo.Core.Localization;
 using Neo.Data;
 using Neo.Data.EntityFramework;
 using Neo.Drop.Server;
@@ -17,8 +18,9 @@ Neo.Samples.ProcessSpeed.UseAllCores();   // 백그라운드 · 최소화된 창
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();
+builder.AddNeoRules<DropGameRules>();                  // 업무 값: rules.json
+NeoText.AddEmbedded(typeof(DropGameRules).Assembly);   // 글: Localization/drop-server.ko.json
 
-builder.Services.Configure<DropOptions>(builder.Configuration.GetSection("Drop"));
 builder.Services.AddSingleton(TimeProvider.System);
 
 var connection = SqliteFile.ConnectionString(builder.Configuration["Drop:Database"] ?? "drop.db", builder.Environment.ContentRootPath);

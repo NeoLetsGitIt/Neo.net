@@ -74,7 +74,7 @@ public partial class Overlay : Control
             var focused = id == c.Combat.TargetId || id == _main.Controls.HoverId;
             if (kind == WorldEntityKinds.Monster)
             {
-                if (focused) Text(top, name.Length > 0 ? name : "몬스터", new Color("ffb0a0"), 15, -9);
+                if (focused) Text(top, name.Length > 0 ? name : Texts.Get("common.monster"), new Color("ffb0a0"), 15, -9);
                 if (focused || e.HpPct < 100) Bar(top, e.HpPct / 100f, new Color("d23a2e"));
             }
             else if (kind == WorldEntityKinds.Player)

@@ -74,11 +74,11 @@ public partial class Main : Control
         var signIn = await _session.SignInAsync();
         if (signIn.IsFailure)
         {
-            _status.Text = "로그인 실패: " + signIn.Error!.Message;
+            _status.Text = Texts.Get("game.login_failed", signIn.Error!.Message);
             return;
         }
 
-        _status.Text = $"게스트 {_session.User!.DisplayName ?? _session.User.Id} — 캐릭터를 고르거나 만드세요";
+        _status.Text = Texts.Get("game.welcome", _session.User!.DisplayName ?? _session.User.Id);
         await RefreshCharactersAsync();
     }
 
@@ -120,7 +120,7 @@ public partial class Main : Control
             RefreshWallet();
         }
 
-        _hud.Text = $"맵 {c.Zone.MapId} · 채널 {c.Zone.Channel} · 보이는 엔터티 {c.Entities.Count} · RTT {c.RoundTripMilliseconds:0}ms · 주운 골드 {_picked} · 경계 넘기 {c.Crossings} · 존 이동 {c.Transfers}";
+        _hud.Text = Texts.Get("game.status_line", c.Zone.MapId, c.Zone.Channel, c.Entities.Count, c.RoundTripMilliseconds, _picked, c.Crossings, c.Transfers);
         UpdateCombatUi(c);
         _map.QueueRedraw();
     }
@@ -135,22 +135,22 @@ public partial class Main : Control
         root.AddChild(_lobby);
         _status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _lobby.AddChild(_status);
-        _lobby.AddChild(new Label { Text = "내 캐릭터" });
+        _lobby.AddChild(new Label { Text = Texts.Get("game.my_characters") });
         _characters = new ItemList { CustomMinimumSize = new Vector2(0, 200) };
         _lobby.AddChild(_characters);
-        var enter = new Button { Text = "들어가기" };
+        var enter = new Button { Text = Texts.Get("common.enter") };
         enter.Pressed += EnterSelected;
         _lobby.AddChild(enter);
-        _name = new LineEdit { PlaceholderText = "새 캐릭터 이름 (2~16자)" };
+        _name = new LineEdit { PlaceholderText = Texts.Get("common.new_character") };
         _lobby.AddChild(_name);
-        var create = new Button { Text = "만들기" };
+        var create = new Button { Text = Texts.Get("common.create") };
         create.Pressed += Create;
         _lobby.AddChild(create);
         _hud = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _lobby.AddChild(_hud);
         _chatLog = new RichTextLabel { CustomMinimumSize = new Vector2(0, 180), ScrollFollowing = true, BbcodeEnabled = false, SizeFlagsVertical = SizeFlags.ExpandFill };
         _lobby.AddChild(_chatLog);
-        _chatInput = new LineEdit { PlaceholderText = "채팅 (/z 존, /w 이름 귓속말, /p 파티, /g 길드)" };
+        _chatInput = new LineEdit { PlaceholderText = Texts.Get("game.chat_hint") };
         _chatInput.TextSubmitted += SendChat;
         _lobby.AddChild(_chatInput);
 
@@ -161,13 +161,13 @@ public partial class Main : Control
         // 전투 · 성장 · 가방 (오른쪽)
         var side = new VBoxContainer { CustomMinimumSize = new Vector2(220, 0) };
         root.AddChild(side);
-        _level = new Label { Text = "레벨 -" };
+        _level = new Label { Text = Texts.Get("game.level_blank") };
         side.AddChild(_level);
         _hp = new ProgressBar { ShowPercentage = false, CustomMinimumSize = new Vector2(0, 18) };
         side.AddChild(_hp);
         _exp = new ProgressBar { ShowPercentage = false, CustomMinimumSize = new Vector2(0, 8) };
         side.AddChild(_exp);
-        _target = new Label { Text = "타깃 없음 (Tab · 클릭)" };
+        _target = new Label { Text = Texts.Get("game.no_target") };
         side.AddChild(_target);
         _targetHp = new ProgressBar { ShowPercentage = false, CustomMinimumSize = new Vector2(0, 14) };
         side.AddChild(_targetHp);
@@ -180,37 +180,37 @@ public partial class Main : Control
             bar.AddChild(button);
             return button;
         }).ToArray();
-        _bagTitle = new Label { Text = "가방 (I)" };
+        _bagTitle = new Label { Text = Texts.Get("game.bag") };
         side.AddChild(_bagTitle);
         _bag = new ItemList { CustomMinimumSize = new Vector2(0, 220), SizeFlagsVertical = SizeFlags.ExpandFill };
         _bag.ItemActivated += index => ToggleEquip(_bag.GetItemMetadata((int)index).AsInt32());
         side.AddChild(_bag);
 
         // 파티
-        _partyTitle = new Label { Text = "파티 없음" };
+        _partyTitle = new Label { Text = Texts.Get("game.no_party") };
         side.AddChild(_partyTitle);
         _party = new ItemList { CustomMinimumSize = new Vector2(0, 110) };
         _party.ItemActivated += index => PromoteOrKick(_party.GetItemMetadata((int)index).AsString());
         side.AddChild(_party);
         var invite = new HBoxContainer();
         side.AddChild(invite);
-        _inviteName = new LineEdit { PlaceholderText = "초대할 이름", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _inviteName = new LineEdit { PlaceholderText = Texts.Get("common.invite_hint"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _inviteName.TextSubmitted += _ => Invite();
         invite.AddChild(_inviteName);
-        var inviteButton = new Button { Text = "초대", FocusMode = FocusModeEnum.None };
+        var inviteButton = new Button { Text = Texts.Get("common.invite"), FocusMode = FocusModeEnum.None };
         inviteButton.Pressed += Invite;
         invite.AddChild(inviteButton);
-        var leave = new Button { Text = "떠나기", FocusMode = FocusModeEnum.None };
+        var leave = new Button { Text = Texts.Get("common.leave"), FocusMode = FocusModeEnum.None };
         leave.Pressed += () => _session?.Connection?.LeaveParty();
         invite.AddChild(leave);
         _invitePrompt = new HBoxContainer { Visible = false };
         side.AddChild(_invitePrompt);
         _inviteText = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _invitePrompt.AddChild(_inviteText);
-        var accept = new Button { Text = "수락", FocusMode = FocusModeEnum.None };
+        var accept = new Button { Text = Texts.Get("common.accept"), FocusMode = FocusModeEnum.None };
         accept.Pressed += () => AnswerInvite(true);
         _invitePrompt.AddChild(accept);
-        var decline = new Button { Text = "거절", FocusMode = FocusModeEnum.None };
+        var decline = new Button { Text = Texts.Get("common.decline"), FocusMode = FocusModeEnum.None };
         decline.Pressed += () => AnswerInvite(false);
         _invitePrompt.AddChild(decline);
 
@@ -255,19 +255,19 @@ public partial class Main : Control
     private void RefreshParty(WorldConnection c)
     {
         var party = c.Party;
-        _partyTitle.Text = party.InParty ? $"파티 {party.Members.Count}명 · 분배 {(party.LootRule == WorldPartyLootRules.RoundRobin ? "차례" : "자유")}" : "파티 없음";
+        _partyTitle.Text = party.InParty ? Texts.Get("common.party_line", party.Members.Count, party.LootRule == WorldPartyLootRules.RoundRobin ? Texts.Get("common.round_robin") : Texts.Get("common.free_loot")) : Texts.Get("game.no_party");
         _party.Clear();
         foreach (var member in party.Members)
         {
-            var where = member.Id == c.CharacterId ? "나"
-                : party.TryGetVitals(member.Id, out var v) ? $"{(v.Dead ? "쓰러짐" : $"HP {v.HpPct}%")} · 맵 {v.MapId}{(v.Instance != 0 ? " (던전)" : "")} · Lv {v.Level}"
+            var where = member.Id == c.CharacterId ? Texts.Get("common.me")
+                : party.TryGetVitals(member.Id, out var v) ? Texts.Get("game.member_line", v.Dead ? Texts.Get("common.down") : $"HP {v.HpPct}%", v.MapId, v.Instance != 0 ? Texts.Get("game.dungeon_tag") : "", v.Level)
                 : "…";
             var index = _party.AddItem($"{(party.IsLeader(member.Id) ? "★ " : "")}{member.Name} — {where}");
             _party.SetItemMetadata(index, member.Id);
         }
 
         _invitePrompt.Visible = party.Invites.Count > 0;
-        if (party.Invites.Count > 0) _inviteText.Text = $"{party.Invites[^1].FromName} 의 파티 초대";
+        if (party.Invites.Count > 0) _inviteText.Text = Texts.Get("game.party_invite", party.Invites[^1].FromName);
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -316,12 +316,12 @@ public partial class Main : Control
     private void UpdateCombatUi(WorldConnection c)
     {
         var combat = c.Combat;
-        _level.Text = $"레벨 {combat.Level} · HP {combat.Hp}/{combat.MaxHp} · 공격 {combat.Attack} · 방어 {combat.Defense}{(combat.IsDead ? $" — 쓰러짐 (R 부활 {combat.RespawnIn.TotalSeconds:0}초)" : "")}";
+        _level.Text = Texts.Get("game.stats_line", combat.Level, combat.Hp, combat.MaxHp, combat.Attack, combat.Defense, combat.IsDead ? Texts.Get("game.down_tag", combat.RespawnIn.TotalSeconds) : "");
         _hp.MaxValue = Math.Max(1, combat.MaxHp);
         _hp.Value = combat.Hp;
         _exp.MaxValue = Math.Max(1, combat.ExpToNext);
         _exp.Value = combat.Exp;
-        _target.Text = combat.TargetId == 0 ? "타깃 없음 (Tab · 클릭)" : $"타깃 {(combat.TargetKind == WorldEntityKinds.Monster ? "몬스터" : "플레이어")} #{combat.TargetId} — {combat.TargetHp}/{combat.TargetMaxHp}";
+        _target.Text = combat.TargetId == 0 ? Texts.Get("game.no_target") : Texts.Get("game.target_line", combat.TargetKind == WorldEntityKinds.Monster ? Texts.Get("common.monster") : Texts.Get("common.player"), combat.TargetId, combat.TargetHp, combat.TargetMaxHp);
         _targetHp.MaxValue = Math.Max(1, combat.TargetMaxHp);
         _targetHp.Value = combat.TargetHp;
         for (var i = 0; i < _skills.Length; i++)
@@ -336,11 +336,11 @@ public partial class Main : Control
     private void RefreshBag(WorldConnection c)
     {
         _bag.Clear();
-        _bagTitle.Text = $"가방 (I) · 골드 {c.Combat.Gold}";
+        _bagTitle.Text = Texts.Get("game.bag_gold", c.Combat.Gold);
         foreach (var (itemId, count) in c.Combat.Items.OrderBy(i => i.Key))
         {
             var worn = c.Combat.Equipped.Values.Contains(itemId);
-            var index = _bag.AddItem($"{WanderItems.Name(itemId)} ×{count}{(worn ? "  [착용]" : "")}");
+            var index = _bag.AddItem($"{WanderItems.Name(itemId)} ×{count}{(worn ? Texts.Get("game.worn_tag") : "")}");
             _bag.SetItemMetadata(index, itemId);
         }
     }
@@ -367,7 +367,7 @@ public partial class Main : Control
     private async void Create()
     {
         var created = await _session!.CreateAsync(_name.Text.Trim());
-        _status.Text = created.IsSuccess ? $"{created.Value.Name} 을(를) 만들었습니다" : "만들지 못함: " + created.Error!.Message;
+        _status.Text = created.IsSuccess ? Texts.Get("game.created", created.Value.Name) : Texts.Get("game.create_failed", created.Error!.Message);
         await RefreshCharactersAsync();
     }
 
@@ -381,36 +381,36 @@ public partial class Main : Control
         var entered = await _session.EnterAsync(character);
         if (entered.IsFailure)
         {
-            _status.Text = "들어가지 못함: " + entered.Error!.Message;
+            _status.Text = Texts.Get("game.enter_failed", entered.Error!.Message);
             return;
         }
 
         var c = _session.Connection!;
         _map.Connection = c;
-        _status.Text = $"{character.Name} — 방향키 · WASD 로 걷기, 노란 점이 골드";
+        _status.Text = Texts.Get("game.how_to_play", character.Name);
         c.GoldPicked += g => _picked += g.Amount;
         c.ChatReceived += m => _chatLog.AddText(WanderText.ChatLine(m) + "\n");
-        c.ChatRejected += r => _chatLog.AddText($"(보내지 못함: {WanderText.RejectReason(r.Code)})\n");
-        c.ZoneCrossed += z => _status.Text = $"맵 {z.MapId} 로 걸어 넘어왔습니다";
-        c.ZoneChanged += z => _status.Text = $"맵 {z.MapId} 로 왔습니다";
-        c.Reconnecting += () => _status.Text = "연결이 끊겨 다시 들어가는 중…";
-        c.Kicked += reason => _status.Text = $"다른 곳에서 접속해 끊겼습니다 ({reason})";
-        c.Disconnected += d => _status.Text = $"연결 끝: {d}";
+        c.ChatRejected += r => _chatLog.AddText(Texts.Get("game.chat_failed", WanderText.RejectReason(r.Code)));
+        c.ZoneCrossed += z => _status.Text = Texts.Get("game.walked_to", z.MapId);
+        c.ZoneChanged += z => _status.Text = Texts.Get("game.moved_to", z.MapId);
+        c.Reconnecting += () => _status.Text = Texts.Get("game.rejoining");
+        c.Kicked += reason => _status.Text = Texts.Get("game.kicked", reason);
+        c.Disconnected += d => _status.Text = Texts.Get("game.connection_ended", d);
         c.Combat.InventoryChanged += () => RefreshBag(c);
-        c.Combat.LeveledUp += level => _chatLog.AddText($"(레벨 {level}!)\n");
-        c.Combat.LootReceived += loot => _chatLog.AddText($"(얻음: 골드 {loot.Gold}{string.Concat(loot.Items.Select(i => $", {WanderItems.Name(i.ItemId)} ×{i.Count}"))})\n");
-        c.Combat.Died += _ => _chatLog.AddText("(쓰러졌습니다 — R 로 부활)\n");
-        c.Combat.EquipResult += r => { if (r.Code != WorldEquipResultCodes.Ok) _chatLog.AddText($"(장비 실패: 코드 {r.Code})\n"); };
+        c.Combat.LeveledUp += level => _chatLog.AddText(Texts.Get("game.level_up_log", level));
+        c.Combat.LootReceived += loot => _chatLog.AddText(Texts.Get("game.loot_log", loot.Gold, string.Concat(loot.Items.Select(i => $", {WanderItems.Name(i.ItemId)} ×{i.Count}"))));
+        c.Combat.Died += _ => _chatLog.AddText(Texts.Get("game.died_log"));
+        c.Combat.EquipResult += r => { if (r.Code != WorldEquipResultCodes.Ok) _chatLog.AddText(Texts.Get("game.equip_failed", r.Code)); };
         c.Party.Changed += () => RefreshParty(c);
         c.Party.VitalsChanged += () => RefreshParty(c);
-        c.Party.Invited += i => { _chatLog.AddText($"({i.FromName} 이(가) 파티에 초대했습니다)\n"); RefreshParty(c); };
+        c.Party.Invited += i => { _chatLog.AddText(Texts.Get("game.invited_log", i.FromName)); RefreshParty(c); };
         c.Party.Result += r =>
         {
-            if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Invite) _chatLog.AddText($"({r.Name} 에게 초대를 보냈습니다)\n");
-            else if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Kick) _chatLog.AddText("(파티에서 내보내졌습니다)\n");
-            else if (r.Code != WorldPartyResultCodes.Ok) _chatLog.AddText($"(파티: {(r.Name.Length > 0 ? r.Name + " — " : "")}{WanderText.PartyReason(r.Code)})\n");
+            if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Invite) _chatLog.AddText(Texts.Get("game.invite_sent_log", r.Name));
+            else if (r.Code == WorldPartyResultCodes.Ok && r.Action == WorldPartyActions.Kick) _chatLog.AddText(Texts.Get("game.party_kicked_log"));
+            else if (r.Code != WorldPartyResultCodes.Ok) _chatLog.AddText(Texts.Get("game.party_log", r.Name.Length > 0 ? r.Name + " — " : "", WanderText.PartyReason(r.Code)));
         };
-        c.Combat.SkillResult += r => { if (r.Code is not (WorldSkillResultCodes.Ok or WorldSkillResultCodes.GlobalCooldown or WorldSkillResultCodes.Cooldown)) _status.Text = $"스킬 실패: {WanderText.SkillReason(r.Code)}"; };
+        c.Combat.SkillResult += r => { if (r.Code is not (WorldSkillResultCodes.Ok or WorldSkillResultCodes.GlobalCooldown or WorldSkillResultCodes.Cooldown)) _status.Text = Texts.Get("game.skill_failed", WanderText.SkillReason(r.Code)); };
         _tradeQuest.Attach(c, () => _bag.GetSelectedItems() is { Length: > 0 } picked ? _bag.GetItemMetadata(picked[0]).AsInt32() : null, line => _chatLog.AddText(line + "\n"));
         _guildStorage.Attach(c, () => _bag.GetSelectedItems() is { Length: > 0 } picked ? _bag.GetItemMetadata(picked[0]).AsInt32() : null, line => _chatLog.AddText(line + "\n"));
         _market.Attach(c, () => _bag.GetSelectedItems() is { Length: > 0 } picked ? _bag.GetItemMetadata(picked[0]).AsInt32() : null, line => _chatLog.AddText(line + "\n"));
@@ -428,7 +428,7 @@ public partial class Main : Control
     private async void RefreshWallet()
     {
         var gold = await _session!.WalletGoldAsync();
-        if (gold is not null) _status.Text = $"{_session.Character?.Name} — 지갑 골드 {gold} (원장)";
+        if (gold is not null) _status.Text = Texts.Get("game.wallet_line", _session.Character?.Name, gold);
     }
 }
 

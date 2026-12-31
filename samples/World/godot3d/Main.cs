@@ -93,11 +93,11 @@ public partial class Main : Node3D
         var signIn = await Session!.SignInAsync();
         if (signIn.IsFailure)
         {
-            _hud.LobbyStatus("로그인 실패: " + signIn.Error!.Message);
+            _hud.LobbyStatus(Texts.Get("game.login_failed", signIn.Error!.Message));
             return false;
         }
 
-        _hud.LobbyStatus($"게스트 {Session.User!.DisplayName ?? Session.User.Id} — 캐릭터를 고르거나 만드세요");
+        _hud.LobbyStatus(Texts.Get("game.welcome", Session.User!.DisplayName ?? Session.User.Id));
         _hud.ShowCharacters(await Session.CharactersAsync());
         return true;
     }
@@ -107,7 +107,7 @@ public partial class Main : Node3D
     internal async Task CreateCharacterAsync(string name)
     {
         var created = await Session!.CreateAsync(name);
-        _hud.LobbyStatus(created.IsSuccess ? $"{created.Value.Name} 을(를) 만들었습니다" : "만들지 못함: " + created.Error!.Message);
+        _hud.LobbyStatus(created.IsSuccess ? Texts.Get("game.created", created.Value.Name) : Texts.Get("game.create_failed", created.Error!.Message));
         if (created.IsSuccess) _hud.ShowCharacters(await Session.CharactersAsync());
     }
 
@@ -118,15 +118,15 @@ public partial class Main : Node3D
         var character = (await Session!.CharactersAsync()).FirstOrDefault(c => id.Length == 0 || c.Id == id);
         if (character is null)
         {
-            _hud.ShowLobby("캐릭터를 찾지 못했습니다");
+            _hud.ShowLobby(Texts.Get("game.no_character"));
             return;
         }
 
-        _hud.LobbyStatus("들어가는 중…");
+        _hud.LobbyStatus(Texts.Get("game.entering"));
         var entered = await Session.EnterAsync(character);
         if (entered.IsFailure)
         {
-            _hud.ShowLobby("들어가지 못함: " + entered.Error!.Message);
+            _hud.ShowLobby(Texts.Get("game.enter_failed", entered.Error!.Message));
             return;
         }
 
@@ -138,28 +138,28 @@ public partial class Main : Node3D
             _hud.Log(WanderText.ChatLine(m));
             if (m.Channel == WorldChatChannels.Say) _overlay.Bubble(m.From, m.Text);
         };
-        c.GoldPicked += g => _overlay.Float($"+{g.Amount} 골드", Self + Vector3.Up * 2.4f, new Color("ffd94a"), 18);
-        c.Reconnecting += () => _hud.Notice("연결이 끊겨 다시 들어가는 중…");
-        c.Kicked += reason => _hud.Log($"(다른 곳에서 접속해 끊겼습니다: {reason})");
+        c.GoldPicked += g => _overlay.Float(Texts.Get("game.gold_up", g.Amount), Self + Vector3.Up * 2.4f, new Color("ffd94a"), 18);
+        c.Reconnecting += () => _hud.Notice(Texts.Get("game.rejoining"));
+        c.Kicked += reason => _hud.Log(Texts.Get("game.kicked_line", reason));
         c.Disconnected += d =>
         {
-            if (!d.WillReconnect) _hud.ShowLobby($"연결이 끝났습니다 ({d}) — 다시 들어가세요");
+            if (!d.WillReconnect) _hud.ShowLobby(Texts.Get("game.connection_ended_retry", d));
         };
         c.Combat.CombatEvent += Stage.OnCombat;
         c.Combat.LeveledUp += level =>
         {
-            _hud.Log($"(레벨 {level}!)");
-            _overlay.Float($"레벨 {level}!", Self + Vector3.Up * 3, new Color("ffe27a"), 34);
+            _hud.Log(Texts.Get("game.level_up_line", level));
+            _overlay.Float(Texts.Get("game.level_up", level), Self + Vector3.Up * 3, new Color("ffe27a"), 34);
             Fx.Ring(this, Self, new Color("ffd75a"), 0.4f, 4, 0.9f);
             Fx.Burst(this, Self + Vector3.Up, new Color("ffe27a"), 40, 7, 0.3f);
         };
         c.Combat.LootReceived += loot =>
         {
-            _hud.Log($"(얻음: 골드 {loot.Gold}{string.Concat(loot.Items.Select(i => $", {WanderItems.Name(i.ItemId)} ×{i.Count}"))})");
+            _hud.Log(Texts.Get("game.loot_line", loot.Gold, string.Concat(loot.Items.Select(i => $", {WanderItems.Name(i.ItemId)} ×{i.Count}"))));
             var line = 0;
             foreach (var item in loot.Items) _overlay.Float($"{WanderItems.Name(item.ItemId)} ×{item.Count}", Self + Vector3.Up * (2.9f + 0.45f * line++), new Color("9fe0ff"), 17);
         };
-        c.Combat.EquipResult += r => { if (r.Code != WorldEquipResultCodes.Ok) _hud.Notice($"낄 수 없습니다 (코드 {r.Code})"); };
+        c.Combat.EquipResult += r => { if (r.Code != WorldEquipResultCodes.Ok) _hud.Notice(Texts.Get("game.cannot_wear", r.Code)); };
         c.Combat.SkillResult += r =>
         {
             if (r.Code is not (WorldSkillResultCodes.Ok or WorldSkillResultCodes.GlobalCooldown or WorldSkillResultCodes.Cooldown)) _hud.Notice(WanderText.SkillReason(r.Code));
@@ -201,7 +201,7 @@ public partial class Main : Node3D
             // 걸어서 이어진 대륙 안 — 모습 · 카메라 · 가던 길을 그대로 두고 빛과 이름만
             ShowMap(WanderMaps.Of(c.Zone!.MapId, c.Zone.ZoneWidth, c.Zone.ZoneHeight));
             _hud.ShowMap(Map!);
-            _hud.Log($"({Map!.Name} 에 들어왔습니다)");
+            _hud.Log(Texts.Get("game.entered_map", Map!.Name));
             return;
         }
 
@@ -210,7 +210,7 @@ public partial class Main : Node3D
         ShowMap(WanderMaps.Of(c.Zone!.MapId, c.Zone.ZoneWidth, c.Zone.ZoneHeight));
         Controls.Path = new WanderPath(WanderMaps.LandOf(Map!));
         _hud.ShowMap(Map!);
-        _hud.Log($"({Map!.Name} 에 들어왔습니다)");
+        _hud.Log(Texts.Get("game.entered_map", Map!.Name));
         Self = new Vector3(c.Movement.X, 0, c.Movement.Z);
         if (firstZone) Camera.Distance = 21; // 로비의 먼 화면에서 다가온다
         Camera.Snap(Self);

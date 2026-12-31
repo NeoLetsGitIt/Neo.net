@@ -170,7 +170,7 @@ public sealed class Controls(Main main)
         if (id == 0 || !c.Entities.TryGet(id, out var e) || e.Kind != WorldEntityKinds.Monster || e.Anim == 3) id = WanderSession.NearestMonster(c)?.Id ?? 0;
         if (id == 0)
         {
-            main.Hud.Notice("가까운 몬스터가 없습니다");
+            main.Hud.Notice(Texts.Get("hud.no_monster"));
             return;
         }
 
@@ -275,7 +275,7 @@ public sealed class Controls(Main main)
     {
         var near = main.Stage.Npcs.Where(n => n.Npc.Role == role).OrderBy(n => n.Actor.Position.DistanceTo(main.Self)).Select(n => (NpcSpot?)n.Npc).FirstOrDefault();
         if (near is { } npc) Visit(npc);
-        else main.Hud.Notice("이 맵에는 없습니다");
+        else main.Hud.Notice(Texts.Get("hud.not_on_map"));
     }
 
     public void Handle(InputEvent @event)

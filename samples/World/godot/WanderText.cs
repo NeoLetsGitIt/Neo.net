@@ -9,50 +9,50 @@ public static class WanderText
 {
     public static string ChatLine(ChatMessage m) => m.Channel switch
     {
-        WorldChatChannels.Zone => $"[존] {m.From}: {m.Text}",
-        WorldChatChannels.Whisper => $"[귓] {m.From} → {m.To}: {m.Text}",
-        WorldChatChannels.Party => $"[파티] {m.From}: {m.Text}",
-        WorldChatChannels.Guild => $"[길드] {m.From}: {m.Text}",
+        WorldChatChannels.Zone => Texts.Get("reason.zone", m.From, m.Text),
+        WorldChatChannels.Whisper => Texts.Get("reason.whisper", m.From, m.To, m.Text),
+        WorldChatChannels.Party => Texts.Get("reason.party", m.From, m.Text),
+        WorldChatChannels.Guild => Texts.Get("reason.guild", m.From, m.Text),
         _ => $"{m.From}: {m.Text}",
     };
 
     public static string RejectReason(byte code) => code switch
     {
-        WorldChatResultCodes.TooLong => "너무 김",
-        WorldChatResultCodes.RateLimited => "너무 자주",
-        WorldChatResultCodes.Blocked => "쓸 수 없는 말",
-        WorldChatResultCodes.TargetNotFound => "그 이름은 접속해 있지 않음",
-        WorldChatResultCodes.NoParty => "파티가 없음",
-        WorldChatResultCodes.NoGuild => "길드가 없음",
-        _ => $"코드 {code}",
+        WorldChatResultCodes.TooLong => Texts.Get("reason.too_long"),
+        WorldChatResultCodes.RateLimited => Texts.Get("reason.too_often"),
+        WorldChatResultCodes.Blocked => Texts.Get("reason.blocked"),
+        WorldChatResultCodes.TargetNotFound => Texts.Get("reason.not_online"),
+        WorldChatResultCodes.NoParty => Texts.Get("reason.no_party"),
+        WorldChatResultCodes.NoGuild => Texts.Get("common.no_guild"),
+        _ => Texts.Get("common.code", code),
     };
 
     public static string SkillReason(byte code) => code switch
     {
-        WorldSkillResultCodes.NoTarget => "타깃 없음",
-        WorldSkillResultCodes.TargetDead => "이미 쓰러짐",
-        WorldSkillResultCodes.OutOfRange => "너무 멂",
-        WorldSkillResultCodes.NotVisible => "보이지 않음",
-        WorldSkillResultCodes.InvalidTarget => "칠 수 없는 대상",
-        WorldSkillResultCodes.Dead => "쓰러져 있음",
-        _ => $"코드 {code}",
+        WorldSkillResultCodes.NoTarget => Texts.Get("reason.no_target"),
+        WorldSkillResultCodes.TargetDead => Texts.Get("reason.target_dead"),
+        WorldSkillResultCodes.OutOfRange => Texts.Get("reason.too_far"),
+        WorldSkillResultCodes.NotVisible => Texts.Get("reason.not_visible"),
+        WorldSkillResultCodes.InvalidTarget => Texts.Get("reason.bad_target"),
+        WorldSkillResultCodes.Dead => Texts.Get("reason.you_dead"),
+        _ => Texts.Get("common.code", code),
     };
 
     public static string PartyReason(byte code) => code switch
     {
-        WorldPartyResultCodes.NotFound => "그 이름은 접속해 있지 않음",
-        WorldPartyResultCodes.AlreadyInParty => "이미 다른 파티",
-        WorldPartyResultCodes.Full => "파티가 가득 참",
-        WorldPartyResultCodes.NotLeader => "파티장만 할 수 있음",
-        WorldPartyResultCodes.NoInvite => "초대가 끝남",
-        WorldPartyResultCodes.NotInParty => "파티에 없음",
-        WorldPartyResultCodes.Declined => "초대를 거절함",
-        WorldPartyResultCodes.Self => "자기 자신",
-        WorldPartyResultCodes.LeaderFirst => "파티장이 먼저 들어가야 함",
-        WorldPartyResultCodes.NeedParty => "파티가 있어야 함",
-        WorldPartyResultCodes.LevelTooLow => "레벨이 모자람",
-        WorldPartyResultCodes.NoServer => "던전을 열 서버가 없음",
-        _ => $"코드 {code}",
+        WorldPartyResultCodes.NotFound => Texts.Get("reason.not_online"),
+        WorldPartyResultCodes.AlreadyInParty => Texts.Get("reason.already_in_party"),
+        WorldPartyResultCodes.Full => Texts.Get("reason.party_full"),
+        WorldPartyResultCodes.NotLeader => Texts.Get("reason.leader_only"),
+        WorldPartyResultCodes.NoInvite => Texts.Get("reason.no_invite"),
+        WorldPartyResultCodes.NotInParty => Texts.Get("reason.not_in_party"),
+        WorldPartyResultCodes.Declined => Texts.Get("common.invite_declined"),
+        WorldPartyResultCodes.Self => Texts.Get("common.self"),
+        WorldPartyResultCodes.LeaderFirst => Texts.Get("reason.leader_first"),
+        WorldPartyResultCodes.NeedParty => Texts.Get("reason.need_party"),
+        WorldPartyResultCodes.LevelTooLow => Texts.Get("common.level_low"),
+        WorldPartyResultCodes.NoServer => Texts.Get("reason.no_server"),
+        _ => Texts.Get("common.code", code),
     };
 
     /// <summary>입력한 한 줄을 보낸다: 그냥 쓰면 주변, <c>/z</c> 존 · <c>/w 이름</c> 귓속말 · <c>/p</c> 파티 · <c>/g</c> 길드.</summary>

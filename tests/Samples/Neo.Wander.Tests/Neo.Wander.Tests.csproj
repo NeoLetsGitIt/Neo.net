@@ -16,4 +16,9 @@
     <Compile Include="..\..\Shared\FreePorts.cs" Link="Shared\FreePorts.cs" />
   </ItemGroup>
 
+  <!-- 문구 -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../../samples/World/godot/localization/*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />
+    <Compile Include="../../../samples/World/godot/Texts.cs" Link="Client3D/Texts.cs" />
+  </ItemGroup>
 </Project>

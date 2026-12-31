@@ -8,7 +8,7 @@ namespace Neo.Drop.Server;
 /// <remarks>
 /// 판: 가로 9칸 · 세로 16칸, 위가 0행. 조각 6가지(3칸 2개 · 4칸 4개)가 시드로 정해진 순서로 나온다.
 /// 입력 기록은 문자 하나가 동작 하나: L(왼쪽) · R(오른쪽) · C(시계 방향 회전) · D(한 칸 내림 — 중력 · 소프트 드롭, 더 못 내려가면 고정) · H(바로 떨어뜨려 고정).
-/// 점수: 바로 떨어뜨린 칸마다 2점, 한 번에 지운 줄 1 · 2 · 3 → 100 · 300 · 600점 × 단계(1 + 지운 줄 / 8).
+/// 점수(값은 rules.json 의 points): 바로 떨어뜨린 칸마다, 그리고 한 번에 지운 줄 수마다 × 단계.
 /// </remarks>
 public sealed class DropEngine
 {
@@ -27,15 +27,16 @@ public sealed class DropEngine
         ("Hook", [(0, 0), (0, 1), (0, 2), (1, 2)]),
     ];
 
-    private static readonly int[] LinePoints = [0, 100, 300, 600, 1000];
     private static readonly int[] Kicks = [0, -1, 1];
     private static readonly (int X, int Y)[][][] Rotations = BuildRotations();
 
     private readonly byte[] _board = new byte[Width * Height];
+    private readonly DropPoints _points;
     private uint _random;
 
-    public DropEngine(uint seed)
+    public DropEngine(uint seed, DropPoints points)
     {
+        _points = points;
         _random = seed == 0 ? 0x9E3779B9u : seed;
         Kind = Draw();
         Next = Draw();
@@ -90,7 +91,7 @@ public sealed class DropEngine
                     dropped++;
                 }
 
-                Score += 2L * dropped;
+                Score += _points.PerDroppedCell * dropped;
                 Lock();
                 return true;
             default:
@@ -99,9 +100,9 @@ public sealed class DropEngine
     }
 
     /// <summary>시드와 입력 기록으로 처음부터 다시 둔다. 잘못된 동작이 있으면 그 위치를 돌려준다.</summary>
-    public static DropReplay Replay(uint seed, string actions)
+    public static DropReplay Replay(uint seed, string actions, DropPoints points)
     {
-        var engine = new DropEngine(seed);
+        var engine = new DropEngine(seed, points);
         for (var i = 0; i < actions.Length; i++)
         {
             if (!engine.Apply(actions[i])) return new DropReplay(engine.Score, engine.Lines, engine.Pieces, engine.Over, i);
@@ -161,7 +162,7 @@ public sealed class DropEngine
             row++;   // 내려온 줄을 다시 본다
         }
 
-        Score += (long)LinePoints[cleared] * (1 + Lines / 8);
+        Score += _points.Lines[cleared] * (1 + Lines / _points.LinesPerLevel);
         Lines += cleared;
 
         Kind = Next;

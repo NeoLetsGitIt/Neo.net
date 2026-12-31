@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Neo.Chess.Shared;
+using Neo.Core.Localization;
 using Neo.Core.Results;
 using Neo.Identity;
 using Neo.Realtime;
@@ -73,7 +74,7 @@ public sealed class ChessService(ChessDbContext db, IHubContext<ChessHub> hub, T
 
     public async Task<Result<ChessGameRecord>> CreateRoomAsync(string userId, bool isPublic, CancellationToken ct)
     {
-        if (await CurrentAsync(userId, ct) is not null) return Error.Conflict(ChessRoutes.AlreadyPlaying, "이미 두고 있거나 기다리는 대국이 있습니다.");
+        if (await CurrentAsync(userId, ct) is not null) return Error.Conflict(ChessRoutes.AlreadyPlaying, NeoText.Get("chess.already_playing"));
         var now = clock.GetUtcNow().UtcDateTime;
         var game = new ChessGameRecord
         {
@@ -92,7 +93,7 @@ public sealed class ChessService(ChessDbContext db, IHubContext<ChessHub> hub, T
     public async Task<Result<ChessGameRecord>> JoinAsync(string userId, string code, CancellationToken ct)
     {
         var game = await db.Games.AsNoTracking().FirstOrDefaultAsync(g => g.Code == code.ToUpperInvariant(), ct);
-        if (game is null) return Error.NotFound(ChessRoutes.GameNotFound, "그런 방이 없습니다.");
+        if (game is null) return Error.NotFound(ChessRoutes.GameNotFound, NeoText.Get("chess.no_room"));
         return await TakeSeatAsync(userId, game, ct);
     }
 
@@ -184,15 +185,15 @@ public sealed class ChessService(ChessDbContext db, IHubContext<ChessHub> hub, T
 
     private async Task<Result<ChessGameRecord>> TakeSeatAsync(string userId, ChessGameRecord game, CancellationToken ct)
     {
-        if (game.WhiteId == userId) return Error.Conflict(ChessRoutes.OwnRoom, "내가 만든 방입니다. 상대를 기다리세요.");
-        if (game.Status != ChessStatus.Waiting) return Error.Conflict(ChessRoutes.RoomFull, "이미 시작한 대국입니다.");
-        if (await CurrentAsync(userId, ct) is not null) return Error.Conflict(ChessRoutes.AlreadyPlaying, "이미 두고 있거나 기다리는 대국이 있습니다.");
+        if (game.WhiteId == userId) return Error.Conflict(ChessRoutes.OwnRoom, NeoText.Get("chess.own_room"));
+        if (game.Status != ChessStatus.Waiting) return Error.Conflict(ChessRoutes.RoomFull, NeoText.Get("chess.already_started"));
+        if (await CurrentAsync(userId, ct) is not null) return Error.Conflict(ChessRoutes.AlreadyPlaying, NeoText.Get("chess.already_playing"));
 
         var seated = await db.Games.Where(g => g.Id == game.Id && g.Status == ChessStatus.Waiting && g.BlackId == null).ExecuteUpdateAsync(set => set
             .SetProperty(g => g.BlackId, userId)
             .SetProperty(g => g.Status, ChessStatus.Playing)
             .SetProperty(g => g.UpdatedAtUtc, clock.GetUtcNow().UtcDateTime), ct);
-        if (seated == 0) return Error.Conflict(ChessRoutes.RoomFull, "다른 사람이 먼저 들어갔습니다.");
+        if (seated == 0) return Error.Conflict(ChessRoutes.RoomFull, NeoText.Get("chess.taken"));
         var started = (await FindAsync(game.Id, ct))!;
         await PublishAsync(started, ct);   // 기다리던 사람에게: 대국 시작
         return Result.Success(started);
@@ -261,13 +262,13 @@ public static class ChessApi
         api.MapGet(ChessRoutes.Current, async (ClaimsPrincipal user, ChessService chess, HttpContext http, CancellationToken ct) =>
             await chess.CurrentAsync(UserId(user), ct) is { } game
                 ? Results.Ok(await chess.ToDtoAsync(game, ct))
-                : NeoResults.Problem(Error.NotFound(ChessRoutes.GameNotFound, "두고 있는 대국이 없습니다."), http))
+                : NeoResults.Problem(Error.NotFound(ChessRoutes.GameNotFound, NeoText.Get("chess.no_current")), http))
             .WithName("CurrentGame").Produces<ChessGameDto>().ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapGet("api/chess/games/{id}", async (string id, ClaimsPrincipal user, ChessService chess, HttpContext http, CancellationToken ct) =>
             await chess.FindAsync(id, ct) is { } game && game.HasPlayer(UserId(user))
                 ? Results.Ok(await chess.ToDtoAsync(game, ct))
-                : NeoResults.Problem(Error.NotFound(ChessRoutes.GameNotFound, "그런 대국이 없습니다."), http))
+                : NeoResults.Problem(Error.NotFound(ChessRoutes.GameNotFound, NeoText.Get("chess.no_game")), http))
             .WithName("GetGame").Produces<ChessGameDto>().ProducesProblem(StatusCodes.Status404NotFound);
 
         return endpoints;

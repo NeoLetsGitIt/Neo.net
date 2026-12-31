@@ -70,7 +70,7 @@ Node 시나리오 통과, `Neo.Drop.Tests` 10/10. 네이티브(Android · iOS) �
 
 - 서버 `Neo.Drop.Server/DropGame.cs`
   - 새 판: 서버가 시드를 정해 판 행을 만든다 (클라이언트가 좋은 조각 순서를 고르지 못하게).
-  - 제출: `DropEngine.Replay(seed, actions)` → 점수 비교 → 플레이 시간 검사(조각 수 × `Drop:MinMillisecondsPerPiece`) → `ExecuteUpdate … where SubmittedAtUtc == null` 로 한 번만 기록 → 원장 `LedgerOperation(userId, "drop.reward", gameId, [coin +n])`.
+  - 제출: `DropEngine.Replay(seed, actions)` → 점수 비교 → 플레이 시간 검사(조각 수 × `rules.json` 의 `check.minMillisecondsPerPiece`) → `ExecuteUpdate … where SubmittedAtUtc == null` 로 한 번만 기록 → 원장 `LedgerOperation(userId, "drop.reward", gameId, [coin +n])`.
   - 순위: `GroupBy(UserId).Max(Score)`, 순위 = 내 최고 점수보다 높은 사용자 수 + 1.
 - 클라이언트 `cocos/assets/scripts/DropSession.ts` — SDK 를 감싼 게임 동작. 제출은 새 멱등 키로 보내고, 네트워크 오류면 **같은 키로** 한 번 더.
   `DropMain.ts` — 씬이 뜨면 카메라 · 캔버스 · Graphics · Label 을 코드로 만들고(에디터 없이 파일만으로 유지하려는 것), 동작마다 판에 두고 기록에 붙인다. 중력도 기록(`D`)이라 서버가 같은 판을 다시 둔다.
@@ -88,3 +88,8 @@ Node 시나리오 통과, `Neo.Drop.Tests` 10/10. 네이티브(Android · iOS) �
 | 4 | 랭킹(최고 점수 · 순위 · 기간별)이 프레임워크에 없다 | 게임마다 GroupBy · 순위 쿼리를 쓴다. 사용자가 많으면 매번 집계라 느리다 | 제안: `Neo.Leaderboard` — Redis 정렬 집합 또는 DB 집계 테이블, 기간(일 · 주 · 시즌) · 내 순위 · 주변 순위 API 와 SDK |
 | 5 | 게스트 표시 이름 없음 (Clicker #2 와 같다) | 순위표에 `guest-…` 가 보인다 | 제안은 Clicker README #2 |
 | 6 | 서버 API 계약을 TS 로 손으로 옮긴다 (`DropApi.ts`) | C# DTO 와 어긋날 수 있다 | Clicker #3 과 같은 제안 — 동작 엔드포인트 정의에서 C# · TS 클라이언트 생성. 지금은 Swagger(`/swagger/v1/swagger.json`)에서 orval 로 만들 수 있다 |
+
+## 값과 글
+
+- 점수, 떨어지는 빠르기, 보상: `Neo.Drop.Server/rules.json`. 점수와 빠르기는 새 판과 함께 화면에 보내므로 서버만 다시 켜면 된다. 점수를 바꾸면 `fixtures/replays.json` 을 다시 만든다 (`NEO_DROP_WRITE_FIXTURES=1`).
+- 글: 화면 `cocos/assets/scripts/DropText.ts`, 서버 `Neo.Drop.Server/Localization/drop-server.ko.json`.

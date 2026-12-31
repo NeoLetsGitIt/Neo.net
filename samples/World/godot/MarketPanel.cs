@@ -47,57 +47,57 @@ public partial class MarketPanel : VBoxContainer
 
         _mailBox = new VBoxContainer { Visible = false };
         AddChild(_mailBox);
-        _mailTitle = Text(_mailBox, "우편");
+        _mailTitle = Text(_mailBox, Texts.Get("market.mail_title"));
         _mails = new ItemList { CustomMinimumSize = new Vector2(0, 150) };
         _mails.ItemSelected += _ => { if (SelectedMail() is { } id) _c?.OpenMail(id); };
         _mailBox.AddChild(_mails);
         _mailBody = Text(_mailBox, "");
         var mailActions = Row(_mailBox);
-        mailActions.AddChild(Button("첨부 받기", () => { if (SelectedMail() is { } id) _c?.ClaimMail(id); }));
-        mailActions.AddChild(Button("지우기", () => { if (SelectedMail() is { } id) _c?.DeleteMail(id); }));
-        mailActions.AddChild(Button("새로 고침", () => _c?.RequestMail()));
+        mailActions.AddChild(Button(Texts.Get("market.take_attachment"), () => { if (SelectedMail() is { } id) _c?.ClaimMail(id); }));
+        mailActions.AddChild(Button(Texts.Get("market.delete"), () => { if (SelectedMail() is { } id) _c?.DeleteMail(id); }));
+        mailActions.AddChild(Button(Texts.Get("market.refresh"), () => _c?.RequestMail()));
         _mailBox.AddChild(new HSeparator());
-        _to = Edit(_mailBox, "받는 사람");
-        _subject = Edit(_mailBox, "제목");
-        _body = Edit(_mailBox, "내용");
-        _mailGold = Spin("골드", 0);
+        _to = Edit(_mailBox, Texts.Get("market.to"));
+        _subject = Edit(_mailBox, Texts.Get("market.subject"));
+        _body = Edit(_mailBox, Texts.Get("market.body"));
+        _mailGold = Spin(Texts.Get("common.gold"), 0);
         _mailBox.AddChild(_mailGold);
-        _mailItem = new CheckBox { Text = "가방에서 고른 아이템을 모두 붙인다", FocusMode = FocusModeEnum.None };
+        _mailItem = new CheckBox { Text = Texts.Get("market.attach_picked"), FocusMode = FocusModeEnum.None };
         _mailBox.AddChild(_mailItem);
-        _mailBox.AddChild(Button("보내기", Send));
+        _mailBox.AddChild(Button(Texts.Get("market.send"), Send));
 
         _auctionBox = new VBoxContainer { Visible = false };
         AddChild(_auctionBox);
-        _auctionTitle = Text(_auctionBox, "경매장");
-        _search = Edit(_auctionBox, "아이템 이름 (비우면 모두)");
+        _auctionTitle = Text(_auctionBox, Texts.Get("market.auction_title"));
+        _search = Edit(_auctionBox, Texts.Get("market.item_filter"));
         _search.TextSubmitted += _ => Search(WorldAuctionScopes.All);
         var scopes = Row(_auctionBox);
-        scopes.AddChild(Button("찾기", () => Search(WorldAuctionScopes.All)));
-        scopes.AddChild(Button("내 경매", () => Search(WorldAuctionScopes.Mine)));
-        scopes.AddChild(Button("내 입찰", () => Search(WorldAuctionScopes.Bids)));
+        scopes.AddChild(Button(Texts.Get("market.search"), () => Search(WorldAuctionScopes.All)));
+        scopes.AddChild(Button(Texts.Get("market.my_auctions"), () => Search(WorldAuctionScopes.Mine)));
+        scopes.AddChild(Button(Texts.Get("market.my_bids"), () => Search(WorldAuctionScopes.Bids)));
         scopes.AddChild(Button("◀", () => Turn(-1)));
         scopes.AddChild(Button("▶", () => Turn(1)));
         _auctions = new ItemList { CustomMinimumSize = new Vector2(0, 170) };
         _auctions.ItemSelected += _ => { if (SelectedAuction() is { } a) _bid!.Value = a.MinBid; };
         _auctionBox.AddChild(_auctions);
         var bids = Row(_auctionBox);
-        _bid = Spin("입찰", 1);
+        _bid = Spin(Texts.Get("market.bid"), 1);
         bids.AddChild(_bid);
-        bids.AddChild(Button("입찰", () => OnAuction(a => _c!.BidAuction(a.Id, (uint)_bid.Value))));
-        bids.AddChild(Button("즉시 구매", () => OnAuction(a => _c!.BuyoutAuction(a.Id))));
-        bids.AddChild(Button("거두기", () => OnAuction(a => _c!.CancelAuction(a.Id))));
+        bids.AddChild(Button(Texts.Get("market.bid"), () => OnAuction(a => _c!.BidAuction(a.Id, (uint)_bid.Value))));
+        bids.AddChild(Button(Texts.Get("market.buyout"), () => OnAuction(a => _c!.BuyoutAuction(a.Id))));
+        bids.AddChild(Button(Texts.Get("market.cancel"), () => OnAuction(a => _c!.CancelAuction(a.Id))));
         _auctionBox.AddChild(new HSeparator());
-        Text(_auctionBox, "올리기 — 가방(I)에서 고른 아이템");
-        _count = Spin("개수", 1);
+        Text(_auctionBox, Texts.Get("market.list_title"));
+        _count = Spin(Texts.Get("market.count"), 1);
         _auctionBox.AddChild(_count);
-        _start = Spin("시작가", 1);
+        _start = Spin(Texts.Get("market.start_price"), 1);
         _auctionBox.AddChild(_start);
-        _buyout = Spin("즉시 구매가 (0 = 없음)", 0);
+        _buyout = Spin(Texts.Get("market.buyout_price"), 0);
         _auctionBox.AddChild(_buyout);
         var list = Row(_auctionBox);
         _duration = new OptionButton { FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         list.AddChild(_duration);
-        list.AddChild(Button("올리기", Create));
+        list.AddChild(Button(Texts.Get("market.list"), Create));
     }
 
     private static Label Text(Container parent, string text)
@@ -143,12 +143,12 @@ public partial class MarketPanel : VBoxContainer
         _log = log;
         c.Mail.CatalogChanged += () =>
         {
-            if (c.Mail.Unread > 0) log($"(읽지 않은 우편 {c.Mail.Unread}통 — 우편함에서 M)");
+            if (c.Mail.Unread > 0) log(Texts.Get("market.unread_hint", c.Mail.Unread));
             Refresh();
         };
         c.Mail.Arrived += unread =>
         {
-            log($"(새 우편이 왔습니다 — 읽지 않은 우편 {unread}통)");
+            log(Texts.Get("market.new_mail", unread));
             if (Visible && _mailBox.Visible) c.RequestMail();
             Refresh();
         };
@@ -156,9 +156,9 @@ public partial class MarketPanel : VBoxContainer
         c.Mail.Opened += m => _mailBody.Text = m.Body;
         c.Mail.Result += r =>
         {
-            if (r.Code != WorldMailResultCodes.Ok) log($"(우편: {(r.ItemId != 0 ? WanderItems.Name(r.ItemId) + " — " : "")}{MailReason(r.Code)})");
-            else if (r.Action == WorldMailActions.Send) log("(우편을 보냈습니다)");
-            else if (r.Action == WorldMailActions.Claim) log("(첨부를 받았습니다)");
+            if (r.Code != WorldMailResultCodes.Ok) log(Texts.Get("market.mail_log", r.ItemId != 0 ? WanderItems.Name(r.ItemId) + " — " : "", MailReason(r.Code)));
+            else if (r.Action == WorldMailActions.Send) log(Texts.Get("market.mail_sent"));
+            else if (r.Action == WorldMailActions.Claim) log(Texts.Get("market.attachment_taken"));
         };
         c.Auction.CatalogChanged += () =>
         {
@@ -168,10 +168,10 @@ public partial class MarketPanel : VBoxContainer
         c.Auction.Changed += Refresh;
         c.Auction.Result += r =>
         {
-            if (r.Code != WorldAuctionResultCodes.Ok) log($"(경매: {AuctionReason(r)})");
+            if (r.Code != WorldAuctionResultCodes.Ok) log(Texts.Get("market.auction_log", AuctionReason(r)));
             else
             {
-                log($"(경매: {r.Action switch { WorldAuctionActions.Create => "올렸습니다", WorldAuctionActions.Bid => $"{r.Price} 골드로 입찰했습니다", WorldAuctionActions.Buyout => "샀습니다 — 물건은 우편으로", _ => "거뒀습니다 — 물건은 우편으로" }})");
+                log(Texts.Get("market.auction_log", r.Action switch { WorldAuctionActions.Create => Texts.Get("market.listed"), WorldAuctionActions.Bid => Texts.Get("market.bid_done", r.Price), WorldAuctionActions.Buyout => Texts.Get("market.bought"), _ => Texts.Get("market.canceled") }));
                 Search(_scope);
             }
         };
@@ -211,32 +211,32 @@ public partial class MarketPanel : VBoxContainer
         var c = _c;
         if (c is null) return;
         var mail = c.Mail;
-        _mailTitle.Text = !mail.Available ? "우편을 쓸 수 없는 서버" : $"우편 {mail.Total}통 (읽지 않음 {mail.Unread}) · 한 통 {mail.Postage} 골드{Near(c, mail.Npcs)}";
+        _mailTitle.Text = !mail.Available ? Texts.Get("market.no_mail_server") : Texts.Get("market.mail_line", mail.Total, mail.Unread, mail.Postage, Near(c, mail.Npcs));
         var selected = SelectedMail();
         _mails.Clear();
         foreach (var m in mail.Mails)
         {
-            var attached = string.Join(" · ", mail.ItemsOf(m.Id).Select(i => $"{WanderItems.Name(i.ItemId)} ×{i.Count}").Concat(m.Gold > 0 ? new[] { $"골드 {m.Gold}" } : Array.Empty<string>()));
-            var index = _mails.AddItem($"{(m.Opened ? "" : "● ")}{Title(m)}{(attached.Length > 0 ? $" [{attached}{(m.Claimable ? "" : " — 받음")}]" : "")}");
+            var attached = string.Join(" · ", mail.ItemsOf(m.Id).Select(i => $"{WanderItems.Name(i.ItemId)} ×{i.Count}").Concat(m.Gold > 0 ? new[] { Texts.Get("market.gold_amount", m.Gold) } : Array.Empty<string>()));
+            var index = _mails.AddItem($"{(m.Opened ? "" : "● ")}{Title(m)}{(attached.Length > 0 ? $" [{attached}{(m.Claimable ? "" : Texts.Get("market.taken_tag"))}]" : "")}");
             _mails.SetItemMetadata(index, m.Id);
             if (m.Id == selected) _mails.Select(index);
         }
 
         var auction = c.Auction;
-        _auctionTitle.Text = !auction.Available ? "경매장을 쓸 수 없는 서버" : $"경매장 — {auction.Page + 1}쪽{(auction.More ? " (더 있음)" : "")} · 올리기 {auction.ListingFee} 골드 · 수수료 {auction.SaleFeePercent}%{Near(c, auction.Npcs)}";
+        _auctionTitle.Text = !auction.Available ? Texts.Get("market.no_auction_server") : Texts.Get("market.auction_line", auction.Page + 1, auction.More ? Texts.Get("market.more_tag") : "", auction.ListingFee, auction.SaleFeePercent, Near(c, auction.Npcs));
         var picked = SelectedAuction()?.Id;
         _auctions.Clear();
         foreach (var a in auction.Auctions)
         {
-            var mark = (a.Flags & WorldAuctionFlags.Mine) != 0 ? "[내 것] " : (a.Flags & WorldAuctionFlags.HighestBidder) != 0 ? "[최고 입찰] " : "";
-            var index = _auctions.AddItem($"{mark}{WanderItems.Name(a.ItemId)} ×{a.Count} — {a.Price}{(a.Buyout > 0 ? $" / 즉시 {a.Buyout}" : "")} · 입찰 {a.Bids} · {Span(TimeSpan.FromSeconds(a.EndsInSeconds))} · {a.SellerName}");
+            var mark = (a.Flags & WorldAuctionFlags.Mine) != 0 ? Texts.Get("market.mine_mark") : (a.Flags & WorldAuctionFlags.HighestBidder) != 0 ? Texts.Get("market.top_mark") : "";
+            var index = _auctions.AddItem(Texts.Get("market.auction_row", mark, WanderItems.Name(a.ItemId), a.Count, a.Price, a.Buyout > 0 ? Texts.Get("market.buyout_tag", a.Buyout) : "", a.Bids, Span(TimeSpan.FromSeconds(a.EndsInSeconds)), a.SellerName));
             _auctions.SetItemMetadata(index, a.Id);
             if (a.Id == picked) _auctions.Select(index);
         }
     }
 
     private static string Near(WorldConnection c, IReadOnlyList<QuestNpcInfo> npcs)
-        => npcs.Count > 0 && npcs.Where(n => WanderSession.IsHere(c, n.MapId)).OrderBy(n => Math.Abs(n.X - c.Movement.X)).Select(n => n.Name).FirstOrDefault() is { } name ? $" · {name} 옆에서" : "";
+        => npcs.Count > 0 && npcs.Where(n => WanderSession.IsHere(c, n.MapId)).OrderBy(n => Math.Abs(n.X - c.Movement.X)).Select(n => n.Name).FirstOrDefault() is { } name ? Texts.Get("market.near_tag", name) : "";
 
     private static string Title(MailInfo m)
     {
@@ -244,17 +244,17 @@ public partial class MarketPanel : VBoxContainer
         return m.Kind switch
         {
             WorldMailKinds.Player => $"{m.FromName}: {m.Subject}",
-            WorldMailKinds.AuctionWon => $"경매 — {about} 을(를) 샀습니다",
-            WorldMailKinds.AuctionSold => $"경매 — {about} 이(가) 팔렸습니다",
-            WorldMailKinds.AuctionOutbid => $"경매 — {about} 입찰이 밀렸습니다",
-            WorldMailKinds.AuctionExpired => $"경매 — {about} 이(가) 팔리지 않았습니다",
-            WorldMailKinds.AuctionCancelled => $"경매 — {about} 을(를) 거뒀습니다",
-            WorldMailKinds.Returned => $"돌아온 우편: {m.Subject}",
+            WorldMailKinds.AuctionWon => Texts.Get("market.mail_bought", about),
+            WorldMailKinds.AuctionSold => Texts.Get("market.mail_sold", about),
+            WorldMailKinds.AuctionOutbid => Texts.Get("market.mail_outbid", about),
+            WorldMailKinds.AuctionExpired => Texts.Get("market.mail_unsold", about),
+            WorldMailKinds.AuctionCancelled => Texts.Get("market.mail_canceled", about),
+            WorldMailKinds.Returned => Texts.Get("market.mail_returned", m.Subject),
             _ => m.Subject,
         };
     }
 
-    private static string Span(TimeSpan t) => t.TotalDays >= 1 ? $"{t.TotalDays:0}일" : t.TotalHours >= 1 ? $"{t.TotalHours:0}시간" : t.TotalMinutes >= 1 ? $"{t.TotalMinutes:0}분" : $"{t.TotalSeconds:0}초";
+    private static string Span(TimeSpan t) => t.TotalDays >= 1 ? Texts.Get("market.days", t.TotalDays) : t.TotalHours >= 1 ? Texts.Get("market.hours", t.TotalHours) : t.TotalMinutes >= 1 ? Texts.Get("market.minutes", t.TotalMinutes) : Texts.Get("market.seconds", t.TotalSeconds);
 
     private static string? Selected(ItemList list)
         => list.GetSelectedItems() is { Length: > 0 } picked && list.GetItemMetadata(picked[0]).VariantType == Variant.Type.String ? list.GetItemMetadata(picked[0]).AsString() : null;
@@ -268,7 +268,7 @@ public partial class MarketPanel : VBoxContainer
     {
         if (_c is null) return;
         if (SelectedAuction() is { } auction) act(auction);
-        else _log?.Invoke("(경매를 먼저 고르세요)");
+        else _log?.Invoke(Texts.Get("market.pick_auction"));
     }
 
     private void Send()
@@ -297,50 +297,50 @@ public partial class MarketPanel : VBoxContainer
     {
         if (_c is null) return;
         if (_selectedBagItem?.Invoke() is { } id) _c.CreateAuction((ushort)id, (uint)_count.Value, (uint)_start.Value, (uint)_buyout.Value, (byte)Math.Max(0, _duration.Selected));
-        else _log?.Invoke("(가방에서 올릴 아이템을 먼저 고르세요)");
+        else _log?.Invoke(Texts.Get("market.pick_item"));
     }
 
     private static string MailReason(byte code) => code switch
     {
-        WorldMailResultCodes.Unavailable => "우편을 쓸 수 없는 서버",
-        WorldMailResultCodes.NotFound => "없는 우편",
-        WorldMailResultCodes.TooFar => "우편함에서 너무 멂",
-        WorldMailResultCodes.InvalidText => "제목이 비었거나 너무 김",
-        WorldMailResultCodes.InvalidAmount => "첨부가 맞지 않음",
-        WorldMailResultCodes.NotOwned => "골드(우편값 포함) · 아이템이 모자람",
-        WorldMailResultCodes.NotSendable => "보낼 수 없는 아이템",
-        WorldMailResultCodes.MailboxFull => "받는 사람의 우편함이 가득 참",
-        WorldMailResultCodes.BagFull => "가방이 다 참",
-        WorldMailResultCodes.Busy => "앞 요청을 처리 중 — 잠시 뒤에",
-        WorldMailResultCodes.Loading => "아직 불러오는 중",
-        WorldMailResultCodes.InTrade => "거래 중에는 쓸 수 없음",
-        WorldMailResultCodes.Self => "자기에게는 보낼 수 없음",
-        WorldMailResultCodes.NothingToClaim => "받을 첨부가 없음",
-        WorldMailResultCodes.HasAttachments => "첨부를 먼저 받아야 지울 수 있음",
-        WorldMailResultCodes.Blocked => "보낼 수 없는 내용",
-        WorldMailResultCodes.RateLimited => "우편을 너무 자주 보냄",
-        WorldMailResultCodes.RecipientNotFound => "받는 사람이 없음",
-        _ => $"코드 {code}",
+        WorldMailResultCodes.Unavailable => Texts.Get("market.no_mail_server"),
+        WorldMailResultCodes.NotFound => Texts.Get("market.no_mail"),
+        WorldMailResultCodes.TooFar => Texts.Get("market.mailbox_far"),
+        WorldMailResultCodes.InvalidText => Texts.Get("market.bad_subject"),
+        WorldMailResultCodes.InvalidAmount => Texts.Get("market.bad_attachment"),
+        WorldMailResultCodes.NotOwned => Texts.Get("market.not_enough_all"),
+        WorldMailResultCodes.NotSendable => Texts.Get("market.cannot_send_item"),
+        WorldMailResultCodes.MailboxFull => Texts.Get("market.recipient_full"),
+        WorldMailResultCodes.BagFull => Texts.Get("common.bag_full"),
+        WorldMailResultCodes.Busy => Texts.Get("market.busy"),
+        WorldMailResultCodes.Loading => Texts.Get("common.loading"),
+        WorldMailResultCodes.InTrade => Texts.Get("common.in_trade"),
+        WorldMailResultCodes.Self => Texts.Get("market.self_mail"),
+        WorldMailResultCodes.NothingToClaim => Texts.Get("market.nothing_to_take"),
+        WorldMailResultCodes.HasAttachments => Texts.Get("market.take_first"),
+        WorldMailResultCodes.Blocked => Texts.Get("market.blocked_text"),
+        WorldMailResultCodes.RateLimited => Texts.Get("market.too_many_mails"),
+        WorldMailResultCodes.RecipientNotFound => Texts.Get("market.no_recipient"),
+        _ => Texts.Get("common.code", code),
     };
 
     private static string AuctionReason(AuctionResult r) => r.Code switch
     {
-        WorldAuctionResultCodes.Unavailable => "경매장을 쓸 수 없는 서버",
-        WorldAuctionResultCodes.NotFound => "이미 끝난 경매",
-        WorldAuctionResultCodes.TooFar => "경매인에게서 너무 멂",
-        WorldAuctionResultCodes.InvalidAmount => "개수 · 가격이 맞지 않음",
-        WorldAuctionResultCodes.NotOwned => "가진 것보다 많음",
-        WorldAuctionResultCodes.NotTradable => "거래할 수 없는 아이템",
-        WorldAuctionResultCodes.NotEnoughGold => "골드가 모자람",
-        WorldAuctionResultCodes.TooManyListings => "더 올릴 수 없음",
-        WorldAuctionResultCodes.BidTooLow => $"입찰이 낮음 — {r.Price} 골드부터",
-        WorldAuctionResultCodes.Self => "내 경매에는 입찰할 수 없음",
-        WorldAuctionResultCodes.NoBuyout => "즉시 구매가 없는 경매",
-        WorldAuctionResultCodes.HasBids => "입찰이 있어 거둘 수 없음",
-        WorldAuctionResultCodes.NotSeller => "내가 올린 경매가 아님",
-        WorldAuctionResultCodes.Busy => "앞 요청을 처리 중 — 잠시 뒤에",
-        WorldAuctionResultCodes.Loading => "아직 불러오는 중",
-        WorldAuctionResultCodes.InTrade => "거래 중에는 쓸 수 없음",
-        _ => $"코드 {r.Code}",
+        WorldAuctionResultCodes.Unavailable => Texts.Get("market.no_auction_server"),
+        WorldAuctionResultCodes.NotFound => Texts.Get("market.auction_over"),
+        WorldAuctionResultCodes.TooFar => Texts.Get("market.auctioneer_far"),
+        WorldAuctionResultCodes.InvalidAmount => Texts.Get("market.bad_price"),
+        WorldAuctionResultCodes.NotOwned => Texts.Get("common.not_owned"),
+        WorldAuctionResultCodes.NotTradable => Texts.Get("common.not_tradable"),
+        WorldAuctionResultCodes.NotEnoughGold => Texts.Get("common.not_enough_gold"),
+        WorldAuctionResultCodes.TooManyListings => Texts.Get("market.too_many_listings"),
+        WorldAuctionResultCodes.BidTooLow => Texts.Get("market.bid_low", r.Price),
+        WorldAuctionResultCodes.Self => Texts.Get("market.own_auction"),
+        WorldAuctionResultCodes.NoBuyout => Texts.Get("market.no_buyout"),
+        WorldAuctionResultCodes.HasBids => Texts.Get("market.has_bids"),
+        WorldAuctionResultCodes.NotSeller => Texts.Get("market.not_yours"),
+        WorldAuctionResultCodes.Busy => Texts.Get("market.busy"),
+        WorldAuctionResultCodes.Loading => Texts.Get("common.loading"),
+        WorldAuctionResultCodes.InTrade => Texts.Get("common.in_trade"),
+        _ => Texts.Get("common.code", r.Code),
     };
 }

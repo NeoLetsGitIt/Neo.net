@@ -20,4 +20,8 @@
     <Compile Include="..\..\Shared\ProcessSpeed.cs" Link="ProcessSpeed.cs" />
   </ItemGroup>
 
+  <!-- 문구 -->
+  <ItemGroup>
+    <EmbeddedResource Include="Localization/*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
 </Project>

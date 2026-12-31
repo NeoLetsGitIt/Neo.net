@@ -1,0 +1,10 @@
+{
+  // 서버가 보내는 글. 상점 물건의 이름은 shop.<코드> (물건과 가격은 rules.json)
+  "clicker.no_item": "상점에 '{0}' 가 없습니다.",
+  "clicker.activity_click": "+{0} gold",
+  "clicker.activity_bought": "bought {0}",
+
+  "shop.sword": "Sword",
+  "shop.shield": "Shield",
+  "shop.crown": "Crown"
+}

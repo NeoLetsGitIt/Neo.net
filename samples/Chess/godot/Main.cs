@@ -41,17 +41,17 @@ public partial class Main : Control
         _session = new ChessSession(server, _queue, args.TryGetValue("--profile", out var profile) && profile.Length > 0 ? profile : "player");
         _session.GameUpdated += Show;
         _session.Hub.PresenceChanged += _ => RefreshPlayers();
-        _session.Hub.Kicked += reason => _status.Text = $"다른 곳에서 접속해 연결이 끊겼습니다 ({reason})";
+        _session.Hub.Kicked += reason => _status.Text = Texts.Get("chess.kicked", reason);
 
         var signIn = await _session.SignInAsync();
         if (signIn.IsFailure)
         {
-            _status.Text = "로그인 실패: " + signIn.Error!.Message;
+            _status.Text = Texts.Get("chess.login_failed", signIn.Error!.Message);
             return;
         }
 
         var connect = await _session.ConnectAsync();
-        _status.Text = connect.IsSuccess ? $"게스트 {_session.User!.Id[..8]} — 빠른 대전이나 방을 고르세요" : "실시간 연결 실패: " + connect.Error!.Message;
+        _status.Text = connect.IsSuccess ? Texts.Get("chess.welcome", _session.User!.Id[..8]) : Texts.Get("chess.connect_failed", connect.Error!.Message);
         RefreshPlayers();
 
         // 두던 대국이 있으면 이어서
@@ -78,24 +78,24 @@ public partial class Main : Control
         var panel = new VBoxContainer { CustomMinimumSize = new Vector2(300, 0) };
         root.AddChild(new Control { CustomMinimumSize = new Vector2(16, 0) });
         root.AddChild(panel);
-        panel.AddChild(new Label { Text = "Neo Chess" });
+        panel.AddChild(new Label { Text = Texts.Get("app.name") });
         _status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(300, 80) };
         panel.AddChild(_status);
 
-        var match = new Button { Text = "빠른 대전" };
+        var match = new Button { Text = Texts.Get("chess.quick_match") };
         match.Pressed += async () => await Enter(await _session!.MatchAsync());
         panel.AddChild(match);
-        var create = new Button { Text = "방 만들기" };
+        var create = new Button { Text = Texts.Get("chess.create_room") };
         create.Pressed += async () => await Enter(await _session!.CreateRoomAsync());
         panel.AddChild(create);
         var joinRow = new HBoxContainer();
-        _code = new LineEdit { PlaceholderText = "방 코드", CustomMinimumSize = new Vector2(150, 0) };
-        var join = new Button { Text = "들어가기" };
+        _code = new LineEdit { PlaceholderText = Texts.Get("chess.room_code"), CustomMinimumSize = new Vector2(150, 0) };
+        var join = new Button { Text = Texts.Get("chess.enter") };
         join.Pressed += async () => await Enter(await _session!.JoinAsync(_code.Text));
         joinRow.AddChild(_code);
         joinRow.AddChild(join);
         panel.AddChild(joinRow);
-        var resign = new Button { Text = "기권" };
+        var resign = new Button { Text = Texts.Get("chess.resign") };
         resign.Pressed += async () =>
         {
             if (_game is null) return;
@@ -104,7 +104,7 @@ public partial class Main : Control
         };
         panel.AddChild(resign);
 
-        panel.AddChild(new Label { Text = "접속자" });
+        panel.AddChild(new Label { Text = Texts.Get("chess.players_title") });
         _players = new Label();
         panel.AddChild(_players);
     }
@@ -115,10 +115,10 @@ public partial class Main : Control
         {
             _status.Text = result.Error!.Code switch
             {
-                ChessRoutes.AlreadyPlaying => "이미 두고 있는 대국이 있습니다.",
-                ChessRoutes.GameNotFound => "그런 방이 없습니다.",
-                ChessRoutes.RoomFull => "이미 시작한 방입니다.",
-                ChessRoutes.OwnRoom => "내가 만든 방입니다.",
+                ChessRoutes.AlreadyPlaying => Texts.Get("chess.already_playing"),
+                ChessRoutes.GameNotFound => Texts.Get("chess.no_room"),
+                ChessRoutes.RoomFull => Texts.Get("chess.already_started"),
+                ChessRoutes.OwnRoom => Texts.Get("chess.own_room"),
                 _ => result.Error.Message,
             };
             return;
@@ -142,9 +142,9 @@ public partial class Main : Control
         _board.Set(_position, myColor, game.Status == ChessStatus.Playing && (game.WhiteToMove ? 1 : -1) == myColor, game.Moves.LastOrDefault());
         _status.Text = game.Status switch
         {
-            ChessStatus.Waiting => game.Code is { } code ? $"방 코드 {code} — 상대를 기다립니다" : "상대를 찾는 중…",
-            ChessStatus.Playing => $"{Short(game.WhiteName)}(백) vs {Short(game.BlackName)}(흑)\n{(game.WhiteToMove ? "백" : "흑")} 차례{(game.Check ? " — 체크!" : "")}",
-            _ => $"끝: {game.Result} ({Reason(game.Reason)})",
+            ChessStatus.Waiting => game.Code is { } code ? Texts.Get("chess.waiting_room", code) : Texts.Get("chess.finding"),
+            ChessStatus.Playing => Texts.Get("chess.turn_line", Short(game.WhiteName), Short(game.BlackName), game.WhiteToMove ? Texts.Get("chess.white") : Texts.Get("chess.black"), game.Check ? Texts.Get("chess.check_tag") : ""),
+            _ => Texts.Get("chess.ended", game.Result, Reason(game.Reason)),
         };
     }
 
@@ -153,7 +153,7 @@ public partial class Main : Control
         if (_game is null) return;
         var result = await _session!.MoveAsync(_game.Id, uci, _game.Moves.Count);
         if (result.Game is not null) Show(result.Game);
-        if (!result.Accepted) _status.Text += $"\n받지 않음: {result.Error}";
+        if (!result.Accepted) _status.Text += Texts.Get("chess.rejected", result.Error);
     }
 
     private async void RefreshPlayers()
@@ -166,7 +166,7 @@ public partial class Main : Control
         }
         catch (Exception e)
         {
-            _players.Text = "목록을 읽지 못했습니다: " + e.Message;
+            _players.Text = Texts.Get("chess.players_failed", e.Message);
         }
     }
 
@@ -174,11 +174,11 @@ public partial class Main : Control
 
     private static string Reason(string? reason) => reason switch
     {
-        ChessEndReason.Checkmate => "체크메이트",
-        ChessEndReason.Stalemate => "스테일메이트",
-        ChessEndReason.Resign => "기권",
-        ChessEndReason.FiftyMoves => "50수 규칙",
-        ChessEndReason.InsufficientMaterial => "기물 부족",
+        ChessEndReason.Checkmate => Texts.Get("chess.checkmate"),
+        ChessEndReason.Stalemate => Texts.Get("chess.stalemate"),
+        ChessEndReason.Resign => Texts.Get("chess.resign"),
+        ChessEndReason.FiftyMoves => Texts.Get("chess.fifty_moves"),
+        ChessEndReason.InsufficientMaterial => Texts.Get("chess.no_material"),
         _ => reason ?? "",
     };
 }

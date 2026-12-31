@@ -40,7 +40,7 @@ public partial class TradeQuestPanel : VBoxContainer
     {
         CustomMinimumSize = new Vector2(240, 0);
 
-        _questTitle = new Label { Text = "퀘스트 (T: NPC 와 말하기)" };
+        _questTitle = new Label { Text = Texts.Get("trade.quests_title") };
         AddChild(_questTitle);
         _quests = new ItemList { CustomMinimumSize = new Vector2(0, 150) };
         _quests.ItemActivated += index => Abandon(_quests.GetItemMetadata((int)index).AsInt32());
@@ -52,14 +52,14 @@ public partial class TradeQuestPanel : VBoxContainer
         AddChild(_dialog);
 
         AddChild(new HSeparator());
-        _tradeTitle = new Label { Text = "거래 없음" };
+        _tradeTitle = new Label { Text = Texts.Get("trade.no_trade") };
         AddChild(_tradeTitle);
         var request = new HBoxContainer();
         AddChild(request);
-        _tradeName = new LineEdit { PlaceholderText = "거래할 이름", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _tradeName = new LineEdit { PlaceholderText = Texts.Get("trade.name_hint"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _tradeName.TextSubmitted += _ => Request();
         request.AddChild(_tradeName);
-        var requestButton = new Button { Text = "신청", FocusMode = FocusModeEnum.None };
+        var requestButton = new Button { Text = Texts.Get("trade.request"), FocusMode = FocusModeEnum.None };
         requestButton.Pressed += Request;
         request.AddChild(requestButton);
 
@@ -67,39 +67,39 @@ public partial class TradeQuestPanel : VBoxContainer
         AddChild(_tradePrompt);
         _tradePromptText = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _tradePrompt.AddChild(_tradePromptText);
-        var accept = new Button { Text = "수락", FocusMode = FocusModeEnum.None };
+        var accept = new Button { Text = Texts.Get("common.accept"), FocusMode = FocusModeEnum.None };
         accept.Pressed += () => Answer(true);
         _tradePrompt.AddChild(accept);
-        var decline = new Button { Text = "거절", FocusMode = FocusModeEnum.None };
+        var decline = new Button { Text = Texts.Get("common.decline"), FocusMode = FocusModeEnum.None };
         decline.Pressed += () => Answer(false);
         _tradePrompt.AddChild(decline);
 
         _tradeWindow = new VBoxContainer { Visible = false };
         AddChild(_tradeWindow);
-        _tradeWindow.AddChild(new Label { Text = "내 제안 (두 번 누르면 뺀다)" });
+        _tradeWindow.AddChild(new Label { Text = Texts.Get("trade.my_offer") });
         _mine = new ItemList { CustomMinimumSize = new Vector2(0, 70) };
         _mine.ItemActivated += index => RemoveOffer(_mine.GetItemMetadata((int)index).AsInt32());
         _tradeWindow.AddChild(_mine);
         var add = new HBoxContainer();
         _tradeWindow.AddChild(add);
-        _gold = new SpinBox { MinValue = 0, MaxValue = 1_000_000, Step = 1, SizeFlagsHorizontal = SizeFlags.ExpandFill, Prefix = "골드" };
+        _gold = new SpinBox { MinValue = 0, MaxValue = 1_000_000, Step = 1, SizeFlagsHorizontal = SizeFlags.ExpandFill, Prefix = Texts.Get("common.gold") };
         _gold.ValueChanged += _ => SendOffer();
         add.AddChild(_gold);
-        var addItem = new Button { Text = "+ 가방에서 고른 것", FocusMode = FocusModeEnum.None };
+        var addItem = new Button { Text = Texts.Get("trade.add_picked"), FocusMode = FocusModeEnum.None };
         addItem.Pressed += AddSelectedItem;
         add.AddChild(addItem);
-        _tradeWindow.AddChild(new Label { Text = "상대 제안" });
+        _tradeWindow.AddChild(new Label { Text = Texts.Get("trade.their_offer") });
         _theirs = new ItemList { CustomMinimumSize = new Vector2(0, 70) };
         _tradeWindow.AddChild(_theirs);
         var buttons = new HBoxContainer();
         _tradeWindow.AddChild(buttons);
-        _lock = new Button { Text = "잠금", FocusMode = FocusModeEnum.None };
+        _lock = new Button { Text = Texts.Get("trade.lock"), FocusMode = FocusModeEnum.None };
         _lock.Pressed += () => _c?.LockTrade();
         buttons.AddChild(_lock);
-        _confirm = new Button { Text = "확정", FocusMode = FocusModeEnum.None };
+        _confirm = new Button { Text = Texts.Get("trade.confirm"), FocusMode = FocusModeEnum.None };
         _confirm.Pressed += () => _c?.ConfirmTrade();
         buttons.AddChild(_confirm);
-        var cancel = new Button { Text = "취소", FocusMode = FocusModeEnum.None };
+        var cancel = new Button { Text = Texts.Get("trade.cancel"), FocusMode = FocusModeEnum.None };
         cancel.Pressed += () => _c?.CancelTrade();
         buttons.AddChild(cancel);
     }
@@ -114,20 +114,20 @@ public partial class TradeQuestPanel : VBoxContainer
         c.Quests.CatalogChanged += Refresh;
         c.Quests.Changed += Refresh;
         c.Quests.DialogOpened += _ => Refresh();
-        c.Quests.QuestCompleted += q => log($"(퀘스트 완료: {QuestName(q.QuestId)} — 경험치 {q.Exp} · 골드 {q.Gold}{string.Concat(q.Items.Select(i => $", {WanderItems.Name(i.ItemId)} ×{i.Count}"))})");
+        c.Quests.QuestCompleted += q => log(Texts.Get("trade.quest_done", QuestName(q.QuestId), q.Exp, q.Gold, string.Concat(q.Items.Select(i => $", {WanderItems.Name(i.ItemId)} ×{i.Count}"))));
         c.Quests.Result += r =>
         {
-            if (r.Code != WorldQuestResultCodes.Ok) log($"(퀘스트: {QuestReason(r.Code)})");
-            else if (r.Action == WorldQuestActions.Accept) log($"(퀘스트를 받았습니다: {QuestName(r.QuestId)})");
+            if (r.Code != WorldQuestResultCodes.Ok) log(Texts.Get("trade.quest_log", QuestReason(r.Code)));
+            else if (r.Action == WorldQuestActions.Accept) log(Texts.Get("trade.quest_taken", QuestName(r.QuestId)));
         };
-        c.Trade.Requested += t => { log($"({t.FromName} 이(가) 거래를 신청했습니다)"); Refresh(); };
+        c.Trade.Requested += t => { log(Texts.Get("trade.asked_log", t.FromName)); Refresh(); };
         c.Trade.Changed += Refresh;
-        c.Trade.Result += r => { if (r.Code != WorldTradeResultCodes.Ok) log($"(거래: {(r.Name.Length > 0 ? r.Name + " — " : "")}{TradeReason(r.Code)})"); };
+        c.Trade.Result += r => { if (r.Code != WorldTradeResultCodes.Ok) log(Texts.Get("trade.trade_log", r.Name.Length > 0 ? r.Name + " — " : "", TradeReason(r.Code))); };
         c.Trade.Closed += t =>
         {
             _offerItems.Clear();
             _gold.SetValueNoSignal(0);
-            log($"(거래 {CloseReason(t.Reason)})");
+            log(Texts.Get("trade.trade_closed", CloseReason(t.Reason)));
             Refresh();
         };
         Refresh();
@@ -155,33 +155,33 @@ public partial class TradeQuestPanel : VBoxContainer
     private void RefreshQuests(WorldConnection c)
     {
         var quests = c.Quests;
-        _questTitle.Text = $"퀘스트 {quests.Active.Count}개 · 끝냄 {quests.Completed.Count} (T: NPC)";
+        _questTitle.Text = Texts.Get("trade.quests_line", quests.Active.Count, quests.Completed.Count);
         _quests.Clear();
         foreach (var progress in quests.Active.Values.OrderBy(p => p.Id))
         {
             var quest = quests.Find(progress.Id);
             var goals = quest is null ? "" : string.Join(" · ", quest.Objectives.Select(o => $"{ObjectiveName(c, o)} {progress.Count(o.Index)}/{o.Count}"));
-            var index = _quests.AddItem($"{(progress.IsReady ? "✔ " : "")}{quest?.Name ?? $"퀘스트 {progress.Id}"} — {goals}");
+            var index = _quests.AddItem($"{(progress.IsReady ? "✔ " : "")}{quest?.Name ?? Texts.Get("trade.quest_unknown", progress.Id)} — {goals}");
             _quests.SetItemMetadata(index, progress.Id);
         }
 
         var dialog = quests.Dialog;
         _dialogTitle.Visible = _dialog.Visible = dialog is not null;
         if (dialog is null) return;
-        _dialogTitle.Text = $"{quests.FindNpc(dialog.NpcId)?.Name ?? "NPC"} — 두 번 눌러 받기 · 반납";
+        _dialogTitle.Text = Texts.Get("trade.npc_line", quests.FindNpc(dialog.NpcId)?.Name ?? "NPC");
         _dialog.Clear();
         foreach (var id in dialog.TurnIns)
         {
-            _dialog.SetItemMetadata(_dialog.AddItem($"반납: {QuestName(id)}"), -id);
+            _dialog.SetItemMetadata(_dialog.AddItem(Texts.Get("trade.turn_in", QuestName(id))), -id);
         }
 
         foreach (var id in dialog.Offers.Where(id => !quests.Active.ContainsKey(id)))
         {
             var quest = quests.Find(id);
-            _dialog.SetItemMetadata(_dialog.AddItem($"받기: {QuestName(id)}{(quest is null ? "" : $" (경험치 {quest.Info.Exp} · 골드 {quest.Info.Gold})")}"), id);
+            _dialog.SetItemMetadata(_dialog.AddItem(Texts.Get("trade.take", QuestName(id), quest is null ? "" : Texts.Get("trade.reward_tag", quest.Info.Exp, quest.Info.Gold))), id);
         }
 
-        if (_dialog.ItemCount == 0) _dialog.AddItem("(할 이야기가 없다)");
+        if (_dialog.ItemCount == 0) _dialog.AddItem(Texts.Get("trade.nothing_to_say"));
     }
 
     private void DialogPick(int value)
@@ -202,15 +202,15 @@ public partial class TradeQuestPanel : VBoxContainer
     {
         var trade = c.Trade;
         _tradePrompt.Visible = !trade.IsOpen && trade.Requests.Count > 0;
-        if (_tradePrompt.Visible) _tradePromptText.Text = $"{trade.Requests[^1].FromName} 의 거래 신청";
+        if (_tradePrompt.Visible) _tradePromptText.Text = Texts.Get("trade.request_from", trade.Requests[^1].FromName);
         _tradeWindow.Visible = trade.Current is not null;
         if (trade.Current is not { } s)
         {
-            _tradeTitle.Text = "거래 없음";
+            _tradeTitle.Text = Texts.Get("trade.no_trade");
             return;
         }
 
-        _tradeTitle.Text = $"{s.PartnerName} 와(과) 거래{(s.MyConfirmed ? " — 확정함, 상대를 기다림" : "")}";
+        _tradeTitle.Text = Texts.Get("trade.trade_with", s.PartnerName, s.MyConfirmed ? Texts.Get("trade.confirmed_tag") : "");
         Fill(_mine, s.MyGold, s.MyItems, s.MyLocked, s.MyConfirmed, removable: true);
         Fill(_theirs, s.TheirGold, s.TheirItems, s.TheirLocked, s.TheirConfirmed, removable: false);
         _lock.Disabled = s.MyLocked;
@@ -220,7 +220,7 @@ public partial class TradeQuestPanel : VBoxContainer
     private static void Fill(ItemList list, uint gold, List<ItemStack> items, bool locked, bool confirmed, bool removable)
     {
         list.Clear();
-        list.AddItem($"골드 {gold}{(locked ? "  🔒" : "")}{(confirmed ? "  ✔" : "")}");
+        list.AddItem(Texts.Get("trade.offer_gold", gold, locked ? "  🔒" : "", confirmed ? "  ✔" : ""));
         list.SetItemMetadata(0, 0);
         foreach (var item in items)
         {
@@ -265,59 +265,59 @@ public partial class TradeQuestPanel : VBoxContainer
         if (_c is { Trade.IsOpen: true } c) c.OfferTrade((uint)_gold.Value, _offerItems);
     }
 
-    private string QuestName(ushort id) => _c?.Quests.Find(id)?.Name ?? $"퀘스트 {id}";
+    private string QuestName(ushort id) => _c?.Quests.Find(id)?.Name ?? Texts.Get("trade.quest_unknown", id);
 
     internal static string ObjectiveName(WorldConnection c, QuestObjectiveInfo o) => o.Kind switch
     {
-        WorldQuestObjectiveKinds.Kill => o.Target switch { 1 => "슬라임", 2 => "늑대", _ => $"몬스터 {o.Target}" },
+        WorldQuestObjectiveKinds.Kill => Texts.Find($"monster.{o.Target}") ?? Texts.Get("monster.unknown", o.Target),
         WorldQuestObjectiveKinds.Collect => WanderItems.Name(o.Target),
-        _ => (c.Quests.FindNpc(o.Target)?.Name ?? "NPC") + " 와 말하기",
+        _ => Texts.Get("trade.talk_to", c.Quests.FindNpc(o.Target)?.Name ?? "NPC"),
     };
 
     internal static string QuestReason(byte code) => code switch
     {
-        WorldQuestResultCodes.TooFar => "NPC 가 너무 멂",
-        WorldQuestResultCodes.UnknownNpc => "모르는 NPC",
-        WorldQuestResultCodes.LevelTooLow => "레벨이 모자람",
-        WorldQuestResultCodes.Prerequisite => "먼저 끝낼 퀘스트가 있음",
-        WorldQuestResultCodes.AlreadyActive => "이미 진행 중",
-        WorldQuestResultCodes.AlreadyCompleted => "이미 끝냄",
-        WorldQuestResultCodes.NotActive => "진행 중이 아님",
-        WorldQuestResultCodes.NotReady => "아직 목표를 다 채우지 않음",
-        WorldQuestResultCodes.LogFull => "퀘스트 목록이 가득 참",
-        WorldQuestResultCodes.BagFull => "가방이 가득 참",
-        WorldQuestResultCodes.Busy => "반납하는 중",
-        _ => $"코드 {code}",
+        WorldQuestResultCodes.TooFar => Texts.Get("trade.npc_far"),
+        WorldQuestResultCodes.UnknownNpc => Texts.Get("trade.npc_unknown"),
+        WorldQuestResultCodes.LevelTooLow => Texts.Get("common.level_low"),
+        WorldQuestResultCodes.Prerequisite => Texts.Get("trade.quest_first"),
+        WorldQuestResultCodes.AlreadyActive => Texts.Get("trade.quest_active"),
+        WorldQuestResultCodes.AlreadyCompleted => Texts.Get("trade.quest_finished"),
+        WorldQuestResultCodes.NotActive => Texts.Get("trade.quest_not_active"),
+        WorldQuestResultCodes.NotReady => Texts.Get("trade.quest_unmet"),
+        WorldQuestResultCodes.LogFull => Texts.Get("trade.quest_full"),
+        WorldQuestResultCodes.BagFull => Texts.Get("trade.bag_full"),
+        WorldQuestResultCodes.Busy => Texts.Get("trade.turning_in"),
+        _ => Texts.Get("common.code", code),
     };
 
     internal static string TradeReason(byte code) => code switch
     {
-        WorldTradeResultCodes.NotFound => "그 이름은 이 존에 없음",
-        WorldTradeResultCodes.Self => "자기 자신",
-        WorldTradeResultCodes.PartnerBusy => "상대가 다른 거래 중",
-        WorldTradeResultCodes.TooFar => "너무 멂 (8m 안)",
-        WorldTradeResultCodes.NoTrade => "거래가 없음",
-        WorldTradeResultCodes.Locked => "잠근 뒤에는 바꿀 수 없음",
-        WorldTradeResultCodes.NotLocked => "둘 다 잠가야 확정",
-        WorldTradeResultCodes.NotOwned => "갖고 있지 않음",
-        WorldTradeResultCodes.NotTradable => "거래할 수 없는 아이템",
-        WorldTradeResultCodes.InvalidOffer => "잘못된 제안 (둘 다 비었거나 너무 많음)",
-        WorldTradeResultCodes.AlreadyTrading => "이미 거래 중",
-        WorldTradeResultCodes.Settling => "주고받는 중",
-        WorldTradeResultCodes.BagFull => "가방이 가득 참",
-        _ => $"코드 {code}",
+        WorldTradeResultCodes.NotFound => Texts.Get("trade.not_in_zone"),
+        WorldTradeResultCodes.Self => Texts.Get("common.self"),
+        WorldTradeResultCodes.PartnerBusy => Texts.Get("trade.partner_busy"),
+        WorldTradeResultCodes.TooFar => Texts.Get("trade.too_far"),
+        WorldTradeResultCodes.NoTrade => Texts.Get("trade.no_trade_now"),
+        WorldTradeResultCodes.Locked => Texts.Get("trade.locked"),
+        WorldTradeResultCodes.NotLocked => Texts.Get("trade.lock_first"),
+        WorldTradeResultCodes.NotOwned => Texts.Get("trade.not_owned"),
+        WorldTradeResultCodes.NotTradable => Texts.Get("common.not_tradable"),
+        WorldTradeResultCodes.InvalidOffer => Texts.Get("trade.bad_offer"),
+        WorldTradeResultCodes.AlreadyTrading => Texts.Get("trade.already_trading"),
+        WorldTradeResultCodes.Settling => Texts.Get("trade.trading"),
+        WorldTradeResultCodes.BagFull => Texts.Get("trade.bag_full"),
+        _ => Texts.Get("common.code", code),
     };
 
     internal static string CloseReason(byte reason) => reason switch
     {
-        WorldTradeCloseReasons.Completed => "완료",
-        WorldTradeCloseReasons.Cancelled => "취소됨",
-        WorldTradeCloseReasons.Declined => "거절됨",
-        WorldTradeCloseReasons.Expired => "시간 초과",
-        WorldTradeCloseReasons.TooFar => "끝 — 너무 멀어짐",
-        WorldTradeCloseReasons.Left => "끝 — 상대가 떠남",
-        WorldTradeCloseReasons.BagFull => "실패 — 가방 가득",
-        WorldTradeCloseReasons.NotOwned => "실패 — 그 사이 써 버림",
-        _ => "실패",
+        WorldTradeCloseReasons.Completed => Texts.Get("trade.done"),
+        WorldTradeCloseReasons.Cancelled => Texts.Get("trade.canceled"),
+        WorldTradeCloseReasons.Declined => Texts.Get("trade.declined"),
+        WorldTradeCloseReasons.Expired => Texts.Get("trade.timeout"),
+        WorldTradeCloseReasons.TooFar => Texts.Get("trade.closed_far"),
+        WorldTradeCloseReasons.Left => Texts.Get("trade.closed_left"),
+        WorldTradeCloseReasons.BagFull => Texts.Get("trade.failed_bag"),
+        WorldTradeCloseReasons.NotOwned => Texts.Get("trade.failed_spent"),
+        _ => Texts.Get("trade.failed"),
     };
 }

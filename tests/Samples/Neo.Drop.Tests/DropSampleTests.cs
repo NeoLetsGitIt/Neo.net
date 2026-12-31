@@ -1,3 +1,4 @@
+using Neo.Core.Configuration;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -95,6 +96,15 @@ public sealed record ReplayCase(string Name, uint Seed, string Actions, long Sco
 
 public class DropRulesTests
 {
+    /// <summary>서버와 같은 rules.json (실행 폴더에 복사된 것).</summary>
+    internal static readonly DropGameRules Rules = Read();
+
+    private static DropGameRules Read()
+    {
+        using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "rules.json"));
+        return NeoRules.Read<DropGameRules>(file, "rules.json");
+    }
+
     public static IEnumerable<object[]> Cases() =>
         JsonSerializer.Deserialize<List<ReplayCase>>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "replays.json")), JsonSerializerOptions.Web)!
             .Select(c => new object[] { c.Name, c });
@@ -104,7 +114,7 @@ public class DropRulesTests
     [MemberData(nameof(Cases))]
     public void Csharp_rules_match_the_typescript_rules(string name, ReplayCase expected)
     {
-        var replay = DropEngine.Replay(expected.Seed, expected.Actions);
+        var replay = DropEngine.Replay(expected.Seed, expected.Actions, Rules.Points);
         Assert.Equal((expected.Score, expected.Lines, expected.Pieces, expected.Over, expected.InvalidAt),
             (replay.Score, replay.Lines, replay.Pieces, replay.Over, replay.InvalidAt));
         Assert.NotEmpty(name);
@@ -113,8 +123,8 @@ public class DropRulesTests
     [Fact]
     public void Reward_is_capped()
     {
-        Assert.Equal(23 * 5 + 68, DropApi.RewardFor(6860, 23, 500));
-        Assert.Equal(500, DropApi.RewardFor(194200, 161, 500));
+        Assert.Equal(23 * 5 + 68, Rules.RewardFor(6860, 23));
+        Assert.Equal(500, Rules.RewardFor(194200, 161));
     }
 }
 
@@ -189,7 +199,7 @@ public class DropSampleTests
         // 맞는 기록 → 서버가 계산한 점수 · 보상 · 순위
         var key = NewKey();
         var result = await neo.PostAsync<DropResultRequest, DropResultDto>(path, new DropResultRequest(play.Actions, play.Score, play.Lines), key);
-        var reward = DropApi.RewardFor(play.Score, play.Lines, 500);
+        var reward = DropRulesTests.Rules.RewardFor(play.Score, play.Lines);
         Assert.Equal(new DropResultDto(game.Value.GameId, play.Score, play.Lines, play.Pieces, reward, reward, play.Score, true, 1, 1), result.Value);
 
         // 같은 키로 다시 보내면 같은 응답 (보상은 한 번), 다른 키면 이미 제출

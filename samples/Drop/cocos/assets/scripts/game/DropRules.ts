@@ -5,7 +5,7 @@
  *
  * 판: 가로 9칸 · 세로 16칸, 위가 0행. 조각 6가지(3칸 2개 · 4칸 4개).
  * 동작: L(왼쪽) · R(오른쪽) · C(시계 방향 회전) · D(한 칸 내림, 못 내려가면 고정) · H(바로 떨어뜨려 고정).
- * 점수: 바로 떨어뜨린 칸마다 2점, 한 번에 지운 줄 1 · 2 · 3 → 100 · 300 · 600점 × 단계(1 + 지운 줄 / 8).
+ * 점수(값은 서버의 rules.json, 새 판과 함께 온다): 바로 떨어뜨린 칸마다, 그리고 한 번에 지운 줄 수마다 × 단계.
  */
 export const Width = 9;
 export const Height = 16;
@@ -69,7 +69,6 @@ export const Shapes: readonly { name: string; cells: readonly Cell[] }[] = [
   },
 ];
 
-const LinePoints = [0, 100, 300, 600, 1000];
 const Kicks = [0, -1, 1];
 
 /** 조각마다 회전 4개 — 시계 방향 90도: (x, y) → (높이-1-y, x), 왼쪽 위를 (0, 0) 으로. */
@@ -91,6 +90,13 @@ const Rotations: readonly (readonly Cell[])[][] = Shapes.map((shape) => {
 
 export function shapeCells(kind: number, rotation: number): readonly Cell[] {
   return Rotations[kind]![rotation]!;
+}
+
+export interface DropPoints {
+  perDroppedCell: number;
+  /** 한 번에 지운 줄 0 · 1 · 2 · 3 · 4. */
+  lines: number[];
+  linesPerLevel: number;
 }
 
 export interface DropReplay {
@@ -116,7 +122,10 @@ export class DropEngine {
   over = false;
   private random: number;
 
-  constructor(seed: number) {
+  constructor(
+    seed: number,
+    readonly points: DropPoints,
+  ) {
     this.random = seed >>> 0 || 0x9e3779b9;
     this.kind = this.draw();
     this.next = this.draw();
@@ -124,7 +133,7 @@ export class DropEngine {
   }
 
   get level(): number {
-    return 1 + Math.floor(this.lines / 8);
+    return 1 + Math.floor(this.lines / this.points.linesPerLevel);
   }
 
   cell(x: number, y: number): number {
@@ -158,7 +167,7 @@ export class DropEngine {
       case "H": {
         const d = this.dropDistance();
         this.y += d;
-        this.score += 2 * d;
+        this.score += this.points.perDroppedCell * d;
         this.lock();
         return true;
       }
@@ -185,8 +194,8 @@ export class DropEngine {
   }
 
   /** 시드와 입력 기록으로 처음부터 다시 둔다 (서버와 같은 계산). */
-  static replay(seed: number, actions: string): DropReplay {
-    const engine = new DropEngine(seed);
+  static replay(seed: number, actions: string, points: DropPoints): DropReplay {
+    const engine = new DropEngine(seed, points);
     for (let i = 0; i < actions.length; i++) {
       if (!engine.apply(actions[i]!)) return { ...engine.summary(), invalidAt: i };
     }
@@ -232,7 +241,7 @@ export class DropEngine {
       row++; // 내려온 줄을 다시 본다
     }
 
-    this.score += LinePoints[cleared]! * (1 + Math.floor(this.lines / 8));
+    this.score += this.points.lines[cleared]! * this.level;
     this.lines += cleared;
 
     this.kind = this.next;

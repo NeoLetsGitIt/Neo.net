@@ -28,4 +28,9 @@
     <Compile Include="..\godot\GuildStoragePanel.cs" Link="shared\GuildStoragePanel.cs" />
     <Compile Include="..\godot\MarketPanel.cs" Link="shared\MarketPanel.cs" />
   </ItemGroup>
+  <!-- 문구 -->
+  <ItemGroup>
+    <EmbeddedResource Include="../godot/localization/*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />
+    <Compile Include="..\godot\Texts.cs" Link="shared\Texts.cs" />
+  </ItemGroup>
 </Project>

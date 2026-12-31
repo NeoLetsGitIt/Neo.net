@@ -192,3 +192,8 @@ dotnet tools/Neo.World.Bots/bin/Release/net10.0/neo-world-bots.dll --server http
 - 서버 `WanderStats.cs` — 월드 미터(`Neo.World`)를 프로세스 안에서 들어 틱 백분위를 낸다 (운영은 OpenTelemetry).
 - 클라이언트 `godot/WanderSession.cs` — SDK 를 감싼 게임 동작 (`SignInAsync` · `CreateAsync` · `EnterAsync` · `StepToward` · `WalletGoldAsync` · `NearestMonster` · `HuntStep`).
   `godot/Main.cs` — 화면: 입력 → 20Hz `Move`, 다른 엔터티는 `TryGetRenderPosition`(보간), 내 캐릭터는 `Movement`(예측).
+
+## 값과 글
+
+- 몬스터, 아이템, 퀘스트, 가격: `Neo.Wander.Server/world.content.json`. 바꾼 뒤 서버를 다시 켠다.
+- 글: 2D 와 3D 화면이 `godot/localization/wander.ko.json` 하나를 함께 쓴다. 아이템 · 몬스터 이름을 바꾸면 `world.content.json` 의 이름도 같이 바꾼다.

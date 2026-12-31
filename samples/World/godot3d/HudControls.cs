@@ -71,7 +71,7 @@ public partial class SkillSlot : Control
     {
         _skill = skill;
         CustomMinimumSize = new Vector2(58, 58);
-        TooltipText = $"{skill.Label} (단축키 {skill.Id})";
+        TooltipText = Texts.Get("hud.skill_tip", skill.Label, skill.Id);
     }
 
     public event Action? Pressed;
@@ -143,7 +143,7 @@ public partial class BagSlot : Control
     public void Set(int itemId, uint count, bool worn, bool selected)
     {
         (ItemId, _count, _worn, _selected) = (itemId, count, worn, selected);
-        TooltipText = itemId == 0 ? "" : $"{WanderItems.Name(itemId)} ×{count}{(worn ? "\n착용 중" : "")}{(IsGear(itemId) ? "\n두 번 눌러 끼기 · 빼기" : "")}";
+        TooltipText = itemId == 0 ? "" : $"{WanderItems.Name(itemId)} ×{count}{(worn ? Texts.Get("hud.worn_tip") : "")}{(IsGear(itemId) ? Texts.Get("hud.equip_tip") : "")}";
         QueueRedraw();
     }
 
@@ -188,7 +188,7 @@ public partial class BagSlot : Control
         }
 
         if (_count > 1) DrawString(ThemeDB.FallbackFont, new Vector2(0, h - 5), _count.ToString(), HorizontalAlignment.Right, w - 5, 13, Colors.White);
-        if (_worn) DrawString(ThemeDB.FallbackFont, new Vector2(4, 14), "착용", fontSize: 11, modulate: new Color("ffd76a"));
+        if (_worn) DrawString(ThemeDB.FallbackFont, new Vector2(4, 14), Texts.Get("hud.worn_mark"), fontSize: 11, modulate: new Color("ffd76a"));
         DrawRect(new Rect2(Vector2.Zero, Size), _selected ? new Color("ffd76a") : new Color("4a3b28"), filled: false, width: _selected ? 2.5f : 1.5f);
     }
 }
