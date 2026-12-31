@@ -17,6 +17,8 @@ export default defineConfig({
       app: "app.json",
       texts: "localization/board-web.ko.json",
       manifest: "manifest.webmanifest",
+      live: ["localization/board-web.ko.json"],
+      server: "src/server.ts#serverUrl",
     }),
   ],
   server: {

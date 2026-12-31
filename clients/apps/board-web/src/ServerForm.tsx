@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { checkServer, normalizeServer, saveServer, serverUrl } from "./server";
+import { checkServer } from "./check-server";
+import { normalizeServer, saveServer, serverUrl } from "./server";
 import { appName, t } from "./text";
 import { Art, Btn } from "./ui";
 

@@ -1,6 +1,5 @@
-import { t } from "./text";
-
 /**
+ * (문구는 이 서버에서 받으므로 여기서 text.ts 를 쓰지 않는다)
  * 어느 서버에 붙을지. 웹(설치한 웹앱 포함)은 화면을 내준 서버, 포장 앱(clients/apps/board-app)은 설정 파일 config.json 의 server:
  *   1. 기기의 파일 — 안드로이드 Android/data/<앱>/files/config.json, iOS 파일 앱의 앱 폴더. 화면에서 주소를 바꾸면 여기에 쓴다.
  *      기본값이 다른 새 앱을 덮어 깔면 한 번 비운다 — 옛 서버에 남아 있지 않게
@@ -113,19 +112,6 @@ export function normalizeServer(text: string): string | null {
     return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
   } catch {
     return null;
-  }
-}
-
-/** 보드게임 서버가 맞는지 물어본다: 로그인 전이라 401 이 정답. */
-export async function checkServer(origin: string): Promise<boolean> {
-  try {
-    const response = await fetch(`${origin}/api/board/games`, {
-      signal: AbortSignal.timeout(10_000),
-    });
-    return response.status === 401;
-  } catch (e) {
-    console.warn(t("room_server.health_failed"), origin, String(e));
-    return false;
   }
 }
 

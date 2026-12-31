@@ -23,6 +23,7 @@ export default defineConfig({
     neoSettings({
       app: "app.json",
       texts: "localization/cook.ko.json",
+      live: ["rules.json", "localization/cook.ko.json"],
       checks: { "rules.json": cookProblems },
     }),
     neoStaticTheme({

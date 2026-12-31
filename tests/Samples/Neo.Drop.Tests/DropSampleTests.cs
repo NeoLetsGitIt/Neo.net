@@ -24,12 +24,16 @@ public sealed class DropHost : WebApplicationFactory<Program>
 {
     private readonly string _database = Path.Combine(Path.GetTempPath(), $"neo-drop-{Guid.NewGuid():N}.db");
 
+    /// <summary>고친 설정 파일을 두는 폴더 (만들기 전에는 없다).</summary>
+    public string SettingsPath { get; } = Path.Combine(Path.GetTempPath(), $"neo-drop-settings-{Guid.NewGuid():N}");
+
     public ManualClock Clock { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("Drop:Database", _database);
         builder.UseSetting("Drop:ClientPath", "");
+        builder.UseSetting("Neo:Settings:Path", SettingsPath);
         builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
     }
 
@@ -66,6 +70,7 @@ public sealed class DropHost : WebApplicationFactory<Program>
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
+        if (Directory.Exists(SettingsPath)) Directory.Delete(SettingsPath, recursive: true);
         foreach (var file in new[] { _database, _database + "-wal", _database + "-shm" })
         {
             try { File.Delete(file); } catch (IOException) { }
@@ -157,6 +162,32 @@ public class DropSampleTests
         host.Clock.Now = host.Clock.Now.AddMinutes(10);
         var result = await neo.PostAsync<DropResultRequest, DropResultDto>(ResultPath(game.GameId), new DropResultRequest(play.Actions, play.Score, play.Lines), NewKey());
         return (game.GameId, result);
+    }
+
+    [Fact]
+    public async Task A_game_is_scored_with_the_rules_it_started_with()
+    {
+        await using var host = new DropHost();
+        using var neo = host.NewClient();
+        Assert.True((await neo.Auth.LoginAsGuestAsync()).IsSuccess);
+        host.Clock.Now = DateTimeOffset.UtcNow;
+        var play = Fixtures.First(f => f is { InvalidAt: null, Lines: > 0 });
+        var before = (await neo.PostAsync<object?, DropGameDto>(DropRoutes.Games, null)).Value;
+        await host.SetSeedAsync(before.GameId, play.Seed);
+
+        Directory.CreateDirectory(host.SettingsPath);
+        var rules = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "rules.json"));
+        await File.WriteAllTextAsync(Path.Combine(host.SettingsPath, "rules.json"), rules.Replace("\"perDroppedCell\": 2", "\"perDroppedCell\": 3"));
+        Assert.Equal(["rules.json"], host.Services.GetRequiredService<NeoSettings>().Reload().Applied);
+
+        host.Clock.Now = DateTimeOffset.UtcNow;
+        var after = (await neo.PostAsync<object?, DropGameDto>(DropRoutes.Games, null)).Value;
+        await host.SetSeedAsync(after.GameId, play.Seed);
+        Assert.Equal((2, 3), (before.Points.PerDroppedCell, after.Points.PerDroppedCell));
+        host.Clock.Now = host.Clock.Now.AddMinutes(10);
+        var request = new DropResultRequest(play.Actions, play.Score, play.Lines);   // 예전 점수 규칙으로 센 점수
+        Assert.True((await neo.PostAsync<DropResultRequest, DropResultDto>(ResultPath(before.GameId), request, NewKey())).IsSuccess);
+        Assert.Equal(DropRoutes.ScoreMismatch, (await neo.PostAsync<DropResultRequest, DropResultDto>(ResultPath(after.GameId), request, NewKey())).Error!.Code);
     }
 
     [Fact]

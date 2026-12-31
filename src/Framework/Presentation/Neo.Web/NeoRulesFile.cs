@@ -11,13 +11,18 @@ public sealed class NeoRulesFile<T> where T : class, new()
     private readonly string _path;
     private readonly string _section;
     private readonly FileValues _values = new();
-    private volatile T _current = new();
+    private volatile Version[] _versions = [];
 
     internal NeoRulesFile(IConfigurationRoot configuration, Func<string> file, string path, string section)
         => (_configuration, _file, _path, _section) = (configuration, file, path, section);
 
     /// <summary>지금 값. 다시 읽으면 새 객체로 바뀌므로, 여러 값을 함께 쓸 때는 한 번 받아 두고 쓴다.</summary>
-    public T Current => _current;
+    public T Current => _versions[^1].Rules;
+
+    /// <summary>그때 쓰던 값. 시작과 끝의 요청이 다른 일(게임 한 판 등)을 시작할 때의 값으로 마칠 때 쓴다. 서버를 켜기 전의 때라면 켤 때의 값이다.</summary>
+    public T At(DateTime utc) => (_versions.LastOrDefault(v => v.FromUtc <= utc) ?? _versions[0]).Rules;
+
+    private sealed record Version(DateTime FromUtc, T Rules);
 
     internal IConfigurationSource Source => _values;
 
@@ -35,7 +40,7 @@ public sealed class NeoRulesFile<T> where T : class, new()
         return new(!_values.Same(file), () =>
         {
             _values.Set(file);
-            _current = rules;
+            _versions = [.. _versions, new Version(DateTime.UtcNow, rules)];
         });
     }
 

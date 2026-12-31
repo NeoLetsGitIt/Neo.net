@@ -32,6 +32,10 @@ builder.AddNeoWeb(o => o.ErrorPagePath = null);   // 서버에 오류 화면이 
 builder.AddNeoRules<StarterRules>();
 builder.Services.AddStarterApplication();
 builder.Services.AddStarterInfrastructure(builder.Configuration);
+builder.AddNeoTexts();          // 설정 폴더(settings/)에서 고친 문구가 이긴다
+#if (useReact)
+builder.AddNeoWebSettings();    // 화면이 열릴 때 받아 갈 문구
+#endif
 
 var app = builder.Build();
 
@@ -48,6 +52,7 @@ await app.Services.InitializeStarterAsync();
 app.UseNeoRequestLogging();
 app.UseNeoWeb();
 
+app.MapNeoSettings();           // POST /neo/settings/reload — 값 · 문구를 서비스 중에 다시 읽기 (이 컴퓨터에서만)
 app.MapNeoAccountEndpoints();   // /api/account/* (쿠키 로그인·JWT 발급·회원 가입 …)
 #if (useSample)
 app.MapItemsApi();              // /api/items
