@@ -74,7 +74,8 @@ public sealed class RulesTests : IDisposable
         var builder = Builder(Good, "--Rules:Coins:SellRate=0.7");
         var rules = builder.AddNeoRules<ShopRules>();
         Assert.Equal((0.7, 0.25), (rules.Coins.SellRate, rules.Steps[1].Chance));
-        Assert.Same(rules, builder.Build().Services.GetRequiredService<ShopRules>());
+        using var scope = builder.Build().Services.CreateScope();
+        Assert.Same(rules, scope.ServiceProvider.GetRequiredService<ShopRules>());
     }
 
     [Fact]
@@ -82,6 +83,55 @@ public sealed class RulesTests : IDisposable
     {
         Assert.Contains("coins.sellRate: 0 이상 1 이하", Assert.Throws<InvalidOperationException>(() => Builder(Good, "--Rules:Coins:SellRate=9").AddNeoRules<ShopRules>()).Message);
         Assert.Contains("sellRat", Assert.Throws<InvalidOperationException>(() => Builder("""{ "coins": { "sellRat": 0.4 } }""").AddNeoRules<ShopRules>()).Message);
+    }
+
+    [Fact]
+    public void Files_are_read_again_while_running_and_only_when_all_are_right()
+    {
+        NeoText.AddJson("ko", """{ "reload.save": "저장", "reload.count": "{0}개" }""");
+        var texts = Directory.CreateDirectory(Path.Combine(_root, "Localization")).FullName;
+        void Text(string json) => File.WriteAllText(Path.Combine(texts, "shop.ko.json"), json);
+        void Rules(string json) => File.WriteAllText(Path.Combine(_root, "rules.json"), json);
+
+        Text("""{ "reload.save": "저장하기" }""");
+        var builder = Builder(Good, "--Rules:Steps:1:Chance=0.1");
+        builder.AddNeoRules<ShopRules>();
+        builder.AddNeoTexts();
+        var app = builder.Build();
+        var (settings, file) = (app.Services.GetRequiredService<NeoSettings>(), app.Services.GetRequiredService<NeoRulesFile<ShopRules>>());
+        using var before = app.Services.CreateScope();
+        var old = before.ServiceProvider.GetRequiredService<ShopRules>();
+        Assert.Equal("저장하기", NeoText.Get("reload.save"));
+        Assert.Empty(settings.Reload().Applied);   // 고친 것이 없으면 바꾸지 않는다
+
+        // 값은 맞고 글이 틀리면 둘 다 그대로
+        Rules(Good.Replace("0.4", "0.6"));
+        Text("""{ "reload.save": "보관 {0}", "reload.sav": "보관", "reload.count": "{0" }""");
+        var wrong = settings.Reload();
+        Assert.False(wrong.Succeeded);
+        Assert.Equal(["shop.ko.json: reload.save: {0} 자리는 쓸 수 없습니다", "shop.ko.json: reload.sav: 없는 문구 코드입니다", "shop.ko.json: reload.count: 중괄호의 짝이 맞지 않습니다"],
+            Assert.Single(wrong.Problems).Split('\n').Select(p => p.Replace("Localization: ", "")));
+        Assert.Equal((0.4, "저장하기"), (file.Current.Coins.SellRate, NeoText.Get("reload.save")));
+
+        // 글이 맞고 값이 틀려도 둘 다 그대로
+        Text("""{ "reload.count": "모두 {0}개" }""");
+        Rules(Good.Replace("0.4", "4"));
+        Assert.Contains("rules.json", Assert.Single(settings.Reload().Problems));
+        Rules("{ 잘못 }");
+        Assert.StartsWith("rules.json: ", Assert.Single(settings.Reload().Problems));
+        Assert.Equal("0개", NeoText.Get("reload.count", 0));
+
+        // 검사만 하면 바꾸지 않고, 다시 읽으면 함께 바뀐다. 파일에서 지운 글은 처음 것으로 돌아가고 명령줄 값은 계속 이긴다
+        Rules(Good.Replace("0.4", "0.6").Replace("0.25", "0.2"));
+        Assert.Equal(["rules.json", "Localization"], settings.Check().Applied);
+        Assert.Equal(0.4, file.Current.Coins.SellRate);
+        Assert.Equal(["rules.json", "Localization"], settings.Reload().Applied);
+        Assert.Equal((0.6, 0.1, "0.6"), (file.Current.Coins.SellRate, file.Current.Steps[1].Chance, app.Configuration["Rules:Coins:SellRate"]));
+        Assert.Equal(("저장", "모두 3개"), (NeoText.Get("reload.save"), NeoText.Get("reload.count", 3)));
+
+        // 앞서 시작한 요청은 쓰던 값, 새 요청은 새 값
+        using var after = app.Services.CreateScope();
+        Assert.Equal((0.4, 0.6), (old.Coins.SellRate, after.ServiceProvider.GetRequiredService<ShopRules>().Coins.SellRate));
     }
 
     [Fact]
