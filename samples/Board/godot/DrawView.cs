@@ -13,8 +13,6 @@ namespace NeoBoard;
 /// </summary>
 public abstract partial class DrawView : TableView
 {
-    protected const int MostEntries = 10;
-
     /// <summary>적던 것. 같은 사람들과 다시 뽑을 때 되살린다.</summary>
     protected sealed class Draft
     {
@@ -40,7 +38,7 @@ public abstract partial class DrawView : TableView
 
     protected sealed override Control MakeBoard() => _holder;
 
-    protected abstract (List<string> Entries, int Leader, double StartedAt) Head { get; }
+    protected abstract (List<string> Entries, DrawLimits Limits, int Leader, double StartedAt) Head { get; }
 
     /// <summary>결과도 사람마다 적는가 (사다리).</summary>
     protected abstract bool Prizes { get; }
@@ -70,7 +68,7 @@ public abstract partial class DrawView : TableView
 
     protected sealed override void Build()
     {
-        var (entries, leader, startedAt) = Head;
+        var (entries, _, leader, startedAt) = Head;
         Running = startedAt > 0;
         var stage = Running ? $"run{startedAt}" : leader == You ? "setup" : $"wait{leader}";
         if (stage != _stage)
@@ -84,7 +82,7 @@ public abstract partial class DrawView : TableView
             {
                 _holder.Alignment = AlignmentMode.Center;
                 _holder.Add(Ui.Picture(Ui.Animal(leader, "happy"), 0, 190));
-                _holder.Add(Ui.Text($"{Who(leader)}님이 이름과 결과를 적고 있습니다.", 30, center: true));
+                _holder.Add(Ui.Text(Texts.Get("draw.writing", Who(leader)), 30, center: true));
             }
         }
 
@@ -106,7 +104,7 @@ public abstract partial class DrawView : TableView
     private void MakeForm(List<string> entries)
     {
         var key = $"{Prizes}/{string.Join(",", Room.Players.Select(p => p.UserId))}";
-        if (!Drafts.TryGetValue(key, out var draft)) Drafts[key] = draft = new Draft { Lines = entries.Select((n, i) => (n, i == 0 && Prizes ? "당첨" : "")).ToList() };
+        if (!Drafts.TryGetValue(key, out var draft)) Drafts[key] = draft = new Draft { Lines = entries.Select((n, i) => (n, i == 0 && Prizes ? Texts.Get("common.win") : "")).ToList() };
         Written = draft;
         _holder.Alignment = AlignmentMode.Begin;
         _scroll = _holder.Add(new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true });
@@ -115,10 +113,10 @@ public abstract partial class DrawView : TableView
         _rows = form.Add(new VBoxContainer());
         _rows.AddThemeConstantOverride("separation", 10);
         MakeRows();
-        if (Prizes) form.Add(Ui.Text("오른쪽 결과는 섞여서 놓입니다. 비워 두면 ‘통과’입니다.", 23, Ui.Soft, center: true));
+        if (Prizes) form.Add(Ui.Text(Texts.Get("draw.prizes_hint_native"), 23, Ui.Soft, center: true));
         Options(form);
         _keyboard = form.Add(new Control());
-        var start = _holder.Add(Ui.Button("시작!", async () => { await StartAsync(); }, size: 40));
+        var start = _holder.Add(Ui.Button(Texts.Get("draw.start"), async () => { await StartAsync(); }, size: 40));
         start.CustomMinimumSize = new Vector2(0, 104);
         _holder.Add(new Control { CustomMinimumSize = new Vector2(0, 4) });
     }
@@ -133,11 +131,11 @@ public abstract partial class DrawView : TableView
             var row = _rows.Add(new HBoxContainer());
             row.AddThemeConstantOverride("separation", 10);
             row.Add(Ui.Avatar(i, size: 64));
-            var name = row.Add(Ui.Input("이름", Written.Lines[i].Name, 12));
+            var name = row.Add(Ui.Input(Texts.Get("draw.name"), Written.Lines[i].Name, Head.Limits.Name));
             name.TextChanged += text => Written.Lines[at] = (text, Written.Lines[at].Prize);
             if (Prizes)
             {
-                var prize = row.Add(Ui.Input("통과", Written.Lines[i].Prize, 20));
+                var prize = row.Add(Ui.Input(Texts.Get("draw.pass"), Written.Lines[i].Prize, Head.Limits.Text));
                 prize.TextChanged += text => Written.Lines[at] = (Written.Lines[at].Name, text);
             }
 
@@ -148,8 +146,8 @@ public abstract partial class DrawView : TableView
             }, plain: true, size: 32)).Disabled = Written.Lines.Count <= 2;
         }
 
-        var full = Written.Lines.Count >= MostEntries;
-        _rows.Add(Ui.Button(full ? $"{MostEntries}명까지 적을 수 있습니다" : "+ 이름 더하기", () =>
+        var full = Written.Lines.Count >= Head.Limits.Entries;
+        _rows.Add(Ui.Button(full ? Texts.Get("draw.most_entries", Head.Limits.Entries) : Texts.Get("draw.add_name"), () =>
         {
             Written.Lines.Add(("", ""));
             MakeRows();
@@ -163,9 +161,9 @@ public abstract partial class DrawView : TableView
     }
 
     protected Task<bool> SendStart(params (string Name, JsonNode? Value)[] fields)
-        => Send("start", fields.Prepend(("names", Texts(Written.Lines.Select(l => l.Name.Trim())))).ToArray());
+        => Send("start", fields.Prepend(("names", TextList(Written.Lines.Select(l => l.Name.Trim())))).ToArray());
 
-    protected static JsonArray Texts(IEnumerable<string> texts) => new(texts.Select(t => (JsonNode?)JsonValue.Create(t, BoardJsonContext.Default.String)).ToArray());
+    protected static JsonArray TextList(IEnumerable<string> texts) => new(texts.Select(t => (JsonNode?)JsonValue.Create(t, BoardJsonContext.Default.String)).ToArray());
 
     public override void _Process(double delta)
     {
@@ -194,7 +192,7 @@ public abstract partial class DrawView : TableView
     /// <summary>확인용: 이름을 더하고(혼자면 가득) 하나를 뺀 뒤 시작한다.</summary>
     protected void AutoSetup()
     {
-        string[] names = { "할머니", "민수", "지영", "이모부", "막내", "큰언니", "삼촌" };
+        string[] names = { Texts.Get("draw.sample_1"), Texts.Get("draw.sample_2"), Texts.Get("draw.sample_3"), Texts.Get("draw.sample_4"), Texts.Get("draw.sample_5"), Texts.Get("draw.sample_6"), Texts.Get("draw.sample_7") };
         var blank = Written.Lines.FindIndex(l => l.Name.Length == 0);
         if (blank >= 0)
         {
@@ -202,16 +200,16 @@ public abstract partial class DrawView : TableView
             input.Text = names[blank % names.Length] + (blank > 6 ? "2" : "");
             input.EmitSignal(LineEdit.SignalName.TextChanged, input.Text);
         }
-        else if (_autoStep == 0 && Press("+ 이름 더하기")) _autoStep = Written.Lines.Count + 1 < (Room.Players.Count == 1 ? MostEntries : 4) ? 0 : 1;
+        else if (_autoStep == 0 && Press(Texts.Get("draw.add_name"))) _autoStep = Written.Lines.Count + 1 < (Room.Players.Count == 1 ? Head.Limits.Entries : 4) ? 0 : 1;
         else if (_autoStep == 1 && Press("×")) _autoStep = 2;
-        else Press("시작!");
+        else Press(Texts.Get("draw.start"));
     }
 
     // ───────── 그리기 도우미 ─────────
 
     protected int MyEntry => Head.Entries.IndexOf(Room.Players[You].Name);
 
-    protected string NameOf(int entry) => entry == MyEntry ? "나" : Head.Entries[entry];
+    protected string NameOf(int entry) => entry == MyEntry ? Texts.Get("common.me") : Head.Entries[entry];
 
     /// <summary>가운데 맞춘 글. 폭을 넘으면 두 줄까지 나눈다.</summary>
     protected static void Write(Control canvas, string text, Vector2 center, int size, Color color, float width = 0, int lines = 1, Color? outline = null)

@@ -77,9 +77,9 @@ public partial class PlaneSpinView : GameView
         _propeller = _plane.Add(new Node3D { Position = new Vector3(0, 0, -0.5f) });
         Mesh(_propeller, new BoxMesh { Size = new Vector3(0.6f, 0.07f, 0.03f) }, "ffffff");
 
-        _hint = this.Add(Ui.Text("비행기가 내 채 앞에 오면 튕기세요", 26, Ui.Soft, center: true));
+        _hint = this.Add(Ui.Text(Texts.Get("plane_spin.hint_tap"), 26, Ui.Soft, center: true));
         _hint.CustomMinimumSize = new Vector2(0, 72);
-        _tap = this.Add(new Button { Text = "튕기기!", CustomMinimumSize = new Vector2(0, 180), FocusMode = FocusModeEnum.None });
+        _tap = this.Add(new Button { Text = Texts.Get("plane_spin.tap"), CustomMinimumSize = new Vector2(0, 180), FocusMode = FocusModeEnum.None });
         _tap.AddThemeFontSizeOverride("font_size", 52);
         _tap.ButtonDown += Tap;
         Ui.Paint(_tap, Ui.Accent, Colors.White);
@@ -94,7 +94,7 @@ public partial class PlaneSpinView : GameView
         _room = room;
         _alive = play.Result is null && next.Coins[room.You] > 0;
         _tap.Disabled = !_alive;
-        _tap.Text = _alive ? "튕기기!" : play.Result is not null ? "끝" : "탈락";
+        _tap.Text = _alive ? Texts.Get("plane_spin.tap") : play.Result is not null ? Texts.Get("plane_spin.end") : Texts.Get("plane_spin.out");
 
         for (var seat = 0; seat < _coins.Count; seat++)
         {
@@ -105,8 +105,8 @@ public partial class PlaneSpinView : GameView
         if (next.LastHit >= 0 && next.AirFrom != before.AirFrom) Sfx.Hit(next.LastHit == room.You);
         if (next.Coins.Sum() < before.Coins.Sum()) Sfx.Loss(next.Coins[room.You] < before.Coins[room.You]);
         var texts = new List<string>();
-        if (next.LastHit >= 0) texts.Add($"{room.Players[next.LastHit].Name} 정확도 {next.LastQuality}%");
-        if (next.LastLoss >= 0) texts.Add($"마지막으로 코인을 잃은 사람: {room.Players[next.LastLoss].Name}");
+        if (next.LastHit >= 0) texts.Add(Texts.Get("plane_spin.accuracy", room.Players[next.LastHit].Name, next.LastQuality));
+        if (next.LastLoss >= 0) texts.Add(Texts.Get("plane_spin.last_loss", room.Players[next.LastLoss].Name));
         _hint.Text = string.Join(" · ", texts);
     }
 
@@ -197,7 +197,7 @@ public partial class PlaneSpinView : GameView
 
             var name = _world.Add(new Label3D
             {
-                Text = seat == room.You ? "나" : room.Players[seat].Name,
+                Text = seat == room.You ? Texts.Get("common.me") : room.Players[seat].Name,
                 Font = Ui.Font,
                 Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
                 NoDepthTest = true,

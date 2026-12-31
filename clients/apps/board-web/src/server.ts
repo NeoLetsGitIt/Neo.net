@@ -1,3 +1,5 @@
+import { t } from "./text";
+
 /**
  * 어느 서버에 붙을지. 웹(설치한 웹앱 포함)은 화면을 내준 서버, 포장 앱(clients/apps/board-app)은 설정 파일 config.json 의 server:
  *   1. 기기의 파일 — 안드로이드 Android/data/<앱>/files/config.json, iOS 파일 앱의 앱 폴더. 화면에서 주소를 바꾸면 여기에 쓴다.
@@ -122,7 +124,7 @@ export async function checkServer(origin: string): Promise<boolean> {
     });
     return response.status === 401;
   } catch (e) {
-    console.warn("서버 확인 실패", origin, String(e));
+    console.warn(t("room_server.health_failed"), origin, String(e));
     return false;
   }
 }

@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { t } from "../text";
 import type { GameProps, RoomPlayer } from "../types";
 import { Avatar, Btn, Modal } from "../ui";
 
@@ -16,7 +17,7 @@ export function Sides(props: {
       {props.players.map((p, i) => (
         <span key={p.userId} className={props.now.includes(i) ? "now" : ""}>
           <Avatar seat={i} />
-          <b>{i === props.you ? "나" : p.name}</b>
+          <b>{i === props.you ? t("common.me") : p.name}</b>
           {props.side(i)}
         </span>
       ))}
@@ -43,18 +44,18 @@ export function Quit(props: {
           onClick={() => void act({ type: "draw" })}
         >
           {offer === 1 - you
-            ? "무승부 받아들이기"
+            ? t("duel.accept_draw")
             : offer === you
-              ? "무승부 제안함"
-              : "무승부 제안"}
+              ? t("duel.draw_offered_mark")
+              : t("duel.offer_draw")}
         </Btn>
       )}
       <Btn kind="plain" onClick={() => setAsking(true)}>
-        기권
+        {t("duel.resign")}
       </Btn>
       {asking && (
-        <Modal title="기권할까요?" onClose={() => setAsking(false)}>
-          <p>이 판은 상대가 이긴 것으로 끝납니다.</p>
+        <Modal title={t("duel.resign_title")} onClose={() => setAsking(false)}>
+          <p>{t("duel.resign_body")}</p>
           <div className="row">
             <Btn
               kind="danger"
@@ -63,10 +64,10 @@ export function Quit(props: {
                 void act({ type: "resign" });
               }}
             >
-              기권하기
+              {t("duel.resign_yes")}
             </Btn>
             <Btn kind="plain" onClick={() => setAsking(false)}>
-              계속 두기
+              {t("duel.resign_no")}
             </Btn>
           </div>
         </Modal>

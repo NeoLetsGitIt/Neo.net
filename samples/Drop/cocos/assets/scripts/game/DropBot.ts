@@ -2,7 +2,7 @@
  * 간단한 자동 플레이어 — 헤드리스 시나리오 · 화면의 자동 플레이(?bot=1)가 쓴다.
  * 회전 × 열을 모두 떨어뜨려 보고 (지운 줄 · 구멍 · 높이 · 울퉁불퉁함) 점수가 가장 좋은 곳의 동작을 돌려준다.
  */
-import { DropEngine, Height, Width } from "./DropRules";
+import { DropEngine, type DropPoints, Height, Width } from "./DropRules";
 
 /** 지금 조각을 놓을 동작들 (회전 C… → 이동 L/R… → H). */
 export function planMove(engine: DropEngine): string {
@@ -25,8 +25,12 @@ export function planMove(engine: DropEngine): string {
 }
 
 /** 봇으로 조각 n 개를 놓는 입력 기록 (게임이 끝나면 거기서 멈춘다). */
-export function playPieces(seed: number, pieces: number): { engine: DropEngine; actions: string } {
-  const engine = new DropEngine(seed);
+export function playPieces(
+  seed: number,
+  pieces: number,
+  points: DropPoints,
+): { engine: DropEngine; actions: string } {
+  const engine = new DropEngine(seed, points);
   let actions = "";
   while (!engine.over && engine.pieces < pieces) {
     const move = planMove(engine);

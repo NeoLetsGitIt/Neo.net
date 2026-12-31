@@ -63,7 +63,7 @@ public partial class Main : Control
         _toast.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide, LayoutPresetMode.Minsize, 40);
         _toast.GrowVertical = GrowDirection.Begin;
         _toast.Visible = false;
-        _offline = this.Add(Ui.Text("다시 연결하는 중…", 22, Ui.Ink, center: true));
+        _offline = this.Add(Ui.Text(Texts.Get("app.reconnecting"), 22, Ui.Ink, center: true));
         _offline.AddThemeStyleboxOverride("normal", Ui.Box(Ui.Gold, 0, 8));
         _offline.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
         _offline.Visible = false;
@@ -94,7 +94,7 @@ public partial class Main : Control
         if (Countdown is null) return;
         var deadline = Session?.Room?.Play is { Result: null, Deadline: { } at } ? at : 0;
         var left = Math.Ceiling((deadline - Session!.Now) / 1000);
-        var text = deadline > 0 && left is >= 0 and <= 120 ? $"{left}초" : "";
+        var text = deadline > 0 && left is >= 0 and <= 120 ? Texts.Get("app.seconds", left) : "";
         if (text == _left) return;
         _left = Countdown.Text = text;
         Countdown.AddThemeColorOverride("font_color", left <= 5 ? Ui.Bad : Ui.Ink);
@@ -165,18 +165,18 @@ public partial class Main : Control
     private async Task ConnectAsync()
     {
         NewScreen();
-        Screen.Add(Ui.Text("불러오는 중…", center: true)).SizeFlagsVertical = SizeFlags.ExpandFill;
+        Screen.Add(Ui.Text(Texts.Get("app.loading"), center: true)).SizeFlagsVertical = SizeFlags.ExpandFill;
         var session = Session = new BoardSession(Server!, Args.GetValueOrDefault("--profile", "player"));
         session.Notice += Toast;
         session.RoomChanged += Rooms.Show;
         session.RoomsChanged += Lobby.ShowRooms;
         session.Invited += Lobby.ShowInvite;
-        session.Kicked += () => Connecting.Message("다른 곳에서 같은 계정으로 접속해 연결이 끊겼습니다.");
+        session.Kicked += () => Connecting.Message(Texts.Get("app.replaced"));
         session.OnlineChanged += () => _offline.Visible = !session.Online && session.Handle is not null;
 
         var error = await session.SignInAsync();
         if (!IsInsideTree()) return;
-        if (error is not null) Connecting.Message($"서버에 연결하지 못했습니다.\n{Server!.GetLeftPart(UriPartial.Authority)}\n\n{error}");
+        if (error is not null) Connecting.Message(Texts.Get("app.connect_failed", Server!.GetLeftPart(UriPartial.Authority), error));
         else if (session.Handle is null) Connecting.Handle();
         else await EnterAsync();
     }

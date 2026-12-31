@@ -76,7 +76,7 @@ public static class BoardConfig
         }
         catch (JsonException e)
         {
-            GD.PushWarning($"{path} 를 읽지 못했습니다: {e.Message}");
+            GD.PushWarning(Texts.Get("connect.read_failed", path, e.Message));
             return null;
         }
     }

@@ -1,0 +1,10 @@
+{
+  // 서버가 보내는 글
+  "drop.no_game": "그런 판이 없습니다.",
+  "drop.already_submitted": "이미 제출한 판입니다.",
+  "drop.actions_length": "입력 기록은 1~{0} 자입니다.",
+  "drop.bad_action": "입력 기록 {0}번째 동작을 둘 수 없습니다.",
+  "drop.score_mismatch": "점수가 입력 기록과 맞지 않습니다.",
+  "drop.too_fast": "기록에 비해 플레이 시간이 너무 짧습니다.",
+  "drop.bad_period": "period 는 all 또는 daily 입니다."
+}

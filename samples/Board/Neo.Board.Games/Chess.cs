@@ -17,12 +17,10 @@ public sealed class ChessState : DuelState
 /// <summary>체스. 수의 판정은 체스 샘플의 규칙(samples/Chess/Neo.Chess.Shared)을 그대로 쓰고, 여기서는 3회 반복과 자동 진행을 더한다.</summary>
 public sealed class Chess : Duel<ChessState>
 {
-    private static readonly string[] PieceNames = ["", "폰", "나이트", "비숍", "룩", "퀸", "킹"];
+    private static readonly string[] PieceNames = ["", BoardText.Get("chess.pawn"), BoardText.Get("chess.knight"), BoardText.Get("chess.bishop"), BoardText.Get("chess.rook"), BoardText.Get("chess.queen"), BoardText.Get("chess.king")];
     private static readonly int[] Worth = [0, 1, 3, 3, 5, 9, 100];
 
-    public override GameInfo Info { get; } = new("chess", "체스", "상대 킹을 꼼짝 못 하게 만드세요. 서양의 장기입니다.", 2, 2, false);
-
-    protected override int TurnSeconds => 180;
+    public override GameInfo Info { get; } = new("chess", BoardText.Get("chess.name"), BoardText.Get("chess.summary"), 2, 2, false);
 
     protected override void Setup(ChessState s, GameContext ctx)
     {
@@ -37,11 +35,11 @@ public sealed class Chess : Duel<ChessState>
 
     protected override string? Move(ChessState s, int seat, GameAction a, GameContext ctx)
     {
-        if (a.Type != "move") return "알 수 없는 행동입니다.";
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
+        if (a.Type != "move") return BoardText.Get("common.unknown_action");
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
         int from = a.Need("from"), to = a.Need("to"), promotion = a.Int("promotion") ?? 0;
-        if (!Moves(s).Any(m => m.From == from && m.To == to)) return "그렇게 둘 수 없습니다.";
-        if (!Moves(s).Contains(new ChessMove(from, to, promotion))) return "폰을 무엇으로 바꿀지 고르세요.";
+        if (!Moves(s).Any(m => m.From == from && m.To == to)) return BoardText.Get("chess.illegal");
+        if (!Moves(s).Contains(new ChessMove(from, to, promotion))) return BoardText.Get("chess.choose_promotion");
         Do(s, new ChessMove(from, to, promotion));
         return null;
     }
@@ -55,19 +53,19 @@ public sealed class Chess : Duel<ChessState>
         s.Moves = null;
         s.Last = [move.From, move.To];
         var castle = piece == Piece.King && Math.Abs(move.To - move.From) == 2;
-        s.Say($"{s.Names[s.Turn]}: " + (castle ? "캐슬링" : $"{PieceNames[piece]} {ChessMove.Square(move.From)}→{ChessMove.Square(move.To)}")
-            + (taken > 0 ? $", {PieceNames[taken]} 잡음" : "") + (move.Promotion > 0 ? $", {PieceNames[move.Promotion]}으로 승격" : "") + (next.InCheck ? " — 체크!" : ""));
+        s.Say($"{s.Names[s.Turn]}: " + (castle ? BoardText.Get("chess.castling") : $"{PieceNames[piece]} {ChessMove.Square(move.From)}→{ChessMove.Square(move.To)}")
+            + (taken > 0 ? BoardText.Get("chess.captured", PieceNames[taken]) : "") + (move.Promotion > 0 ? BoardText.Get("chess.promoted", PieceNames[move.Promotion]) : "") + (next.InCheck ? BoardText.Get("chess.check") : ""));
         var mover = s.Turn;
         s.Turn = 1 - mover;
         s.Seen.Add(Key(s.Fen));
         switch (next.Outcome())
         {
-            case ChessOutcome.Checkmate: Win(s, mover, "체크메이트"); break;
-            case ChessOutcome.Stalemate: Draw(s, "스테일메이트: 둘 수 있는 수가 없습니다"); break;
-            case ChessOutcome.FiftyMoves: Draw(s, "50수 동안 폰이 움직이지도, 말이 잡히지도 않았습니다"); break;
-            case ChessOutcome.InsufficientMaterial: Draw(s, "남은 말로는 이길 수 없습니다"); break;
+            case ChessOutcome.Checkmate: Win(s, mover, BoardText.Get("chess.checkmate")); break;
+            case ChessOutcome.Stalemate: Draw(s, BoardText.Get("chess.stalemate")); break;
+            case ChessOutcome.FiftyMoves: Draw(s, BoardText.Get("chess.fifty_moves")); break;
+            case ChessOutcome.InsufficientMaterial: Draw(s, BoardText.Get("chess.no_material")); break;
             default:
-                if (s.Seen.Count(k => k == s.Seen[^1]) >= 3) Draw(s, "같은 국면이 세 번 나왔습니다");
+                if (s.Seen.Count(k => k == s.Seen[^1]) >= 3) Draw(s, BoardText.Get("chess.repetition"));
                 break;
         }
     }

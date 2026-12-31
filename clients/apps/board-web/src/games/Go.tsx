@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { sound } from "../sound";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, Btn, hasKeyboard, press } from "../ui";
 import { Quit, Sides } from "./duel";
 
 interface View {
   size: number;
+  /** 백의 덤. */
+  komi: number;
   board: string;
   black: number;
   turn: number;
@@ -46,20 +49,18 @@ export function Go({ view, you, players, waiting, act, over }: GameProps<View>) 
     return (
       <div className="game go">
         <p className="hint">
-          {mine
-            ? "몇 줄 바둑을 둘까요?"
-            : `${players[waiting[0] ?? 0]?.name}님이 줄 수를 고르는 중`}
+          {mine ? t("go.size_title") : t("go.size_waiting", players[waiting[0] ?? 0]?.name)}
         </p>
         {mine && (
           <div className="actions">
             {[9, 13, 19].map((n) => (
               <Btn key={n} onClick={() => void act({ type: "size", size: n })}>
-                {n}줄
+                {t("go.lines", n)}
               </Btn>
             ))}
           </div>
         )}
-        <p className="hint">9줄은 10분쯤 걸립니다. 폰에서는 9줄이나 13줄이 보기 편합니다.</p>
+        <p className="hint">{t("go.size_hint")}</p>
       </div>
     );
   }
@@ -77,13 +78,13 @@ export function Go({ view, you, players, waiting, act, over }: GameProps<View>) 
     ? (view.ending ?? "")
     : phase === "count"
       ? view.agreed[you]
-        ? "상대가 동의하기를 기다리는 중"
-        : "죽은 돌을 눌러 표시한 뒤 동의하세요"
+        ? t("go.hint_waiting_agree")
+        : t("go.hint_mark_dead")
       : !mine
-        ? `${players[view.turn]?.name}님이 두는 중`
+        ? t("go.moving", players[view.turn]?.name)
         : ghost !== null
-          ? "같은 자리를 한 번 더 누르면 둡니다"
-          : "돌을 놓을 자리를 고르세요";
+          ? t("go.hint_tap_again")
+          : t("go.hint_choose");
   const end = (size - 1) * 60;
 
   return (
@@ -95,7 +96,7 @@ export function Go({ view, you, players, waiting, act, over }: GameProps<View>) 
         side={(i) => (
           <>
             <Art id={i === view.black ? "go-b" : "go-w"} size={20} />
-            따냄 {captured(i)}
+            {t("go.captures", captured(i))}
           </>
         )}
       />
@@ -103,7 +104,7 @@ export function Go({ view, you, players, waiting, act, over }: GameProps<View>) 
         viewBox={`-42 -42 ${end + 84} ${end + 92}`}
         className="duel-board"
         role="img"
-        aria-label="바둑판"
+        aria-label={t("go.board")}
       >
         <rect x="-42" y="-42" width={end + 84} height={end + 92} rx="22" fill="#c98f45" />
         <rect x="-42" y="-42" width={end + 84} height={end + 84} rx="22" fill="#f1c67c" />
@@ -122,7 +123,7 @@ export function Go({ view, you, players, waiting, act, over }: GameProps<View>) 
             <g
               key={at}
               transform={`translate(${(at % size) * 60} ${Math.floor(at / size) * 60})`}
-              {...press(touch(at), `${(at % size) + 1}열 ${Math.floor(at / size) + 1}행`)}
+              {...press(touch(at), t("go.cell", (at % size) + 1, Math.floor(at / size) + 1))}
             >
               <rect x="-30" y="-30" width="60" height="60" fill="transparent" />
               {piece !== "." && (
@@ -167,7 +168,8 @@ export function Go({ view, you, players, waiting, act, over }: GameProps<View>) 
       </svg>
       {view.score && (
         <p className="go-score">
-          흑 {view.score[0]}집 · 백 {view.score[1]}집 <small>(덤 6.5 포함)</small>
+          {t("go.area_line", view.score[0], view.score[1])}
+          <small>{t("go.komi_note", view.komi)}</small>
         </p>
       )}
       <p className="hint">{hint}</p>
@@ -175,18 +177,18 @@ export function Go({ view, you, players, waiting, act, over }: GameProps<View>) 
         <Quit you={you} act={act}>
           {phase === "play" ? (
             <>
-              {ghost !== null && <Btn onClick={() => put(ghost)}>여기에 두기</Btn>}
+              {ghost !== null && <Btn onClick={() => put(ghost)}>{t("go.place_here")}</Btn>}
               <Btn kind="plain" disabled={!mine} onClick={() => void act({ type: "pass" })}>
-                한 수 쉬기
+                {t("go.pass")}
               </Btn>
             </>
           ) : (
             <>
               <Btn disabled={view.agreed[you]} onClick={() => void act({ type: "agree" })}>
-                집 세기 동의
+                {t("go.agree")}
               </Btn>
               <Btn kind="plain" onClick={() => void act({ type: "resume" })}>
-                이어서 두기
+                {t("go.resume")}
               </Btn>
             </>
           )}

@@ -1,3 +1,4 @@
+using Neo.Board.Games;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Neo.Core.Results;
@@ -85,13 +86,13 @@ public sealed partial class ProfileService(BoardDbContext db)
     public async Task<Result<string>> SetHandleAsync(string userId, string? handle, CancellationToken ct)
     {
         handle = handle?.Trim() ?? "";
-        if (!HandlePattern().IsMatch(handle)) return Error.Validation("아이디는 한글 · 영문 · 숫자 · _ 로 2–12자입니다.");
+        if (!HandlePattern().IsMatch(handle)) return Error.Validation(BoardText.Get("room_server.id_rule"));
         var profile = await db.Profiles.FirstOrDefaultAsync(p => p.UserId == userId, ct);
         if (profile is null) db.Profiles.Add(profile = new BoardProfile { UserId = userId });
         profile.Handle = handle;
         profile.HandleKey = Key(handle);
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException e) when (EfStore.IsDuplicateKey(e)) { return Error.Conflict("board.handle_taken", "이미 쓰고 있는 아이디입니다."); }
+        catch (DbUpdateException e) when (EfStore.IsDuplicateKey(e)) { return Error.Conflict("board.handle_taken", BoardText.Get("room_server.id_taken")); }
         return Result.Success(handle);
     }
 }

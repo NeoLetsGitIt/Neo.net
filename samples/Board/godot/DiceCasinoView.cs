@@ -33,8 +33,8 @@ public partial class DiceCasinoView : TableView
 
     protected override void Build()
     {
-        Top.Add(Ui.Text($"{_s.Round} / {_s.Rounds} 라운드", 28, Ui.Bad, center: true));
-        People(i => $"{_s.Money[i]}만 · 주사위 {_s.Left[i]}");
+        Top.Add(Ui.Text(Texts.Get("dice_casino.round", _s.Round, _s.Rounds), 28, Ui.Bad, center: true));
+        People(i => Texts.Get("dice_casino.money_and_dice", _s.Money[i], _s.Left[i]));
 
         Middle.Add(new Control { CustomMinimumSize = new Vector2(0, 2) }); // 첫 줄 차양이 잘리지 않게
         var grid = Middle.Add(new GridContainer { Columns = 2, SizeFlagsVertical = SizeFlags.ExpandFill });
@@ -62,7 +62,7 @@ public partial class DiceCasinoView : TableView
             var bills = box.Add(Flow(6));
             foreach (var bill in _s.Casinos[c])
             {
-                bills.Add(Panel(new Color(BillColors[Math.Clamp(bill, 1, 9)]), 14, 10, new Color(Colors.White, 0.6f), 3)).Add(Ui.Text($"{bill}만", 23, Colors.White, wrap: false));
+                bills.Add(Panel(new Color(BillColors[Math.Clamp(bill, 1, 9)]), 14, 10, new Color(Colors.White, 0.6f), 3)).Add(Ui.Text(Texts.Get("dice_casino.money", bill), 23, Colors.White, wrap: false));
             }
 
             var bets = box.Add(Flow(8));
@@ -80,7 +80,7 @@ public partial class DiceCasinoView : TableView
 
         if (_s.Paid.Count > 0)
         {
-            Middle.Add(Ui.Text("지난 라운드: " + string.Join(" · ", _s.Paid.Select(p => $"{p[0]}번 {Who(p[1])} +{p[2]}만")), 21, Ui.Soft, center: true));
+            Middle.Add(Ui.Text(Texts.Get("dice_casino.last_round", string.Join(" · ", _s.Paid.Select(p => Texts.Get("dice_casino.payout_line", p[0], Who(p[1]), p[2])))), 21, Ui.Soft, center: true));
         }
 
         _rolling.Clear();
@@ -93,8 +93,8 @@ public partial class DiceCasinoView : TableView
             _rolling.Add(die);
         }
 
-        if (Mine && _s.Rolled is null) Bottom.Add(Ui.Button($"주사위 {_s.Left[You]}개 굴리기", () => Send("roll"), size: 34)).CustomMinimumSize = new Vector2(0, 120);
-        Hint(!Mine ? WaitingFor() : _s.Rolled is null ? "내 차례입니다" : "놓을 카지노를 고르세요. 그 눈의 주사위가 모두 갑니다.");
+        if (Mine && _s.Rolled is null) Bottom.Add(Ui.Button(Texts.Get("dice_casino.roll", _s.Left[You]), () => Send("roll"), size: 34)).CustomMinimumSize = new Vector2(0, 120);
+        Hint(!Mine ? WaitingFor() : _s.Rolled is null ? Texts.Get("dice_casino.my_turn") : Texts.Get("dice_casino.hint_choose_native"));
     }
 
     public override void _Process(double delta)
@@ -114,7 +114,7 @@ public partial class DiceCasinoView : TableView
 
     protected override void Auto()
     {
-        if (!Press("주사위")) Press("casino-");
+        if (!Press(Texts.Get("common.die"))) Press("casino-");
     }
 
     private static Texture2D Die(int value, int seat) => GameArt.Get($"die-{value}", Ui.Seat(seat));

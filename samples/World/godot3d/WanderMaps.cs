@@ -42,17 +42,17 @@ public sealed record WanderMap(int Id, string Name, float Width, float Height, M
 /// </summary>
 public static class WanderMaps
 {
-    public static readonly WanderMap Meadow = new(1, "초원", 192, 192, MapTheme.Meadow,
+    public static readonly WanderMap Meadow = new(1, Texts.Get("map.1"), 192, 192, MapTheme.Meadow,
         [new(60, 120, 12, 12)],
         []) { Continent = 1 };
 
-    public static readonly WanderMap Grove = new(2, "숲", 192, 192, MapTheme.Grove,
+    public static readonly WanderMap Grove = new(2, Texts.Get("map.2"), 192, 192, MapTheme.Grove,
         [new(40, 40, 8, 8), new(120, 50, 10, 6), new(70, 140, 6, 14), new(150, 130, 12, 8)],
-        [new(new(6, 58, 10, 4), 3, "동굴 (파티 던전)")]) { Continent = 1, OriginX = 192 };
+        [new(new(6, 58, 10, 4), 3, Texts.Get("map.dungeon"))]) { Continent = 1, OriginX = 192 };
 
-    public static readonly WanderMap Cave = new(3, "동굴", 96, 96, MapTheme.Cave,
+    public static readonly WanderMap Cave = new(3, Texts.Get("map.3"), 96, 96, MapTheme.Cave,
         [new(30, 55, 12, 4), new(56, 55, 12, 4)],
-        [new(new(40, 92, 16, 4), 2, "숲")]);
+        [new(new(40, 92, 16, 4), 2, Texts.Get("map.2"))]);
 
     public static readonly WanderMap[] All = [Meadow, Grove, Cave];
 
@@ -78,7 +78,7 @@ public static class WanderMaps
             foreach (var e in p.Exits) exits.Add(e with { Area = Move(e.Area) });
         }
 
-        return s_lands[map.Continent] = new WanderMap(-map.Continent, "대륙", width, height, map.Theme, [.. obstacles], [.. exits]) { Continent = map.Continent };
+        return s_lands[map.Continent] = new WanderMap(-map.Continent, Texts.Get("map.continent"), width, height, map.Theme, [.. obstacles], [.. exits]) { Continent = map.Continent };
     }
 
     /// <summary>모르는 맵이면 크기만 맞춘 빈 들판.</summary>
@@ -89,7 +89,7 @@ public static class WanderMaps
             if (map.Id == id) return map;
         }
 
-        return new WanderMap(id, $"맵 {id}", width, height, MapTheme.Meadow, [], []);
+        return new WanderMap(id, Texts.Get("map.unknown", id), width, height, MapTheme.Meadow, [], []);
     }
 }
 

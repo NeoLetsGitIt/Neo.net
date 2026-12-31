@@ -28,7 +28,7 @@ public partial class SecretCodeView : TableView
         if (_s.LastGuess is { } g)
         {
             var right = g[4] == 1;
-            Middle.Add(Ui.Text($"{Who(g[0])}: {Who(g[1])}의 {g[2] + 1}번째는 {Number(g[3])}? {(right ? "정답!" : "틀렸습니다")}", 25, right ? Ui.Good : Ui.Bad, center: true));
+            Middle.Add(Ui.Text(Texts.Get("secret_code.guess_line", Who(g[0]), Who(g[1]), g[2] + 1, Number(g[3]), right ? Texts.Get("secret_code.right") : Texts.Get("secret_code.wrong_result")), 25, right ? Ui.Good : Ui.Bad, center: true));
         }
 
         var drawing = Mine && _s.Phase == "draw";
@@ -41,32 +41,32 @@ public partial class SecretCodeView : TableView
             pool.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             var inside = Fill(pool, new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
             inside.Add(Ui.Picture(GameArt.Get(black ? "code-black" : "code-white"), 58, 84));
-            inside.Add(Ui.Text($"{(black ? "검은" : "흰")} 타일 {count}", 26, wrap: false));
+            inside.Add(Ui.Text(Texts.Get("secret_code.tile_label", black ? Texts.Get("secret_code.black") : Texts.Get("secret_code.white"), count), 26, wrap: false));
             Quiet(pool);
             if (!drawing) pool.Modulate = new Color(1, 1, 1, 0.75f);
         }
 
         Row(Bottom, You);
-        if (Mine && _s.Phase == "more") Bottom.Add(Ui.Button("여기서 멈추기", () => Send("stop")));
+        if (Mine && _s.Phase == "more") Bottom.Add(Ui.Button(Texts.Get("secret_code.stop"), () => Send("stop")));
         Hint(!Mine ? WaitingFor() : _s.Phase switch
         {
-            "setup" => "조커를 놓을 자리를 고르세요",
-            "place" => "뽑은 조커를 놓을 자리를 고르세요",
-            "draw" => "뽑을 타일 색을 고르세요",
-            "guess" => "상대의 숨은 타일을 골라 숫자를 맞혀 보세요",
-            "more" => "정답! 더 추리하거나 멈추세요",
-            _ => "틀렸습니다. 공개할 내 타일을 고르세요",
+            "setup" => Texts.Get("secret_code.hint_place_joker"),
+            "place" => Texts.Get("secret_code.hint_place_drawn"),
+            "draw" => Texts.Get("secret_code.hint_draw"),
+            "guess" => Texts.Get("secret_code.hint_guess"),
+            "more" => Texts.Get("secret_code.hint_more"),
+            _ => Texts.Get("secret_code.hint_reveal"),
         }, Mine && _s.Phase == "penalty");
     }
 
     protected override void Auto()
     {
         if (Press("pool-") || Press("gap-") || Press("own-") || Press("number-")) return;
-        if (_s.Phase == "more" && Random.Shared.Next(2) == 0) Press("여기서 멈추기");
+        if (_s.Phase == "more" && Random.Shared.Next(2) == 0) Press(Texts.Get("secret_code.stop"));
         else Press("tile-");
     }
 
-    private static string Number(int number) => number < 0 ? "조커" : number.ToString();
+    private static string Number(int number) => number < 0 ? Texts.Get("secret_code.joker") : number.ToString();
 
     private void Row(VBoxContainer parent, int seat)
     {
@@ -75,11 +75,11 @@ public partial class SecretCodeView : TableView
         var panel = parent.Add(Panel(now ? Ui.Sun : Ui.Lilac, 28, 14, now ? Ui.Gold : Ui.Lilac, 3));
         var box = panel.Add(new VBoxContainer());
         box.AddThemeConstantOverride("separation", 8);
-        var gone = _s.Rows[seat].All(t => t.Open) ? " · 탈락" : _s.LooseCounts[seat] > 0 ? " · 조커 놓는 중" : "";
+        var gone = _s.Rows[seat].All(t => t.Open) ? Texts.Get("secret_code.out_tag") : _s.LooseCounts[seat] > 0 ? Texts.Get("secret_code.placing_joker_tag") : "";
         var head = box.Add(new HBoxContainer());
-        var avatar = head.Add(Ui.Avatar(seat, gone == " · 탈락" ? "sleep" : _s.LastGuess is { } last && last[0] == seat ? last[4] == 1 ? "happy" : "sad" : "idle", 48));
+        var avatar = head.Add(Ui.Avatar(seat, gone == Texts.Get("secret_code.out_tag") ? "sleep" : _s.LastGuess is { } last && last[0] == seat ? last[4] == 1 ? "happy" : "sad" : "idle", 48));
         if (now) Hop(avatar);
-        head.Add(Ui.Text((mine ? "나" : Who(seat)) + gone, 24));
+        head.Add(Ui.Text((mine ? Texts.Get("common.me") : Who(seat)) + gone, 24));
         var tiles = box.Add(Flow(8));
         var width = _s.Rows[seat].Count switch { <= 8 => 72, 9 => 63, _ => 56 };
         var placing = mine && Mine && _s.Phase is "setup" or "place" && _s.Loose.Count > 0;
@@ -111,7 +111,7 @@ public partial class SecretCodeView : TableView
 
     private void Guess(int seat, int index)
     {
-        var grid = Ask($"{Who(seat)}의 {index + 1}번째 타일은?").Add(new GridContainer { Columns = 4 });
+        var grid = Ask(Texts.Get("secret_code.guess_title", Who(seat), index + 1)).Add(new GridContainer { Columns = 4 });
         grid.AddThemeConstantOverride("h_separation", 12);
         grid.AddThemeConstantOverride("v_separation", 16);
         for (var n = 0; n <= 12; n++)

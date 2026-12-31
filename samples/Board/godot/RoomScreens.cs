@@ -50,8 +50,8 @@ public sealed class RoomScreens(Main main)
         title.AddThemeConstantOverride("separation", 0);
         title.Add(Ui.Text(room.Title, 30));
         title.Add(Ui.Text(room.Game.Name, 21));
-        if (GameView.Has(room.Game.Id)) top.Add(Ui.Button("규칙", () => main.Dialog(room.Game.Name).Add(Ui.Rules(room.Game.Id)), plain: true, size: 24));
-        top.Add(Ui.Button("나가기", AskLeave, plain: true, size: 24));
+        if (GameView.Has(room.Game.Id)) top.Add(Ui.Button(Texts.Get("room.rules"), () => main.Dialog(room.Game.Name).Add(Ui.Rules(main.Session!.Rules[room.Game.Id])), plain: true, size: 24));
+        top.Add(Ui.Button(Texts.Get("room.leave"), AskLeave, plain: true, size: 24));
     }
 
     public void AskLeave()
@@ -62,10 +62,10 @@ public sealed class RoomScreens(Main main)
             return;
         }
 
-        var box = main.Dialog("게임에서 나갈까요?");
-        box.Add(Ui.Text("남은 게임은 컴퓨터가 대신 두고, 이 판으로 다시 돌아올 수 없습니다.", 27, Ui.Ink));
-        box.Add(Ui.Button("나가기", () => main.Session.CommandAsync("leave")));
-        box.Add(Ui.Button("계속하기", main.Overlay.Clear, plain: true));
+        var box = main.Dialog(Texts.Get("room.leave_title"));
+        box.Add(Ui.Text(Texts.Get("room.leave_body"), 27, Ui.Ink));
+        box.Add(Ui.Button(Texts.Get("room.leave"), () => main.Session.CommandAsync("leave")));
+        box.Add(Ui.Button(Texts.Get("room.stay"), main.Overlay.Clear, plain: true));
     }
 
     private void Waiting(Room room, bool supported)
@@ -78,7 +78,7 @@ public sealed class RoomScreens(Main main)
         Head(room);
         if (!supported)
         {
-            main.Screen.Add(Ui.Text($"{room.Game.Name}은(는) 아직 이 앱에 없습니다. 웹에서 이어서 하거나 여기서 나갈 수 있습니다.", center: true));
+            main.Screen.Add(Ui.Text(Texts.Get("room.not_in_app", room.Game.Name), center: true));
             return;
         }
 
@@ -92,23 +92,23 @@ public sealed class RoomScreens(Main main)
             var row = panel.Add(new HBoxContainer());
             if (player is not null) row.Add(Ui.Avatar(i, player.Connected ? "happy" : "sleep", 64));
             if (player is not null && player.UserId == room.HostId) row.Add(Ui.Picture(GameArt.Get("crown"), 42, 34));
-            row.Add(Ui.Text(player is null ? "빈자리"
-                : player.Name + (i == room.You ? " (나)" : "") + (player.Connected ? "" : " · 연결 끊김"),
+            row.Add(Ui.Text(player is null ? Texts.Get("room.empty_seat")
+                : player.Name + (i == room.You ? Texts.Get("room.me_mark") : "") + (player.Connected ? "" : Texts.Get("room.offline_tag")),
                 28, center: player is null));
-            if (room.IsHost && player is not null && i != room.You) row.Add(Ui.Button("내보내기", () => main.Session!.CommandAsync("kick", player.Name), plain: true, size: 22));
+            if (room.IsHost && player is not null && i != room.You) row.Add(Ui.Button(Texts.Get("room.kick"), () => main.Session!.CommandAsync("kick", player.Name), plain: true, size: 22));
         }
 
         if (room.Mode == "invite")
         {
-            main.Screen.Add(Ui.Text("초대한 사람: " + (room.Invited.Count > 0 ? string.Join(", ", room.Invited) : "없음"), 23));
+            main.Screen.Add(Ui.Text(Texts.Get("room.invited_list", room.Invited.Count > 0 ? string.Join(", ", room.Invited) : Texts.Get("room.nobody")), 23));
             if (room.IsHost)
             {
                 var row = main.Screen.Add(new HBoxContainer());
-                var handle = row.Add(Ui.Input("초대할 아이디", text));
+                var handle = row.Add(Ui.Input(Texts.Get("room.invite_id"), text));
                 handle.Name = "invite";
                 handle.CaretColumn = text.Length;
                 if (focused) handle.GrabFocus();
-                row.Add(Ui.Button("초대", async () =>
+                row.Add(Ui.Button(Texts.Get("room.invite"), async () =>
                 {
                     var name = handle.Text;
                     handle.Text = "";
@@ -118,9 +118,9 @@ public sealed class RoomScreens(Main main)
         }
 
         var missing = room.Game.MinPlayers - room.Players.Count;
-        if (!room.IsHost) main.Screen.Add(Ui.Text(missing > 0 ? $"{missing}명이 더 와야 합니다." : "방장이 시작하기를 기다리는 중입니다.", center: true));
-        else if (missing > 0) main.Screen.Add(Ui.Button($"{missing}명이 더 와야 합니다", () => { })).Disabled = true;
-        else main.Screen.Add(Ui.Button("게임 시작", () => main.Session!.CommandAsync("start")));
+        if (!room.IsHost) main.Screen.Add(Ui.Text(missing > 0 ? Texts.Get("room.more_needed_native", missing) : Texts.Get("room.waiting_host"), center: true));
+        else if (missing > 0) main.Screen.Add(Ui.Button(Texts.Get("room.more_needed", missing), () => { })).Disabled = true;
+        else main.Screen.Add(Ui.Button(Texts.Get("room.start"), () => main.Session!.CommandAsync("start")));
     }
 
     private void Playing(Room room, string key)

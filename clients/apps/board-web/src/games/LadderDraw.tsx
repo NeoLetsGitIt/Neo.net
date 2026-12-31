@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { animals } from "../art";
 import { sound } from "../sound";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, Btn, press, seatColor, useFrame } from "../ui";
 import { DrawSetup, type DrawView, DrawWait, type Line, line, useDraft } from "./DrawSetup";
@@ -28,11 +29,12 @@ function Setup({ view, players, act }: Pick<GameProps<View>, "view" | "players" 
   const [lines, setLines] = useDraft<Line[]>(
     "ladder",
     players,
-    view.entries.map((n, i) => line(n, i === 0 ? "당첨" : "")),
+    view.entries.map((n, i) => line(n, i === 0 ? t("common.win") : "")),
   );
   return (
     <DrawSetup
       lines={lines}
+      limits={view.limits}
       onLines={setLines}
       prizes
       onStart={() =>
@@ -87,7 +89,7 @@ function Ladder({ view, you, players, act, over }: Omit<GameProps<View>, "waitin
         viewBox={`0 0 ${W} ${top + H + 62}`}
         className="ladder-board"
         role="img"
-        aria-label="사다리"
+        aria-label={t("ladder_draw.ladder")}
       >
         {Array.from({ length: n }, (_, c) => (
           <g key={`pole-${c + 1}`} strokeLinecap="round">
@@ -109,7 +111,7 @@ function Ladder({ view, you, players, act, over }: Omit<GameProps<View>, "waitin
             ))}
             <Art id="cat-sleep" x={W / 2 - 45} y={top + H / 2 - 62} size={90} />
             <text x={W / 2} y={top + H / 2 + 56} className="ladder-text" fontSize="16">
-              누군가 출발하면 구름이 걷힙니다
+              {t("ladder_draw.hint_clouds")}
             </text>
           </g>
         )}
@@ -167,10 +169,13 @@ function Ladder({ view, you, players, act, over }: Omit<GameProps<View>, "waitin
                 fontSize={label}
                 fill={e === me ? "#c4254a" : "#4a3350"}
               >
-                {short(e === me ? "나" : name)[0]}
+                {short(e === me ? t("common.me") : name)[0]}
               </text>
               <g
-                {...press(can ? () => void act({ type: "go", entry: e }) : null, `${name} 출발`)}
+                {...press(
+                  can ? () => void act({ type: "go", entry: e }) : null,
+                  t("ladder_draw.ride", name),
+                )}
                 className={can ? "ladder-go" : ""}
               >
                 <circle
@@ -208,14 +213,16 @@ function Ladder({ view, you, players, act, over }: Omit<GameProps<View>, "waitin
       </svg>
       <div className="actions">
         {over || (view.rides.length === n && now < latest) || !view.mine.length ? (
-          <p className="hint">{over ? "모두 도착했습니다" : "내려가는 중…"}</p>
+          <p className="hint">{over ? t("ladder_draw.all_arrived") : t("ladder_draw.riding")}</p>
         ) : (
           <>
-            {view.leader === you && <Btn onClick={() => void act({ type: "go" })}>모두 출발!</Btn>}
+            {view.leader === you && (
+              <Btn onClick={() => void act({ type: "go" })}>{t("ladder_draw.ride_all")}</Btn>
+            )}
             <p className="hint">
               {view.leader === you
-                ? "동물을 누르면 한 명씩 출발합니다"
-                : "내 동물을 눌러 출발하세요"}
+                ? t("ladder_draw.hint_tap_animal")
+                : t("ladder_draw.hint_tap_mine")}
             </p>
           </>
         )}

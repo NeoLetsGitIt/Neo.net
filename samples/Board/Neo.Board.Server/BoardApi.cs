@@ -1,3 +1,4 @@
+using Neo.Board.Games;
 using System.Security.Claims;
 using System.Text.Json;
 using Neo.Core.Results;
@@ -48,10 +49,12 @@ public static class BoardApi
 
         api.MapGet(BoardRoutes.Games, (BoardGames games) => games.Infos).WithName("Games");
 
+        api.MapGet(BoardRoutes.Rules, () => GameGuide.All).WithName("Rules");
+
         api.MapGet(BoardRoutes.Rooms, (string? game, ClaimsPrincipal user, RoomLobby rooms) => rooms.List(Id(user), game)).WithName("Rooms");
 
         api.MapGet(BoardRoutes.Current, (ClaimsPrincipal user, RoomManager rooms, HttpContext http)
-            => rooms.Current(Id(user)) is { } room ? Results.Ok(room) : NeoResults.Problem(Error.NotFound("board.no_room", "참여 중인 세션이 없습니다."), http))
+            => rooms.Current(Id(user)) is { } room ? Results.Ok(room) : NeoResults.Problem(Error.NotFound("board.no_room", BoardText.Get("room_server.no_session")), http))
             .WithName("CurrentRoom").Produces<RoomDto>();
 
         api.MapPost(BoardRoutes.Rooms, async (CreateRoomRequest request, ClaimsPrincipal user, RoomLobby rooms, ProfileService profiles, HttpContext http, CancellationToken ct) =>
@@ -98,9 +101,9 @@ public static class BoardApi
 
     private static IResult Reply(Result result, HttpContext http) => result.IsSuccess ? Results.NoContent() : NeoResults.Problem(result.Error, http);
 
-    private static IResult NeedHandle(HttpContext http) => NeoResults.Problem(Error.Conflict("board.no_handle", "먼저 아이디를 정하세요."), http);
+    private static IResult NeedHandle(HttpContext http) => NeoResults.Problem(Error.Conflict("board.no_handle", BoardText.Get("room_server.id_first")), http);
 
-    private static IResult NoUser(string handle, HttpContext http) => NeoResults.Problem(Error.NotFound("board.no_user", $"'{handle}' 아이디를 찾을 수 없습니다."), http);
+    private static IResult NoUser(string handle, HttpContext http) => NeoResults.Problem(Error.NotFound("board.no_user", BoardText.Get("room_server.id_unknown", handle)), http);
 
     private static string Id(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub")!;
 }

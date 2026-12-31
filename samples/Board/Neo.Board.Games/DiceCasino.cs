@@ -24,19 +24,15 @@ public sealed class DiceCasinoState : GameState
 /// <summary>주사위 카지노: 굴려서 나온 눈 하나를 골라 그 눈을 모두 해당 카지노에. 동수는 서로 지워지고, 많은 순서로 큰 지폐를 가져간다. 4라운드.</summary>
 public sealed class DiceCasino : BoardGame<DiceCasinoState>
 {
-    public const int Rounds = 4;
-    public const int DicePerPlayer = 8;
+    private static readonly DiceCasinoRules Rules = BoardRules.Current.DiceCasino;
 
-    public override GameInfo Info { get; } = new("dice-casino", "주사위 카지노", "주사위를 카지노에 걸어 큰 지폐를 노리세요. 동수가 되면 둘 다 빈손!", 2, 5, false);
-
-    protected override int TurnSeconds => 40;
+    public override GameInfo Info { get; } = new("dice-casino", BoardText.Get("dice_casino.name"), BoardText.Get("dice_casino.summary"), 2, 5, false);
 
     protected override IReadOnlyList<int> Turn(DiceCasinoState s) => [s.Turn];
 
     protected override void Setup(DiceCasinoState s, GameContext ctx)
     {
-        (int Value, int Count)[] bills = [(1, 6), (2, 8), (3, 8), (4, 6), (5, 6), (6, 5), (7, 5), (8, 5), (9, 5)];
-        s.Bills = ctx.Rng.Shuffled(bills.SelectMany(b => Enumerable.Repeat(b.Value, b.Count)));
+        s.Bills = ctx.Rng.Shuffled(Rules.Bills.SelectMany(b => Enumerable.Repeat(b.Key, b.Value)));
         s.Money = [.. s.Names.Select(_ => new List<int>())];
         s.First = s.Turn = ctx.Rng.Next(s.Players);
         Deal(s);
@@ -47,30 +43,30 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
         s.Casinos = [.. Enumerable.Range(0, 6).Select(_ =>
         {
             var bills = new List<int>();
-            while (bills.Sum() < 5 && s.Bills.Count > 0) bills.Add(s.Bills.Pop());
+            while (bills.Sum() < Rules.CasinoMoney && s.Bills.Count > 0) bills.Add(s.Bills.Pop());
             return bills.OrderDescending().ToList();
         })];
         s.Dice = [.. Enumerable.Range(0, 6).Select(_ => new int[s.Players])];
-        s.Left = [.. Enumerable.Repeat(DicePerPlayer, s.Players)];
+        s.Left = [.. Enumerable.Repeat(Rules.DicePerPlayer, s.Players)];
         s.Rolled = null;
     }
 
     protected override string? Play(DiceCasinoState s, int seat, GameAction a, GameContext ctx)
     {
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
         switch (a.Type)
         {
             case "roll":
-                if (s.Rolled is not null) return "이미 굴렸습니다. 눈을 고르세요.";
+                if (s.Rolled is not null) return BoardText.Get("dice_casino.already_rolled");
                 s.Rolled = [.. Enumerable.Range(0, s.Left[seat]).Select(_ => ctx.Rng.Next(1, 7)).Order()];
                 return null;
             case "place":
                 var value = a.Need("value");
-                if (s.Rolled is null) return "먼저 주사위를 굴리세요.";
-                if (!s.Rolled.Contains(value)) return "나오지 않은 눈입니다.";
+                if (s.Rolled is null) return BoardText.Get("dice_casino.roll_first");
+                if (!s.Rolled.Contains(value)) return BoardText.Get("dice_casino.not_rolled");
                 Place(s, seat, value);
                 return null;
-            default: return "알 수 없는 행동입니다.";
+            default: return BoardText.Get("common.unknown_action");
         }
     }
 
@@ -80,7 +76,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
         s.Dice[value - 1][seat] += count;
         s.Left[seat] -= count;
         s.Rolled = null;
-        s.Say($"{s.Names[seat]} → {value}번 카지노에 {count}개");
+        s.Say(BoardText.Get("dice_casino.placed", s.Names[seat], value, count));
 
         if (s.Left.Any(n => n > 0))
         {
@@ -89,7 +85,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
         }
 
         PayOut(s);
-        if (s.Round == Rounds)
+        if (s.Round == Rules.Rounds)
         {
             var scores = s.Money.Select(m => m.Sum()).ToArray();
             var best = Enumerable.Range(0, s.Players).Max(i => (scores[i], s.Money[i].Count));
@@ -100,7 +96,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
         s.Round++;
         s.First = s.Turn = (s.First + 1) % s.Players;
         Deal(s);
-        s.Say($"{s.Round}라운드 시작");
+        s.Say(BoardText.Get("dice_casino.round_start", s.Round));
     }
 
     private static void PayOut(DiceCasinoState s)
@@ -113,7 +109,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
             {
                 s.Money[winners[i]].Add(s.Casinos[c][i]);
                 s.Paid.Add([c + 1, winners[i], s.Casinos[c][i]]);
-                s.Say($"{c + 1}번 카지노: {s.Names[winners[i]]} +{s.Casinos[c][i]}만");
+                s.Say(BoardText.Get("dice_casino.payout", c + 1, s.Names[winners[i]], s.Casinos[c][i]));
             }
         }
     }
@@ -132,7 +128,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
     protected override object Show(DiceCasinoState s, int seat) => new
     {
         round = s.Round,
-        rounds = Rounds,
+        rounds = Rules.Rounds,
         turn = s.Turn,
         casinos = s.Casinos,
         dice = s.Dice,

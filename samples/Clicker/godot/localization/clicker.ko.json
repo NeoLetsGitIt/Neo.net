@@ -1,0 +1,25 @@
+{
+  // 화면의 글. {0} 자리는 코드가 채운다
+  "clicker.session_ended": "세션 끝: {0}",
+  "clicker.kicked": "다른 곳에서 접속해 연결이 끊겼습니다 ({0})",
+  "clicker.login_failed": "로그인 실패: {0}",
+  "clicker.connect_failed": "실시간 연결 실패: {0}",
+  "clicker.click_failed": "클릭 전송 실패: {0}",
+  "clicker.bought": "{0} 을(를) 샀습니다 (보유 {1})",
+  "clicker.not_enough": "골드가 부족합니다: {0}/{1}",
+  "clicker.buy_failed": "구매 실패: {0}",
+  "clicker.me_tag": "{0} (나)",
+  "clicker.players": "접속자 {0}명",
+  "clicker.players_failed": "접속자 목록 실패: {0}",
+  "clicker.guest": "게스트 {0}",
+  "clicker.rename_failed": "이름을 바꾸지 못했습니다: {0}",
+  "clicker.connecting": "접속 중…",
+  "clicker.name_hint": "표시 이름",
+  "clicker.rename": "이름 바꾸기",
+  "clicker.shop": "상점",
+  "clicker.players_title": "접속자",
+  "clicker.guest_name": "손님{0}",
+  "clicker.click": "Click!",
+  "clicker.gold": "{0} gold",
+  "clicker.shop_item": "{0} — {1} gold"
+}

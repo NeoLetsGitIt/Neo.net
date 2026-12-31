@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from "react";
 import { sound } from "../sound";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, Btn, hasKeyboard, useFrame, useSpace } from "../ui";
 
@@ -104,7 +105,7 @@ export function FruitBell({ view, you, players, act, over }: GameProps<View>) {
                         : "idle"
                   }
                 />
-                <b>{i === you ? "나" : p.name}</b>
+                <b>{i === you ? t("common.me") : p.name}</b>
               </span>
               {typeof top === "number" ? (
                 <div key={`${top}-${view.piles[i]}`} className="flip-in">
@@ -114,7 +115,11 @@ export function FruitBell({ view, you, players, act, over }: GameProps<View>) {
                 <div className="fruit-card none" />
               )}
               <small>
-                {view.out[i] ? "탈락" : `더미 ${view.decks[i]}장`} · 앞 {view.piles[i]}장
+                {t(
+                  "fruit_bell.player_line",
+                  view.out[i] ? t("fruit_bell.out") : t("common.pile", view.decks[i]),
+                  view.piles[i],
+                )}
               </small>
             </div>
           );
@@ -123,34 +128,36 @@ export function FruitBell({ view, you, players, act, over }: GameProps<View>) {
       {view.lastRinger >= 0 && (
         <p className={`ring-result ${view.lastRight ? "right" : "wrong"}`} key={view.rings}>
           {players[view.lastRinger]?.name}:{" "}
-          {view.lastRight ? `정답! ${view.lastCards}장 획득` : `땡! 벌칙 ${view.lastCards}장`}
+          {view.lastRight
+            ? t("fruit_bell.right_mark", view.lastCards)
+            : t("fruit_bell.wrong_mark", view.lastCards)}
         </p>
       )}
       <div className="bell-row">
         <Btn disabled={!ready} onClick={() => void act({ type: "flip" })}>
-          카드 뒤집기
+          {t("fruit_bell.flip")}
         </Btn>
         <button
           type="button"
           className="bell"
           disabled={!alive}
           onPointerDown={ring}
-          aria-label="종 치기"
+          aria-label={t("fruit_bell.ring")}
         >
           <Art
             key={view.rings}
             id={view.lastRight || !view.rings ? "bell-happy" : "bell-idle"}
             className={view.rings ? "rung" : ""}
           />
-          종!
+          {t("fruit_bell.bell_shout")}
         </button>
       </div>
       <p className="hint">
         {over
           ? ""
           : mine
-            ? "내 차례: 카드를 뒤집으세요"
-            : `같은 과일이 정확히 5개면 종을 치세요${hasKeyboard ? " (스페이스바)" : ""}`}
+            ? t("fruit_bell.hint_flip")
+            : t("fruit_bell.hint_ring", hasKeyboard ? t("fruit_bell.space_key") : "")}
       </p>
     </div>
   );

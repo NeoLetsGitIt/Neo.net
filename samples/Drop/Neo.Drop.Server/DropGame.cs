@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Neo.Core.Localization;
 using Neo.Core.Results;
 using Neo.Economy;
 using Neo.Economy.Contracts;
@@ -48,30 +49,14 @@ public sealed class DropDbContext(DbContextOptions<DropDbContext> options) : Neo
 /// <summary>실시간 허브 — 접속 · 퇴장 알림(neo.presence) · 중복 접속 kick 은 NeoHub 가, 순위 변경 알림은 API 가 보낸다.</summary>
 public sealed class DropHub : NeoHub;
 
-public sealed class DropOptions
-{
-    public string Database { get; set; } = "drop.db";
-
-    /// <summary>조각 하나에 드는 최소 시간 — 시작부터 제출까지가 (조각 수 × 이 값)보다 짧으면 거절.</summary>
-    public int MinMillisecondsPerPiece { get; set; } = 100;
-
-    public long MaxRewardPerGame { get; set; } = 500;
-
-    /// <summary>Cocos 웹 빌드 폴더 — 있으면 / 에서 내준다.</summary>
-    public string? ClientPath { get; set; }
-}
-
 public static class DropApi
 {
-    /// <summary>보상: 지운 줄마다 5 coin + 점수 100점마다 1 coin (한 판 상한 <see cref="DropOptions.MaxRewardPerGame"/>).</summary>
-    public static long RewardFor(long score, int lines, long max) => Math.Min(max, lines * 5L + score / 100);
-
     public static IEndpointRouteBuilder MapDropApi(this IEndpointRouteBuilder endpoints)
     {
         var api = endpoints.MapGroup(string.Empty).WithTags("Drop").RequireAuthorization();
 
         // 새 판 — 시드를 서버가 정한다 (클라이언트가 좋은 조각 순서를 고를 수 없게)
-        api.MapPost(DropRoutes.Games, async (ClaimsPrincipal user, DropDbContext db, TimeProvider clock, CancellationToken ct) =>
+        api.MapPost(DropRoutes.Games, async (ClaimsPrincipal user, DropDbContext db, TimeProvider clock, DropGameRules rules, CancellationToken ct) =>
         {
             if (UserId(user) is not { } userId) return Results.Unauthorized();
             var game = new DropGameRecord
@@ -83,38 +68,38 @@ public static class DropApi
             };
             db.Games.Add(game);
             await db.SaveChangesAsync(ct);
-            return Results.Ok(new DropGameDto(game.Id, (uint)game.Seed, DropEngine.Width, DropEngine.Height, DropEngine.RulesVersion));
+            return Results.Ok(new DropGameDto(game.Id, (uint)game.Seed, DropEngine.Width, DropEngine.Height, DropEngine.RulesVersion, rules.Points, rules.Fall));
         }).RequireRateLimiting("drop-games").WithName("StartGame").Produces<DropGameDto>();
 
         // 결과 제출 — 입력 기록을 다시 두어 점수를 계산하고, 보상을 원장에 (판 ID 가 참조 ID 라 한 판에 한 번만).
         // Idempotency-Key 필수: 응답을 못 받아 다시 보내도 같은 응답 (보상 두 번 없음).
         api.MapPost(DropRoutes.Result, async (string gameId, DropResultRequest request, ClaimsPrincipal user, DropDbContext db, ILedgerService ledger,
-            IRealtimeNotifier realtime, TimeProvider clock, Microsoft.Extensions.Options.IOptions<DropOptions> options, HttpContext http, CancellationToken ct) =>
+            IRealtimeNotifier realtime, TimeProvider clock, DropGameRules rules, HttpContext http, CancellationToken ct) =>
         {
             if (UserId(user) is not { } userId) return Results.Unauthorized();
             var game = await db.Games.FirstOrDefaultAsync(g => g.Id == gameId && g.UserId == userId, ct);
-            if (game is null) return NeoResults.Problem(Error.NotFound(DropRoutes.GameNotFound, "그런 판이 없습니다."), http);
-            if (game.SubmittedAtUtc is not null) return NeoResults.Problem(Error.Conflict(DropRoutes.AlreadySubmitted, "이미 제출한 판입니다."), http);
+            if (game is null) return NeoResults.Problem(Error.NotFound(DropRoutes.GameNotFound, NeoText.Get("drop.no_game")), http);
+            if (game.SubmittedAtUtc is not null) return NeoResults.Problem(Error.Conflict(DropRoutes.AlreadySubmitted, NeoText.Get("drop.already_submitted")), http);
 
             var actions = request.Actions ?? "";
             if (actions.Length is 0 or > DropRoutes.MaxActions)
-                return NeoResults.Problem(Error.Failure(DropRoutes.InvalidActions, $"입력 기록은 1~{DropRoutes.MaxActions} 자입니다."), http);
+                return NeoResults.Problem(Error.Failure(DropRoutes.InvalidActions, NeoText.Get("drop.actions_length", DropRoutes.MaxActions)), http);
 
-            var replay = DropEngine.Replay((uint)game.Seed, actions);
+            var replay = DropEngine.Replay((uint)game.Seed, actions, rules.Points);
             if (replay.InvalidAt is { } at)
-                return NeoResults.Problem(Error.Failure(DropRoutes.InvalidActions, $"입력 기록 {at}번째 동작을 둘 수 없습니다.") with
+                return NeoResults.Problem(Error.Failure(DropRoutes.InvalidActions, NeoText.Get("drop.bad_action", at)) with
                 {
                     Extensions = new Dictionary<string, object?> { ["at"] = at },
                 }, http);
             if (replay.Score != request.Score || replay.Lines != request.Lines)
-                return NeoResults.Problem(Error.Failure(DropRoutes.ScoreMismatch, "점수가 입력 기록과 맞지 않습니다.") with
+                return NeoResults.Problem(Error.Failure(DropRoutes.ScoreMismatch, NeoText.Get("drop.score_mismatch")) with
                 {
                     Extensions = new Dictionary<string, object?> { ["score"] = replay.Score, ["lines"] = replay.Lines },
                 }, http);
 
             var now = clock.GetUtcNow().UtcDateTime;
-            if ((now - game.StartedAtUtc).TotalMilliseconds < (double)replay.Pieces * options.Value.MinMillisecondsPerPiece)
-                return NeoResults.Problem(Error.Failure(DropRoutes.TooFast, "기록에 비해 플레이 시간이 너무 짧습니다."), http);
+            if ((now - game.StartedAtUtc).TotalMilliseconds < (double)replay.Pieces * rules.Check.MinMillisecondsPerPiece)
+                return NeoResults.Problem(Error.Failure(DropRoutes.TooFast, NeoText.Get("drop.too_fast")), http);
 
             // 먼저 차지한 요청만 기록한다 (다른 키로 동시에 보내도 한 번)
             var claimed = await db.Games.Where(g => g.Id == game.Id && g.SubmittedAtUtc == null).ExecuteUpdateAsync(set => set
@@ -122,9 +107,9 @@ public static class DropApi
                 .SetProperty(g => g.Score, replay.Score)
                 .SetProperty(g => g.Lines, replay.Lines)
                 .SetProperty(g => g.Pieces, replay.Pieces), ct);
-            if (claimed == 0) return NeoResults.Problem(Error.Conflict(DropRoutes.AlreadySubmitted, "이미 제출한 판입니다."), http);
+            if (claimed == 0) return NeoResults.Problem(Error.Conflict(DropRoutes.AlreadySubmitted, NeoText.Get("drop.already_submitted")), http);
 
-            var reward = RewardFor(replay.Score, replay.Lines, options.Value.MaxRewardPerGame);
+            var reward = rules.RewardFor(replay.Score, replay.Lines);
             long coins;
             if (reward > 0)
             {
@@ -158,7 +143,7 @@ public static class DropApi
         {
             if (UserId(user) is not { } userId) return Results.Unauthorized();
             period = string.IsNullOrEmpty(period) ? "all" : period.ToLowerInvariant();
-            if (period is not ("all" or "daily")) return NeoResults.Problem(Error.Validation("period 는 all 또는 daily 입니다."), http);
+            if (period is not ("all" or "daily")) return NeoResults.Problem(Error.Validation(NeoText.Get("drop.bad_period")), http);
             var count = Math.Clamp(take ?? 10, 1, DropRoutes.MaxLeaderboardTake);
 
             var finished = db.Games.Where(g => g.SubmittedAtUtc != null);

@@ -31,7 +31,7 @@ function newSession(devices = new MemoryDeviceCredentialStore()) {
 async function play(session: DropSession, pieces: number) {
   const game = await session.startGame();
   expect(game.isSuccess).toBe(true);
-  const { engine, actions } = playPieces(game.value!.seed, pieces);
+  const { engine, actions } = playPieces(game.value!.seed, pieces, game.value!.points);
   await sleep(engine.pieces * 100 + 300);
   return { game: game.value!, engine, actions };
 }
@@ -128,6 +128,6 @@ describe.skipIf(!url)("Neo Drop scenario (live server)", () => {
     await a.close();
 
     // 로컬 규칙과 서버 규칙이 같은 줄 수를 지웠다
-    expect(DropEngine.replay(game.seed, actions).lines).toBe(r.lines);
+    expect(DropEngine.replay(game.seed, actions, game.points).lines).toBe(r.lines);
   });
 });

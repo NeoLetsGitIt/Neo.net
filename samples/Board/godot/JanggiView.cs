@@ -28,7 +28,7 @@ public partial class JanggiView : DuelView
 
     protected override void Build()
     {
-        People(i => i == _s.Cho ? $"초 {_s.Points[0]}점" : $"한 {_s.Points[1]}점");
+        People(i => i == _s.Cho ? Texts.Get("janggi.cho_points", _s.Points[0]) : Texts.Get("janggi.han_points", _s.Points[1]));
         var choosing = _s.Phase != "play";
         if (Mine && choosing)
         {
@@ -43,23 +43,23 @@ public partial class JanggiView : DuelView
         if (!Over)
         {
             var row = Bottom.Add(new HBoxContainer());
-            if (!choosing) Wide(row, Ui.Button("한 수 쉬기", () => Send("pass"), plain: true, size: 26)).Disabled = !Mine || !_s.CanPass;
+            if (!choosing) Wide(row, Ui.Button(Texts.Get("janggi.pass"), () => Send("pass"), plain: true, size: 26)).Disabled = !Mine || !_s.CanPass;
             Quit(row, _s.Offer);
         }
 
         var check = Mine && _s.Check >= 0;
         Hint(Over ? _s.Ending ?? "" : !Mine ? WaitingFor()
-            : choosing ? "내 쪽에서 보아 왼쪽부터 놓을 순서를 고르세요"
-            : check ? "장군! 궁을 지키세요"
-            : _s.Facing ? "빅장입니다. 피하지 않고 쉬면 점수로 가립니다"
-            : _from < 0 ? "움직일 말을 고르세요" : "갈 자리를 고르세요", check);
+            : choosing ? Texts.Get("janggi.hint_setup")
+            : check ? Texts.Get("janggi.hint_check")
+            : _s.Facing ? Texts.Get("janggi.hint_facing")
+            : _from < 0 ? Texts.Get("janggi.hint_choose") : Texts.Get("janggi.hint_target"), check);
         Board.QueueRedraw();
     }
 
     protected override void Auto()
     {
         if (_s.Phase != "play") Press("setup-");
-        else if (_s.Moves.Count == 0) Press("한 수 쉬기");
+        else if (_s.Moves.Count == 0) Press(Texts.Get("janggi.pass"));
         else
         {
             var choices = _from < 0 ? _s.Moves.Select(m => m[0]) : _s.Moves.Where(m => m[0] == _from).Select(m => m[1]);
@@ -87,11 +87,11 @@ public partial class JanggiView : DuelView
 
     private static string Letter(char piece) => piece switch
     {
-        'K' => "초",
-        'k' => "한",
-        'P' => "졸",
-        'p' => "병",
-        _ => char.ToUpperInvariant(piece) switch { 'G' => "사", 'R' => "차", 'C' => "포", 'H' => "마", _ => "상" },
+        'K' => Texts.Get("janggi.cho"),
+        'k' => Texts.Get("janggi.han"),
+        'P' => Texts.Get("janggi.soldier_cho"),
+        'p' => Texts.Get("janggi.soldier_han"),
+        _ => char.ToUpperInvariant(piece) switch { 'G' => Texts.Get("janggi.guard"), 'R' => Texts.Get("janggi.chariot"), 'C' => Texts.Get("janggi.cannon"), 'H' => Texts.Get("janggi.horse"), _ => Texts.Get("janggi.elephant") },
     };
 
     private Vector2 Spot(int cell)

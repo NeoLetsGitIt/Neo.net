@@ -1,0 +1,32 @@
+{
+  // 화면의 글. {0} 자리는 코드가 채운다
+  "app.name": "Neo Chess",
+
+  "chess.kicked": "다른 곳에서 접속해 연결이 끊겼습니다 ({0})",
+  "chess.login_failed": "로그인 실패: {0}",
+  "chess.welcome": "게스트 {0} — 빠른 대전이나 방을 고르세요",
+  "chess.connect_failed": "실시간 연결 실패: {0}",
+  "chess.quick_match": "빠른 대전",
+  "chess.create_room": "방 만들기",
+  "chess.room_code": "방 코드",
+  "chess.enter": "들어가기",
+  "chess.resign": "기권",
+  "chess.players_title": "접속자",
+  "chess.already_playing": "이미 두고 있는 대국이 있습니다.",
+  "chess.no_room": "그런 방이 없습니다.",
+  "chess.already_started": "이미 시작한 방입니다.",
+  "chess.own_room": "내가 만든 방입니다.",
+  "chess.waiting_room": "방 코드 {0} — 상대를 기다립니다",
+  "chess.finding": "상대를 찾는 중…",
+  "chess.white": "백",
+  "chess.black": "흑",
+  "chess.check_tag": " — 체크!",
+  "chess.turn_line": "{0}(백) vs {1}(흑)\n{2} 차례{3}",
+  "chess.ended": "끝: {0} ({1})",
+  "chess.rejected": "\n받지 않음: {0}",
+  "chess.players_failed": "목록을 읽지 못했습니다: {0}",
+  "chess.checkmate": "체크메이트",
+  "chess.stalemate": "스테일메이트",
+  "chess.fifty_moves": "50수 규칙",
+  "chess.no_material": "기물 부족"
+}

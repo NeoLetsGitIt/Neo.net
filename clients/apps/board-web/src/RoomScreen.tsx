@@ -23,9 +23,9 @@ import { TileRummy } from "./games/TileRummy";
 import { WildShootout } from "./games/WildShootout";
 import { WorldEstate } from "./games/WorldEstate";
 import { SoundButton } from "./Lobby";
-import { rules } from "./rules";
-import { act, roomCommand } from "./session";
+import { act, roomCommand, useSession } from "./session";
 import { sound } from "./sound";
+import { t } from "./text";
 import type { GameProps, Play, Room } from "./types";
 import { Art, Avatar, Btn, Countdown, Modal, seatColor } from "./ui";
 
@@ -54,6 +54,7 @@ const screens: Record<string, ComponentType<GameProps<any>>> = {
 };
 
 export function RoomScreen({ room }: { room: Room }) {
+  const { rules } = useSession();
   const [showRules, setShowRules] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [hideResult, setHideResult] = useState<number | null>(null);
@@ -81,10 +82,10 @@ export function RoomScreen({ room }: { room: Room }) {
         </div>
         <SoundButton />
         <Btn kind="plain" onClick={() => setShowRules(true)}>
-          규칙
+          {t("room.rules")}
         </Btn>
         <Btn kind="plain" onClick={leave}>
-          나가기
+          {t("room.leave")}
         </Btn>
       </header>
 
@@ -111,7 +112,7 @@ export function RoomScreen({ room }: { room: Room }) {
       {play?.result &&
         hideResult !== room.seq &&
         (outcome ? (
-          <Modal title="결과가 나왔습니다!" onClose={() => setHideResult(room.seq)}>
+          <Modal title={t("room.drawn")} onClose={() => setHideResult(room.seq)}>
             <Confetti />
             <DrawResult outcome={outcome} />
             <Again room={room} draw />
@@ -121,7 +122,7 @@ export function RoomScreen({ room }: { room: Room }) {
         ))}
       {play?.result && hideResult === room.seq && (
         <div className="floating">
-          <Btn onClick={() => setHideResult(null)}>결과 보기</Btn>
+          <Btn onClick={() => setHideResult(null)}>{t("room.see_result")}</Btn>
         </div>
       )}
       {showRules && (
@@ -134,14 +135,14 @@ export function RoomScreen({ room }: { room: Room }) {
         </Modal>
       )}
       {leaving && (
-        <Modal title="게임에서 나갈까요?" onClose={() => setLeaving(false)}>
-          <p>남은 게임은 컴퓨터가 대신 두고, 이 판으로 다시 돌아올 수 없습니다.</p>
+        <Modal title={t("room.leave_title")} onClose={() => setLeaving(false)}>
+          <p>{t("room.leave_body")}</p>
           <div className="row">
             <Btn kind="danger" onClick={() => void roomCommand("leave")}>
-              나가기
+              {t("room.leave")}
             </Btn>
             <Btn kind="plain" onClick={() => setLeaving(false)}>
-              계속하기
+              {t("room.stay")}
             </Btn>
           </div>
         </Modal>
@@ -167,7 +168,7 @@ function TurnBar({ room, play }: { room: Room; play: Play }) {
               seat={i}
               mood={winners ? (winners.includes(i) ? "happy" : "sad") : p.away ? "sleep" : "idle"}
             />
-            <b>{i === room.you ? "나" : p.name}</b>
+            <b>{i === room.you ? t("common.me") : p.name}</b>
           </span>
         ))}
       </div>
@@ -179,7 +180,7 @@ function TurnBar({ room, play }: { room: Room; play: Play }) {
 function GameLog({ log }: { log: string[] }) {
   return (
     <details className="log">
-      <summary>{log[log.length - 1] ?? "기록"}</summary>
+      <summary>{log[log.length - 1] ?? t("room.log")}</summary>
       <ol>
         {[...log].reverse().map((line, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 같은 문장이 되풀이될 수 있다
@@ -205,7 +206,7 @@ function ResultModal({ room, play, onHide }: { room: Room; play: Play; onHide: (
   // 둘이 두는 게임과 퍼즐은 끝난 까닭을 한 줄로 보낸다
   const ending = (play.view as { ending?: string | null }).ending;
   return (
-    <Modal title={tie ? "비겼습니다" : won ? "이겼습니다!" : "게임이 끝났습니다"} onClose={onHide}>
+    <Modal title={tie ? t("room.draw") : won ? t("room.won") : t("room.over")} onClose={onHide}>
       {won && <Confetti />}
       <Art
         id={won ? "star" : `${animals[room.you % animals.length]}-sad`}
@@ -233,7 +234,7 @@ function Again({ room, draw }: { room: Room; draw?: boolean }) {
   return (
     <div className="row">
       {room.players[room.you]?.userId !== room.hostId ? (
-        <small>방장이 다시 열면 대기실로 돌아갑니다.</small>
+        <small>{t("room.host_reopens")}</small>
       ) : (
         <Btn
           onClick={() =>
@@ -241,11 +242,11 @@ function Again({ room, draw }: { room: Room; draw?: boolean }) {
             void roomCommand("again").then((ok) => ok && draw && roomCommand("start"))
           }
         >
-          {draw ? "한 번 더 뽑기" : "같은 사람들과 다시"}
+          {draw ? t("room.draw_again") : t("room.again")}
         </Btn>
       )}
       <Btn kind="plain" onClick={() => void roomCommand("leave")}>
-        나가기
+        {t("room.leave")}
       </Btn>
     </div>
   );
@@ -290,13 +291,13 @@ function WaitingRoom({ room }: { room: Room }) {
                 <span className="avatar none">?</span>
               )}
               <span>
-                {p ? p.name : "빈자리"}
+                {p ? p.name : t("room.empty_seat")}
                 {p?.userId === room.hostId && <Art id="crown" className="crown" />}
-                {p && !p.connected ? " (연결 끊김)" : ""}
+                {p && !p.connected ? t("room.offline_mark") : ""}
               </span>
               {host && p && i !== room.you && (
                 <Btn kind="plain" onClick={() => void roomCommand("kick", { handle: p.name })}>
-                  내보내기
+                  {t("room.kick")}
                 </Btn>
               )}
             </li>
@@ -305,7 +306,12 @@ function WaitingRoom({ room }: { room: Room }) {
       </ul>
       {room.mode === "invite" && (
         <div className="form">
-          <small>초대한 사람: {room.invited.length ? room.invited.join(", ") : "없음"}</small>
+          <small>
+            {t(
+              "room.invited_list",
+              room.invited.length ? room.invited.join(", ") : t("room.nobody"),
+            )}
+          </small>
           {host && (
             <form
               className="row"
@@ -317,11 +323,11 @@ function WaitingRoom({ room }: { room: Room }) {
               <input
                 value={invite}
                 onChange={(e) => setInvite(e.target.value)}
-                placeholder="초대할 아이디"
-                aria-label="초대할 아이디"
+                placeholder={t("room.invite_id")}
+                aria-label={t("room.invite_id")}
               />
               <Btn submit disabled={!invite.trim()}>
-                초대
+                {t("room.invite")}
               </Btn>
             </form>
           )}
@@ -329,11 +335,11 @@ function WaitingRoom({ room }: { room: Room }) {
       )}
       {host ? (
         <Btn disabled={missing > 0} onClick={() => void roomCommand("start")}>
-          {missing > 0 ? `${missing}명이 더 와야 합니다` : "게임 시작"}
+          {missing > 0 ? t("room.more_needed", missing) : t("room.start")}
         </Btn>
       ) : (
         <p className="empty">
-          {missing > 0 ? `${missing}명이 더 와야 합니다.` : "방장이 시작하기를 기다리는 중입니다."}
+          {missing > 0 ? t("room.more_needed_native", missing) : t("room.waiting_host")}
         </p>
       )}
     </section>

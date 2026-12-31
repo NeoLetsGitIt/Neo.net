@@ -1,18 +1,18 @@
 import { useState } from "react";
 import { GameIcon } from "./GameIcon";
 import { needsIosHint, useInstall } from "./install";
-import { rules } from "./rules";
 import { SignOut, SocialLogin } from "./SocialLogin";
 import { isApp, serverUrl } from "./server";
 import { changeServer, createRoom, joinRoom, roomCommand, setHandle, useSession } from "./session";
 import { isMuted, setMuted } from "./sound";
+import { appName, t } from "./text";
 import type { GameInfo, RoomMode, RoomSummary } from "./types";
 import { Art, Btn, Modal } from "./ui";
 
 const modeName: Record<RoomMode, string> = {
-  public: "공개",
-  password: "비밀번호",
-  invite: "초대",
+  public: t("lobby.public"),
+  password: t("lobby.password"),
+  invite: t("lobby.invite"),
 };
 
 /** 소리 켜기 · 끄기. */
@@ -22,7 +22,7 @@ export function SoundButton() {
     <Btn
       kind="plain"
       className="round"
-      label={off ? "소리 켜기" : "소리 끄기"}
+      label={off ? t("lobby.sound_on") : t("lobby.sound_off")}
       onClick={() => {
         setMuted(!off);
         setOff(!off);
@@ -46,7 +46,7 @@ export function Lobby() {
     <main className="lobby">
       <header className="top">
         <Art id="cat-happy" className="logo" />
-        <h1>네오 보드게임</h1>
+        <h1>{appName}</h1>
         <SoundButton />
         <Btn kind="plain" onClick={() => setRenaming(true)}>
           {handle} ✎
@@ -54,19 +54,24 @@ export function Lobby() {
       </header>
       {install && (
         <Btn className="install" onClick={install}>
-          앱으로 설치
+          {t("lobby.install")}
         </Btn>
       )}
 
       <section>
-        <h2>게임을 골라 세션 만들기</h2>
+        <h2>{t("lobby.choose_game")}</h2>
         <div className="games">
           {games.map((g) => (
             <button type="button" className="game-card" key={g.id} onClick={() => setCreating(g)}>
               <GameIcon id={g.id} />
               <b>{g.name}</b>
               <small>
-                {g.minPlayers}~{g.maxPlayers}명{g.realTime ? " · 실시간" : ""}
+                {t(
+                  "lobby.players_range",
+                  g.minPlayers,
+                  g.maxPlayers,
+                  g.realTime ? t("lobby.real_time") : "",
+                )}
               </small>
               <p>{g.summary}</p>
             </button>
@@ -76,13 +81,13 @@ export function Lobby() {
 
       <section>
         <div className="section-head">
-          <h2>세션 목록</h2>
+          <h2>{t("lobby.sessions")}</h2>
           <select
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            aria-label="게임으로 거르기"
+            aria-label={t("lobby.filter")}
           >
-            <option value="">모든 게임</option>
+            <option value="">{t("lobby.all_games")}</option>
             {games.map((g) => (
               <option key={g.id} value={g.id}>
                 {g.name}
@@ -93,7 +98,7 @@ export function Lobby() {
         {shown.length === 0 && (
           <div className="empty">
             <Art id="panda-sleep" />
-            <p>열린 세션이 없습니다. 위에서 게임을 골라 첫 세션을 만들어 보세요.</p>
+            <p>{t("lobby.no_sessions")}</p>
           </div>
         )}
         <ul className="rooms">
@@ -102,17 +107,15 @@ export function Lobby() {
               <GameIcon id={r.game} />
               <div className="room-text">
                 <b>{r.title}</b>
-                <small>
-                  {r.gameName} · 방장 {r.host} · {r.count}/{r.capacity}명
-                </small>
+                <small>{t("lobby.session_line", r.gameName, r.host, r.count, r.capacity)}</small>
               </div>
               <span className={`badge ${r.mode}`}>
                 {modeName[r.mode]}
-                {r.invited ? " 받음" : ""}
+                {r.invited ? t("lobby.invited_mark") : ""}
               </span>
               {r.canJoin ? (
                 <Btn onClick={() => (r.mode === "password" ? setAsking(r) : void joinRoom(r.id))}>
-                  참여
+                  {t("lobby.join")}
                 </Btn>
               ) : (
                 <small className="reason">{r.reason}</small>
@@ -122,14 +125,12 @@ export function Lobby() {
         </ul>
       </section>
 
-      {needsIosHint && (
-        <p className="foot">공유 단추 → “홈 화면에 추가”를 누르면 앱처럼 쓸 수 있습니다.</p>
-      )}
+      {needsIosHint && <p className="foot">{t("lobby.install_ios")}</p>}
       {isApp && (
         <p className="foot">
-          서버 {serverUrl}{" "}
+          {t("lobby.server_prefix", serverUrl)}
           <button type="button" className="link" onClick={changeServer}>
-            바꾸기
+            {t("lobby.change")}
           </button>
         </p>
       )}
@@ -142,6 +143,7 @@ export function Lobby() {
 }
 
 function CreateForm({ game, onClose }: { game: GameInfo; onClose: () => void }) {
+  const { rules } = useSession();
   const [title, setTitle] = useState("");
   const [mode, setMode] = useState<RoomMode>("public");
   const [capacity, setCapacity] = useState(Math.min(game.maxPlayers, Math.max(4, game.minPlayers)));
@@ -161,7 +163,7 @@ function CreateForm({ game, onClose }: { game: GameInfo; onClose: () => void }) 
   };
 
   return (
-    <Modal title={`${game.name} 세션 만들기`} onClose={onClose}>
+    <Modal title={t("lobby.create_title", game.name)} onClose={onClose}>
       <GameIcon id={game.id} />
       <form
         className="form"
@@ -171,28 +173,34 @@ function CreateForm({ game, onClose }: { game: GameInfo; onClose: () => void }) 
         }}
       >
         <label>
-          제목
+          {t("lobby.session_title")}
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={30}
-            placeholder="비워 두면 자동으로 정합니다"
+            placeholder={t("lobby.title_hint")}
           />
         </label>
         <fieldset>
-          <legend>참여 방식</legend>
+          <legend>{t("lobby.join_mode")}</legend>
           <div className="segments">
             {(["public", "password", "invite"] as const).map((m) => (
               <label key={m} className={mode === m ? "on" : ""}>
                 <input type="radio" name="mode" checked={mode === m} onChange={() => setMode(m)} />
-                {{ public: "아무나", password: "비밀번호", invite: "아이디 초대" }[m]}
+                {
+                  {
+                    public: t("lobby.anyone"),
+                    password: t("lobby.password"),
+                    invite: t("lobby.invite_by_id"),
+                  }[m]
+                }
               </label>
             ))}
           </div>
         </fieldset>
         {mode === "password" && (
           <label>
-            비밀번호
+            {t("lobby.password")}
             <input
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -203,12 +211,12 @@ function CreateForm({ game, onClose }: { game: GameInfo; onClose: () => void }) 
         )}
         {mode === "invite" && (
           <label>
-            초대할 아이디 (쉼표나 띄어쓰기로 여러 명, 나중에 더 부를 수 있습니다)
+            {t("lobby.invite_ids")}
             <input value={invites} onChange={(e) => setInvites(e.target.value)} />
           </label>
         )}
         <label>
-          <span>최대 인원: {capacity}명</span>
+          <span>{t("lobby.capacity", capacity)}</span>
           <input
             type="range"
             min={game.minPlayers}
@@ -216,12 +224,10 @@ function CreateForm({ game, onClose }: { game: GameInfo; onClose: () => void }) 
             value={capacity}
             onChange={(e) => setCapacity(Number(e.target.value))}
           />
-          <small>
-            {game.minPlayers}명부터 시작할 수 있고, {game.maxPlayers}명까지 됩니다.
-          </small>
+          <small>{t("lobby.capacity_hint", game.minPlayers, game.maxPlayers)}</small>
         </label>
         <details>
-          <summary>규칙 보기</summary>
+          <summary>{t("lobby.see_rules")}</summary>
           <ul className="rules">
             {rules[game.id]?.map((r) => (
               <li key={r}>{r}</li>
@@ -229,7 +235,7 @@ function CreateForm({ game, onClose }: { game: GameInfo; onClose: () => void }) 
           </ul>
         </details>
         <Btn submit disabled={mode === "password" && !password}>
-          세션 만들기
+          {t("lobby.create")}
         </Btn>
         {game.minPlayers === 1 && (
           <Btn
@@ -245,7 +251,7 @@ function CreateForm({ game, onClose }: { game: GameInfo; onClose: () => void }) 
               }).then((ok) => ok && roomCommand("start"))
             }
           >
-            혼자 바로 하기
+            {t("lobby.play_alone")}
           </Btn>
         )}
       </form>
@@ -265,7 +271,7 @@ function PasswordForm({ room, onClose }: { room: RoomSummary; onClose: () => voi
         }}
       >
         <label>
-          비밀번호
+          {t("lobby.password")}
           <input
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -273,7 +279,7 @@ function PasswordForm({ room, onClose }: { room: RoomSummary; onClose: () => voi
           />
         </label>
         <Btn submit disabled={!password}>
-          참여
+          {t("lobby.join")}
         </Btn>
       </form>
     </Modal>
@@ -283,7 +289,7 @@ function PasswordForm({ room, onClose }: { room: RoomSummary; onClose: () => voi
 function RenameForm({ current, onClose }: { current: string; onClose: () => void }) {
   const [value, setValue] = useState(current);
   return (
-    <Modal title="내 계정" onClose={onClose}>
+    <Modal title={t("lobby.my_account")} onClose={onClose}>
       <form
         className="form"
         onSubmit={(e) => {
@@ -292,14 +298,14 @@ function RenameForm({ current, onClose }: { current: string; onClose: () => void
         }}
       >
         <label>
-          아이디
+          {t("lobby.id")}
           <input value={value} onChange={(e) => setValue(e.target.value)} maxLength={12} />
         </label>
         <Btn submit disabled={value.trim().length < 2}>
-          저장
+          {t("lobby.save")}
         </Btn>
       </form>
-      <SocialLogin text="로그인하면 이 아이디를 다른 기기에서도 쓸 수 있어요" />
+      <SocialLogin text={t("lobby.login_hint")} />
       <SignOut />
     </Modal>
   );

@@ -21,4 +21,8 @@
     <Compile Include="..\..\..\clients\godot\addons\neo_client\NeoGodot.cs" Link="neo_client\NeoGodot.cs" />
     <Compile Include="..\..\..\clients\godot\addons\neo_client\FileDeviceCredentialStore.cs" Link="neo_client\FileDeviceCredentialStore.cs" />
   </ItemGroup>
+  <!-- 문구 -->
+  <ItemGroup>
+    <EmbeddedResource Include="localization/*.json" LogicalName="Neo.Localization.%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
 </Project>

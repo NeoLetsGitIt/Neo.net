@@ -172,10 +172,10 @@ public static class JanggiBoard
         return true;
     }
 
-    public static int Worth(char piece) => char.ToUpperInvariant(piece) switch { 'R' => 13, 'C' => 7, 'H' => 5, 'E' => 3, 'G' => 3, 'P' => 2, _ => 0 };
+    public static int Worth(char piece) => BoardRules.Current.Janggi.Worth.GetValueOrDefault(char.ToUpperInvariant(piece));
 
     /// <summary>남은 말의 점수. 나중에 두는 한은 덤 1.5점.</summary>
-    public static double Points(string board, bool cho) => board.Where(p => p != '.' && IsCho(p) == cho).Sum(Worth) + (cho ? 0 : 1.5);
+    public static double Points(string board, bool cho) => board.Where(p => p != '.' && IsCho(p) == cho).Sum(Worth) + (cho ? 0 : BoardRules.Current.Janggi.Komi);
 }
 
 /// <summary>
@@ -184,11 +184,9 @@ public static class JanggiBoard
 /// </summary>
 public sealed class Janggi : Duel<JanggiState>
 {
-    public const int MostMoves = 200;
+    private static readonly JanggiRules Rules = BoardRules.Current.Janggi;
 
-    public override GameInfo Info { get; } = new("janggi", "장기", "상차림을 고르고 상대 궁을 꼼짝 못 하게 몰아넣으세요.", 2, 2, false);
-
-    protected override int TurnSeconds => 180;
+    public override GameInfo Info { get; } = new("janggi", BoardText.Get("janggi.name"), BoardText.Get("janggi.summary"), 2, 2, false);
 
     private static bool ChoTurn(JanggiState s) => s.Turn == s.First;
 
@@ -201,9 +199,10 @@ public sealed class Janggi : Duel<JanggiState>
 
     private static string Name(char piece) => piece switch
     {
-        'K' => "초", 'k' => "한", 'P' => "졸", 'p' => "병", _ => char.ToUpperInvariant(piece) switch { 'G' => "사", 'R' => "차", 'C' => "포", 'H' => "마", _ => "상" },
+        'K' => BoardText.Get("janggi.cho"), 'k' => BoardText.Get("janggi.han"), 'P' => BoardText.Get("janggi.soldier_cho"), 'p' => BoardText.Get("janggi.soldier_han"), _ => char.ToUpperInvariant(piece) switch { 'G' => BoardText.Get("janggi.guard"), 'R' => BoardText.Get("janggi.chariot"), 'C' => BoardText.Get("janggi.cannon"), 'H' => BoardText.Get("janggi.horse"), _ => BoardText.Get("janggi.elephant") },
     };
 
+    /// <summary>같은 국면을 알아보는 표시. 저장된 판에 남으므로 문구처럼 바꾸지 않는다.</summary>
     private static string Key(string board, bool cho) => board + (cho ? "초" : "한");
 
     private static List<int[]> Moves(JanggiState s)
@@ -219,20 +218,20 @@ public sealed class Janggi : Duel<JanggiState>
 
     protected override string? Move(JanggiState s, int seat, GameAction a, GameContext ctx)
     {
-        if (a.Type is not ("setup" or "move" or "pass")) return "알 수 없는 행동입니다.";
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
+        if (a.Type is not ("setup" or "move" or "pass")) return BoardText.Get("common.unknown_action");
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
         if (a.Type == "setup")
         {
-            if (s.Phase == "play") return "상차림은 이미 정했습니다.";
-            if (a.Text("order") is not { } order || !JanggiBoard.Setups.Contains(order)) return "상차림을 고르세요.";
+            if (s.Phase == "play") return BoardText.Get("janggi.setup_done");
+            if (a.Text("order") is not { } order || !JanggiBoard.Setups.Contains(order)) return BoardText.Get("janggi.choose_setup");
             Choose(s, order);
             return null;
         }
 
-        if (s.Phase != "play") return "먼저 상차림을 고르세요.";
+        if (s.Phase != "play") return BoardText.Get("janggi.setup_first");
         if (a.Type == "pass")
         {
-            if (!CanPass(s)) return "장군입니다. 쉴 수 없습니다.";
+            if (!CanPass(s)) return BoardText.Get("janggi.check_no_pass");
             Pass(s);
             return null;
         }
@@ -241,8 +240,8 @@ public sealed class Janggi : Duel<JanggiState>
         if (Moves(s).All(m => m[0] != from || m[1] != to))
         {
             var mine = from is >= 0 and < 90 && to is >= 0 and < 90 && s.Board[from] != '.' && JanggiBoard.IsCho(s.Board[from]) == ChoTurn(s) && JanggiBoard.Reach(s.Board, from).Contains(to);
-            return !mine ? "그렇게 둘 수 없습니다." : JanggiBoard.InCheck(JanggiBoard.Moved(s.Board, from, to), ChoTurn(s)) ? "그렇게 두면 궁이 잡힙니다."
-                : JanggiBoard.Facing(s.Board) && JanggiBoard.Facing(JanggiBoard.Moved(s.Board, from, to)) ? "빅장입니다. 피하는 수를 두거나 쉬세요." : "같은 국면을 세 번 만들 수는 없습니다. 다른 수를 두세요.";
+            return !mine ? BoardText.Get("janggi.illegal") : JanggiBoard.InCheck(JanggiBoard.Moved(s.Board, from, to), ChoTurn(s)) ? BoardText.Get("janggi.leaves_palace")
+                : JanggiBoard.Facing(s.Board) && JanggiBoard.Facing(JanggiBoard.Moved(s.Board, from, to)) ? BoardText.Get("janggi.facing_avoid") : BoardText.Get("janggi.repetition");
         }
 
         Do(s, from, to);
@@ -254,7 +253,7 @@ public sealed class Janggi : Duel<JanggiState>
 
     private static void Choose(JanggiState s, string order)
     {
-        s.Say($"{s.Names[s.Turn]}({(s.Phase == "han" ? "한" : "초")}) 상차림 — {string.Concat(order.Select(c => c == 'H' ? "마" : "상"))}");
+        s.Say(BoardText.Get("janggi.setup_chosen", s.Names[s.Turn], s.Phase == "han" ? BoardText.Get("janggi.han") : BoardText.Get("janggi.cho"), string.Concat(order.Select(c => c == 'H' ? BoardText.Get("janggi.horse") : BoardText.Get("janggi.elephant")))));
         s.Turn = 1 - s.Turn;
         if (s.Phase == "han")
         {
@@ -279,21 +278,21 @@ public sealed class Janggi : Duel<JanggiState>
         s.Passed = false;
         var mover = s.Turn;
         var check = JanggiBoard.InCheck(s.Board, !ChoTurn(s));
-        s.Say($"{s.Names[mover]}: {Name(piece)} 이동{(taken != '.' ? $", {Name(taken)} 잡음" : "")}{(check ? " — 장군!" : JanggiBoard.Facing(s.Board) ? " — 빅장!" : "")}");
+        s.Say(BoardText.Get("janggi.moved", s.Names[mover], Name(piece), taken != '.' ? BoardText.Get("janggi.captured", Name(taken)) : "", check ? BoardText.Get("janggi.check") : JanggiBoard.Facing(s.Board) ? BoardText.Get("janggi.facing") : ""));
         Next(s);
-        if (s.Result is null && !CanPass(s) && Moves(s).Count == 0) Win(s, mover, "외통수");
-        else if (s.Result is null && s.Count >= MostMoves) ByPoints(s, $"{MostMoves}수를 두었습니다");
+        if (s.Result is null && !CanPass(s) && Moves(s).Count == 0) Win(s, mover, BoardText.Get("janggi.mate"));
+        else if (s.Result is null && s.Count >= Rules.MostMoves) ByPoints(s, BoardText.Get("janggi.move_limit", Rules.MostMoves));
     }
 
     private static void Pass(JanggiState s)
     {
-        s.Say($"{s.Names[s.Turn]} — 한 수 쉼");
-        if (s.Passed) { ByPoints(s, "둘 다 쉬었습니다"); return; }
-        if (JanggiBoard.Facing(s.Board)) { ByPoints(s, "빅장을 피하지 않았습니다"); return; }
+        s.Say(BoardText.Get("janggi.passed", s.Names[s.Turn]));
+        if (s.Passed) { ByPoints(s, BoardText.Get("janggi.both_passed")); return; }
+        if (JanggiBoard.Facing(s.Board)) { ByPoints(s, BoardText.Get("janggi.facing_kept")); return; }
         s.Passed = true;
         s.Last = [];
         Next(s);
-        if (s.Count >= MostMoves) ByPoints(s, $"{MostMoves}수를 두었습니다");
+        if (s.Count >= Rules.MostMoves) ByPoints(s, BoardText.Get("janggi.move_limit", Rules.MostMoves));
     }
 
     private static void Next(JanggiState s)
@@ -307,7 +306,7 @@ public sealed class Janggi : Duel<JanggiState>
     private static void ByPoints(JanggiState s, string why)
     {
         double cho = JanggiBoard.Points(s.Board, true), han = JanggiBoard.Points(s.Board, false);
-        Win(s, cho > han ? s.First : 1 - s.First, FormattableString.Invariant($"{why}. 점수 초 {cho} · 한 {han}"));
+        Win(s, cho > han ? s.First : 1 - s.First, BoardText.Get("janggi.by_points", why, cho, han));
     }
 
     protected override void Auto(JanggiState s, int seat, GameContext ctx)

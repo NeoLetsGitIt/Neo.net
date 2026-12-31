@@ -89,15 +89,12 @@ public static class BlockPieces
 /// <summary>모퉁이 블록: 내 조각끼리는 모퉁이로만 닿게 놓아 판을 넓게 차지한다.</summary>
 public sealed class CornerBlocks : BoardGame<CornerBlocksState>
 {
-    private const int AllBonus = 15;
-    private const int LastOneBonus = 5;
+    private static readonly CornerBlocksRules Rules = BoardRules.Current.CornerBlocks;
 
     /// <summary>화면에 보내는 조각 모양 (판마다 같다).</summary>
     private static readonly int[][][] Pictures = [.. BlockPieces.All.Select(p => p.Select(c => new[] { c.X, c.Y }).ToArray())];
 
-    public override GameInfo Info { get; } = new("corner-blocks", "모퉁이 블록", "내 조각끼리 모퉁이로만 닿게 놓아 판을 가장 넓게 차지하세요.", 2, 4, false);
-
-    protected override int TurnSeconds => 90;
+    public override GameInfo Info { get; } = new("corner-blocks", BoardText.Get("corner_blocks.name"), BoardText.Get("corner_blocks.summary"), 2, 4, false);
 
     protected override void Setup(CornerBlocksState s, GameContext ctx)
     {
@@ -116,12 +113,12 @@ public sealed class CornerBlocks : BoardGame<CornerBlocksState>
 
     protected override string? Play(CornerBlocksState s, int seat, GameAction a, GameContext ctx)
     {
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
-        if (a.Type != "place") return "알 수 없는 행동입니다.";
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
+        if (a.Type != "place") return BoardText.Get("common.unknown_action");
         var cells = a.Ints("cells").Distinct().ToArray();
-        if (cells.Length is 0 or > 5 || cells.Any(c => c < 0 || c >= s.Board.Length)) return "판 안에 놓으세요.";
+        if (cells.Length is 0 or > 5 || cells.Any(c => c < 0 || c >= s.Board.Length)) return BoardText.Get("corner_blocks.off_board");
         var piece = BlockPieces.Find(cells.Select(c => (c % s.Size, c / s.Size)));
-        if (piece < 0 || !s.Left[seat].Contains(piece)) return "남아 있지 않은 조각입니다.";
+        if (piece < 0 || !s.Left[seat].Contains(piece)) return BoardText.Get("corner_blocks.no_piece");
         if (Refuse(s, seat, cells) is { } why) return why;
         Place(s, seat, piece, cells);
         return null;
@@ -133,12 +130,12 @@ public sealed class CornerBlocks : BoardGame<CornerBlocksState>
         var corner = false;
         foreach (var cell in cells)
         {
-            if (s.Board[cell] != 0) return "이미 조각이 있는 자리입니다.";
-            if (Touches(s, seat, cell)) return "내 조각과 변이 닿으면 안 됩니다.";
+            if (s.Board[cell] != 0) return BoardText.Get("corner_blocks.occupied");
+            if (Touches(s, seat, cell)) return BoardText.Get("corner_blocks.touches_side");
             corner |= Joins(s, seat, cell);
         }
 
-        return corner ? null : First(s, seat) ? "첫 조각은 시작 칸을 덮어야 합니다." : "내 조각의 모퉁이에 닿게 놓으세요.";
+        return corner ? null : First(s, seat) ? BoardText.Get("corner_blocks.cover_start") : BoardText.Get("corner_blocks.touch_corner");
     }
 
     private static bool First(CornerBlocksState s, int seat) => s.Left[seat].Count == BlockPieces.All.Length;
@@ -189,11 +186,11 @@ public sealed class CornerBlocks : BoardGame<CornerBlocksState>
         foreach (var cell in cells) s.Board[cell] = seat + 1;
         s.Left[seat].Remove(piece);
         s.Last = cells;
-        s.Say($"{s.Names[seat]} — {cells.Length}칸 조각");
+        s.Say(BoardText.Get("corner_blocks.placed", s.Names[seat], cells.Length));
         if (s.Left[seat].Count == 0)
         {
             s.Perfect[seat] = cells.Length == 1;
-            s.Say($"{s.Names[seat]} — 조각을 모두 놓았습니다!");
+            s.Say(BoardText.Get("corner_blocks.all_placed", s.Names[seat]));
         }
 
         for (var i = 1; i <= s.Players; i++)
@@ -207,15 +204,15 @@ public sealed class CornerBlocks : BoardGame<CornerBlocksState>
             }
 
             s.Done[next] = true;
-            if (s.Left[next].Count > 0) s.Say($"{s.Names[next]} — 더 놓을 곳이 없습니다.");
+            if (s.Left[next].Count > 0) s.Say(BoardText.Get("corner_blocks.stuck", s.Names[next]));
         }
 
         s.FinishByScore([.. Enumerable.Range(0, s.Players).Select(i => Score(s, i))]);
     }
 
-    /// <summary>차지한 칸 + 모두 놓으면 15 + 그 마지막이 한 칸짜리면 5.</summary>
+    /// <summary>차지한 칸 + 모두 놓은 점수 + 그 마지막이 한 칸짜리였던 점수.</summary>
     public static int Score(CornerBlocksState s, int seat)
-        => s.Board.Count(c => c == seat + 1) + (s.Left[seat].Count == 0 ? AllBonus : 0) + (s.Perfect[seat] ? LastOneBonus : 0);
+        => s.Board.Count(c => c == seat + 1) + (s.Left[seat].Count == 0 ? Rules.AllBonus : 0) + (s.Perfect[seat] ? Rules.LastOneBonus : 0);
 
     /// <summary>큰 조각부터, 판 가운데에 가깝게.</summary>
     protected override void Auto(CornerBlocksState s, int seat, GameContext ctx)

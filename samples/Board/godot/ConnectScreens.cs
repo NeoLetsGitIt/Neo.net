@@ -11,24 +11,24 @@ public sealed class ConnectScreens(Main main)
     {
         main.NewScreen();
         var page = Welcome();
-        page.Add(Ui.Text("접속할 서버 주소를 적으세요.", center: true));
-        var address = page.Add(Ui.Input("예: 192.168.0.10:5230", main.Server?.GetLeftPart(UriPartial.Authority) ?? ""));
+        page.Add(Ui.Text(Texts.Get("connect.address_hint"), center: true));
+        var address = page.Add(Ui.Input(Texts.Get("connect.address_example"), main.Server?.GetLeftPart(UriPartial.Authority) ?? ""));
         address.VirtualKeyboardType = LineEdit.VirtualKeyboardTypeEnum.Url;
         var error = Ui.Text("", 25, Ui.Bad, center: true);
         async Task Connect()
         {
             error.Text = "";
-            if (BoardConfig.Normalize(address.Text) is not { } server) error.Text = "주소를 다시 확인하세요.";
-            else if (!await BoardConfig.CheckAsync(server)) error.Text = $"{server.GetLeftPart(UriPartial.Authority)} 에서 보드게임 서버를 찾지 못했습니다.";
-            else if (!BoardConfig.Save(server)) error.Text = $"{BoardConfig.Path} 에 저장하지 못했습니다.";
+            if (BoardConfig.Normalize(address.Text) is not { } server) error.Text = Texts.Get("connect.check_address");
+            else if (!await BoardConfig.CheckAsync(server)) error.Text = Texts.Get("connect.not_found", server.GetLeftPart(UriPartial.Authority));
+            else if (!BoardConfig.Save(server)) error.Text = Texts.Get("connect.save_failed", BoardConfig.Path);
             else main.GetTree().ReloadCurrentScene(); // 처음부터 새 주소로
         }
 
-        page.Add(Ui.Button("연결", Connect));
+        page.Add(Ui.Button(Texts.Get("connect.connect"), Connect));
         address.TextSubmitted += _ => Ui.Run(Connect);
-        if (main.Session is not null) page.Add(Ui.Button("취소", () => _ = main.GetTree().ReloadCurrentScene(), plain: true));
+        if (main.Session is not null) page.Add(Ui.Button(Texts.Get("connect.cancel"), () => _ = main.GetTree().ReloadCurrentScene(), plain: true));
         page.Add(error);
-        page.Add(Ui.Text($"이 주소는 설정 파일에 저장됩니다.\n{BoardConfig.Path}", 20, Ui.Soft, center: true));
+        page.Add(Ui.Text(Texts.Get("connect.saved_in", BoardConfig.Path), 20, Ui.Soft, center: true));
     }
 
     /// <summary>동물들이 맞아 주는 첫 화면의 종이 판.</summary>
@@ -41,7 +41,7 @@ public sealed class ConnectScreens(Main main)
         var sheet = main.Screen.Add(new PanelContainer());
         sheet.AddThemeStyleboxOverride("panel", Ui.Sheet(44, 34));
         var page = sheet.Add(new VBoxContainer());
-        page.Add(Ui.Text("네오 보드 라이브", 54, center: true));
+        page.Add(Ui.Text(Texts.Get("app.name"), 54, center: true));
         return page;
     }
 
@@ -51,22 +51,22 @@ public sealed class ConnectScreens(Main main)
         main.Screen.Add(new Control { CustomMinimumSize = new Vector2(0, 100) });
         main.Screen.Add(Ui.Picture(GameArt.Get("rabbit-sad", pixels: 420), 0, 230));
         main.Screen.Add(Ui.Text(text, center: true));
-        main.Screen.Add(Ui.Button("다시 시도", () => _ = main.GetTree().ReloadCurrentScene()));
-        main.Screen.Add(Ui.Button("서버 주소 바꾸기", Server, plain: true));
+        main.Screen.Add(Ui.Button(Texts.Get("connect.retry"), () => _ = main.GetTree().ReloadCurrentScene()));
+        main.Screen.Add(Ui.Button(Texts.Get("connect.change_address"), Server, plain: true));
     }
 
     public void Handle()
     {
         main.NewScreen();
         var page = Welcome();
-        page.Add(Ui.Text("다른 사람에게 보일 아이디를 정하세요.\n초대를 받을 때도 씁니다.", center: true));
-        var name = page.Add(Ui.Input("아이디 (2~12자)", max: 12));
+        page.Add(Ui.Text(Texts.Get("connect.choose_id_native"), center: true));
+        var name = page.Add(Ui.Input(Texts.Get("connect.id_input"), max: 12));
         async Task Save()
         {
             if (await main.Session!.SetHandleAsync(name.Text)) await main.EnterAsync();
         }
 
         name.TextSubmitted += _ => Ui.Run(Save);
-        page.Add(Ui.Button("시작하기", Save));
+        page.Add(Ui.Button(Texts.Get("connect.start"), Save));
     }
 }

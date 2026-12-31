@@ -1,0 +1,10 @@
+{
+  // 서버가 보내는 글
+  "chess.already_playing": "이미 두고 있거나 기다리는 대국이 있습니다.",
+  "chess.no_room": "그런 방이 없습니다.",
+  "chess.own_room": "내가 만든 방입니다. 상대를 기다리세요.",
+  "chess.already_started": "이미 시작한 대국입니다.",
+  "chess.taken": "다른 사람이 먼저 들어갔습니다.",
+  "chess.no_current": "두고 있는 대국이 없습니다.",
+  "chess.no_game": "그런 대국이 없습니다."
+}

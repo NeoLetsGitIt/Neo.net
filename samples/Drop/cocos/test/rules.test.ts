@@ -2,7 +2,20 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { playPieces } from "../assets/scripts/game/DropBot";
-import { DropEngine, Height, shapeCells, Width } from "../assets/scripts/game/DropRules";
+import {
+  DropEngine,
+  type DropPoints,
+  Height,
+  shapeCells,
+  Width,
+} from "../assets/scripts/game/DropRules";
+
+const { points } = JSON.parse(
+  readFileSync(new URL("../../Neo.Drop.Server/rules.json", import.meta.url), "utf8").replace(
+    /\/\/.*$/gm,
+    "",
+  ),
+) as { points: DropPoints };
 
 interface ReplayCase {
   name: string;
@@ -19,7 +32,7 @@ const fixturePath = fileURLToPath(new URL("../../fixtures/replays.json", import.
 
 /** 이 동작을 게임이 끝날 때까지 되풀이한 기록. */
 function untilOver(seed: number, pattern: string): string {
-  const engine = new DropEngine(seed);
+  const engine = new DropEngine(seed, points);
   let actions = "";
   for (let i = 0; !engine.over; i = (i + 1) % pattern.length) {
     engine.apply(pattern[i]!);
@@ -30,9 +43,17 @@ function untilOver(seed: number, pattern: string): string {
 
 function buildCases(): ReplayCase[] {
   const cases: { name: string; seed: number; actions: string }[] = [
-    { name: "bot 60 pieces", seed: 12345, actions: playPieces(12345, 60).actions },
-    { name: "bot 150 pieces", seed: 987654321, actions: playPieces(987654321, 150).actions },
-    { name: "bot 400 pieces (seed 0 → 기본 시드)", seed: 0, actions: playPieces(0, 400).actions },
+    { name: "bot 60 pieces", seed: 12345, actions: playPieces(12345, 60, points).actions },
+    {
+      name: "bot 150 pieces",
+      seed: 987654321,
+      actions: playPieces(987654321, 150, points).actions,
+    },
+    {
+      name: "bot 400 pieces (seed 0 → 기본 시드)",
+      seed: 0,
+      actions: playPieces(0, 400, points).actions,
+    },
     { name: "hard drops until over", seed: 42, actions: untilOver(42, "H") },
     {
       name: "gravity + moves + rotations until over",
@@ -43,7 +64,7 @@ function buildCases(): ReplayCase[] {
     { name: "unknown action", seed: 5, actions: "LRX" },
   ];
   return cases.map((c) => {
-    const replay = DropEngine.replay(c.seed, c.actions);
+    const replay = DropEngine.replay(c.seed, c.actions, points);
     return { ...c, ...replay };
   });
 }
@@ -62,24 +83,24 @@ describe("Neo Drop rules", () => {
   });
 
   it("bot clears lines and scores", () => {
-    const { engine } = playPieces(12345, 120);
+    const { engine } = playPieces(12345, 120, points);
     expect(engine.pieces).toBe(120);
     expect(engine.lines).toBeGreaterThan(10);
     expect(engine.score).toBeGreaterThan(1000);
   });
 
-  it("hard drop scores 2 per row and game ends when spawn is blocked", () => {
-    const engine = new DropEngine(42);
+  it("hard drop scores per row and game ends when spawn is blocked", () => {
+    const engine = new DropEngine(42, points);
     const distance = engine.dropDistance();
     engine.apply("H");
-    expect(engine.score).toBe(2 * distance);
+    expect(engine.score).toBe(points.perDroppedCell * distance);
     for (let i = 0; i < 100 && !engine.over; i++) engine.apply("H");
     expect(engine.over).toBe(true);
     expect(engine.apply("L")).toBe(false);
   });
 
   it("board stays within bounds", () => {
-    expect(Width * Height).toBe(new DropEngine(1).board.length);
+    expect(Width * Height).toBe(new DropEngine(1, points).board.length);
   });
 
   it("replays.json matches this engine (C# uses the same file)", () => {

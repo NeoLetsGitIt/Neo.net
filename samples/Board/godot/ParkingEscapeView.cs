@@ -61,7 +61,7 @@ public partial class ParkingEscapeView : RaceView
         Board.QueueRedraw();
         if (_s.Level < 0)
         {
-            PickLevel(_s.Leader, "5~9번이면 나갑니다", "12번 넘게 움직입니다", "18번 넘게 움직입니다");
+            PickLevel(_s.Leader, Texts.Get("parking_escape.level_easy"), Texts.Get("parking_escape.level_normal"), Texts.Get("parking_escape.level_hard"));
             return;
         }
 
@@ -73,23 +73,23 @@ public partial class ParkingEscapeView : RaceView
             return;
         }
 
-        Top.Add(Ui.Text($"{_s.Stage[You] + 1}번 문제 · {_s.Moves}번 움직임 (가장 짧은 길 {_s.Best}번)", 24, center: true));
+        Top.Add(Ui.Text(Texts.Get("parking_escape.stage_line", _s.Stage[You] + 1, _s.Moves, _s.Best), 24, center: true));
         var row = Row();
-        Wide(row, Ui.Button("되돌리기", () => Send("undo"), plain: true, size: 26)).Disabled = !_s.Undo;
-        Wide(row, Ui.Button("처음으로", () => Send("reset"), plain: true, size: 26)).Disabled = _s.Moves == 0;
-        if (Solo) Wide(row, Ui.Button("힌트", () => Send("hint"), plain: true, size: 26));
-        Hint("차를 밀어 빨간 차를 오른쪽 문으로 내보내세요");
+        Wide(row, Ui.Button(Texts.Get("parking_escape.undo"), () => Send("undo"), plain: true, size: 26)).Disabled = !_s.Undo;
+        Wide(row, Ui.Button(Texts.Get("parking_escape.reset"), () => Send("reset"), plain: true, size: 26)).Disabled = _s.Moves == 0;
+        if (Solo) Wide(row, Ui.Button(Texts.Get("parking_escape.hint"), () => Send("hint"), plain: true, size: 26));
+        Hint(Texts.Get("parking_escape.hint_goal_native"));
     }
 
     protected override void Auto()
     {
         if (_s.Level < 0) Press("level-0");
-        else if (Solo && Random.Shared.Next(3) > 0) Press("힌트");
+        else if (Solo && Random.Shared.Next(3) > 0) Press(Texts.Get("parking_escape.hint"));
         else
         {
             var free = _cars.Where(c => c.Back > 0 != c.Ahead > 0).ToList(); // 한쪽으로만 갈 수 있는 차는 누르면 간다
             if (free.Count > 0) TapBoard(free[Random.Shared.Next(free.Count)].Box.GetCenter());
-            else if (Solo) Press("힌트");
+            else if (Solo) Press(Texts.Get("parking_escape.hint"));
         }
     }
 

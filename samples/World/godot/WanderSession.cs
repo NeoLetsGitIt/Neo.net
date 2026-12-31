@@ -17,12 +17,12 @@ public sealed record WanderSkill(ushort Id, string Label, float Range)
 
 public static class WanderSkills
 {
-    public static readonly WanderSkill Attack = new(1, "1 공격", 3);
-    public static readonly WanderSkill Smash = new(2, "2 강타", 3);
+    public static readonly WanderSkill Attack = new(1, Texts.Get("skill.1"), 3);
+    public static readonly WanderSkill Smash = new(2, Texts.Get("skill.2"), 3);
     public static readonly WanderSkill[] All = [Attack, Smash];
 }
 
-/// <summary>샘플 아이템 이름 (서버 appsettings 의 Neo:World:Combat:Items 와 같게).</summary>
+/// <summary>샘플 아이템 이름 (문구 파일의 item.<번호>. 번호는 서버 world.content.json 과 같다).</summary>
 public static class WanderItems
 {
     public const ushort WoodenSword = 1001;
@@ -31,15 +31,7 @@ public static class WanderItems
     public const ushort SlimeJelly = 2001;
     public const ushort WolfFang = 2002;
 
-    public static string Name(int id) => id switch
-    {
-        WoodenSword => "나무 검",
-        LeatherArmor => "가죽 갑옷",
-        ElderAmulet => "장로의 부적",
-        SlimeJelly => "슬라임 젤리",
-        WolfFang => "늑대 송곳니",
-        _ => $"아이템 {id}",
-    };
+    public static string Name(int id) => Texts.Find($"item.{id}") ?? Texts.Get("item.unknown", id);
 }
 
 /// <summary>샘플 퀘스트 ID (서버 appsettings 의 Neo:World:Quests 와 같게 — 이름 · 목표는 QuestCatalog 로 받는다).</summary>

@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace Neo.Clicker.Contracts;
 
 /// <summary>상점 물건 하나.</summary>
@@ -36,15 +34,4 @@ public static class ClickerRoutes
 
     /// <summary>한 묶음에 넣을 수 있는 클릭 수.</summary>
     public const int MaxClicksPerBatch = 50;
-}
-
-/// <summary>샘플 상점.</summary>
-public static class ClickerShop
-{
-    public static IReadOnlyList<ShopItemDto> Items { get; } = new[]
-    {
-        new ShopItemDto("sword", "Sword", 10),
-        new ShopItemDto("shield", "Shield", 25),
-        new ShopItemDto("crown", "Crown", 1000),
-    };
 }

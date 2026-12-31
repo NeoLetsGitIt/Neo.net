@@ -1,9 +1,12 @@
 import { useMemo, useState } from "react";
+import { t as say } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, Btn } from "../ui";
 import { arrange, isJoker, sortHand, tileColor, tileNumber } from "./rummy";
 
 interface View {
+  /** 첫 등록에 필요한 합. */
+  firstMeld: number;
   table: number[][];
   hand: number[];
   counts: number[];
@@ -59,7 +62,7 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
       key={t}
       className={`num-tile ${picked.includes(t) ? "picked" : ""} ${view.fresh.includes(t) ? "fresh" : ""} ${placed.has(t) && !original.has(t) ? "added" : ""}`}
       style={{ color: inks[tileColor(t)] }}
-      aria-label={isJoker(t) ? "조커" : undefined}
+      aria-label={isJoker(t) ? say("tile_rummy.joker") : undefined}
       disabled={!mine}
       onClick={() => toggle(t)}
     >
@@ -74,11 +77,11 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
         {players.map((p, i) => (
           <span key={p.userId} className={view.turn === i ? "now" : ""}>
             <Avatar seat={i} />
-            <b>{view.counts[i]}장</b>
-            {view.opened[i] && <small>등록</small>}
+            <b>{say("tile_rummy.hand_count", view.counts[i])}</b>
+            {view.opened[i] && <small>{say("tile_rummy.melded_mark")}</small>}
           </span>
         ))}
-        <span className="plain-chip">더미 {view.pool}</span>
+        <span className="plain-chip">{say("tile_rummy.pool", view.pool)}</span>
       </div>
 
       <div className="rummy-table">
@@ -87,20 +90,20 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
             {s.map(tile)}
             {mine && picked.length > 0 && !picked.every((t) => s.includes(t)) && (
               <button type="button" className="drop" onClick={() => move(i)}>
-                여기로
+                {say("tile_rummy.here")}
               </button>
             )}
           </div>
         ))}
         {mine && picked.length > 0 && (
           <button type="button" className="drop new" onClick={() => move()}>
-            새 세트로
+            {say("tile_rummy.new_set")}
           </button>
         )}
         {!sets.length && !picked.length && (
           <div className="empty">
             <Art id="penguin-sleep" />
-            아직 바닥에 타일이 없습니다
+            {say("tile_rummy.table_empty")}
           </div>
         )}
       </div>
@@ -109,14 +112,14 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
         {mine ? (
           <>
             <Btn
-              disabled={!added || !valid || (!view.opened[you] && opening < 30)}
+              disabled={!added || !valid || (!view.opened[you] && opening < view.firstMeld)}
               onClick={() => void act({ type: "play", sets })}
             >
-              내려놓기{added ? ` (${added}장)` : ""}
+              {say("tile_rummy.play_with", added ? say("tile_rummy.count_mark", added) : "")}
             </Btn>
             {picked.some((t) => placed.has(t) && !original.has(t)) && (
               <Btn kind="plain" onClick={() => move(-1)}>
-                패로 되돌리기
+                {say("tile_rummy.take_back")}
               </Btn>
             )}
             {sets !== view.table && (
@@ -127,11 +130,11 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
                   setPicked([]);
                 }}
               >
-                처음으로
+                {say("tile_rummy.reset")}
               </Btn>
             )}
             <Btn kind="plain" disabled={added > 0} onClick={() => void act({ type: "draw" })}>
-              {view.pool ? "한 장 가져가기" : "넘기기"}
+              {view.pool ? say("tile_rummy.draw_one") : say("common.pass")}
             </Btn>
           </>
         ) : null}
@@ -139,10 +142,10 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
           {over
             ? ""
             : !mine
-              ? `${players[view.turn]?.name}님 차례`
+              ? say("common.turn_of", players[view.turn]?.name)
               : !view.opened[you]
-                ? `첫 등록: 내 패만으로 30 이상 (지금 ${opening})`
-                : "타일을 고른 뒤 놓을 곳을 누르세요. 바닥 타일도 옮길 수 있습니다."}
+                ? say("tile_rummy.hint_meld", view.firstMeld, opening)
+                : say("tile_rummy.hint_place")}
         </p>
       </div>
 
@@ -155,7 +158,7 @@ function Board({ view, you, players, act, over }: GameProps<View>) {
             className={sort === s ? "on" : ""}
             onClick={() => setSort(s)}
           >
-            {s === "color" ? "색 순서" : "숫자 순서"}
+            {s === "color" ? say("tile_rummy.by_color") : say("tile_rummy.by_number")}
           </button>
         ))}
       </div>

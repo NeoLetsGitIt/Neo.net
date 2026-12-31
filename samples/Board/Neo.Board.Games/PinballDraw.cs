@@ -6,7 +6,7 @@ public sealed class PinballDrawState : LuckyDrawState
     public bool First = true;
 
     public int Count = 1;
-    public string Prize = "당첨";
+    public string Prize = BoardText.Get("common.win");
     public PinballCourse? Course;
 
     /// <summary>공마다 <see cref="PinballDraw.FrameMs"/> 간격의 자리: x, y, x, y … (0.1 단위). 바닥을 지나면 끝난다.</summary>
@@ -40,27 +40,27 @@ public sealed class PinballDrawState : LuckyDrawState
 public sealed class PinballDraw : LuckyDraw<PinballDrawState>
 {
     /// <summary>시작을 누르고 공이 떨어지기까지.</summary>
-    public const int CountdownMs = 3000;
+    public static readonly int CountdownMs = BoardRules.Current.PinballDraw.CountdownMs;
 
     /// <summary>마지막 공이 들어온 뒤 결과 창까지.</summary>
-    private const int LingerMs = 1500;
+    private static readonly int LingerMs = BoardRules.Current.PinballDraw.LingerMs;
 
     public const int FrameMs = 40;
 
     /// <summary>느린 화면의 빠르기.</summary>
-    private const double SlowRate = 0.4;
+    private static readonly double SlowRate = BoardRules.Current.PinballDraw.SlowRate;
 
     /// <summary>미리 굴려 보는 판 수.</summary>
     private const int Tries = 8;
 
-    public override GameInfo Info { get; } = new("pinball-draw", "핀볼 제비뽑기", "엎치락뒤치락 공 경주! 결승선까지 아무도 모릅니다.", 1, MostEntries, false);
+    public override GameInfo Info { get; } = new("pinball-draw", BoardText.Get("pinball_draw.name"), BoardText.Get("pinball_draw.summary"), 1, MostEntries, false);
 
     protected override string? Configure(PinballDrawState s, GameAction a)
     {
         var names = a.Texts("names").Length;
         var count = a.Need("count");
-        if (count < 1 || count >= names) return $"뽑을 수는 1~{names - 1}명입니다.";
-        if (Label(a.Text("prize"), "당첨") is not { } prize) return $"상품이나 벌칙은 {TextLength}자까지 적을 수 있습니다.";
+        if (count < 1 || count >= names) return BoardText.Get("pinball_draw.count_range", names - 1);
+        if (Label(a.Text("prize"), BoardText.Get("common.win")) is not { } prize) return BoardText.Get("pinball_draw.prize_length", TextLength);
         (s.First, s.Count, s.Prize) = (!a.Flag("last"), count, prize);
         return null;
     }
@@ -123,12 +123,13 @@ public sealed class PinballDraw : LuckyDraw<PinballDrawState>
     }
 
     protected override IReadOnlyList<DrawOutcome> Outcome(PinballDrawState s)
-        => [.. s.Order.Select((e, rank) => new DrawOutcome(e, s.Entries[e], Hit(s, rank) ? s.Prize : $"{rank + 1}등", Hit(s, rank)))
+        => [.. s.Order.Select((e, rank) => new DrawOutcome(e, s.Entries[e], Hit(s, rank) ? s.Prize : BoardText.Get("pinball_draw.rank", rank + 1), Hit(s, rank)))
             .OrderByDescending(o => o.Hit)];
 
     protected override object Show(PinballDrawState s, int seat) => new
     {
         entries = s.Entries,
+        limits = Limits,
         leader = Leader(s),
         startedAt = s.StartedAt,
         first = s.First,

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { animals } from "../art";
 import { sound } from "../sound";
+import { t as say } from "../text";
 import type { GameProps } from "../types";
 import { Art, Btn, seatColor, useFrame } from "../ui";
 import { DrawSetup, type DrawView, DrawWait, type Line, line, useDraft } from "./DrawSetup";
@@ -68,6 +69,7 @@ function Setup({ view, players, act }: Pick<GameProps<View>, "view" | "players" 
   return (
     <DrawSetup
       lines={draft.lines}
+      limits={view.limits}
       onLines={(lines) => setDraft({ ...draft, lines })}
       onStart={() =>
         act({
@@ -88,23 +90,23 @@ function Setup({ view, players, act }: Pick<GameProps<View>, "view" | "players" 
               checked={draft.last === last}
               onChange={() => setDraft({ ...draft, last })}
             />
-            {last ? "꼴찌가 뽑힘" : "먼저 온 공이 뽑힘"}
+            {last ? say("pinball_draw.last_wins") : say("pinball_draw.first_wins")}
           </label>
         ))}
       </div>
       <div className="stepper">
         <Btn
           kind="plain"
-          label="뽑을 수 줄이기"
+          label={say("pinball_draw.fewer")}
           disabled={count <= 1}
           onClick={() => setDraft({ ...draft, count: count - 1 })}
         >
           −
         </Btn>
-        <b>{count}명 뽑기</b>
+        <b>{say("pinball_draw.count", count)}</b>
         <Btn
           kind="plain"
-          label="뽑을 수 늘리기"
+          label={say("pinball_draw.more")}
           disabled={count >= draft.lines.length - 1}
           onClick={() => setDraft({ ...draft, count: count + 1 })}
         >
@@ -113,9 +115,9 @@ function Setup({ view, players, act }: Pick<GameProps<View>, "view" | "players" 
       </div>
       <input
         value={draft.prize}
-        maxLength={20}
-        placeholder="상품이나 벌칙 (비우면 “당첨”)"
-        aria-label="상품이나 벌칙"
+        maxLength={view.limits.text}
+        placeholder={say("pinball_draw.prize_input")}
+        aria-label={say("pinball_draw.prize")}
         onChange={(e) => setDraft({ ...draft, prize: e.target.value })}
       />
     </DrawSetup>
@@ -162,13 +164,18 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
   return (
     <div className="game pinball">
       <p className="draw-goal">
-        {view.first ? "먼저 들어온" : "늦게 들어온"} {view.count}명: <b>{view.prize}</b>
+        {say(
+          "pinball_draw.result_prefix",
+          view.first ? say("pinball_draw.first_in") : say("pinball_draw.last_in"),
+          view.count,
+        )}
+        <b>{view.prize}</b>
       </p>
       <div className={`pinball-frame ${slow ? "slow" : ""}`}>
         <svg
           viewBox={`0 ${top} ${view.width} ${windowHeight}`}
           role="img"
-          aria-label="핀볼판"
+          aria-label={say("pinball_draw.board")}
           className="pinball-board"
         >
           <rect width={view.width} height={view.height + 10} fill="#fff4fa" />
@@ -280,7 +287,7 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
                   className="pinball-name"
                   fill={seatColor(e)}
                 >
-                  {e === mine ? "나" : name}
+                  {e === mine ? say("common.me") : name}
                 </text>
               </g>
             );
@@ -294,16 +301,17 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
         {fresh ? (
           <p className="pinball-news" key={fresh[0]}>
             <Art id={`${animals[fresh[1] % animals.length]}-${view.first ? "happy" : "sad"}`} />
-            {fresh[1] === mine ? "나" : view.entries[fresh[1]]} {view.first ? "선두!" : "꼴찌!"}
+            {fresh[1] === mine ? say("common.me") : view.entries[fresh[1]]}{" "}
+            {view.first ? say("pinball_draw.leading") : say("pinball_draw.trailing")}
           </p>
         ) : (
-          slow && <p className="pinball-news">결정의 순간!</p>
+          slow && <p className="pinball-news">{say("pinball_draw.decisive")}</p>
         )}
       </div>
       <ol
         className="arrivals"
         style={{ height: `${Math.ceil(ranks.length / 5) * 73}px` }}
-        aria-label="지금 순위"
+        aria-label={say("pinball_draw.ranking")}
       >
         {view.entries.map((name, e) => {
           const rank = ranks.indexOf(e);
@@ -316,7 +324,7 @@ function Course({ view, you, players, over }: Omit<GameProps<View>, "act" | "wai
             >
               <b>{rank + 1}</b>
               <Art id={`${animals[e % animals.length]}-${there && hit(rank) ? "happy" : "idle"}`} />
-              <span>{e === mine ? "나" : name}</span>
+              <span>{e === mine ? say("common.me") : name}</span>
             </li>
           );
         })}

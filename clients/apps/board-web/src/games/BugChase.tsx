@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { animals } from "../art";
 import { sound } from "../sound";
+import { t as say } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, press, seatColor, useFrame } from "../ui";
 
@@ -17,7 +18,12 @@ interface View {
   lastPiece: number;
 }
 
-const names = ["포크", "나이프", "숟가락", "아무거나"];
+const names = [
+  say("bug_chase.fork"),
+  say("bug_chase.knife"),
+  say("bug_chase.spoon"),
+  say("bug_chase.any"),
+];
 const corners: [number, number][] = [
   [0, 0],
   [7, 7],
@@ -55,12 +61,20 @@ export function BugChase({ view, you, players, act, over }: GameProps<View>) {
         {!over && (
           <>
             {view.die === 3 ? <Art id="star" /> : <Art id={`tool-${view.die}`} />}
-            {mine ? "내 차례" : `${players[view.turn]?.name}님`}:{" "}
-            {view.die === 3 ? "아무 식기나" : names[view.die]} 돌리기
+            {say(
+              "bug_chase.turn_tool",
+              mine ? say("bug_chase.my_turn") : say("bug_chase.player", players[view.turn]?.name),
+              view.die === 3 ? say("bug_chase.any_tool") : names[view.die],
+            )}
           </>
         )}
       </div>
-      <svg viewBox="-8 -8 400 400" className="bug-board" role="img" aria-label="식탁">
+      <svg
+        viewBox="-8 -8 400 400"
+        className="bug-board"
+        role="img"
+        aria-label={say("bug_chase.table")}
+      >
         <rect x="-8" y="-8" width="400" height="400" rx="24" fill="#c98344" />
         <rect x="-8" y="-8" width="400" height="394" rx="24" fill="#eeb06c" />
         <rect width="384" height="384" rx="14" fill="#fff6e4" />

@@ -33,9 +33,7 @@ public sealed class SecretCodeState : GameState
 /// <summary>비밀 코드: 숫자 순서로 세운 상대 타일을 추리한다. 왼쪽이 작고, 같은 숫자면 검정이 왼쪽. 조커는 아무 데나.</summary>
 public sealed class SecretCode : BoardGame<SecretCodeState>
 {
-    public override GameInfo Info { get; } = new("secret-code", "비밀 코드", "상대가 세워 둔 타일의 숫자를 추리해 모두 밝혀내세요.", 2, 4, false);
-
-    protected override int TurnSeconds => 75;
+    public override GameInfo Info { get; } = new("secret-code", BoardText.Get("secret_code.name"), BoardText.Get("secret_code.summary"), 2, 4, false);
 
     protected override IReadOnlyList<int> Turn(SecretCodeState s)
         => s.Phase == "setup" ? [.. Enumerable.Range(0, s.Players).Where(i => s.Loose[i].Count > 0)] : [s.Turn];
@@ -47,7 +45,7 @@ public sealed class SecretCode : BoardGame<SecretCodeState>
         s.Loose = [.. s.Names.Select(_ => new List<CodeTile>())];
         for (var seat = 0; seat < s.Players; seat++)
         {
-            for (var i = 0; i < (s.Players == 4 ? 3 : 4); i++)
+            for (var i = 0; i < BoardRules.Current.SecretCode.HandSize[s.Players]; i++)
             {
                 var tile = s.Pool.Pop();
                 if (tile.Number < 0) s.Loose[seat].Add(tile);
@@ -75,43 +73,43 @@ public sealed class SecretCode : BoardGame<SecretCodeState>
     {
         if (a.Type == "place" && (s.Phase is "setup" or "place"))
         {
-            if (s.Loose[seat].Count == 0) return "놓을 조커가 없습니다.";
+            if (s.Loose[seat].Count == 0) return BoardText.Get("secret_code.no_joker");
             var at = a.Need("index");
-            if (at < 0 || at > s.Rows[seat].Count) return "그 자리에는 놓을 수 없습니다.";
+            if (at < 0 || at > s.Rows[seat].Count) return BoardText.Get("secret_code.cannot_place");
             PlaceJoker(s, seat, at);
             return null;
         }
 
-        if (s.Phase == "setup") return "모두 조커를 놓을 때까지 기다리세요.";
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
+        if (s.Phase == "setup") return BoardText.Get("secret_code.wait_jokers");
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
         switch (a.Type)
         {
             case "draw":
-                if (s.Phase != "draw") return "지금은 뽑을 수 없습니다.";
+                if (s.Phase != "draw") return BoardText.Get("secret_code.cannot_draw");
                 var black = a.Flag("black");
-                if (s.Pool.All(t => t.Black != black)) return "그 색 타일이 남지 않았습니다.";
+                if (s.Pool.All(t => t.Black != black)) return BoardText.Get("secret_code.color_gone");
                 Draw(s, seat, black);
                 return null;
             case "guess":
-                if (s.Phase is not ("guess" or "more")) return "지금은 추리할 수 없습니다.";
+                if (s.Phase is not ("guess" or "more")) return BoardText.Get("secret_code.cannot_guess");
                 int target = a.Need("seat"), index = a.Need("index"), number = a.Need("number");
-                if (target == seat || target < 0 || target >= s.Players || index < 0 || index >= s.Rows[target].Count) return "상대의 타일을 고르세요.";
-                if (number is < -1 or > 11) return "0부터 11, 또는 조커를 고르세요.";
-                if (s.Rows[target][index].Open) return "이미 공개된 타일입니다.";
+                if (target == seat || target < 0 || target >= s.Players || index < 0 || index >= s.Rows[target].Count) return BoardText.Get("secret_code.choose_opponent");
+                if (number is < -1 or > 11) return BoardText.Get("secret_code.choose_number");
+                if (s.Rows[target][index].Open) return BoardText.Get("secret_code.already_open");
                 Guess(s, seat, target, index, number);
                 return null;
             case "stop":
-                if (s.Phase != "more") return "적어도 한 번은 추리해야 합니다.";
+                if (s.Phase != "more") return BoardText.Get("secret_code.guess_once");
                 Next(s);
                 return null;
             case "reveal":
-                if (s.Phase != "penalty") return "지금은 공개하지 않습니다.";
+                if (s.Phase != "penalty") return BoardText.Get("secret_code.cannot_reveal");
                 var i = a.Need("index");
-                if (i < 0 || i >= s.Rows[seat].Count || s.Rows[seat][i].Open) return "숨겨진 내 타일을 고르세요.";
+                if (i < 0 || i >= s.Rows[seat].Count || s.Rows[seat][i].Open) return BoardText.Get("secret_code.choose_mine");
                 Open(s, seat, i);
                 if (s.Result is null) Next(s);
                 return null;
-            default: return "알 수 없는 행동입니다.";
+            default: return BoardText.Get("common.unknown_action");
         }
     }
 
@@ -127,7 +125,7 @@ public sealed class SecretCode : BoardGame<SecretCodeState>
         var at = s.Pool.FindLastIndex(t => t.Black == black);
         var tile = s.Pool[at];
         s.Pool.RemoveAt(at);
-        s.Say($"{s.Names[seat]} — {(black ? "검은" : "흰")} 타일 뽑기");
+        s.Say(BoardText.Get("secret_code.drew", s.Names[seat], black ? BoardText.Get("secret_code.black") : BoardText.Get("secret_code.white")));
         if (tile.Number < 0) { s.Loose[seat].Add(tile); s.Phase = "place"; return; }
         s.Fresh = Insert(s.Rows[seat], tile);
         s.Phase = "guess";
@@ -137,7 +135,7 @@ public sealed class SecretCode : BoardGame<SecretCodeState>
     {
         var hit = s.Rows[target][index].Number == number;
         s.LastGuess = [seat, target, index, number, hit ? 1 : 0];
-        s.Say($"{s.Names[seat]}: {s.Names[target]}의 {index + 1}번째는 {(number < 0 ? "조커" : number)}? — {(hit ? "정답!" : "땡")}");
+        s.Say(BoardText.Get("secret_code.guessed", s.Names[seat], s.Names[target], index + 1, number < 0 ? BoardText.Get("secret_code.joker") : number, hit ? BoardText.Get("secret_code.right") : BoardText.Get("secret_code.wrong")));
         if (hit)
         {
             Open(s, target, index);
@@ -159,7 +157,7 @@ public sealed class SecretCode : BoardGame<SecretCodeState>
         s.Rows[seat][index].Open = true;
         if (Alive(s, seat)) return;
         s.OutOrder.Add(seat);
-        s.Say($"{s.Names[seat]} 탈락 — 코드가 모두 밝혀졌습니다.");
+        s.Say(BoardText.Get("secret_code.out", s.Names[seat]));
         var alive = Enumerable.Range(0, s.Players).Where(i => Alive(s, i)).ToList();
         if (alive.Count > 1) return;
         var scores = new int[s.Players];

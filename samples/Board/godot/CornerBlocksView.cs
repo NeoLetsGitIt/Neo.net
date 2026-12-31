@@ -77,24 +77,24 @@ public partial class CornerBlocksView : DuelView
     {
         _ghost = Mine ? Snap() : null;
         Board.QueueRedraw();
-        People(i => $"{_s.Scores[i]}칸 · {(_s.Done[i] ? "끝" : $"조각 {_s.Left[i].Count}")}");
+        People(i => Texts.Get("corner_blocks.cells_and", _s.Scores[i], _s.Done[i] ? Texts.Get("corner_blocks.end") : Texts.Get("corner_blocks.piece", _s.Left[i].Count)));
         if (Over)
         {
             Hint("");
             return;
         }
 
-        Hint(_s.Done[You] ? "더 놓을 곳이 없습니다. 끝까지 지켜보세요"
+        Hint(_s.Done[You] ? Texts.Get("corner_blocks.hint_stuck")
             : !Mine ? WaitingFor()
-            : _piece < 0 ? "놓을 조각을 고르세요"
-            : _at < 0 ? _s.First ? "색칠된 시작 칸을 덮게 놓으세요" : "점이 찍힌 모퉁이 칸을 눌러 보세요"
-            : _ghost is { Ok: true } ? "좋아요! 놓기를 누르세요" : "여기에는 안 됩니다. 돌리거나 옮겨 보세요", _ghost is { Ok: false });
+            : _piece < 0 ? Texts.Get("corner_blocks.hint_choose")
+            : _at < 0 ? _s.First ? Texts.Get("corner_blocks.hint_start") : Texts.Get("corner_blocks.hint_corner")
+            : _ghost is { Ok: true } ? Texts.Get("corner_blocks.hint_ok") : Texts.Get("corner_blocks.hint_bad_native"), _ghost is { Ok: false });
         if (Mine)
         {
             var row = Row();
-            Wide(row, Ui.Button("돌리기", () => Turn(1, false), plain: true, size: 26)).Disabled = _piece < 0;
-            Wide(row, Ui.Button("뒤집기", () => Turn(0, true), plain: true, size: 26)).Disabled = _piece < 0;
-            Wide(row, Ui.Button("놓기", () => Send("place", ("cells", new JsonArray(_ghost!.Value.Cells.Select(c => (JsonNode)c).ToArray()))), size: 28)).Disabled = _ghost is not { Ok: true };
+            Wide(row, Ui.Button(Texts.Get("corner_blocks.rotate"), () => Turn(1, false), plain: true, size: 26)).Disabled = _piece < 0;
+            Wide(row, Ui.Button(Texts.Get("corner_blocks.flip"), () => Turn(0, true), plain: true, size: 26)).Disabled = _piece < 0;
+            Wide(row, Ui.Button(Texts.Get("corner_blocks.place"), () => Send("place", ("cells", new JsonArray(_ghost!.Value.Cells.Select(c => (JsonNode)c).ToArray()))), size: 28)).Disabled = _ghost is not { Ok: true };
         }
 
         var tray = Bottom.Add(new GridContainer { Columns = 7 });
@@ -142,7 +142,7 @@ public partial class CornerBlocksView : DuelView
     {
         if (_ghost is { Ok: true })
         {
-            Press("놓기");
+            Press(Texts.Get("corner_blocks.place"));
             return;
         }
 
@@ -155,7 +155,7 @@ public partial class CornerBlocksView : DuelView
 
         if (_at >= 0 && _tries % 3 > 0)
         {
-            Press(_tries % 9 == 5 ? "뒤집기" : "돌리기");
+            Press(_tries % 9 == 5 ? Texts.Get("corner_blocks.flip") : Texts.Get("corner_blocks.rotate"));
             return;
         }
 

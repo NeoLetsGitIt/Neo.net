@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useState } from "react";
 import { sound } from "../sound";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, Btn, Modal, press } from "../ui";
 
@@ -24,7 +25,12 @@ const colors: Record<string, string> = {
   b: "#3d87f0",
   w: "#5a4391",
 };
-const colorNames: Record<string, string> = { r: "빨강", y: "노랑", g: "초록", b: "파랑" };
+const colorNames: Record<string, string> = {
+  r: t("color_cards.red"),
+  y: t("color_cards.yellow"),
+  g: t("color_cards.green"),
+  b: t("color_cards.blue"),
+};
 
 function Card({ card }: { card: string }) {
   const kind = card[1] ?? "";
@@ -84,7 +90,13 @@ export function ColorCards({ view, you, players, act, over }: GameProps<View>) {
                 <b>{view.counts[i]}</b>
               </span>
               {view.counts[i] === 1 && (
-                <em>{view.called[i] ? "한 장!" : view.forgot === i ? "외치지 않음" : ""}</em>
+                <em>
+                  {view.called[i]
+                    ? t("color_cards.one_card")
+                    : view.forgot === i
+                      ? t("color_cards.not_called")
+                      : ""}
+                </em>
               )}
             </div>
           ),
@@ -99,7 +111,7 @@ export function ColorCards({ view, you, players, act, over }: GameProps<View>) {
           onClick={() => void act({ type: "draw" })}
         >
           <Art id="card-back" />
-          <span>뽑기 {view.deck}</span>
+          <span>{t("color_cards.draw", view.deck)}</span>
         </button>
         <div className="top-card" key={view.top}>
           <Card card={view.top} />
@@ -118,17 +130,17 @@ export function ColorCards({ view, you, players, act, over }: GameProps<View>) {
             disabled={view.called[you]}
             onClick={() => void act({ type: "call" })}
           >
-            {view.called[you] ? "외쳤습니다" : "한 장!"}
+            {view.called[you] ? t("color_cards.did_call") : t("color_cards.one_card")}
           </Btn>
         ) : null}
         {view.forgot >= 0 && view.forgot !== you && !over && (
           <Btn kind="danger" className="pulse" onClick={() => void act({ type: "catch" })}>
-            {players[view.forgot]?.name} 잡기!
+            {t("color_cards.catch", players[view.forgot]?.name)}
           </Btn>
         )}
         {mine && view.drawn && (
           <Btn kind="plain" onClick={() => void act({ type: "pass" })}>
-            내지 않고 넘기기
+            {t("color_cards.pass")}
           </Btn>
         )}
         <p className="hint">
@@ -136,9 +148,9 @@ export function ColorCards({ view, you, players, act, over }: GameProps<View>) {
             ? ""
             : mine
               ? view.playable.length
-                ? "낼 카드를 고르세요"
-                : "낼 카드가 없습니다. 뽑으세요"
-              : `${players[view.turn]?.name}님 차례`}
+                ? t("color_cards.hint_choose")
+                : t("color_cards.hint_draw")
+              : t("common.turn_of", players[view.turn]?.name)}
         </p>
       </div>
 
@@ -161,7 +173,7 @@ export function ColorCards({ view, you, players, act, over }: GameProps<View>) {
       </div>
 
       {wild && (
-        <Modal title="어떤 색으로 바꿀까요?" onClose={() => setWild(null)}>
+        <Modal title={t("color_cards.color_title")} onClose={() => setWild(null)}>
           <div className="wild-colors">
             {["r", "y", "g", "b"].map((c) => (
               <div

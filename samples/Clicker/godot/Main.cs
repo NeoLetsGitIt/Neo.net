@@ -45,21 +45,21 @@ public partial class Main : Control
 
         BuildUi();
         _session = new ClickerSession(server, _queue, args.TryGetValue("--profile", out var profile) && profile.Length > 0 ? profile : "player");
-        _session.Neo.Auth.SessionEnded += reason => _status.Text = $"세션 끝: {reason}";
+        _session.Neo.Auth.SessionEnded += reason => _status.Text = Texts.Get("clicker.session_ended", reason);
         _session.Hub.On<ActivityDto>(ClickerRoutes.ActivityEvent, a => Log($"{a.Name}: {a.Text}"));
         _session.Hub.PresenceChanged += _ => RefreshPlayers();   // 누가 들어오거나 나가면 (neo.presence)
-        _session.Hub.Kicked += reason => _status.Text = $"다른 곳에서 접속해 연결이 끊겼습니다 ({reason})";
+        _session.Hub.Kicked += reason => _status.Text = Texts.Get("clicker.kicked", reason);
 
         var signIn = await _session.SignInAsync(args.TryGetValue("--name", out var name) && name.Length > 0 ? name : ClickerSession.NewGuestName());
         if (signIn.IsFailure)
         {
-            _status.Text = "로그인 실패: " + signIn.Error!.Message;
+            _status.Text = Texts.Get("clicker.login_failed", signIn.Error!.Message);
             return;
         }
 
         ShowName();
         var connect = await _session.ConnectAsync();
-        if (connect.IsFailure) Log("실시간 연결 실패: " + connect.Error!.Message);
+        if (connect.IsFailure) Log(Texts.Get("clicker.connect_failed", connect.Error!.Message));
         RefreshPlayers();
 
         var wallet = await _session.WalletAsync();
@@ -70,7 +70,7 @@ public partial class Main : Control
         {
             foreach (var item in shop.Value)
             {
-                var button = new Button { Text = $"{item.Name} — {item.Price} gold" };
+                var button = new Button { Text = Texts.Get("clicker.shop_item", item.Name, item.Price) };
                 button.Pressed += () => Buy(item);
                 _shop.AddChild(button);
             }
@@ -101,7 +101,7 @@ public partial class Main : Control
             {
                 _pendingClicks += count;   // 429 등 — 다음에 다시
                 if (result.Error!.IsRateLimited) _sinceFlush = -(result.Error.RetryAfter?.TotalSeconds ?? 1);
-                else Log("클릭 전송 실패: " + result.Error.Message);
+                else Log(Texts.Get("clicker.click_failed", result.Error.Message));
             }
         }
         finally
@@ -119,15 +119,15 @@ public partial class Main : Control
         if (result.IsSuccess)
         {
             SetGold(result.Value.Gold);
-            Log($"{item.Name} 을(를) 샀습니다 (보유 {result.Value.Owned})");
+            Log(Texts.Get("clicker.bought", item.Name, result.Value.Owned));
         }
         else if (result.Error!.IsInsufficientBalance && result.Error.Shortfall is { } s)
         {
-            Log($"골드가 부족합니다: {s.Available}/{s.Required}");
+            Log(Texts.Get("clicker.not_enough", s.Available, s.Required));
         }
         else
         {
-            Log("구매 실패: " + result.Error.Message);
+            Log(Texts.Get("clicker.buy_failed", result.Error.Message));
         }
     }
 
@@ -138,19 +138,19 @@ public partial class Main : Control
         {
             IReadOnlyList<PlayerDto> players = await _session.OnlinePlayersAsync();
             _players.Clear();
-            foreach (var p in players) _players.AddItem(p.UserId == _session.User?.Id ? p.Name + " (나)" : p.Name);
-            _playersTitle.Text = $"접속자 {await _session.OnlineCountAsync()}명";
+            foreach (var p in players) _players.AddItem(p.UserId == _session.User?.Id ? Texts.Get("clicker.me_tag", p.Name) : p.Name);
+            _playersTitle.Text = Texts.Get("clicker.players", await _session.OnlineCountAsync());
         }
         catch (Exception ex)
         {
-            Log("접속자 목록 실패: " + ex.Message);
+            Log(Texts.Get("clicker.players_failed", ex.Message));
         }
     }
 
     private void SetGold(long gold)
     {
         _gold = gold;
-        _goldLabel.Text = $"{_gold + _pendingClicks} gold";
+        _goldLabel.Text = Texts.Get("clicker.gold", _gold + _pendingClicks);
     }
 
     private void Log(string text) => _log.AppendText(text + "\n");
@@ -158,7 +158,7 @@ public partial class Main : Control
     private void ShowName()
     {
         if (_session?.User is not { } user) return;
-        _status.Text = $"게스트 {user.DisplayName ?? user.Id}";
+        _status.Text = Texts.Get("clicker.guest", user.DisplayName ?? user.Id);
         _nameEdit.Text = user.DisplayName ?? string.Empty;
     }
 
@@ -170,7 +170,7 @@ public partial class Main : Control
         {
             // 400 이면 필드 오류(DisplayName)에 규칙 · 필터 사유가 온다
             var reason = renamed.Error!.FieldErrors.TryGetValue("DisplayName", out var errors) ? errors[0] : renamed.Error.Message;
-            Log("이름을 바꾸지 못했습니다: " + reason);
+            Log(Texts.Get("clicker.rename_failed", reason));
             return;
         }
 
@@ -185,20 +185,20 @@ public partial class Main : Control
 
         var left = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         root.AddChild(left);
-        _status = new Label { Text = "접속 중…" };
-        _goldLabel = new Label { Text = "0 gold" };
+        _status = new Label { Text = Texts.Get("clicker.connecting") };
+        _goldLabel = new Label { Text = Texts.Get("clicker.gold", 0) };
         _goldLabel.AddThemeFontSizeOverride("font_size", 32);
-        var click = new Button { Text = "Click!", CustomMinimumSize = new Vector2(200, 120) };
+        var click = new Button { Text = Texts.Get("clicker.click"), CustomMinimumSize = new Vector2(200, 120) };
         click.Pressed += () =>
         {
             _pendingClicks++;
-            _goldLabel.Text = $"{_gold + _pendingClicks} gold";
+            _goldLabel.Text = Texts.Get("clicker.gold", _gold + _pendingClicks);
         };
         _shop = new VBoxContainer();
         _log = new RichTextLabel { SizeFlagsVertical = SizeFlags.ExpandFill, ScrollFollowing = true };
         var nameRow = new HBoxContainer();
-        _nameEdit = new LineEdit { PlaceholderText = "표시 이름", SizeFlagsHorizontal = SizeFlags.ExpandFill, MaxLength = 20 };
-        var rename = new Button { Text = "이름 바꾸기" };
+        _nameEdit = new LineEdit { PlaceholderText = Texts.Get("clicker.name_hint"), SizeFlagsHorizontal = SizeFlags.ExpandFill, MaxLength = 20 };
+        var rename = new Button { Text = Texts.Get("clicker.rename") };
         rename.Pressed += Rename;
         _nameEdit.TextSubmitted += _ => Rename();
         nameRow.AddChild(_nameEdit);
@@ -207,13 +207,13 @@ public partial class Main : Control
         left.AddChild(nameRow);
         left.AddChild(_goldLabel);
         left.AddChild(click);
-        left.AddChild(new Label { Text = "상점" });
+        left.AddChild(new Label { Text = Texts.Get("clicker.shop") });
         left.AddChild(_shop);
         left.AddChild(_log);
 
         var right = new VBoxContainer { CustomMinimumSize = new Vector2(200, 0) };
         root.AddChild(right);
-        _playersTitle = new Label { Text = "접속자" };
+        _playersTitle = new Label { Text = Texts.Get("clicker.players_title") };
         right.AddChild(_playersTitle);
         _players = new ItemList { SizeFlagsVertical = SizeFlags.ExpandFill };
         right.AddChild(_players);

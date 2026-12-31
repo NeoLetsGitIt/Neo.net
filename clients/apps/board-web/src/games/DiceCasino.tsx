@@ -1,3 +1,4 @@
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, Btn, Die, seatColor } from "../ui";
 
@@ -34,14 +35,12 @@ export function DiceCasino({ view, you, players, act, over }: GameProps<View>) {
   return (
     <div className="game dice-casino">
       <div className="status-line">
-        <b className="plain-chip">
-          {view.round} / {view.rounds} 라운드
-        </b>
+        <b className="plain-chip">{t("dice_casino.round", view.round, view.rounds)}</b>
         {players.map((p, i) => (
           <span key={p.userId} className={view.turn === i && !over ? "now" : ""}>
             <Avatar seat={i} />
-            <b>{view.money[i]}만</b>
-            <small>주사위 {view.left[i]}</small>
+            <b>{t("dice_casino.money", view.money[i])}</b>
+            <small>{t("dice_casino.dice_left", view.left[i])}</small>
           </span>
         ))}
       </div>
@@ -56,7 +55,7 @@ export function DiceCasino({ view, you, players, act, over }: GameProps<View>) {
               className={`casino ${can ? "ok" : ""}`}
               disabled={!can}
               onClick={() => void act({ type: "place", value: c + 1 })}
-              aria-label={`${c + 1}번 카지노`}
+              aria-label={t("dice_casino.casino", c + 1)}
             >
               <Art id={`awning-${c + 1}`} className="awning" />
               <div className="casino-sign">
@@ -66,7 +65,7 @@ export function DiceCasino({ view, you, players, act, over }: GameProps<View>) {
               <div className="bills">
                 {bills.map((b, i) => (
                   <span key={`${b}-${i}`} className="bill" style={{ background: billColors[b] }}>
-                    {b}만
+                    {t("dice_casino.money", b)}
                   </span>
                 ))}
               </div>
@@ -93,25 +92,31 @@ export function DiceCasino({ view, you, players, act, over }: GameProps<View>) {
           </div>
         ) : null}
         {mine && !view.rolled && (
-          <Btn onClick={() => void act({ type: "roll" })}>주사위 {view.left[you]}개 굴리기</Btn>
+          <Btn onClick={() => void act({ type: "roll" })}>
+            {t("dice_casino.roll", view.left[you])}
+          </Btn>
         )}
         <p className="hint">
           {over
             ? ""
             : mine
               ? view.rolled
-                ? "놓을 카지노를 고르세요. 그 눈이 나온 주사위가 모두 갑니다."
+                ? t("dice_casino.hint_choose")
                 : ""
-              : `${players[view.turn]?.name}님 차례`}
+              : t("common.turn_of", players[view.turn]?.name)}
         </p>
       </div>
 
       {view.paid.length > 0 && (
         <p className="paid">
-          지난 라운드:{" "}
-          {view.paid
-            .map(([c, seat, value]) => `${c}번 ${players[seat]?.name} +${value}만`)
-            .join(" · ")}
+          {t(
+            "dice_casino.last_round",
+            view.paid
+              .map(([c, seat, value]) =>
+                t("dice_casino.payout_line", c, players[seat]?.name, value),
+              )
+              .join(" · "),
+          )}
         </p>
       )}
     </div>

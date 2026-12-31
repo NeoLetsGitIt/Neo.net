@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { checkServer, normalizeServer, saveServer, serverUrl } from "./server";
+import { appName, t } from "./text";
 import { Art, Btn } from "./ui";
 
 /** 앱을 처음 켰을 때: 붙을 서버 주소. */
@@ -11,13 +12,13 @@ export function ServerForm() {
   const submit = async () => {
     const origin = normalizeServer(value);
     if (!origin) {
-      setError("주소를 다시 확인하세요.");
+      setError(t("connect.check_address"));
       return;
     }
     setBusy(true);
     setError("");
-    if (!(await checkServer(origin))) setError(`${origin} 에서 보드게임 서버를 찾지 못했습니다.`);
-    else await saveServer(origin).catch(() => setError("config.json 에 저장하지 못했습니다."));
+    if (!(await checkServer(origin))) setError(t("connect.not_found", origin));
+    else await saveServer(origin).catch(() => setError(t("connect.config_save_failed")));
     setBusy(false);
   };
 
@@ -30,13 +31,13 @@ export function ServerForm() {
       }}
     >
       <Art id="penguin-idle" className="hero" />
-      <h1>네오 보드게임</h1>
-      <p>접속할 서버 주소를 적으세요.</p>
+      <h1>{appName}</h1>
+      <p>{t("connect.address_hint")}</p>
       <input
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder="예: 192.168.0.10:5230"
-        aria-label="서버 주소"
+        placeholder={t("connect.address_example")}
+        aria-label={t("connect.address")}
         inputMode="url"
         autoCapitalize="none"
         autoCorrect="off"
@@ -48,11 +49,11 @@ export function ServerForm() {
         </p>
       )}
       <Btn submit disabled={busy || !value.trim()}>
-        {busy ? "확인하는 중…" : "연결"}
+        {busy ? t("connect.checking") : t("connect.connect")}
       </Btn>
       {serverUrl && (
         <Btn kind="plain" onClick={() => window.location.reload()}>
-          취소
+          {t("connect.cancel")}
         </Btn>
       )}
     </form>

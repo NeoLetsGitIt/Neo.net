@@ -52,7 +52,7 @@ public sealed record FruitBellState(
     List<int?> Tops, List<int> Piles, List<int> Decks, List<bool> Out, int Turn, int LastRinger, bool LastRight, int LastCards, int Rings, double FlipReadyAt);
 
 public sealed record TileRummyState(
-    List<List<int>> Table, List<int> Hand, List<int> Counts, List<bool> Opened, int Pool, int Turn, List<int> Fresh);
+    List<List<int>> Table, List<int> Hand, List<int> Counts, List<bool> Opened, int FirstMeld, int Pool, int Turn, List<int> Fresh);
 
 /// <summary>Cost 는 다섯 보석. 남이 더미에서 몰래 예약한 카드는 Hidden 이고 Tier 만 있다.</summary>
 public sealed record GemCard(int Tier, int Id = 0, int Points = 0, int Bonus = 0, List<int>? Cost = null, bool Hidden = false);
@@ -61,7 +61,10 @@ public sealed record GemNoble(int Id, List<int> Need);
 
 public sealed record GemMerchantState(
     List<List<GemCard?>> Market, List<int> Decks, List<GemNoble> Nobles, List<int> Bank, List<List<int>> Gems, List<List<int>> Bonuses,
-    List<int> Scores, List<int> CardCounts, List<int> NobleCounts, List<List<GemCard>> Reserved, List<int> Buyable, bool CanPass, int Turn, bool Returning, bool LastRound);
+    List<int> Scores, List<int> CardCounts, List<int> NobleCounts, List<List<GemCard>> Reserved, List<int> Buyable, bool CanPass, int Turn, bool Returning, bool LastRound, GemLimits Limits);
+
+/// <summary>가질 수 있는 토큰, 예약할 수 있는 카드, 같은 보석 2개를 가져가려면 남아야 하는 수.</summary>
+public sealed record GemLimits(int Tokens, int Reserved, int Pair, int Noble);
 
 /// <summary>Number 는 모르면 null, 조커는 -1.</summary>
 public sealed record CodeTile(bool Black, bool Open, int? Number, bool Fresh);
@@ -82,9 +85,9 @@ public sealed record BugChaseState(
 public sealed record DiceCasinoState(
     int Round, int Rounds, int Turn, List<List<int>> Casinos, List<List<int>> Dice, List<int> Left, List<int>? Rolled, List<int> Money, List<List<int>> Paid);
 
-public sealed record WestCard(int Id, string Kind, string Name, string Suit, int Rank);
+public sealed record WestCard(int Id, string Kind, string Name, string Effect, string Suit, int Rank);
 
-public sealed record WestHandCard(int Id, string Kind, string Name, string Suit, int Rank, bool NeedsTarget, List<int> Targets, bool Playable, bool Answers);
+public sealed record WestHandCard(int Id, string Kind, string Name, string Effect, string Suit, int Rank, bool NeedsTarget, List<int> Targets, bool Playable, bool Answers);
 
 public sealed record WestCharacter(string Id, string Name, int Hp, string Ability);
 
@@ -106,8 +109,10 @@ public sealed record DrawOutcome(int Entry, string Name, string Text, bool Hit);
 /// Pins: x · y · 반지름 · 종류(0 핀 · 1 버섯 · 2 꿀단지). Walls: x1 · y1 · x2 · y2. Spinners: x · y · 반 길이 · 1초에 도는 각도. Door: x1 · x2 · y.
 /// Slow: 느린 화면의 시작 · 끝. Moments: 이름 번호 · 로켓이면 1 · 시작 · 끝. Changes: 때 · 노리는 자리의 새 주인. Paths: FrameMs 마다의 x, y (0.1 단위). Arrivals 는 이름 순서.
 /// </summary>
+public sealed record DrawLimits(int Entries, int Name, int Text);
+
 public sealed record PinballDrawState(
-    List<string> Entries, int Leader, double StartedAt, bool First, int Count, string Prize, double DropAt, double FrameMs, float Width, float Height, float Ball,
+    List<string> Entries, DrawLimits Limits, int Leader, double StartedAt, bool First, int Count, string Prize, double DropAt, double FrameMs, float Width, float Height, float Ball,
     List<List<float>> Pins, List<List<float>> Walls, List<List<float>> Spinners, List<float> Door, double DoorAt, List<double> Slow, double SlowRate,
     List<List<double>> Moments, List<List<double>> Changes, List<List<int>> Paths, List<double> Arrivals, List<int> Order);
 
@@ -116,7 +121,7 @@ public sealed record LadderRide(int Entry, double At, List<List<int>> Path);
 
 /// <summary>Rungs: 층 · 왼쪽 세로줄. 아무도 출발하지 않았으면 null. Mine: 내가 출발시킬 수 있는 이름들.</summary>
 public sealed record LadderDrawState(
-    List<string> Entries, int Leader, double StartedAt, int Levels, double RideMs, List<string> Prizes, List<List<int>>? Rungs, List<LadderRide> Rides, List<int> Mine);
+    List<string> Entries, DrawLimits Limits, int Leader, double StartedAt, int Levels, double RideMs, List<string> Prizes, List<List<int>>? Rungs, List<LadderRide> Rides, List<int> Mine);
 
 /// <summary>Board: a1 부터 64칸 (백 대문자, 흑 소문자, 빈칸 점). Moves: 온 칸 · 갈 칸 · 승격이면 1 (내 차례일 때만). White · Turn · Offer 는 자리.</summary>
 public sealed record ChessState(
@@ -128,7 +133,7 @@ public sealed record JanggiState(
 
 /// <summary>Board · Territory: 왼쪽 위부터 b · w · 점. Phase: size · play · count. Captured · Score: 흑 · 백.</summary>
 public sealed record GoState(
-    int Size, string Board, int Black, int Turn, string Phase, int Ko, List<int> Last, List<int> Captured, List<int> Dead, List<bool> Agreed, string? Territory, List<double>? Score, int Count, string? Ending);
+    int Size, double Komi, string Board, int Black, int Turn, string Phase, int Ko, List<int> Last, List<int> Captured, List<int> Dead, List<bool> Agreed, string? Territory, List<double>? Score, int Count, string? Ending);
 
 /// <summary>Level 은 고르기 전에 -1. Notes: 숫자 n 은 1 &lt;&lt; n. Filled · Mistakes 는 자리마다, 나머지는 내 것.</summary>
 public sealed record SudokuState(
@@ -147,9 +152,12 @@ public sealed record WorldEstateState(
     List<WorldTile> Tiles, List<int> Owner, List<int> Level, List<int> Rent, List<int> Sale, int Festival, List<int> At, List<int> Money, List<int> Wealth, List<bool> Out, List<int> Stuck,
     int Turn, string Phase, List<int> Dice, int Rolls, int Round, int Rounds, int Cost, int Fee, string? Card);
 
-public sealed record IslandCard(string Kind, string Name, int Count, bool Playable);
+public sealed record IslandCard(string Kind, string Name, string About, int Count, bool Playable);
 
 public sealed record IslandOffer(List<int> Give, List<int> Get, List<int> Asked);
+
+/// <summary>짓거나 사는 값: 나무 · 벽돌 · 양털 · 밀 · 돌.</summary>
+public sealed record IslandCosts(List<int> Road, List<int> Village, List<int> Town, List<int> Card);
 
 /// <summary>
 /// Lands: x · y · 자원(모래밭 -1) · 숫자. Ports: 변 · 자원(아무거나 -1). Houses: 모퉁이 · 자리 · 크기. Roads: 변 · 자리. Gains: 자리 · 자원 · 개수. Victims: 땅 · 자리.
@@ -157,7 +165,7 @@ public sealed record IslandOffer(List<int> Give, List<int> Get, List<int> Asked)
 /// </summary>
 public sealed record IslandVillageState(
     List<List<int>> Lands, List<List<int>> Corners, List<List<int>> Edges, List<List<int>> Ports, int Raccoon, List<List<int>> Houses, List<List<int>> Roads, List<int> Hand, List<IslandCard> Cards,
-    List<int> Counts, List<int> CardCounts, List<int> Guards, List<int> RoadLengths, List<int> Scores, int Goal, int Longest, int Largest, int Turn, string Phase, List<int> Dice, int Rolls,
+    List<int> Counts, List<int> CardCounts, List<int> Guards, List<int> RoadLengths, List<int> Scores, int Goal, IslandCosts Costs, int Longest, int Largest, int Turn, string Phase, List<int> Dice, int Rolls,
     List<List<int>> Gains, int Discard, int FreeRoads, int Deck, List<int> Bank, List<int> Rates, List<int> RoadSpots, List<int> VillageSpots, List<int> TownSpots, bool CanCard,
     List<List<int>> Victims, IslandOffer? Offer);
 
@@ -172,6 +180,7 @@ public sealed record AppConfig(string? Server);
 [JsonSerializable(typeof(Profile))]
 [JsonSerializable(typeof(SetHandle))]
 [JsonSerializable(typeof(List<GameInfo>))]
+[JsonSerializable(typeof(Dictionary<string, List<string>>))]
 [JsonSerializable(typeof(CreateRoom))]
 [JsonSerializable(typeof(JoinRoom))]
 [JsonSerializable(typeof(HandleRequest))]

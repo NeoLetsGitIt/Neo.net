@@ -1,3 +1,4 @@
+import { neoSettings } from "@neo/settings";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
@@ -9,7 +10,15 @@ const app = process.env.BOARD_APP === "1";
 
 export default defineConfig({
   base: app ? "/" : "/app/",
-  plugins: [react()],
+  plugins: [
+    react(),
+    // 앱 이름과 소개를 index.html 과 홈 화면용 manifest 에 넣는다
+    neoSettings({
+      app: "app.json",
+      texts: "localization/board-web.ko.json",
+      manifest: "manifest.webmanifest",
+    }),
+  ],
   server: {
     port: 5176,
     proxy: {

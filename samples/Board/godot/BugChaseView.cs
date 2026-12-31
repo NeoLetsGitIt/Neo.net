@@ -10,7 +10,7 @@ public partial class BugChaseView : TableView
 {
     private const float Cell = 48;
 
-    private static readonly string[] Tools = { "포크", "나이프", "숟가락", "아무 식기나" };
+    private static readonly string[] Tools = { Texts.Get("bug_chase.fork"), Texts.Get("bug_chase.knife"), Texts.Get("bug_chase.spoon"), Texts.Get("bug_chase.any_tool") };
     private static readonly (int Col, int Row)[] Corners = { (0, 0), (7, 7), (7, 0), (0, 7) }; // 서버의 자리 순서와 같다
 
     // 매 프레임 그리므로 모양은 한 번만 만든다
@@ -55,7 +55,7 @@ public partial class BugChaseView : TableView
         var note = Bottom.Add(Panel(Mine ? Ui.Sun : Ui.Lilac, 30, 14, Mine ? Ui.Gold : Ui.Lilac, 4)).Add(new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, CustomMinimumSize = new Vector2(0, 70) });
         if (Over) return;
         note.Add(Ui.Picture(GameArt.Get(_s!.Die == 3 ? "star" : $"tool-{_s.Die}"), 130, 64));
-        note.Add(Ui.Text($"{(Mine ? "내 차례" : Who(_s.Turn) + "님 차례")}: {Tools[_s.Die]} 돌리기", 31, Mine ? Ui.Bad : Ui.Ink, wrap: false));
+        note.Add(Ui.Text(Texts.Get("bug_chase.turn_tool", Mine ? Texts.Get("bug_chase.my_turn") : Texts.Get("common.turn_of", Who(_s.Turn)), Tools[_s.Die]), 31, Mine ? Ui.Bad : Ui.Ink, wrap: false));
     }
 
     public override void _Process(double delta)

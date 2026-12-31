@@ -110,7 +110,7 @@ public sealed class Scenario
 
         // 3. 상점
         var shop = await player.ShopAsync();
-        Check(shop.IsSuccess && shop.Value.Count == ClickerShop.Items.Count, "상점 목록", shop.Error?.ToString() ?? string.Join(", ", shop.Value.Select(i => $"{i.Code}:{i.Price}")));
+        Check(shop.IsSuccess && shop.Value.Count > 0, "상점 목록", shop.Error?.ToString() ?? string.Join(", ", shop.Value.Select(i => $"{i.Code}:{i.Price}")));
 
         // 4. 클릭 → 골드. 같은 묶음을 다시 보내면 한 번만
         long gold = 0;

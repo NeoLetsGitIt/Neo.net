@@ -3,6 +3,7 @@ using Neo.Clicker;
 using Neo.Clicker.Contracts;
 using Neo.Clicker.Server;
 using Neo.Clicker.Web;
+using Neo.Core.Localization;
 using Neo.Data;
 using Neo.Data.EntityFramework;
 using Neo.Economy;
@@ -18,6 +19,8 @@ Neo.Samples.ProcessSpeed.UseAllCores();   // 백그라운드 · 최소화된 창
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();
+builder.AddNeoRules<ClickerRules>();                             // 업무 값: rules.json
+NeoText.AddEmbedded(typeof(ClickerRules).Assembly);              // 글: Localization/clicker-server.ko.json
 
 var connection = SqliteFile.ConnectionString(builder.Configuration["Clicker:Database"] ?? "clicker.db", builder.Environment.ContentRootPath);
 builder.Services.AddNeoDbContext<ClickerDbContext>((_, o) => o.UseSqlite(connection));

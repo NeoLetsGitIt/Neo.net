@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Neo.Chess.Server;
 using Neo.Chess.Shared;
+using Neo.Core.Localization;
 using Neo.Data;
 using Neo.Data.EntityFramework;
 using Neo.Identity;
@@ -16,6 +17,7 @@ Neo.Samples.ProcessSpeed.UseAllCores();   // 백그라운드 · 최소화된 창
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddNeoWeb();
+NeoText.AddEmbedded(typeof(ChessService).Assembly);   // 글: Localization/chess-server.ko.json
 
 builder.Services.AddSingleton(TimeProvider.System);
 var connection = SqliteFile.ConnectionString(builder.Configuration["Chess:Database"] ?? "chess.db", builder.Environment.ContentRootPath);

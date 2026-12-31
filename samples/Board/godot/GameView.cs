@@ -203,7 +203,7 @@ public abstract partial class TableView : GameView
 
     protected string Who(int seat) => Room.Players[seat].Name;
 
-    protected string WaitingFor() => Over ? "" : string.Join(", ", Play.Waiting.Select(Who)) + "님 차례";
+    protected string WaitingFor() => Over ? "" : Texts.Get("common.turn_of", string.Join(", ", Play.Waiting.Select(Who)));
 
     /// <summary>사람마다 이름과 한 줄 — 차례인 사람은 금색 테두리.</summary>
     protected void People(Func<int, string> about)
@@ -220,7 +220,7 @@ public abstract partial class TableView : GameView
             if (now) Hop(avatar);
             var text = box.Add(new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
             text.AddThemeConstantOverride("separation", -4);
-            text.Add(Ui.Text(i == You ? "나" : Who(i), 20, Ui.Soft, wrap: false));
+            text.Add(Ui.Text(i == You ? Texts.Get("common.me") : Who(i), 20, Ui.Soft, wrap: false));
             text.Add(Ui.Text(about(i) + " ", 22, wrap: false));
         }
     }
