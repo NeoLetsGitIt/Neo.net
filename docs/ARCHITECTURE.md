@@ -1447,6 +1447,7 @@ expect(hardcodedText("src")).toEqual([]);
 
 - `ruleProblems` 는 범위를 정하지 않은 수와 빠진 항목도 알린다. `*` 는 목록의 모든 것 (`"coins.prices.*"`).
 - C# 게임 클라이언트(Godot · Unity)는 `NeoClientText`(`Neo.Client`): 문구 JSON 을 DLL 에 넣고 `NeoClientText.FromEmbedded(어셈블리)` 로 읽는다. 파일 이름 규칙은 서버와 같다.
+- AI 지시문은 서버의 `prompts/` 에 글 파일로 두고 `AiPrompts`(`Neo.Ai`)로 읽는다: `prompts.Get("look.md", ("maxItems", 6))` 이 글 안의 `{maxItems}` 를 채운다. 고치면 다음 요청부터 바뀐다. `.md` 는 csproj 에 `<Content Include="prompts/**" CopyToPublishDirectory="PreserveNewest" />` 가 있어야 배포본에 들어간다.
 - 화면이 서버와 같은 값을 써야 하면 서버가 응답에 실어 보낸다 (예: `samples/Drop` 의 점수 · 빠르기, 보드게임의 `limits`) — 파일을 두 벌 두지 않는다.
 - 홈 화면에 설치하는 웹 앱은 `neoSettings({ …, manifest: "manifest.webmanifest" })`: manifest 에도 `{{name}}` · `{{shortName}}` · `{{description}}` 을 쓴다.
 - 예: `clients/apps/board-web`, `clients/apps/cook-web` (화면과 서버가 `rules.json` 하나를 함께 읽는다), 새 서비스 견본(`StarterRules`).

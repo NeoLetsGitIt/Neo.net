@@ -33,6 +33,7 @@ public static class AiServiceCollectionExtensions
         if (configure is not null) services.PostConfigure(configure);
 
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<AiPrompts>();
         services.TryAddSingleton<IAiModelClient, ClaudeModelClient>();
         services.TryAddSingleton<IAiService, AiService<TContext>>();
         return services;
