@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Neo.World;
 using Neo.World.Characters;
 using Neo.World.Entry;
@@ -23,7 +24,7 @@ public sealed class WorldFeatureTests : WorldEntryScenarios
     [Fact]
     public async Task A_game_adds_its_own_packets_bus_messages_and_state()
     {
-        var a = await StartServerAsync("zone-a", [1]);
+        var a = await StartServerAsync("zone-a", [1], o => o.ReconnectGrace = TimeSpan.FromSeconds(30)); // 바쁜 CI 에서 재접속이 늦어도 유예 안
         var b = await StartServerAsync("zone-b", [2]);
         var gateway = Gateway().GetRequiredService<WorldEntryService>();
         var (ann, bob) = (await JoinAsync(gateway, a, "ann"), await JoinAsync(gateway, b, "bob", "bob@2"));
@@ -42,9 +43,12 @@ public sealed class WorldFeatureTests : WorldEntryScenarios
 
         // 끊김 → 재접속 → 유예가 지나 나감
         ann.Dispose();
-        await WaitUntilAsync(() => Task.FromResult(wavesA.Log.Contains("leaving ann")));
+        // "leaving" 은 유예가 시작되기 전에 불린다 — 유예 중이 된 것까지 봐야 다음 접속이 재접속이 된다 (그 전이면 중복 접속으로 새로 들어온다)
+        await WaitUntilAsync(() => Task.FromResult(Host(a).TryGetPlayer("ann", out var detached) && detached));
+        Assert.Contains("leaving ann", wavesA.Log);
         var again = await JoinAsync(gateway, a, "ann");
         await WaitUntilAsync(() => Task.FromResult(wavesA.Log.Contains("reattached ann")));
+        a.Services.GetRequiredService<IOptions<WorldOptions>>().Value.Entry.ReconnectGrace = TimeSpan.FromMilliseconds(200);
         again.Dispose();
         await WaitUntilAsync(() => Task.FromResult(wavesA.Log.Contains("logout ann")));
     }
