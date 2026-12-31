@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { animals } from "../art";
 import { serverNow } from "../session";
 import { sound } from "../sound";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, hasKeyboard, seatColor, useFrame, useSpace } from "../ui";
 
@@ -65,7 +66,7 @@ export function PlaneSpin({ view, you, players, act, over }: GameProps<View>) {
         viewBox="-170 -170 340 340"
         className="plane-board"
         role="img"
-        aria-label="비행기 경기장"
+        aria-label={t("plane_spin.arena")}
       >
         <circle r="164" fill="#ffffff" />
         <circle r="158" fill="#9fe0ff" />
@@ -114,7 +115,7 @@ export function PlaneSpin({ view, you, players, act, over }: GameProps<View>) {
                 fontWeight="800"
                 fill="#1d4a2a"
               >
-                {i === you ? "나" : p.name}
+                {i === you ? t("common.me") : p.name}
               </text>
             </g>
           );
@@ -136,8 +137,8 @@ export function PlaneSpin({ view, you, players, act, over }: GameProps<View>) {
       </svg>
       <p className="hint" key={view.events}>
         {over || (view.lastHit < 0 && view.lastLoss < 0)
-          ? "비행기가 내 채 앞에 오면 튕기세요"
-          : `${view.lastHit >= 0 ? `${players[view.lastHit]?.name} 정확도 ${view.lastQuality}%` : ""}${view.lastLoss >= 0 ? ` · 마지막으로 코인을 잃은 사람: ${players[view.lastLoss]?.name}` : ""}`}
+          ? t("plane_spin.hint_tap")
+          : `${view.lastHit >= 0 ? t("plane_spin.accuracy", players[view.lastHit]?.name, view.lastQuality) : ""}${view.lastLoss >= 0 ? t("plane_spin.last_loss_tag", players[view.lastLoss]?.name) : ""}`}
       </p>
       <button
         type="button"
@@ -145,8 +146,8 @@ export function PlaneSpin({ view, you, players, act, over }: GameProps<View>) {
         disabled={!alive}
         onPointerDown={tap}
       >
-        {alive ? "튕기기!" : over ? "끝" : "탈락"}
-        {hasKeyboard && <small>스페이스바</small>}
+        {alive ? t("plane_spin.tap") : over ? t("plane_spin.end") : t("plane_spin.out")}
+        {hasKeyboard && <small>{t("plane_spin.space_key")}</small>}
       </button>
     </div>
   );

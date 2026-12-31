@@ -85,9 +85,9 @@ public sealed record BugChaseState(
 public sealed record DiceCasinoState(
     int Round, int Rounds, int Turn, List<List<int>> Casinos, List<List<int>> Dice, List<int> Left, List<int>? Rolled, List<int> Money, List<List<int>> Paid);
 
-public sealed record WestCard(int Id, string Kind, string Name, string Suit, int Rank);
+public sealed record WestCard(int Id, string Kind, string Name, string Effect, string Suit, int Rank);
 
-public sealed record WestHandCard(int Id, string Kind, string Name, string Suit, int Rank, bool NeedsTarget, List<int> Targets, bool Playable, bool Answers);
+public sealed record WestHandCard(int Id, string Kind, string Name, string Effect, string Suit, int Rank, bool NeedsTarget, List<int> Targets, bool Playable, bool Answers);
 
 public sealed record WestCharacter(string Id, string Name, int Hp, string Ability);
 
@@ -133,7 +133,7 @@ public sealed record JanggiState(
 
 /// <summary>Board · Territory: 왼쪽 위부터 b · w · 점. Phase: size · play · count. Captured · Score: 흑 · 백.</summary>
 public sealed record GoState(
-    int Size, string Board, int Black, int Turn, string Phase, int Ko, List<int> Last, List<int> Captured, List<int> Dead, List<bool> Agreed, string? Territory, List<double>? Score, int Count, string? Ending);
+    int Size, double Komi, string Board, int Black, int Turn, string Phase, int Ko, List<int> Last, List<int> Captured, List<int> Dead, List<bool> Agreed, string? Territory, List<double>? Score, int Count, string? Ending);
 
 /// <summary>Level 은 고르기 전에 -1. Notes: 숫자 n 은 1 &lt;&lt; n. Filled · Mistakes 는 자리마다, 나머지는 내 것.</summary>
 public sealed record SudokuState(
@@ -152,7 +152,7 @@ public sealed record WorldEstateState(
     List<WorldTile> Tiles, List<int> Owner, List<int> Level, List<int> Rent, List<int> Sale, int Festival, List<int> At, List<int> Money, List<int> Wealth, List<bool> Out, List<int> Stuck,
     int Turn, string Phase, List<int> Dice, int Rolls, int Round, int Rounds, int Cost, int Fee, string? Card);
 
-public sealed record IslandCard(string Kind, string Name, int Count, bool Playable);
+public sealed record IslandCard(string Kind, string Name, string About, int Count, bool Playable);
 
 public sealed record IslandOffer(List<int> Give, List<int> Get, List<int> Asked);
 
@@ -180,6 +180,7 @@ public sealed record AppConfig(string? Server);
 [JsonSerializable(typeof(Profile))]
 [JsonSerializable(typeof(SetHandle))]
 [JsonSerializable(typeof(List<GameInfo>))]
+[JsonSerializable(typeof(Dictionary<string, List<string>>))]
 [JsonSerializable(typeof(CreateRoom))]
 [JsonSerializable(typeof(JoinRoom))]
 [JsonSerializable(typeof(HandleRequest))]

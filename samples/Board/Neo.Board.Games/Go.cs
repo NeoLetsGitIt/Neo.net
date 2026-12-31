@@ -82,8 +82,8 @@ public static class GoBoard
     /// <summary>돌을 놓은 판. 놓을 수 없으면 까닭.</summary>
     public static (string? Board, int Taken, int Ko, string? Error) Place(string board, int size, int at, char stone, int ko)
     {
-        if (at < 0 || at >= board.Length || board[at] != '.') return (null, 0, -1, "빈자리에 두세요.");
-        if (at == ko) return (null, 0, -1, "패입니다. 다른 곳에 한 번 둔 뒤에 따낼 수 있습니다.");
+        if (at < 0 || at >= board.Length || board[at] != '.') return (null, 0, -1, BoardText.Get("go.choose_empty"));
+        if (at == ko) return (null, 0, -1, BoardText.Get("go.ko"));
         var next = board.ToCharArray();
         next[at] = stone;
         var taken = new List<int>();
@@ -97,7 +97,7 @@ public static class GoBoard
         }
 
         var (own, free) = Chain(next, size, at);
-        if (free == 0) return (null, 0, -1, "숨구멍이 없는 자리에는 둘 수 없습니다.");
+        if (free == 0) return (null, 0, -1, BoardText.Get("go.suicide"));
         return (new string(next), taken.Count, taken.Count == 1 && own.Count == 1 && free == 1 ? taken[0] : -1, null);
     }
 
@@ -134,7 +134,7 @@ public sealed class Go : Duel<GoState>
     private static readonly double Komi = BoardRules.Current.Go.Komi;
     public static readonly int[] Sizes = [9, 13, 19];
 
-    public override GameInfo Info { get; } = new("go", "바둑", "돌로 둘러싸 상대보다 넓은 집을 지으세요. 9줄 · 13줄 · 19줄.", 2, 2, false);
+    public override GameInfo Info { get; } = new("go", BoardText.Get("go.name"), BoardText.Get("go.summary"), 2, 2, false);
 
     protected override bool CanDraw => false;   // 덤이 반집이라 비기지 않는다
 
@@ -167,19 +167,19 @@ public sealed class Go : Duel<GoState>
         switch (a.Type, s.Phase)
         {
             case ("size", "size"):
-                if (!Turn(s).Contains(seat)) return "상대가 줄 수를 고르고 있습니다.";
+                if (!Turn(s).Contains(seat)) return BoardText.Get("go.choosing_size");
                 var size = a.Need("size");
-                if (!Sizes.Contains(size)) return "9줄, 13줄, 19줄 중에서 고르세요.";
+                if (!Sizes.Contains(size)) return BoardText.Get("go.choose_size");
                 Begin(s, size);
                 return null;
-            case (_, "size"): return "먼저 줄 수를 고르세요.";
+            case (_, "size"): return BoardText.Get("go.size_first");
             case ("place" or "pass", "play"):
-                if (s.Turn != seat) return "내 차례가 아닙니다.";
+                if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
                 if (a.Type == "pass") { Pass(s); return null; }
                 return Put(s, a.Need("at"));
             case ("dead", "count"):
                 var at = a.Need("at");
-                if (at < 0 || at >= s.Board.Length || s.Board[at] == '.') return "죽은 돌을 고르세요.";
+                if (at < 0 || at >= s.Board.Length || s.Board[at] == '.') return BoardText.Get("go.choose_dead");
                 // 상대 돌에 막힐 때까지, 같은 색 돌은 함께 죽거나 산다
                 var region = GoBoard.Spread(s.Board, s.Size, at, "." + s.Board[at]).Group.Where(i => s.Board[i] == s.Board[at]).ToList();
                 if (!s.Dead.Remove(at)) s.Dead = [.. s.Dead.Union(region)];
@@ -187,15 +187,15 @@ public sealed class Go : Duel<GoState>
                 s.Agreed = [false, false];
                 return null;
             case ("agree", "count"):
-                if (s.Agreed[seat]) return "상대가 동의하기를 기다리는 중입니다.";
+                if (s.Agreed[seat]) return BoardText.Get("go.waiting_agree");
                 Agree(s, seat);
                 return null;
             case ("resume", "count"):
-                if (s.Count >= Most(s)) return "더 둘 수 없습니다. 집을 세어 주세요.";
-                s.Say($"{s.Names[seat]} — 이어서 두기로 했습니다.");
+                if (s.Count >= Most(s)) return BoardText.Get("go.must_count");
+                s.Say(BoardText.Get("go.resumed", s.Names[seat]));
                 (s.Phase, s.Passes, s.Turn, s.Dead, s.Agreed) = ("play", 0, 1 - seat, [], [false, false]);
                 return null;
-            default: return s.Phase == "count" ? "집을 세는 중입니다." : "알 수 없는 행동입니다.";
+            default: return s.Phase == "count" ? BoardText.Get("go.counting") : BoardText.Get("common.unknown_action");
         }
     }
 
@@ -203,7 +203,7 @@ public sealed class Go : Duel<GoState>
     {
         Clear(s, size);
         s.Phase = "play";
-        s.Say($"{size}줄 바둑 — {s.Names[s.First]}님이 흑으로 먼저 둡니다. 백에게 덤 {Math.Floor(Komi)}집{(Komi % 1 == 0 ? "" : " 반")}.");
+        s.Say(BoardText.Get("go.started", size, s.Names[s.First], Math.Floor(Komi), Komi % 1 == 0 ? "" : BoardText.Get("go.half")));
     }
 
     private static string? Put(GoState s, int at)
@@ -216,14 +216,14 @@ public sealed class Go : Duel<GoState>
         s.Captured[black ? 0 : 1] += taken;
         s.Last = [at];
         s.Passes = 0;
-        if (taken > 0) s.Say($"{s.Names[s.Turn]} — 돌 {taken}개를 따냈습니다.");
+        if (taken > 0) s.Say(BoardText.Get("go.captured", s.Names[s.Turn], taken));
         Next(s);
         return null;
     }
 
     private static void Pass(GoState s)
     {
-        s.Say($"{s.Names[s.Turn]} — 한 수 쉼");
+        s.Say(BoardText.Get("go.passed", s.Names[s.Turn]));
         s.Passes++;
         s.Ko = -1;
         s.Last = [];
@@ -237,7 +237,7 @@ public sealed class Go : Duel<GoState>
         if (s.Passes < 2 && s.Count < Most(s)) return;
         s.Phase = "count";
         s.Agreed = [false, false];
-        s.Say("집 세기 — 죽은 돌을 눌러 표시하고 둘 다 동의하면 끝납니다.");
+        s.Say(BoardText.Get("go.counting_started"));
     }
 
     /// <summary>[흑, 백] 집 + 따낸 돌 (백은 덤 포함).</summary>
@@ -251,9 +251,9 @@ public sealed class Go : Duel<GoState>
     private static void Agree(GoState s, int seat)
     {
         s.Agreed[seat] = true;
-        if (!s.Agreed.All(a => a)) { s.Say($"{s.Names[seat]} — 집 세기에 동의했습니다."); return; }
+        if (!s.Agreed.All(a => a)) { s.Say(BoardText.Get("go.agreed", s.Names[seat])); return; }
         var score = Score(s);
-        Win(s, score[0] > score[1] ? s.First : 1 - s.First, FormattableString.Invariant($"흑 {score[0]}집 · 백 {score[1]}집, {Math.Abs(score[0] - score[1])}집 차이"));
+        Win(s, score[0] > score[1] ? s.First : 1 - s.First, BoardText.Get("go.score", score[0], score[1], Math.Abs(score[0] - score[1])));
     }
 
     protected override void Auto(GoState s, int seat, GameContext ctx)
@@ -292,6 +292,7 @@ public sealed class Go : Duel<GoState>
         return new
         {
             size = s.Size,
+            komi = Komi,
             board = s.Board,
             black = s.First,
             turn = s.Turn,

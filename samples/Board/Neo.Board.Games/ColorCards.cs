@@ -23,7 +23,7 @@ public sealed class ColorCards : BoardGame<ColorCardsState>
 {
     private const string Colors = "rygb";
 
-    public override GameInfo Info { get; } = new("color-cards", "컬러 원카드", "색이나 숫자를 맞춰 손패를 먼저 털어내세요. 한 장 남으면 외치기!", 2, 10, false);
+    public override GameInfo Info { get; } = new("color-cards", BoardText.Get("color_cards.name"), BoardText.Get("color_cards.summary"), 2, 10, false);
 
     private static readonly ColorCardsRules Rules = BoardRules.Current.ColorCards;
 
@@ -64,41 +64,41 @@ public sealed class ColorCards : BoardGame<ColorCardsState>
         switch (a.Type)
         {
             case "call":
-                if (s.Hands[seat].Count > 2) return "카드가 두 장 이하일 때 외칠 수 있습니다.";
+                if (s.Hands[seat].Count > 2) return BoardText.Get("color_cards.call_too_early");
                 s.Called[seat] = true;
                 if (s.Forgot == seat) s.Forgot = -1;
-                s.Say($"{s.Names[seat]}: 한 장!");
+                s.Say(BoardText.Get("color_cards.called", s.Names[seat]));
                 return null;
             case "catch":
-                if (s.Forgot < 0 || s.Forgot == seat) return "잡을 사람이 없습니다.";
-                s.Say($"{s.Names[seat]} — 외치지 않은 {s.Names[s.Forgot]} 적발! 벌칙 {Rules.ForgotCards}장");
+                if (s.Forgot < 0 || s.Forgot == seat) return BoardText.Get("color_cards.nobody_to_catch");
+                s.Say(BoardText.Get("color_cards.caught", s.Names[seat], s.Names[s.Forgot], Rules.ForgotCards));
                 Give(s, s.Forgot, Rules.ForgotCards, ctx);
                 s.Forgot = -1;
                 return null;
         }
 
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
         switch (a.Type)
         {
             case "play":
                 var card = a.Text("card") ?? "";
-                if (!CanPlay(s, seat, card)) return card == "wD" ? "지금 색의 카드가 있으면 네 장 만능을 낼 수 없습니다." : "낼 수 없는 카드입니다.";
+                if (!CanPlay(s, seat, card)) return card == "wD" ? BoardText.Get("color_cards.wild_four_blocked") : BoardText.Get("color_cards.cannot_play");
                 var color = card[0] == 'w' ? a.Text("color") : card[..1];
-                if (color is not { Length: 1 } || !Colors.Contains(color[0])) return "바꿀 색을 고르세요.";
+                if (color is not { Length: 1 } || !Colors.Contains(color[0])) return BoardText.Get("color_cards.choose_color");
                 PlayCard(s, seat, card, color[0], ctx);
                 return null;
             case "draw":
-                if (s.Drawn is not null) return "이미 뽑았습니다. 내거나 넘기세요.";
+                if (s.Drawn is not null) return BoardText.Get("color_cards.already_drew");
                 s.Forgot = -1;
                 s.Drawn = Give(s, seat, 1, ctx);
-                s.Say($"{s.Names[seat]} — 한 장 뽑기");
+                s.Say(BoardText.Get("color_cards.drew", s.Names[seat]));
                 if (s.Drawn is null || !CanPlay(s, seat, s.Drawn)) Next(s, 1);
                 return null;
             case "pass":
-                if (s.Drawn is null) return "먼저 카드를 뽑으세요.";
+                if (s.Drawn is null) return BoardText.Get("color_cards.draw_first");
                 Next(s, 1);
                 return null;
-            default: return "알 수 없는 행동입니다.";
+            default: return BoardText.Get("common.unknown_action");
         }
     }
 
@@ -165,13 +165,13 @@ public sealed class ColorCards : BoardGame<ColorCardsState>
 
     public static int Points(string card) => card[0] == 'w' ? Rules.WildPoints : char.IsDigit(card[1]) ? card[1] - '0' : Rules.ActionPoints;
 
-    private static string ColorName(char c) => c switch { 'r' => "빨강", 'y' => "노랑", 'g' => "초록", _ => "파랑" };
+    private static string ColorName(char c) => c switch { 'r' => BoardText.Get("color_cards.red"), 'y' => BoardText.Get("color_cards.yellow"), 'g' => BoardText.Get("color_cards.green"), _ => BoardText.Get("color_cards.blue") };
 
     private static string Name(string card) => card switch
     {
-        "w" => "만능",
-        "wD" => "만능 +4",
-        _ => ColorName(card[0]) + " " + card[1] switch { 'S' => "건너뛰기", 'R' => "방향 바꾸기", 'D' => "+2", var n => n.ToString() },
+        "w" => BoardText.Get("color_cards.wild"),
+        "wD" => BoardText.Get("color_cards.wild_four"),
+        _ => ColorName(card[0]) + " " + card[1] switch { 'S' => BoardText.Get("color_cards.skip"), 'R' => BoardText.Get("color_cards.reverse"), 'D' => "+2", var n => n.ToString() },
     };
 
     protected override void Auto(ColorCardsState s, int seat, GameContext ctx)

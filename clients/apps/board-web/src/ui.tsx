@@ -1,6 +1,7 @@
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { animals, drawings, type Mood, paint } from "./art";
 import { serverNow } from "./session";
+import { t } from "./text";
 
 /** 자리마다 다른 색 (말 · 주사위 · 이름표). */
 export const seatColors = [
@@ -102,7 +103,7 @@ export function Modal(props: { title: string; onClose?: () => void; children: Re
         <header>
           <h2>{props.title}</h2>
           {props.onClose && (
-            <Btn kind="plain" onClick={props.onClose} label="닫기">
+            <Btn kind="plain" onClick={props.onClose} label={t("ui.close")}>
               ✕
             </Btn>
           )}
@@ -124,7 +125,7 @@ export function Countdown({ deadline }: { deadline: number | null }) {
   if (!deadline) return null;
   const left = Math.max(0, Math.ceil((deadline - serverNow()) / 1000));
   if (left > 120) return null; // 넉넉한 시간은 재촉하지 않는다
-  return <span className={`countdown ${left <= 5 ? "hurry" : ""}`}>{left}초</span>;
+  return <span className={`countdown ${left <= 5 ? "hurry" : ""}`}>{t("ui.seconds", left)}</span>;
 }
 
 /** 화면 주사율로 다시 그린다 — 실시간 게임의 움직임. */
@@ -168,7 +169,7 @@ export function Die({ value, color, size = 40 }: { value: number; color?: string
       color={color}
       size={size}
       className="die"
-      label={`주사위 ${value}`}
+      label={t("ui.dice", value)}
     />
   );
 }

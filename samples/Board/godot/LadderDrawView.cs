@@ -29,7 +29,7 @@ public partial class LadderDrawView : DrawView
         _still = false;
     }
 
-    protected override Task<bool> StartAsync() => SendStart(("prizes", Texts(Written.Lines.Select(l => l.Prize))));
+    protected override Task<bool> StartAsync() => SendStart(("prizes", TextList(Written.Lines.Select(l => l.Prize))));
 
     protected override void Scene(VBoxContainer holder) => _arrived = _s!.Rides.Count(Done);
 
@@ -37,12 +37,12 @@ public partial class LadderDrawView : DrawView
     {
         if (_s!.Mine.Count == 0 || Over)
         {
-            Hint(Over ? "모두 도착했습니다" : _s.Rides.Count == _s.Entries.Count ? "내려가는 중…" : "다른 사람을 기다리는 중");
+            Hint(Over ? Texts.Get("ladder_draw.all_arrived") : _s.Rides.Count == _s.Entries.Count ? Texts.Get("ladder_draw.riding") : Texts.Get("ladder_draw.waiting"));
             return;
         }
 
-        if (_s.Leader == You) Bottom.Add(Ui.Button("모두 출발!", async () => { await Send("go"); }, size: 38)).CustomMinimumSize = new Vector2(0, 100);
-        Hint(_s.Leader == You ? "동물을 누르면 한 명씩 출발합니다" : "내 동물을 눌러 출발하세요");
+        if (_s.Leader == You) Bottom.Add(Ui.Button(Texts.Get("ladder_draw.ride_all"), async () => { await Send("go"); }, size: 38)).CustomMinimumSize = new Vector2(0, 100);
+        Hint(_s.Leader == You ? Texts.Get("ladder_draw.hint_tap_animal") : Texts.Get("ladder_draw.hint_tap_mine"));
     }
 
     protected override void Auto()
@@ -50,7 +50,7 @@ public partial class LadderDrawView : DrawView
         if (!Running) AutoSetup();
         else if (Session.Now < _s!.StartedAt + 2000) return;
         else if (_s.Rides.Count == 0) Tap(Canvas, new Vector2(Gap * (_s.Mine[0] + 0.5f), 96));
-        else if (_s.Leader == You && Session.Now > _s.Rides.Max(r => r.At) + 3500) Press("모두 출발!");
+        else if (_s.Leader == You && Session.Now > _s.Rides.Max(r => r.At) + 3500) Press(Texts.Get("ladder_draw.ride_all"));
     }
 
     protected override void Touch(Vector2 at)
@@ -120,7 +120,7 @@ public partial class LadderDrawView : DrawView
             for (var i = 0; i < 3; i++) Canvas.DrawTextureRect(GameArt.Get("cloud"), new Rect2(Canvas.Size.X * (i / 3f) - 12, top - 74, Canvas.Size.X / 3 + 24, 150), false);
             var middle = new Vector2(Canvas.Size.X / 2, (top + bottom) / 2);
             Canvas.DrawTextureRect(Ui.Animal(0, "sleep"), new Rect2(middle - new Vector2(95, 130), Vector2.One * 190), false);
-            Write(Canvas, "누군가 출발하면 구름이 걷힙니다", middle + new Vector2(0, 100), 32, Ui.Ink);
+            Write(Canvas, Texts.Get("ladder_draw.hint_clouds"), middle + new Vector2(0, 100), 32, Ui.Ink);
         }
 
         var trails = s.Rides.Select(r => (Ride: r, Points: Trail(r))).ToList();

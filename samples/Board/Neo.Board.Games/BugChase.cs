@@ -38,7 +38,7 @@ public sealed class BugChase : BoardGame<BugChaseState>
 
     private static readonly (int R, int C)[] Traps = [(0, 0), (7, 7), (0, 7), (7, 0)];
 
-    public override GameInfo Info { get; } = new("bug-chase", "벌레 몰이", "식기를 돌려 길을 바꾸고, 기어다니는 벌레를 내 함정으로 모세요!", 2, 4, true);
+    public override GameInfo Info { get; } = new("bug-chase", BoardText.Get("bug_chase.name"), BoardText.Get("bug_chase.summary"), 2, 4, true);
 
     protected override IReadOnlyList<int> Turn(BugChaseState s) => [s.Turn];
 
@@ -74,11 +74,11 @@ public sealed class BugChase : BoardGame<BugChaseState>
 
     protected override string? Play(BugChaseState s, int seat, GameAction a, GameContext ctx)
     {
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
-        if (a.Type != "rotate") return "알 수 없는 행동입니다.";
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
+        if (a.Type != "rotate") return BoardText.Get("common.unknown_action");
         var piece = a.Need("piece");
-        if (piece < 0 || piece >= s.Pieces.Length) return "식기를 고르세요.";
-        if (s.Die != 3 && s.Pieces[piece].Kind != s.Die) return "주사위에 나온 식기만 돌릴 수 있습니다.";
+        if (piece < 0 || piece >= s.Pieces.Length) return BoardText.Get("bug_chase.choose_tool");
+        if (s.Die != 3 && s.Pieces[piece].Kind != s.Die) return BoardText.Get("bug_chase.wrong_tool");
         Rotate(s, piece, ctx);
         return null;
     }
@@ -126,7 +126,7 @@ public sealed class BugChase : BoardGame<BugChaseState>
         if (caught < 0) return;
         s.Caught[caught]++;
         s.LastCatch = caught;
-        s.Say($"{s.Names[caught]} — 벌레를 잡았습니다! ({s.Caught[caught]}/{Rules.Goal})");
+        s.Say(BoardText.Get("bug_chase.caught", s.Names[caught], s.Caught[caught], Rules.Goal));
         if (s.Caught[caught] >= Rules.Goal) s.Finish([.. s.Caught], [caught]);
         else Center(s, ctx);
     }

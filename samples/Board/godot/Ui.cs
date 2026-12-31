@@ -177,7 +177,7 @@ public static class Ui
         }
     }
 
-    public static Label Rules(string gameId) => Text("• " + string.Join("\n• ", GameArt.Rules[gameId]), 25, Ink);
+    public static Label Rules(IEnumerable<string> lines) => Text("• " + string.Join("\n• ", lines), 25, Ink);
 
     public static Texture2D GameIcon(string id) => GameArt.Get("icon-" + id);
 

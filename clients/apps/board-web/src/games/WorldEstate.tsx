@@ -1,4 +1,5 @@
 import { type CSSProperties, useEffect, useState } from "react";
+import { t as say } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, Btn, Die, seatColor } from "../ui";
 
@@ -34,7 +35,12 @@ interface View {
 
 /** 도시 여섯 색과 바다. */
 const groups = ["#c07a3a", "#4fb6e8", "#e56bb0", "#f0a000", "#46bf72", "#7a5ad1", "#1ea3a8"];
-const buildings = ["빈 땅", "별장", "빌딩", "호텔"];
+const buildings = [
+  say("world_estate.empty_land"),
+  say("world_estate.villa"),
+  say("world_estate.building"),
+  say("world_estate.hotel"),
+];
 
 /** 8×8 판의 둘레: 왼쪽 위에서 시계 방향으로. */
 const cell = (tile: number): [column: number, row: number] => {
@@ -89,32 +95,34 @@ export function WorldEstate({ view, you, players, act, over }: GameProps<View>) 
   const guide = over
     ? ""
     : !mine
-      ? `${players[view.turn]?.name}님 차례`
+      ? say("common.turn_of", players[view.turn]?.name)
       : view.phase === "roll"
         ? view.stuck[you]
-          ? "안개에 묶였습니다. 같은 눈이 나오면 풀립니다"
-          : "주사위를 굴리세요"
+          ? say("world_estate.hint_fog")
+          : say("world_estate.hint_roll")
         : view.phase === "buy"
-          ? `${name}을(를) 살까요?`
+          ? say("world_estate.ask_buy", name)
           : view.phase === "build"
-            ? `${name}에 건물을 올릴까요?`
+            ? say("world_estate.ask_build", name)
             : view.phase === "sell"
-              ? `${view.cost}만이 필요합니다. 팔 땅을 누르세요`
+              ? say("world_estate.hint_sell", view.cost)
               : view.phase === "festival"
-                ? "축제를 열 내 땅을 누르세요 (통행료 두 배)"
-                : "전세기가 기다립니다. 갈 곳을 누르세요";
+                ? say("world_estate.hint_festival")
+                : say("world_estate.hint_fly");
 
   return (
     <div className="game world-estate">
       <div className="status-line">
-        <b className="plain-chip">
-          {view.round} / {view.rounds} 바퀴
-        </b>
+        <b className="plain-chip">{say("world_estate.round", view.round, view.rounds)}</b>
         {players.map((p, i) => (
           <span key={p.userId} className={view.turn === i && !over ? "now" : ""}>
             <Avatar seat={i} mood={view.out[i] ? "sad" : "idle"} />
-            <b>{view.out[i] ? "파산" : `${view.money[i]}만`}</b>
-            {!view.out[i] && <small>재산 {view.wealth[i]}</small>}
+            <b>
+              {view.out[i]
+                ? say("world_estate.bankrupt_mark")
+                : say("world_estate.money", view.money[i])}
+            </b>
+            {!view.out[i] && <small>{say("world_estate.wealth", view.wealth[i])}</small>}
           </span>
         ))}
       </div>
@@ -137,7 +145,7 @@ export function WorldEstate({ view, you, players, act, over }: GameProps<View>) 
               style={style}
               className={`world-tile ${tile.kind} ${owner >= 0 ? "owned" : ""} ${can(t) ? "can" : ""} ${look === t ? "picked" : ""}`}
               onClick={() => setLook(look === t ? null : t)}
-              aria-label={`${tile.name}${owner >= 0 ? ` 주인 ${players[owner]?.name} ${buildings[level]}` : ""}`}
+              aria-label={`${tile.name}${owner >= 0 ? say("world_estate.owner_label", players[owner]?.name, buildings[level]) : ""}`}
             >
               {tile.price > 0 && tile.kind === "city" ? (
                 level > 0 && owner >= 0 ? (
@@ -149,7 +157,7 @@ export function WorldEstate({ view, you, players, act, over }: GameProps<View>) 
                   className="world-art"
                 />
               )}
-              <span>{tile.name.replace(" 바다", "")}</span>
+              <span>{tile.name.replace(say("world_estate.sea_mark"), "")}</span>
               {tile.price > 0 && <small>{owner >= 0 ? view.rent[t] : tile.price}</small>}
               {view.festival === t && <Art id="world-festival" className="world-party" />}
             </button>
@@ -188,7 +196,7 @@ export function WorldEstate({ view, you, players, act, over }: GameProps<View>) 
           {mine && (
             <div className="actions">
               {view.phase === "roll" && (
-                <Btn onClick={() => void act({ type: "roll" })}>주사위 굴리기</Btn>
+                <Btn onClick={() => void act({ type: "roll" })}>{say("world_estate.roll")}</Btn>
               )}
               {view.phase === "roll" && (view.stuck[you] ?? 0) > 0 && (
                 <Btn
@@ -196,16 +204,20 @@ export function WorldEstate({ view, you, players, act, over }: GameProps<View>) 
                   disabled={(view.money[you] ?? 0) < view.fee}
                   onClick={() => void act({ type: "fee" })}
                 >
-                  {view.fee}만 내고 나가기
+                  {say("world_estate.pay_fog", view.fee)}
                 </Btn>
               )}
               {(view.phase === "buy" || view.phase === "build") && (
                 <>
                   <Btn onClick={() => void act({ type: view.phase })}>
-                    {view.phase === "buy" ? "사기" : "짓기"} {view.cost}만
+                    {say(
+                      "world_estate.cost_with",
+                      view.phase === "buy" ? say("world_estate.buy") : say("world_estate.build"),
+                      view.cost,
+                    )}
                   </Btn>
                   <Btn kind="plain" onClick={() => void act({ type: "skip" })}>
-                    넘기기
+                    {say("common.pass")}
                   </Btn>
                 </>
               )}
@@ -216,11 +228,11 @@ export function WorldEstate({ view, you, players, act, over }: GameProps<View>) 
                 >
                   {view.phase === "sell"
                     ? picked
-                      ? `팔기 +${view.sale[look]}만`
-                      : "팔기"
+                      ? say("world_estate.sell_for", view.sale[look])
+                      : say("world_estate.sell")
                     : view.phase === "festival"
-                      ? "축제 열기"
-                      : "날아가기"}
+                      ? say("world_estate.hold_festival")
+                      : say("world_estate.fly")}
                 </Btn>
               )}
             </div>
@@ -240,9 +252,9 @@ function Deed({ view, tile, owner }: { view: View; tile: number; owner?: string 
       <span>
         {owner
           ? `${owner}${land.kind === "city" ? ` · ${buildings[view.level[tile] ?? 0]}` : ""}`
-          : `땅값 ${land.price}만`}
+          : say("world_estate.land_price", land.price)}
       </span>
-      <span>통행료 {view.rent[tile]}만</span>
+      <span>{say("world_estate.rent", view.rent[tile])}</span>
     </div>
   );
 }

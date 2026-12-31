@@ -6,7 +6,7 @@ namespace NeoBoard;
 /// <summary>난이도를 고르고 혼자 풀거나 겨루는 퍼즐(스도쿠 · 주차장 탈출)의 공통 틀.</summary>
 public abstract partial class RaceView : DuelView
 {
-    private static readonly string[] Levels = { "쉬움", "보통", "어려움" };
+    private static readonly string[] Levels = { Texts.Get("race.easy"), Texts.Get("race.normal"), Texts.Get("race.hard") };
 
     private Label? _clock;
     private (int Level, double From, int Hints) _run;
@@ -27,7 +27,7 @@ public abstract partial class RaceView : DuelView
             }
         }
 
-        Hint(leader == You ? "난이도를 고르세요" : $"{Who(leader)}님이 난이도를 고르는 중");
+        Hint(leader == You ? Texts.Get("race.hint_level") : Texts.Get("race.level_waiting", Who(leader)));
     }
 
     /// <summary>난이도 · 걸린 시간 · 힌트를 위쪽에 한 줄로.</summary>
@@ -42,7 +42,7 @@ public abstract partial class RaceView : DuelView
     {
         if (_clock is null || !IsInstanceValid(_clock)) return;
         var seconds = Math.Max(0, (int)((Session.Now - _run.From) / 1000));
-        var text = Levels[_run.Level] + (Over ? "" : $" · {seconds / 60}:{seconds % 60:00}") + (_run.Hints > 0 ? $" · 힌트 {_run.Hints}" : "");
+        var text = Levels[_run.Level] + (Over ? "" : $" · {seconds / 60}:{seconds % 60:00}") + (_run.Hints > 0 ? Texts.Get("race.hint_tag", _run.Hints) : "");
         if (_clock.Text != text) _clock.Text = text;
     }
 

@@ -40,8 +40,8 @@ public partial class TileRummyView : TableView
 
     protected override void Build()
     {
-        People(i => $"{_s.Counts[i]}장" + (_s.Opened[i] ? " · 등록" : ""));
-        Top.Add(Ui.Text($"더미 {_s.Pool}장", 22, Ui.Soft, center: true));
+        People(i => Texts.Get("tile_rummy.hand_count_tag", _s.Counts[i], _s.Opened[i] ? Texts.Get("tile_rummy.melded_tag") : ""));
+        Top.Add(Ui.Text(Texts.Get("common.pile", _s.Pool), 22, Ui.Soft, center: true));
 
         var placed = _sets.SelectMany(s => s).ToHashSet();
         var mat = Middle.Add(Panel(new Color("d9f5e4"), 28, 14, new Color("c0ead2"), 3));
@@ -55,15 +55,15 @@ public partial class TileRummyView : TableView
             row.AddThemeConstantOverride("separation", 4);
             var small = set.Count > 9 ? new Vector2(46, 68) : new Vector2(56, 78);
             foreach (var tile in set) row.Add(Tile(tile, small));
-            if (Mine && _picked.Count > 0 && !_picked.All(set.Contains)) row.Add(Drop($"set-{i}", "여기로", () => Move(index)));
+            if (Mine && _picked.Count > 0 && !_picked.All(set.Contains)) row.Add(Drop($"set-{i}", Texts.Get("tile_rummy.here"), () => Move(index)));
         }
 
-        if (Mine && _picked.Count > 0) table.Add(Drop("new-set", "새 세트로", () => Move(_sets.Count)));
+        if (Mine && _picked.Count > 0) table.Add(Drop("new-set", Texts.Get("tile_rummy.new_set"), () => Move(_sets.Count)));
         else if (_sets.Count == 0)
         {
             var empty = table.Add(new VBoxContainer());
             empty.Add(Ui.Picture(GameArt.Get("penguin-sleep"), 0, 130));
-            empty.Add(Ui.Text("아직 바닥에 타일이 없습니다", 25, new Color("33694c"), wrap: false));
+            empty.Add(Ui.Text(Texts.Get("tile_rummy.table_empty"), 25, new Color("33694c"), wrap: false));
         }
 
         var hand = Sorted(_s.Hand.Where(t => !placed.Contains(t)));
@@ -77,27 +77,27 @@ public partial class TileRummyView : TableView
         var actions = Bottom.Add(Flow(10));
         if (Mine)
         {
-            var play = actions.Add(Ui.Button("내려놓기" + (added > 0 ? $" ({added}장)" : ""), () => Send("play", ("sets", Json()))));
+            var play = actions.Add(Ui.Button(Texts.Get("tile_rummy.play_with", added > 0 ? Texts.Get("tile_rummy.count_mark", added) : ""), () => Send("play", ("sets", Json()))));
             play.Disabled = added == 0 || _sets.Any(s => Arrange(s) is null) || (!_s.Opened[You] && opening < _s.FirstMeld);
-            if (_picked.Any(t => placed.Contains(t) && !_original.Contains(t))) actions.Add(Ui.Button("패로 되돌리기", () => Move(-1), plain: true, size: 25));
+            if (_picked.Any(t => placed.Contains(t) && !_original.Contains(t))) actions.Add(Ui.Button(Texts.Get("tile_rummy.take_back"), () => Move(-1), plain: true, size: 25));
             if (_moved)
             {
-                actions.Add(Ui.Button("처음으로", () =>
+                actions.Add(Ui.Button(Texts.Get("tile_rummy.reset"), () =>
                 {
                     Reset();
                     Redraw();
                 }, plain: true, size: 25));
             }
 
-            if (added == 0) actions.Add(Ui.Button(_s.Pool > 0 ? "한 장 가져가기" : "넘기기", () => Send("draw"), plain: true, size: 25));
+            if (added == 0) actions.Add(Ui.Button(_s.Pool > 0 ? Texts.Get("tile_rummy.draw_one") : Texts.Get("common.pass"), () => Send("draw"), plain: true, size: 25));
         }
 
-        actions.Add(Ui.Button(_byNumber ? "숫자 순서" : "색 순서", () =>
+        actions.Add(Ui.Button(_byNumber ? Texts.Get("tile_rummy.by_number") : Texts.Get("tile_rummy.by_color"), () =>
         {
             _byNumber = !_byNumber;
             Redraw();
         }, plain: true, size: 22));
-        Hint(!Mine ? WaitingFor() : !_s.Opened[You] ? $"첫 등록: 내 패만으로 30 이상 (지금 {opening})" : "타일을 고른 뒤 놓을 곳을 누르세요 (바닥 타일도)");
+        Hint(!Mine ? WaitingFor() : !_s.Opened[You] ? Texts.Get("tile_rummy.hint_meld", _s.FirstMeld, opening) : Texts.Get("tile_rummy.hint_place_native"));
     }
 
     protected override void Auto()
@@ -111,7 +111,7 @@ public partial class TileRummyView : TableView
 
         if (_sets.Any(s => Arrange(s) is null))
         {
-            Press("처음으로"); // 느린 기기에서 누르기 하나가 빠졌다
+            Press(Texts.Get("tile_rummy.reset")); // 느린 기기에서 누르기 하나가 빠졌다
             return;
         }
 
@@ -136,7 +136,7 @@ public partial class TileRummyView : TableView
             }
         }
 
-        if (!Press("내려놓기") && !Press("한 장 가져가기")) Press("넘기기");
+        if (!Press(Texts.Get("tile_rummy.play")) && !Press(Texts.Get("tile_rummy.draw_one"))) Press(Texts.Get("common.pass"));
     }
 
     /// <summary>손패에서 겹치지 않는 세트들 (조커는 쓰지 않는다).</summary>

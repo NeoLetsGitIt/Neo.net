@@ -8,7 +8,7 @@ namespace NeoBoard;
 public partial class ColorCardsView : TableView
 {
     private static readonly Dictionary<char, string> Hues = new() { ['r'] = "f2495c", ['y'] = "f5b01c", ['g'] = "2fa862", ['b'] = "3d87f0", ['w'] = "5a4391" };
-    private static readonly Dictionary<char, string> HueNames = new() { ['r'] = "빨강", ['y'] = "노랑", ['g'] = "초록", ['b'] = "파랑" };
+    private static readonly Dictionary<char, string> HueNames = new() { ['r'] = Texts.Get("color_cards.red"), ['y'] = Texts.Get("color_cards.yellow"), ['g'] = Texts.Get("color_cards.green"), ['b'] = Texts.Get("color_cards.blue") };
 
     private ColorCardsState _s = null!;
     private bool _dropped;
@@ -25,7 +25,7 @@ public partial class ColorCardsView : TableView
 
     protected override void Build()
     {
-        People(i => $"{_s.Counts[i]}장" + (_s.Counts[i] != 1 ? "" : _s.Called[i] ? " 한 장!" : _s.Forgot == i ? " 외치지 않음" : ""));
+        People(i => Texts.Get("color_cards.hand_count", _s.Counts[i], _s.Counts[i] != 1 ? "" : _s.Called[i] ? Texts.Get("color_cards.tag_one_card") : _s.Forgot == i ? Texts.Get("color_cards.tag_not_called") : ""));
 
         var middle = Top.Add(Panel(new Color(Hues[_s.Color[0]]).Lerp(Colors.White, 0.76f), 34, 18));
         var piles = middle.Add(new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
@@ -34,7 +34,7 @@ public partial class ColorCardsView : TableView
         var deck = piles.Add(Face("draw", new Vector2(150, 225), Colors.Transparent, canDraw ? () => Ui.Run(() => Send("draw")) : null,
             canDraw && _s.Playable.Count == 0 ? Ui.Accent : null, 28, 5));
         Fill(deck, Ui.Picture(GameArt.Get("card-back", pixels: 460), 0, 0));
-        var left = Fill(deck, Ui.Text($"뽑기 {_s.Deck}", 25, Colors.White, center: true, wrap: false));
+        var left = Fill(deck, Ui.Text(Texts.Get("color_cards.draw", _s.Deck), 25, Colors.White, center: true, wrap: false));
         (left.AnchorTop, left.OffsetTop, left.OffsetBottom) = (1, -56, -18);
         var top = piles.Add(Face("top", new Vector2(150, 225), Colors.Transparent, null));
         Card(top, _s.Top);
@@ -62,19 +62,19 @@ public partial class ColorCardsView : TableView
         if ((_s.Hand.Count == 1 && _s.Forgot == You) || (Mine && _s.Hand.Count == 2))
         {
             var called = _s.Called[You];
-            var call = actions.Add(Ui.Button(called ? "외쳤습니다" : "한 장!", () => Send("call"), size: 34));
+            var call = actions.Add(Ui.Button(called ? Texts.Get("color_cards.did_call") : Texts.Get("color_cards.one_card"), () => Send("call"), size: 34));
             call.Disabled = called;
             Ui.Paint(call, Ui.Accent, Colors.White);
         }
 
-        if (_s.Forgot >= 0 && _s.Forgot != You && !Over) actions.Add(Ui.Button($"{Who(_s.Forgot)} 잡기!", () => Send("catch"), size: 34));
-        if (Mine && _s.Drawn is not null) actions.Add(Ui.Button("내지 않고 넘기기", () => Send("pass"), plain: true));
-        Hint(!Mine ? WaitingFor() : _s.Playable.Count > 0 ? "낼 카드를 고르세요" : _s.Drawn is null ? "낼 카드가 없습니다. 뽑으세요" : "낼 수 없는 카드입니다. 넘기세요");
+        if (_s.Forgot >= 0 && _s.Forgot != You && !Over) actions.Add(Ui.Button(Texts.Get("color_cards.catch", Who(_s.Forgot)), () => Send("catch"), size: 34));
+        if (Mine && _s.Drawn is not null) actions.Add(Ui.Button(Texts.Get("color_cards.pass"), () => Send("pass"), plain: true));
+        Hint(!Mine ? WaitingFor() : _s.Playable.Count > 0 ? Texts.Get("color_cards.hint_choose") : _s.Drawn is null ? Texts.Get("color_cards.hint_draw") : Texts.Get("color_cards.hint_pass"));
     }
 
     protected override void Auto()
     {
-        if (Press("한 장!") || Press("color-") || Press("card-") || Press("내지 않고")) return;
+        if (Press(Texts.Get("color_cards.one_card")) || Press("color-") || Press("card-") || Press(Texts.Get("color_cards.pass_short"))) return;
         Press("draw");
     }
 
@@ -86,7 +86,7 @@ public partial class ColorCardsView : TableView
             return;
         }
 
-        var grid = Ask("어떤 색으로 바꿀까요?").Add(new GridContainer { Columns = 2 });
+        var grid = Ask(Texts.Get("color_cards.color_title")).Add(new GridContainer { Columns = 2 });
         grid.AddThemeConstantOverride("h_separation", 14);
         grid.AddThemeConstantOverride("v_separation", 14);
         foreach (var (hue, name) in HueNames)

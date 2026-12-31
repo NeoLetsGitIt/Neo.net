@@ -19,7 +19,7 @@ public sealed class GameRunner(BoardOptions options, TimeProvider clock, ILogger
     /// <summary>한 사람의 행동. 규칙에 맞지 않으면 까닭을 돌려주고 판은 그대로다.</summary>
     public string? Act(Room room, int seat, JsonElement action)
     {
-        if (room.State is null || room.Status != RoomStatus.Playing) return "진행 중인 게임이 없습니다.";
+        if (room.State is null || room.Status != RoomStatus.Playing) return BoardText.Get("room_server.no_game");
         room.State.Away[seat] = false;
         return Guarded(room, () => room.Game.Act(room.State, seat, new GameAction(action), Context(room)));
     }
@@ -36,7 +36,7 @@ public sealed class GameRunner(BoardOptions options, TimeProvider clock, ILogger
         {
             if (room.Players[i].Connected || state.Away[i] || now - room.Players[i].GoneAt < options.Rooms.AwayAfterSeconds * 1000L) continue;
             state.Away[i] = away = true;
-            state.Say($"{room.Players[i].Name} 연결 끊김 — 돌아올 때까지 컴퓨터가 대신 둡니다.");
+            state.Say(BoardText.Get("room_server.disconnected", room.Players[i].Name));
         }
 
         if (Guarded(room, () => { room.Game.Tick(state, Context(room)); return null; }) is not null) return null;
@@ -52,7 +52,7 @@ public sealed class GameRunner(BoardOptions options, TimeProvider clock, ILogger
         {
             logger.LogError(e, "게임 처리 오류: {Game} {Room}", room.GameId, room.Id);
             room.State = room.Game.Load(before);
-            return "처리하지 못했습니다. 다시 시도하세요.";
+            return BoardText.Get("room_server.failed_retry");
         }
     }
 }

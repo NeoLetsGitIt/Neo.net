@@ -114,11 +114,13 @@ clients/apps/board-app  # 그 화면을 감싼 Android · iOS 앱
 tests/Samples/Neo.Board.Tests
 ```
 
-- 게임 추가: `BoardGame<TState>` 를 상속해 `Setup` · `Play` · `Auto` · `Turn` · `Show` 를 쓰고 `GameCatalog` 에 넣은 뒤, 화면을 `src/games/` 에 만들고 규칙 글을 `src/rules.ts` 에 넣는다. 전용 앱에는 `godot/` 에 `TableView` 를 상속한 화면을 만들어 `GameView.Views` 에, 규칙 글은 `GameArt.cs` 에 넣는다.
+- 게임 추가: `BoardGame<TState>` 를 상속해 `Setup` · `Play` · `Auto` · `Turn` · `Show` 를 쓰고 `GameCatalog` 에 넣은 뒤, 화면을 `src/games/` 에 만들고 규칙 글을 서버의 `board.ko.json` 에 `rules.<게임>.<번호>` 로 넣는다. 전용 앱에는 `godot/` 에 `TableView` 를 상속한 화면을 만들어 `GameView.Views` 에, 그림은 `GameArt.cs` 에 넣는다.
 - 그림: 웹과 전용 앱이 `clients/apps/board-web/src/art.ts` 의 SVG 를 함께 쓴다 (모두 직접 그린 것). 고친 뒤 `node art-export.mjs` 를 돌리면 전용 앱의 `godot/art.json` 과 앱 아이콘 원본이 바뀐다. 글꼴은 주아(SIL OFL 1.1, 라이선스는 글꼴 옆 `OFL-Jua.txt`).
 - 숨은 정보(남의 손패 등)는 `Show` 가 사람마다 다르게 만들어 보낸다. 웹에 오지 않으니 개발자 도구로도 볼 수 없다.
 - 주차장 탈출의 문제는 미리 만들어 둔 `Neo.Board.Games/parking-puzzles.txt`(난이도마다 120개, 적힌 수가 가장 짧은 답)에서 뽑는다. 다시 만들려면 환경 변수 `NEO_PARKING_OUT` 에 파일 경로를 주고 `ParkingPuzzleTests` 를 Release 로 돌린다.
 - 시간, 점수, 가격은 `Neo.Board.Games/rules.json` 하나에 게임별로 있다. 고친 뒤 서버를 다시 빌드한다. 범위를 벗어나거나 이름을 잘못 적으면 그 항목을 알리고 시작하지 않는다.
+- 글은 모두 문구 파일에 있다: 게임 이름 · 규칙 설명 · 게임 기록 · 서버 안내는 `Neo.Board.Games/Localization/board.ko.json`, 웹 화면은 `clients/apps/board-web/localization/board-web.ko.json`, 전용 앱은 `godot/localization/board-live.ko.json`. 규칙 설명 속의 `{bugChase.goal}` 같은 자리는 `rules.json` 의 값으로 채워지므로 값만 고치면 설명도 바뀐다.
+- 앱 이름은 웹 문구 파일의 `app.name` · `app.short_name`, 전용 앱 문구 파일의 `app.name` 이다. 설치 파일의 이름까지 바꾸려면 고친 뒤 `node clients/apps/board-app/app-names.mjs` 를 돌린다 (빠뜨리면 테스트가 알린다).
 - 표시 이름은 설정 `Board:Names:<게임 id>`, 차례 제한 시간(초)은 `Board:Turns:<게임 id>`, 끊긴 사람을 기다리는 시간은 `Board:Rooms` 로 바꿀 수 있다 (서버를 다시 켜면 적용).
 
 - 자기 화면이 따로 있는 게임은 `GameCatalog.Apart` 에 넣는다 (예: [요리 게임](../Cook/README.md)의 대전). 목록 · 세션 · 비밀번호 · 재접속은 함께 쓰지만 보드게임 화면에는 보이지 않고, 자리가 차면 바로 시작한다. 목록은 `api/board/rooms?game=<id>`, 이어 하기는 허브의 `ResumeIn`, 알림은 `board.apart`.

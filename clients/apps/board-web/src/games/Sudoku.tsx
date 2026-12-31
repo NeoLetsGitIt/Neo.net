@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { sound } from "../sound";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Avatar, Btn } from "../ui";
 import { Elapsed, LevelPick, levels, useClock } from "./race";
@@ -21,7 +22,7 @@ interface View {
   ending: string | null;
 }
 
-const about = ["처음이라면", "차근차근 풀립니다", "메모가 필요합니다"];
+const about = [t("sudoku.level_easy"), t("sudoku.level_normal"), t("sudoku.level_hard")];
 const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const box = (at: number) => Math.floor(at / 27) * 3 + Math.floor((at % 9) / 3);
 const related = (a: number, b: number) =>
@@ -88,10 +89,12 @@ export function Sudoku({ view, you, players, act, over }: GameProps<View>) {
             <b>
               {view.filled[i]}/{view.blanks}
             </b>
-            틀림 {view.mistakes[i]}
+            {t("sudoku.wrong_tag", view.mistakes[i])}
           </span>
         ))}
-        {solo && view.hints > 0 && <span className="plain-chip">힌트 {view.hints}</span>}
+        {solo && view.hints > 0 && (
+          <span className="plain-chip">{t("sudoku.hint_count", view.hints)}</span>
+        )}
       </div>
       <div className="sudoku-grid">
         {view.cells.map((value, at) => {
@@ -117,7 +120,13 @@ export function Sudoku({ view, you, players, act, over }: GameProps<View>) {
               key={at}
               className={kind.filter(Boolean).join(" ")}
               onClick={() => setCell(at)}
-              aria-label={`${Math.floor(at / 9) + 1}행 ${(at % 9) + 1}열 ${value || "빈칸"}${wrong ? " 틀림" : ""}`}
+              aria-label={t(
+                "sudoku.cell_label",
+                Math.floor(at / 9) + 1,
+                (at % 9) + 1,
+                value || t("sudoku.blank"),
+                wrong ? t("sudoku.wrong_mark") : "",
+              )}
             >
               {answer ??
                 (value > 0 ? (
@@ -139,12 +148,12 @@ export function Sudoku({ view, you, players, act, over }: GameProps<View>) {
         {over
           ? (view.ending ?? "")
           : locked
-            ? `틀렸습니다. ${locked}초 뒤에 적을 수 있습니다`
+            ? t("sudoku.hint_resting", locked)
             : cell === null
-              ? "칸을 고르세요"
+              ? t("sudoku.hint_choose_cell")
               : memo
-                ? "메모: 후보 숫자를 작게 적습니다"
-                : "숫자를 고르세요"}
+                ? t("sudoku.hint_memo")
+                : t("sudoku.hint_choose_digit")}
       </p>
       {!over && (
         <>
@@ -155,7 +164,7 @@ export function Sudoku({ view, you, players, act, over }: GameProps<View>) {
                 key={n}
                 disabled={!can || left(n) === 0 || (!memo && locked > 0)}
                 onClick={() => write(n, memo)}
-                aria-label={`${n} 적기`}
+                aria-label={t("sudoku.write", n)}
               >
                 {n}
                 <small>{left(n)}</small>
@@ -164,14 +173,14 @@ export function Sudoku({ view, you, players, act, over }: GameProps<View>) {
           </div>
           <div className="actions">
             <Btn kind={memo ? "main" : "plain"} onClick={() => setMemo(!memo)}>
-              메모 {memo ? "켜짐" : "꺼짐"}
+              {t("sudoku.memo", memo ? t("sudoku.on") : t("sudoku.off"))}
             </Btn>
             <Btn
               kind="plain"
               disabled={!can}
               onClick={() => cell !== null && void act({ type: "clear", cell })}
             >
-              지우기
+              {t("sudoku.erase")}
             </Btn>
             {solo && (
               <Btn
@@ -179,7 +188,7 @@ export function Sudoku({ view, you, players, act, over }: GameProps<View>) {
                 disabled={!can}
                 onClick={() => cell !== null && void act({ type: "hint", cell })}
               >
-                힌트
+                {t("sudoku.hint")}
               </Btn>
             )}
           </div>

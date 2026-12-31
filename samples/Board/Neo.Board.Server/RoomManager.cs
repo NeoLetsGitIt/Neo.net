@@ -1,3 +1,4 @@
+using Neo.Board.Games;
 using System.Collections.Concurrent;
 using System.Text.Json;
 
@@ -66,7 +67,7 @@ public sealed class RoomManager(RoomNotifier notify, GameRunner runner, BoardOpt
         else if (room.Status == RoomStatus.Finished) player.Left = true;   // 결과 화면의 자리 번호를 그대로 둔다
         else room.Players.RemoveAt(seat);
 
-        if (room.Players.All(p => p.Left)) { Close(room, "모두 나갔습니다."); return; }
+        if (room.Players.All(p => p.Left)) { Close(room, BoardText.Get("room_server.all_left")); return; }
         if (room.HostId == player.UserId) room.HostId = room.Players.First(p => !p.Left).UserId;
         Changed(room);
     }
@@ -90,11 +91,11 @@ public sealed class RoomManager(RoomNotifier notify, GameRunner runner, BoardOpt
 
     public ActResult Act(string userId, string roomId, JsonElement action)
     {
-        if (!_rooms.TryGetValue(roomId, out var room)) return new ActResult("세션이 없습니다.");
+        if (!_rooms.TryGetValue(roomId, out var room)) return new ActResult(BoardText.Get("room_server.session_none"));
         lock (room.Gate)
         {
             var seat = room.SeatOf(userId);
-            if (seat < 0) return new ActResult("참여하지 않은 세션입니다.");
+            if (seat < 0) return new ActResult(BoardText.Get("room_server.not_joined"));
             var error = runner.Act(room, seat, action);
             if (error is null) Changed(room);
             return new ActResult(error);
@@ -107,7 +108,7 @@ public sealed class RoomManager(RoomNotifier notify, GameRunner runner, BoardOpt
         {
             if (room.Closed) return;
             var now = Now;
-            if (room.Players.All(p => p.Left || (!p.Connected && now - p.GoneAt >= options.Rooms.AbandonedSeconds * 1000L))) { Close(room, "모두 자리를 비웠습니다."); return; }
+            if (room.Players.All(p => p.Left || (!p.Connected && now - p.GoneAt >= options.Rooms.AbandonedSeconds * 1000L))) { Close(room, BoardText.Get("room_server.all_away")); return; }
 
             if (room.Status == RoomStatus.Waiting)
             {

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { serverNow } from "../session";
+import { t } from "../text";
 import type { RoomPlayer } from "../types";
 import { Btn } from "../ui";
 
 /** 난이도를 고르고 혼자 풀거나 겨루는 퍼즐(스도쿠 · 주차장 탈출)이 함께 쓰는 것. */
-export const levels = ["쉬움", "보통", "어려움"];
+export const levels = [t("race.easy"), t("race.normal"), t("race.hard")];
 
 /** 0.5초마다 다시 그린다 (걸린 시간 · 쉬는 시간). */
 export function useClock(active: boolean) {
@@ -38,7 +39,7 @@ export function LevelPick(props: {
   return (
     <>
       <p className="hint">
-        {mine ? "난이도를 고르세요" : `${props.players[props.leader]?.name}님이 난이도를 고르는 중`}
+        {mine ? t("race.hint_level") : t("race.level_waiting", props.players[props.leader]?.name)}
       </p>
       {mine && (
         <div className="actions level-pick">

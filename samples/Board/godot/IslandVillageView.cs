@@ -10,16 +10,7 @@ namespace NeoBoard;
 /// <summary>섬마을 만들기: 지을 것을 고르면 놓을 수 있는 자리가 반짝이고, 자원은 창에서 바꾼다.</summary>
 public partial class IslandVillageView : DuelView
 {
-    private static readonly string[] Goods = { "나무", "벽돌", "양털", "밀", "돌" };
-
-    private static readonly Dictionary<string, string> About = new()
-    {
-        ["guard"] = "너구리를 옮기고 하나 가져옵니다. 세 번 이상 가장 많이 쓰면 2점.",
-        ["treasure"] = "가지고만 있어도 1점. 남에게는 보이지 않습니다.",
-        ["roads"] = "길 두 개를 공짜로 놓습니다.",
-        ["harvest"] = "은행에서 원하는 자원 두 개를 받습니다.",
-        ["gather"] = "자원 하나를 골라 모두에게서 전부 모읍니다.",
-    };
+    private static readonly string[] Goods = { Texts.Get("island_village.wood"), Texts.Get("island_village.brick"), Texts.Get("island_village.wool"), Texts.Get("island_village.wheat"), Texts.Get("island_village.stone") };
 
     private IslandVillageState _s = null!;
     private string _mode = "";
@@ -61,7 +52,7 @@ public partial class IslandVillageView : DuelView
     protected override void Build()
     {
         Board.QueueRedraw();
-        People(i => $"{_s.Scores[i]}점 · 자원 {_s.Counts[i]} · 카드 {_s.CardCounts[i]}{(_s.Longest == i ? " · 긴 길" : "")}{(_s.Largest == i ? " · 파수대" : "")}");
+        People(i => Texts.Get("island_village.score_line", _s.Scores[i], _s.Counts[i], _s.CardCounts[i], _s.Longest == i ? Texts.Get("island_village.tag_longest") : "", _s.Largest == i ? Texts.Get("island_village.tag_largest") : ""));
 
         var news = Bottom.Add(Flow(14));
         news.CustomMinimumSize = new Vector2(0, 46);
@@ -107,15 +98,15 @@ public partial class IslandVillageView : DuelView
         }
 
         Hint(Over ? "" : !MyTurn ? WaitingFor()
-            : _s.Offer is not null ? "답을 기다립니다"
+            : _s.Offer is not null ? Texts.Get("island_village.hint_answers")
             : _s.Phase switch
             {
-                "village" => "마을을 놓을 자리를 누르세요",
-                "path" => "마을에 이어 길을 놓으세요",
-                "roll" => "주사위를 굴리세요",
-                "discard" => "자원을 버리는 사람을 기다립니다",
-                "raccoon" => "너구리를 보낼 땅을 누르세요",
-                _ => _s.FreeRoads > 0 ? $"공짜 길 {_s.FreeRoads}개를 놓으세요" : _mode != "" ? "반짝이는 자리를 누르세요" : "짓거나 바꾸고, 다 했으면 차례를 마치세요",
+                "village" => Texts.Get("island_village.hint_village"),
+                "path" => Texts.Get("island_village.hint_road"),
+                "roll" => Texts.Get("island_village.hint_roll"),
+                "discard" => Texts.Get("island_village.hint_discarding"),
+                "raccoon" => Texts.Get("island_village.hint_raccoon"),
+                _ => _s.FreeRoads > 0 ? Texts.Get("island_village.hint_free_roads", _s.FreeRoads) : _mode != "" ? Texts.Get("island_village.hint_build") : Texts.Get("island_village.hint_main"),
             });
     }
 
@@ -135,8 +126,8 @@ public partial class IslandVillageView : DuelView
 
     private void Actions()
     {
-        if (_s.Offer is not null) Bottom.Add(Ui.Button("교환 거두기", () => Send("cancel"), plain: true));
-        else if (_s.Phase == "roll") Bottom.Add(Ui.Button("주사위 굴리기", () => Send("roll"), size: 32));
+        if (_s.Offer is not null) Bottom.Add(Ui.Button(Texts.Get("island_village.withdraw"), () => Send("cancel"), plain: true));
+        else if (_s.Phase == "roll") Bottom.Add(Ui.Button(Texts.Get("island_village.roll"), () => Send("roll"), size: 32));
         if (!Main || _s.FreeRoads > 0) return;
 
         var builds = Row();
@@ -159,14 +150,14 @@ public partial class IslandVillageView : DuelView
             Redraw();
         }
 
-        Build("road", "길", new[] { 1, 1, 0, 0, 0 }, _s.RoadSpots.Count > 0, () => Mode("road"));
-        Build("village", "마을", new[] { 1, 1, 1, 1, 0 }, _s.VillageSpots.Count > 0, () => Mode("village"));
-        Build("town", "읍내", new[] { 0, 0, 0, 2, 3 }, _s.TownSpots.Count > 0, () => Mode("town"));
-        Build("card", "카드", new[] { 0, 0, 1, 1, 1 }, _s.CanCard, () => Ui.Run(() => Send("card")));
+        Build("road", Texts.Get("island_village.road"), new[] { 1, 1, 0, 0, 0 }, _s.RoadSpots.Count > 0, () => Mode("road"));
+        Build("village", Texts.Get("island_village.village"), new[] { 1, 1, 1, 1, 0 }, _s.VillageSpots.Count > 0, () => Mode("village"));
+        Build("town", Texts.Get("island_village.town"), new[] { 0, 0, 0, 2, 3 }, _s.TownSpots.Count > 0, () => Mode("town"));
+        Build("card", Texts.Get("island_village.cards"), new[] { 0, 0, 1, 1, 1 }, _s.CanCard, () => Ui.Run(() => Send("card")));
 
         var row = Row();
-        Wide(row, Ui.Button("바꾸기", Trade, plain: true, size: 27));
-        Wide(row, Ui.Button("차례 마치기", () => Send("end"), size: 27));
+        Wide(row, Ui.Button(Texts.Get("island_village.trade"), Trade, plain: true, size: 27));
+        Wide(row, Ui.Button(Texts.Get("island_village.end_turn"), () => Send("end"), size: 27));
     }
 
     private static JsonArray Json(IEnumerable<int> numbers) => new(numbers.Select(n => (JsonNode)n).ToArray());
@@ -203,9 +194,9 @@ public partial class IslandVillageView : DuelView
     private void Dropping()
     {
         Stepper(Bottom, _drop, g => _drop.Sum() < _s.Discard ? _s.Hand[g] : _drop[g], Redraw);
-        Bottom.Add(Ui.Button($"{_drop.Sum()} / {_s.Discard} 버리기", () => Send("discard", ("cards", Json(_drop))))).SetMeta("id", "drop");
+        Bottom.Add(Ui.Button(Texts.Get("island_village.discard_progress", _drop.Sum(), _s.Discard), () => Send("discard", ("cards", Json(_drop))))).SetMeta("id", "drop");
         Buttons(Bottom).Last().Disabled = _drop.Sum() != _s.Discard;
-        Hint($"자원이 너무 많습니다. {_s.Discard}개를 버리세요", true);
+        Hint(Texts.Get("island_village.hint_discard", _s.Discard), true);
     }
 
     private static IEnumerable<Button> Buttons(Node parent) => parent.GetChildren().OfType<Button>();
@@ -213,36 +204,36 @@ public partial class IslandVillageView : DuelView
     private void Answering(IslandOffer offer)
     {
         var line = Bottom.Add(Flow(10));
-        line.Add(Ui.Text($"{Who(_s.Turn)}님의 교환:", 27, wrap: false));
+        line.Add(Ui.Text(Texts.Get("island_village.offer_from_native", Who(_s.Turn)), 27, wrap: false));
         line.Add(List(offer.Give, 42));
-        line.Add(Ui.Text("받고", 27, wrap: false));
+        line.Add(Ui.Text(Texts.Get("island_village.receive"), 27, wrap: false));
         line.Add(List(offer.Get, 42));
-        line.Add(Ui.Text("주기", 27, wrap: false));
+        line.Add(Ui.Text(Texts.Get("island_village.give"), 27, wrap: false));
         var enough = Enumerable.Range(0, 5).All(g => _s.Hand[g] >= offer.Get[g]);
         var row = Row();
-        Wide(row, Ui.Button(enough ? "바꾸기" : "자원이 모자랍니다", () => Send("answer", ("yes", true)))).Disabled = !enough;
-        Wide(row, Ui.Button("싫어요", () => Send("answer", ("yes", false)), plain: true));
+        Wide(row, Ui.Button(enough ? Texts.Get("island_village.trade") : Texts.Get("island_village.trade_too_few"), () => Send("answer", ("yes", true)))).Disabled = !enough;
+        Wide(row, Ui.Button(Texts.Get("island_village.refuse"), () => Send("answer", ("yes", false)), plain: true));
         Hint("");
     }
 
     private void Trade()
     {
-        var box = Ask("자원 바꾸기");
+        var box = Ask(Texts.Get("island_village.trade_title"));
         var (give, get) = (new int[5], new int[5]);
         void Draw()
         {
             box.Clear();
-            box.Add(Ui.Text("내가 줄 것", 26));
+            box.Add(Ui.Text(Texts.Get("island_village.i_give"), 26));
             Stepper(box, give, g => get[g] > 0 ? 0 : _s.Hand[g], Draw);
-            box.Add(Ui.Text("내가 받을 것", 26));
+            box.Add(Ui.Text(Texts.Get("island_village.i_get"), 26));
             Stepper(box, get, g => give[g] > 0 ? 0 : 9, Draw);
             var (gives, gets) = (give.Count(n => n > 0), get.Count(n => n > 0));
-            box.Add(Ui.Button("모두에게 묻기", () => Answer("offer", ("give", Json(give)), ("get", Json(get))))).Disabled = gives == 0 || gets == 0;
+            box.Add(Ui.Button(Texts.Get("island_village.ask_all"), () => Answer("offer", ("give", Json(give)), ("get", Json(get))))).Disabled = gives == 0 || gets == 0;
             // 한 가지를 은행 비율만큼 주고 하나를 받을 때는 은행과 바꾼다
             var (g, t) = (Array.FindIndex(give, n => n > 0), Array.FindIndex(get, n => n > 0));
             var bank = gives == 1 && gets == 1 && get[t] == 1 && give[g] == _s.Rates[g] && _s.Bank[t] > 0;
-            box.Add(Ui.Button("은행과 바꾸기", () => Answer("bank", ("give", g), ("get", t)), plain: true)).Disabled = !bank;
-            box.Add(Ui.Text("은행은 하나를 받으려면 " + string.Join(", ", Goods.Select((name, i) => $"{name} {_s.Rates[i]}개")) + "가 필요합니다.", 22, Ui.Soft));
+            box.Add(Ui.Button(Texts.Get("island_village.bank_trade"), () => Answer("bank", ("give", g), ("get", t)), plain: true)).Disabled = !bank;
+            box.Add(Ui.Text(Texts.Get("island_village.bank_rate", string.Join(", ", Goods.Select((name, i) => Texts.Get("island_village.goods_count", name, _s.Rates[i])))), 22, Ui.Soft));
         }
 
         Draw();
@@ -250,7 +241,7 @@ public partial class IslandVillageView : DuelView
 
     private void ShowCards()
     {
-        var box = Ask("내 카드");
+        var box = Ask(Texts.Get("island_village.my_cards"));
         foreach (var card in _s.Cards)
         {
             var kind = card.Kind;
@@ -258,13 +249,13 @@ public partial class IslandVillageView : DuelView
             var text = row.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill });
             text.AddThemeConstantOverride("separation", 0);
             text.Add(Ui.Text(card.Name + (card.Count > 1 ? $" ×{card.Count}" : ""), 28));
-            text.Add(Ui.Text(About[kind], 22, Ui.Soft));
+            text.Add(Ui.Text(card.About, 22, Ui.Soft));
             if (kind == "treasure") continue;
-            var use = row.Add(Ui.Button("쓰기", () => Use(kind), size: 26));
+            var use = row.Add(Ui.Button(Texts.Get("island_village.use"), () => Use(kind), size: 26));
             use.Disabled = !card.Playable;
         }
 
-        box.Add(Ui.Text("카드는 산 다음 차례부터, 한 차례에 한 장만 쓸 수 있습니다.", 21, Ui.Soft));
+        box.Add(Ui.Text(Texts.Get("island_village.card_rule"), 21, Ui.Soft));
     }
 
     private async Task Use(string kind)
@@ -275,7 +266,7 @@ public partial class IslandVillageView : DuelView
             return;
         }
 
-        var box = Ask(kind == "gather" ? "모두에게서 모을 자원" : "받을 자원 두 개");
+        var box = Ask(kind == "gather" ? Texts.Get("island_village.gather_title") : Texts.Get("island_village.harvest_title"));
         if (kind == "gather")
         {
             for (var g = 0; g < 5; g++)
@@ -292,7 +283,7 @@ public partial class IslandVillageView : DuelView
         {
             box.Clear();
             Stepper(box, get, g => get.Sum() < 2 ? _s.Bank[g] : get[g], Draw);
-            box.Add(Ui.Button("받기", () => Answer("play", ("card", kind), ("get", Json(get.SelectMany((n, g) => Enumerable.Repeat(g, n))))))).Disabled = get.Sum() != 2;
+            box.Add(Ui.Button(Texts.Get("island_village.take"), () => Answer("play", ("card", kind), ("get", Json(get.SelectMany((n, g) => Enumerable.Repeat(g, n))))))).Disabled = get.Sum() != 2;
         }
 
         Draw();
@@ -333,9 +324,9 @@ public partial class IslandVillageView : DuelView
             return;
         }
 
-        var box = Ask("누구에게서 가져올까요?");
+        var box = Ask(Texts.Get("island_village.victim_title"));
         foreach (var seat in victims)
-            box.Add(Ui.Button($"{Who(seat)} (자원 {_s.Counts[seat]})", () => Answer("raccoon", ("land", land), ("from", seat)), plain: true)).SetMeta("id", "victim");
+            box.Add(Ui.Button(Texts.Get("island_village.victim_line", Who(seat), _s.Counts[seat]), () => Answer("raccoon", ("land", land), ("from", seat)), plain: true)).SetMeta("id", "victim");
     }
 
     protected override void Auto()
@@ -346,7 +337,7 @@ public partial class IslandVillageView : DuelView
         }
         else if (_s.Offer is not null)
         {
-            if (Random.Shared.Next(2) == 0 || !Press("바꾸기")) Press("싫어요");
+            if (Random.Shared.Next(2) == 0 || !Press(Texts.Get("island_village.trade"))) Press(Texts.Get("island_village.refuse"));
         }
         else if (Raiding)
         {
@@ -355,12 +346,12 @@ public partial class IslandVillageView : DuelView
             if (land != _s.Raccoon) TapBoard(Center(land));
         }
         else if (Spots(Building) is { Count: > 0 } spots) TapBoard(Place(Building, spots[Random.Shared.Next(spots.Count)]));
-        else if (_s.Phase == "roll") Press("주사위");
+        else if (_s.Phase == "roll") Press(Texts.Get("common.die"));
         else if (_s.TownSpots.Count > 0) Press("town");
         else if (_s.VillageSpots.Count > 0) Press("village");
         else if (_s.RoadSpots.Count > 0 && Random.Shared.Next(3) > 0) Press("road");
         else if (_s.CanCard) Press("card");
-        else Press("차례 마치기");
+        else Press(Texts.Get("island_village.end_turn"));
     }
 
     public override void _Process(double delta)

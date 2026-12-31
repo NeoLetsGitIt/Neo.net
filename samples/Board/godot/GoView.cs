@@ -32,52 +32,52 @@ public partial class GoView : DuelView
         Board.QueueRedraw();
         if (_s.Phase == "size")
         {
-            People(i => i == _s.Black ? "흑" : "백");
-            Bottom.Add(Ui.Text("9줄은 10분쯤 걸립니다. 폰에서는 9줄이나 13줄이 보기 편합니다.", 25, Ui.Soft, center: true));
+            People(i => i == _s.Black ? Texts.Get("go.black") : Texts.Get("go.white"));
+            Bottom.Add(Ui.Text(Texts.Get("go.size_hint"), 25, Ui.Soft, center: true));
             if (Mine)
             {
                 var sizes = Bottom.Add(new HBoxContainer());
-                foreach (var size in new[] { 9, 13, 19 }) Wide(sizes, Ui.Button($"{size}줄", () => Send("size", ("size", size)))).SetMeta("id", $"size-{size}");
+                foreach (var size in new[] { 9, 13, 19 }) Wide(sizes, Ui.Button(Texts.Get("go.lines", size), () => Send("size", ("size", size)))).SetMeta("id", $"size-{size}");
             }
 
-            Hint(Mine ? "몇 줄 바둑을 둘까요?" : WaitingFor());
+            Hint(Mine ? Texts.Get("go.size_title") : WaitingFor());
             return;
         }
 
-        People(i => $"{(i == _s.Black ? "흑" : "백")} · 따냄 {_s.Captured[i == _s.Black ? 0 : 1]}");
-        if (_s.Score is { } score) Bottom.Add(Ui.Text($"흑 {score[0]}집 · 백 {score[1]}집 (덤 6.5 포함)", 27, center: true));
+        People(i => Texts.Get("go.player_line", i == _s.Black ? Texts.Get("go.black") : Texts.Get("go.white"), _s.Captured[i == _s.Black ? 0 : 1]));
+        if (_s.Score is { } score) Bottom.Add(Ui.Text(Texts.Get("go.area_line_komi", score[0], score[1], _s.Komi), 27, center: true));
         var counting = _s.Phase == "count";
         if (!Over)
         {
             var row = Bottom.Add(new HBoxContainer());
             if (counting)
             {
-                Wide(row, Ui.Button("집 세기 동의", () => Send("agree"), size: 26)).Disabled = _s.Agreed[You];
-                Wide(row, Ui.Button("이어서 두기", () => Send("resume"), plain: true, size: 26));
+                Wide(row, Ui.Button(Texts.Get("go.agree"), () => Send("agree"), size: 26)).Disabled = _s.Agreed[You];
+                Wide(row, Ui.Button(Texts.Get("go.resume"), () => Send("resume"), plain: true, size: 26));
             }
             else
             {
-                if (_ghost >= 0) Wide(row, Ui.Button("여기에 두기", () => Send("place", ("at", _ghost)), size: 26));
-                Wide(row, Ui.Button("한 수 쉬기", () => Send("pass"), plain: true, size: 26)).Disabled = !Mine;
+                if (_ghost >= 0) Wide(row, Ui.Button(Texts.Get("go.place_here"), () => Send("place", ("at", _ghost)), size: 26));
+                Wide(row, Ui.Button(Texts.Get("go.pass"), () => Send("pass"), plain: true, size: 26)).Disabled = !Mine;
             }
 
             Quit(row);
         }
 
         Hint(Over ? _s.Ending ?? ""
-            : counting ? _s.Agreed[You] ? "상대가 동의하기를 기다리는 중" : "죽은 돌을 눌러 표시한 뒤 동의하세요"
-            : !Mine ? WaitingFor() : _ghost >= 0 ? "같은 자리를 한 번 더 누르면 둡니다" : "돌을 놓을 자리를 고르세요");
+            : counting ? _s.Agreed[You] ? Texts.Get("go.hint_waiting_agree") : Texts.Get("go.hint_mark_dead")
+            : !Mine ? WaitingFor() : _ghost >= 0 ? Texts.Get("go.hint_tap_again") : Texts.Get("go.hint_choose"));
     }
 
     protected override void Auto()
     {
         if (_s.Phase == "size") Press("size-9");
-        else if (_s.Phase == "count") Press("집 세기 동의");
+        else if (_s.Phase == "count") Press(Texts.Get("go.agree"));
         else if (_ghost >= 0) TapBoard(Spot(_ghost));
         else
         {
             var free = Enumerable.Range(0, _s.Board.Length).Where(i => _s.Board[i] == '.' && i != _s.Ko).ToList();
-            if (free.Count < 12 || Random.Shared.Next(60) == 0) Press("한 수 쉬기");
+            if (free.Count < 12 || Random.Shared.Next(60) == 0) Press(Texts.Get("go.pass"));
             else TapBoard(Spot(free[Random.Shared.Next(free.Count)]));
         }
     }

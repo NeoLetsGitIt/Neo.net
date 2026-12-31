@@ -57,7 +57,7 @@ public partial class PinballDrawView : DrawView
 
         foreach (var last in new[] { false, true })
         {
-            buttons.Add(order.Add(Ui.Button(last ? "꼴찌가 뽑힘" : "먼저 온 공이 뽑힘", () => Pick(last), size: 25)));
+            buttons.Add(order.Add(Ui.Button(last ? Texts.Get("pinball_draw.last_wins") : Texts.Get("pinball_draw.first_wins"), () => Pick(last), size: 25)));
             buttons[^1].SizeFlagsHorizontal = SizeFlags.ExpandFill;
         }
 
@@ -72,7 +72,7 @@ public partial class PinballDrawView : DrawView
         _less = row.Add(Ui.Button("  −  ", () => Change(-1), plain: true));
         _count = row.Add(Ui.Text("", 30, center: true));
         _more = row.Add(Ui.Button("  +  ", () => Change(1), plain: true));
-        var prize = form.Add(Ui.Input("상품이나 벌칙 (비우면 ‘당첨’)", Written.Prize, Head.Limits.Text));
+        var prize = form.Add(Ui.Input(Texts.Get("pinball_draw.prize_input_native"), Written.Prize, Head.Limits.Text));
         prize.TextChanged += text => Written.Prize = text;
         Changed();
     }
@@ -81,7 +81,7 @@ public partial class PinballDrawView : DrawView
     {
         if (_count is null || !IsInstanceValid(_count)) return;
         Written.Count = Math.Clamp(Written.Count, 1, Written.Lines.Count - 1);
-        _count.Text = $"{Written.Count}명 뽑기";
+        _count.Text = Texts.Get("pinball_draw.count", Written.Count);
         _less!.Disabled = Written.Count <= 1;
         _more!.Disabled = Written.Count >= Written.Lines.Count - 1;
     }
@@ -94,7 +94,7 @@ public partial class PinballDrawView : DrawView
     {
         (_camera, _tick, _changes, _places) = (0, 0, 0, []);
         _landed = Over ? _s!.Order.Count : _s!.Arrivals.Count(a => a <= Elapsed);
-        var goal = Ui.Text($"{(_s.First ? "먼저" : "늦게")} 들어온 {_s.Count}명: {_s.Prize}", 32, Ui.Bad, center: true);
+        var goal = Ui.Text(Texts.Get("pinball_draw.result_line", _s.First ? Texts.Get("pinball_draw.first") : Texts.Get("pinball_draw.last"), _s.Count, _s.Prize), 32, Ui.Bad, center: true);
         holder.AddChild(goal);
         holder.MoveChild(goal, 0);
         _slots = holder.Add(new Control { CustomMinimumSize = new Vector2(0, _s.Entries.Count > 5 ? 206 : 100), TextureFilter = TextureFilterEnum.LinearWithMipmaps });
@@ -230,8 +230,8 @@ public partial class PinballDrawView : DrawView
         if (_tick > 0) Write(Canvas, _tick.ToString(), Canvas.Size / 2, 240, Ui.Accent, outline: Colors.White);
         var slow = !Over && t >= s.Slow[0] && t < s.Slow[1];
         var change = Over ? null : s.Changes.LastOrDefault(c => c[0] <= t);
-        if (change is not null && t - change[0] < 1000) News($"{NameOf((int)change[1])} {(s.First ? "선두!" : "꼴찌!")}", (int)change[1], (float)(t - change[0]));
-        else if (slow) News("결정의 순간!", -1, 1000);
+        if (change is not null && t - change[0] < 1000) News($"{NameOf((int)change[1])} {(s.First ? Texts.Get("pinball_draw.leading") : Texts.Get("pinball_draw.trailing"))}", (int)change[1], (float)(t - change[0]));
+        else if (slow) News(Texts.Get("pinball_draw.decisive"), -1, 1000);
         Canvas.DrawStyleBox(slow ? SlowRim : Rim, new Rect2(left, 0, s.Width * scale, Canvas.Size.Y));
     }
 

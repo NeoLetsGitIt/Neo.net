@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { sound } from "../sound";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, Btn, Modal, press } from "../ui";
 import { Quit, Sides } from "./duel";
@@ -16,12 +17,12 @@ interface View {
 }
 
 const names: Record<string, string> = {
-  p: "폰",
-  n: "나이트",
-  b: "비숍",
-  r: "룩",
-  q: "퀸",
-  k: "킹",
+  p: t("chess.pawn"),
+  n: t("chess.knight"),
+  b: t("chess.bishop"),
+  r: t("chess.rook"),
+  q: t("chess.queen"),
+  k: t("chess.king"),
 };
 /** 승격할 말과 서버의 번호. */
 const promotions: [string, number][] = [
@@ -66,12 +67,12 @@ export function Chess({ view, you, players, waiting, act, over }: GameProps<View
   const hint = over
     ? (view.ending ?? "")
     : !mine
-      ? `${players[view.turn]?.name}님이 두는 중`
+      ? t("chess.moving", players[view.turn]?.name)
       : view.check >= 0
-        ? "체크! 킹을 지키세요"
+        ? t("chess.hint_check")
         : from === null
-          ? "움직일 말을 고르세요"
-          : "갈 칸을 고르세요";
+          ? t("chess.hint_choose")
+          : t("chess.hint_target");
 
   return (
     <div className="game chess">
@@ -79,9 +80,14 @@ export function Chess({ view, you, players, waiting, act, over }: GameProps<View
         players={players}
         you={you}
         now={over ? [] : waiting}
-        side={(i) => (i === view.white ? "백" : "흑")}
+        side={(i) => (i === view.white ? t("chess.white") : t("chess.black"))}
       />
-      <svg viewBox="-14 -14 828 836" className="duel-board" role="img" aria-label="체스판">
+      <svg
+        viewBox="-14 -14 828 836"
+        className="duel-board"
+        role="img"
+        aria-label={t("chess.board")}
+      >
         <rect x="-14" y="-14" width="828" height="836" rx="26" fill="#6f62a8" />
         <rect x="-14" y="-14" width="828" height="828" rx="26" fill="#9187c9" />
         {[...view.board].map((piece, at) => {
@@ -94,7 +100,7 @@ export function Chess({ view, you, players, waiting, act, over }: GameProps<View
               transform={`translate(${x} ${y})`}
               {...press(
                 onTouch,
-                `${square(at)} ${names[piece.toLowerCase()] ?? "빈칸"}${targets.has(at) ? "으로 가기" : ""}`,
+                `${square(at)} ${names[piece.toLowerCase()] ?? t("chess.empty_square")}${targets.has(at) ? t("chess.go_here") : ""}`,
               )}
             >
               <rect width="100" height="100" fill={dark ? "#b3aae0" : "#fbf6ff"} />
@@ -138,7 +144,7 @@ export function Chess({ view, you, players, waiting, act, over }: GameProps<View
       {!over && <Quit you={you} offer={view.offer} act={act} />}
 
       {promote && (
-        <Modal title="폰을 무엇으로 바꿀까요?" onClose={() => setPromote(null)}>
+        <Modal title={t("chess.promote_title")} onClose={() => setPromote(null)}>
           <div className="row promotions">
             {promotions.map(([id, promotion]) => (
               <Btn

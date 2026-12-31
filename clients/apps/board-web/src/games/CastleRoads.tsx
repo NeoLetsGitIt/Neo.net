@@ -1,4 +1,5 @@
 import { type PointerEvent, useRef, useState } from "react";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, Btn, press, seatColor } from "../ui";
 import { anchor, tiles } from "./castleTiles";
@@ -76,11 +77,11 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
         {players.map((p, i) => (
           <span key={p.userId} className={view.turn === i && !over ? "now" : ""}>
             <Avatar seat={i} />
-            <b>{view.scores[i]}점</b>
-            <small>말 {view.left[i]}</small>
+            <b>{t("common.points", view.scores[i])}</b>
+            <small>{t("castle_roads.followers", view.left[i])}</small>
           </span>
         ))}
-        <span className="plain-chip">남은 타일 {view.deck}</span>
+        <span className="plain-chip">{t("castle_roads.tiles_left", view.deck)}</span>
       </div>
 
       <div className="castle-board">
@@ -88,7 +89,7 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
           ref={svg}
           viewBox={box.join(" ")}
           role="img"
-          aria-label="놓인 타일"
+          aria-label={t("castle_roads.placed_tiles")}
           onPointerDown={down}
           onPointerMove={move}
         >
@@ -111,7 +112,7 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
               <g
                 key={key}
                 transform={`translate(${x * 100} ${y * 100})`}
-                {...press(() => choose(x, y, rots), "놓을 수 있는 자리")}
+                {...press(() => choose(x, y, rots), t("castle_roads.open_spots"))}
               >
                 {on && view.current ? (
                   <g opacity="0.850">
@@ -148,7 +149,7 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
                   transform={`translate(${last[1] * 100 + ax} ${last[2] * 100 + ay})`}
                   {...press(
                     () => !drag.current?.moved && void act({ type: "follower", feature }),
-                    "말 놓기",
+                    t("castle_roads.place_follower"),
                   )}
                 >
                   <circle r="10" className="follower-spot" stroke={seatColor(you)} />
@@ -157,15 +158,23 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
             })}
         </svg>
         <div className="zoom">
-          <Btn kind="plain" label="확대" onClick={() => setZoom(Math.min(4, zoom * 1.3))}>
+          <Btn
+            kind="plain"
+            label={t("castle_roads.zoom_in")}
+            onClick={() => setZoom(Math.min(4, zoom * 1.3))}
+          >
             ＋
           </Btn>
-          <Btn kind="plain" label="축소" onClick={() => setZoom(Math.max(1, zoom / 1.3))}>
+          <Btn
+            kind="plain"
+            label={t("castle_roads.zoom_out")}
+            onClick={() => setZoom(Math.max(1, zoom / 1.3))}
+          >
             －
           </Btn>
           <Btn
             kind="plain"
-            label="전체 보기"
+            label={t("castle_roads.fit_all")}
             onClick={() => {
               setZoom(1);
               setPan([0, 0]);
@@ -178,7 +187,12 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
 
       <div className="actions">
         {view.current && (
-          <svg viewBox="0 0 100 100" className="current-tile" role="img" aria-label="놓을 타일">
+          <svg
+            viewBox="0 0 100 100"
+            className="current-tile"
+            role="img"
+            aria-label={t("castle_roads.tile_to_place")}
+          >
             <TileArtwork id={view.current} rot={valid?.[2] ?? 0} />
           </svg>
         )}
@@ -189,22 +203,22 @@ export function CastleRoads({ view, you, players, act, over }: GameProps<View>) 
               valid && void act({ type: "place", x: valid[0], y: valid[1], rot: valid[2] })
             }
           >
-            여기에 놓기
+            {t("castle_roads.place_here")}
           </Btn>
         )}
         {mine && !view.current && (
           <Btn kind="plain" onClick={() => void act({ type: "skip" })}>
-            말 놓지 않기
+            {t("castle_roads.skip_follower")}
           </Btn>
         )}
         <p className="hint">
           {over
             ? ""
             : !mine
-              ? `${players[view.turn]?.name}님 차례`
+              ? t("common.turn_of", players[view.turn]?.name)
               : view.current
-                ? "빈칸을 누르고, 다시 누르면 돌아갑니다"
-                : "말을 놓을 곳을 고르세요"}
+                ? t("castle_roads.hint_place")
+                : t("castle_roads.hint_follower")}
         </p>
       </div>
     </div>

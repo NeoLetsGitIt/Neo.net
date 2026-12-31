@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { t } from "../text";
 import type { RoomPlayer } from "../types";
 import { Avatar, Btn } from "../ui";
 
@@ -70,22 +71,22 @@ export function DrawSetup(props: {
             <input
               value={l.name}
               maxLength={limits.name}
-              placeholder="이름"
-              aria-label={`${i + 1}번째 이름`}
+              placeholder={t("draw.name")}
+              aria-label={t("draw.nth_name", i + 1)}
               onChange={(e) => edit(l.id, { name: e.target.value })}
             />
             {props.prizes && (
               <input
                 value={l.prize}
                 maxLength={limits.text}
-                placeholder="통과"
-                aria-label={`${i + 1}번째 결과`}
+                placeholder={t("draw.pass")}
+                aria-label={t("draw.nth_prize", i + 1)}
                 onChange={(e) => edit(l.id, { prize: e.target.value })}
               />
             )}
             <Btn
               kind="plain"
-              label={`${i + 1}번째 줄 빼기`}
+              label={t("draw.remove_line", i + 1)}
               disabled={lines.length <= 2}
               onClick={() => onLines(lines.filter((x) => x.id !== l.id))}
             >
@@ -100,15 +101,13 @@ export function DrawSetup(props: {
         onClick={() => onLines([...lines, line("")])}
       >
         {lines.length >= limits.entries
-          ? `${limits.entries}명까지 적을 수 있습니다`
-          : "+ 이름 더하기"}
+          ? t("draw.most_entries", limits.entries)
+          : t("draw.add_name")}
       </Btn>
-      {props.prizes && (
-        <p className="hint">오른쪽 결과는 섞여서 놓입니다. 비워 두면 “통과”입니다.</p>
-      )}
+      {props.prizes && <p className="hint">{t("draw.prizes_hint")}</p>}
       {props.children}
       <Btn submit disabled={busy || lines.some((l) => !l.name.trim())}>
-        시작!
+        {t("draw.start")}
       </Btn>
     </form>
   );
@@ -119,7 +118,7 @@ export function DrawWait({ view, players }: { view: DrawView; players: RoomPlaye
   return (
     <div className="draw-wait">
       <Avatar seat={view.leader} mood="happy" />
-      <p>{players[view.leader]?.name}님이 이름과 결과를 적고 있습니다.</p>
+      <p>{t("draw.writing", players[view.leader]?.name)}</p>
     </div>
   );
 }

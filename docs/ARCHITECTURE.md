@@ -1446,7 +1446,8 @@ expect(hardcodedText("src")).toEqual([]);
 ```
 
 - `ruleProblems` 는 범위를 정하지 않은 수와 빠진 항목도 알린다. `*` 는 목록의 모든 것 (`"coins.prices.*"`).
-- 예: `clients/apps/cook-web` (화면과 서버가 `rules.json` 하나를 함께 읽는다), 새 서비스 견본(`StarterRules`).
+- 홈 화면에 설치하는 웹 앱은 `neoSettings({ …, manifest: "manifest.webmanifest" })`: manifest 에도 `{{name}}` · `{{shortName}}` · `{{description}}` 을 쓴다.
+- 예: `clients/apps/board-web`, `clients/apps/cook-web` (화면과 서버가 `rules.json` 하나를 함께 읽는다), 새 서비스 견본(`StarterRules`).
 
 ## 7. 외부 서비스 연결 (설정만으로 교체)
 

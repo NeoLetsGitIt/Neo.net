@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t as say } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, Btn, Modal } from "../ui";
 
@@ -33,22 +34,22 @@ export function SecretCode({ view, you, players, waiting, act, over }: GameProps
   const hint = over
     ? ""
     : !mine
-      ? `${waiting.map((i) => players[i]?.name).join(", ")}님을 기다리는 중`
+      ? say("secret_code.waiting", waiting.map((i) => players[i]?.name).join(", "))
       : {
-          setup: "조커를 놓을 자리를 고르세요",
-          place: "뽑은 조커를 놓을 자리를 고르세요",
-          draw: "뽑을 타일 색을 고르세요",
-          guess: "상대의 숨은 타일을 골라 숫자를 맞혀 보세요",
-          more: "정답! 더 추리하거나 멈추세요",
-          penalty: "틀렸습니다. 공개할 내 타일을 고르세요",
+          setup: say("secret_code.hint_place_joker"),
+          place: say("secret_code.hint_place_drawn"),
+          draw: say("secret_code.hint_draw"),
+          guess: say("secret_code.hint_guess"),
+          more: say("secret_code.hint_more"),
+          penalty: say("secret_code.hint_reveal"),
         }[view.phase];
 
   const row = (seat: number) => (
     <div key={players[seat]?.userId} className={`code-row ${view.turn === seat ? "now" : ""}`}>
       <span className="who">
         <Avatar seat={seat} mood={view.lastGuess?.[0] === seat ? "happy" : "idle"} />
-        <b>{seat === you ? "나" : players[seat]?.name}</b>
-        {(view.looseCounts[seat] ?? 0) > 0 ? " (조커 놓는 중)" : ""}
+        <b>{seat === you ? say("common.me") : players[seat]?.name}</b>
+        {(view.looseCounts[seat] ?? 0) > 0 ? say("secret_code.placing_joker_mark") : ""}
       </span>
       <div className="code-tiles">
         {seat === you && placing && <Gap index={0} act={act} />}
@@ -90,7 +91,8 @@ export function SecretCode({ view, you, players, waiting, act, over }: GameProps
           onClick={() => void act({ type: "draw", black: true })}
         >
           <Art id="code-black" />
-          검은 타일<small>{view.poolBlack}</small>
+          {say("secret_code.black_tile")}
+          <small>{view.poolBlack}</small>
         </button>
         <button
           type="button"
@@ -98,10 +100,12 @@ export function SecretCode({ view, you, players, waiting, act, over }: GameProps
           disabled={!mine || view.phase !== "draw" || !view.poolWhite}
           onClick={() => void act({ type: "draw", black: false })}
         >
-          <Art id="code-white" />흰 타일<small>{view.poolWhite}</small>
+          <Art id="code-white" />
+          {say("secret_code.white_tile")}
+          <small>{view.poolWhite}</small>
         </button>
         {mine && view.phase === "more" && (
-          <Btn onClick={() => void act({ type: "stop" })}>여기서 멈추기</Btn>
+          <Btn onClick={() => void act({ type: "stop" })}>{say("secret_code.stop")}</Btn>
         )}
       </div>
       <p className="hint">{hint}</p>
@@ -109,7 +113,7 @@ export function SecretCode({ view, you, players, waiting, act, over }: GameProps
 
       {target && (
         <Modal
-          title={`${players[target.seat]?.name}의 ${target.index + 1}번째 타일은?`}
+          title={say("secret_code.guess_title", players[target.seat]?.name, target.index + 1)}
           onClose={() => setTarget(null)}
         >
           <div className="numbers">
@@ -122,7 +126,7 @@ export function SecretCode({ view, you, players, waiting, act, over }: GameProps
                   setTarget(null);
                 }}
               >
-                {n < 0 ? "조커 –" : n}
+                {n < 0 ? say("secret_code.joker_dash") : n}
               </Btn>
             ))}
           </div>
@@ -138,7 +142,7 @@ function Gap({ index, act }: { index: number; act: GameProps<View>["act"] }) {
       type="button"
       className="gap"
       onClick={() => void act({ type: "place", index })}
-      aria-label={`${index + 1}번째 자리`}
+      aria-label={say("secret_code.nth_spot", index + 1)}
     >
       ▾
     </button>

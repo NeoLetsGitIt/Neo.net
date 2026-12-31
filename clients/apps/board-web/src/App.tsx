@@ -6,6 +6,7 @@ import { ServerForm } from "./ServerForm";
 import { SocialLogin } from "./SocialLogin";
 import { isApp, serverUrl } from "./server";
 import { changeServer, dismissInvite, joinRoom, setHandle, useSession } from "./session";
+import { appName, t } from "./text";
 import { Art, Btn } from "./ui";
 
 export function App() {
@@ -16,7 +17,7 @@ export function App() {
       {phase === "loading" && (
         <div className="center">
           <Art id="star" className="hero bob" />
-          불러오는 중…
+          {t("connect.loading")}
         </div>
       )}
       {phase === "server" && <ServerForm />}
@@ -24,7 +25,7 @@ export function App() {
         <div className="center">
           <Art id="rabbit-sad" className="hero" />
           <p>
-            서버에 연결하지 못했습니다.
+            {t("connect.failed")}
             {isApp && (
               <>
                 <br />
@@ -32,10 +33,10 @@ export function App() {
               </>
             )}
           </p>
-          <Btn onClick={() => window.location.reload()}>다시 시도</Btn>
+          <Btn onClick={() => window.location.reload()}>{t("connect.retry")}</Btn>
           {isApp && (
             <Btn kind="plain" onClick={changeServer}>
-              서버 주소 바꾸기
+              {t("connect.change_address")}
             </Btn>
           )}
         </div>
@@ -43,23 +44,24 @@ export function App() {
       {phase === "kicked" && (
         <div className="center">
           <Art id="koala-sleep" className="hero" />
-          <p>다른 창이나 기기에서 같은 계정으로 접속했습니다.</p>
-          <Btn onClick={() => window.location.reload()}>여기서 계속하기</Btn>
+          <p>{t("connect.replaced")}</p>
+          <Btn onClick={() => window.location.reload()}>{t("connect.continue_here")}</Btn>
         </div>
       )}
       {phase === "handle" && <HandleForm />}
       {phase === "ready" && (room ? <RoomScreen room={room} /> : <Lobby />)}
-      {phase === "ready" && !online && <div className="offline">다시 연결하는 중…</div>}
+      {phase === "ready" && !online && <div className="offline">{t("connect.reconnecting")}</div>}
       {phase === "ready" && !room && invites.length > 0 && (
         <div className="invites">
           {invites.map((i) => (
             <div className="invite-card" key={i.id}>
               <span>
-                <b>{i.from}</b>님이 {i.gameName} “{i.title}”에 초대했습니다.
+                <b>{i.from}</b>
+                {t("connect.invited", i.gameName, i.title)}
               </span>
-              <Btn onClick={() => void joinRoom(i.id)}>참여</Btn>
+              <Btn onClick={() => void joinRoom(i.id)}>{t("connect.join")}</Btn>
               <Btn kind="plain" onClick={() => dismissInvite(i.id)}>
-                닫기
+                {t("connect.close")}
               </Btn>
             </div>
           ))}
@@ -96,23 +98,23 @@ function HandleForm() {
       }}
     >
       <Friends />
-      <h1>네오 보드게임</h1>
+      <h1>{appName}</h1>
       <p>
-        게임에서 쓸 아이디를 정하세요.
+        {t("connect.choose_id")}
         <br />
-        친구가 이 아이디로 나를 초대할 수 있습니다.
+        {t("connect.id_use")}
       </p>
       <input
         value={value}
         onChange={(e) => setValue(e.target.value)}
         maxLength={12}
-        placeholder="한글·영문·숫자 2~12자"
-        aria-label="아이디"
+        placeholder={t("connect.id_rule")}
+        aria-label={t("connect.id")}
       />
       <Btn submit disabled={value.trim().length < 2}>
-        시작하기
+        {t("connect.start")}
       </Btn>
-      <SocialLogin text="전에 쓰던 계정이 있거나 다른 기기에서도 이어 하려면" />
+      <SocialLogin text={t("connect.have_account")} />
     </form>
   );
 }

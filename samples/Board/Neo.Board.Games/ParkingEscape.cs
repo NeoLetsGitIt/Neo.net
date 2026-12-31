@@ -139,7 +139,7 @@ public sealed class ParkingEscape : RaceGame<ParkingEscapeState>
     private static readonly int Stages = BoardRules.Current.ParkingEscape.Stages;
     private const int MostUndo = 200;
 
-    public override GameInfo Info { get; } = new("parking-escape", "주차장 탈출", "막아선 차들을 밀어 내 차를 내보내세요. 혼자 풀거나 같은 문제로 겨루세요.", 1, 6, false);
+    public override GameInfo Info { get; } = new("parking-escape", BoardText.Get("parking_escape.name"), BoardText.Get("parking_escape.summary"), 1, 6, false);
 
     protected override void Setup(ParkingEscapeState s, GameContext ctx)
     {
@@ -157,7 +157,7 @@ public sealed class ParkingEscape : RaceGame<ParkingEscapeState>
         s.Puzzles = [.. made.Select(p => p.Board)];
         s.Best = [.. made.Select(p => p.Moves)];
         for (var i = 0; i < s.Players; i++) s.Boards[i] = s.Puzzles[0];
-        s.Say($"난이도 {LevelNames[s.Level]} — 문제 {Stages}개");
+        s.Say(BoardText.Get("parking_escape.level_and_stages", LevelNames[s.Level], Stages));
     }
 
     protected override string? Solve(ParkingEscapeState s, int seat, GameAction a, GameContext ctx)
@@ -165,25 +165,25 @@ public sealed class ParkingEscape : RaceGame<ParkingEscapeState>
         switch (a.Type)
         {
             case "move":
-                if (ParkingLot.Move(s.Boards[seat], a.Need("car"), a.Need("by")) is not { } moved) return "그쪽으로는 밀 수 없습니다.";
+                if (ParkingLot.Move(s.Boards[seat], a.Need("car"), a.Need("by")) is not { } moved) return BoardText.Get("parking_escape.cannot_push");
                 Go(s, seat, moved, ctx);
                 return null;
             case "undo":
-                if (s.Undo[seat].Count == 0) return "되돌릴 움직임이 없습니다.";
+                if (s.Undo[seat].Count == 0) return BoardText.Get("parking_escape.nothing_to_undo");
                 s.Boards[seat] = s.Undo[seat].Pop();
                 s.Moves[seat]--;
                 return null;
             case "reset":
-                if (s.Moves[seat] == 0) return "아직 움직이지 않았습니다.";
+                if (s.Moves[seat] == 0) return BoardText.Get("parking_escape.not_moved");
                 Fresh(s, seat);
                 return null;
             case "hint":
-                if (s.Players > 1) return "겨룰 때는 힌트를 쓸 수 없습니다.";
+                if (s.Players > 1) return BoardText.Get("parking_escape.no_hint_in_race");
                 var next = ParkingLot.Next(s.Boards[seat])!.Value;
                 s.Hints[seat]++;
                 Go(s, seat, ParkingLot.Move(s.Boards[seat], next.Car, next.By)!, ctx);
                 return null;
-            default: return "알 수 없는 행동입니다.";
+            default: return BoardText.Get("common.unknown_action");
         }
     }
 
@@ -197,8 +197,8 @@ public sealed class ParkingEscape : RaceGame<ParkingEscapeState>
 
         s.Total[seat] += s.Moves[seat];
         s.Stage[seat]++;
-        s.Say($"{s.Names[seat]} — {s.Stage[seat]}번 문제를 {s.Moves[seat]}번 만에 탈출");
-        if (s.Stage[seat] == Stages) Solved(s, seat, ctx, $" ({s.Total[seat]}번 움직임, 가장 짧은 길은 {s.Best.Sum()}번)");
+        s.Say(BoardText.Get("parking_escape.escaped", s.Names[seat], s.Stage[seat], s.Moves[seat]));
+        if (s.Stage[seat] == Stages) Solved(s, seat, ctx, BoardText.Get("parking_escape.solved_detail", s.Total[seat], s.Best.Sum()));
         else Fresh(s, seat);
     }
 

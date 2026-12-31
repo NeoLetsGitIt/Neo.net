@@ -26,7 +26,7 @@ public sealed class LadderDraw : LuckyDraw<LadderDrawState>
     public const int Levels = 12;
     private static readonly LadderDrawRules Rules = BoardRules.Current.LadderDraw;
 
-    public override GameInfo Info { get; } = new("ladder-draw", "사다리 타기", "이름과 결과를 적고, 사다리를 타고 내려가 누가 무엇에 걸리는지 보세요!", 1, MostEntries, false);
+    public override GameInfo Info { get; } = new("ladder-draw", BoardText.Get("ladder_draw.name"), BoardText.Get("ladder_draw.summary"), 1, MostEntries, false);
 
     protected override IReadOnlyList<int> Turn(LadderDrawState s)
         => s.StartedAt == 0 ? base.Turn(s) : [.. Enumerable.Range(0, s.Players).Where(i => !s.Away[i] && Enumerable.Range(0, s.Entries.Length).Any(e => CanRide(s, i, e)))];
@@ -40,9 +40,9 @@ public sealed class LadderDraw : LuckyDraw<LadderDrawState>
 
     protected override string? Configure(LadderDrawState s, GameAction a)
     {
-        var prizes = a.Texts("prizes").Select(p => Label(p, "통과")).ToArray();
-        if (prizes.Length != a.Texts("names").Length) return "이름과 결과의 수가 같아야 합니다.";
-        if (prizes.Contains(null)) return $"결과는 {TextLength}자까지 적을 수 있습니다.";
+        var prizes = a.Texts("prizes").Select(p => Label(p, BoardText.Get("ladder_draw.pass"))).ToArray();
+        if (prizes.Length != a.Texts("names").Length) return BoardText.Get("ladder_draw.counts_differ");
+        if (prizes.Contains(null)) return BoardText.Get("ladder_draw.prize_length", TextLength);
         s.Prizes = prizes!;
         return null;
     }
@@ -50,7 +50,7 @@ public sealed class LadderDraw : LuckyDraw<LadderDrawState>
     protected override void Begin(LadderDrawState s, GameContext ctx)
     {
         var columns = s.Entries.Length;
-        if (s.Prizes.Length != columns) s.Prizes = [.. Enumerable.Range(0, columns).Select(i => i == 0 ? "당첨" : "통과")];
+        if (s.Prizes.Length != columns) s.Prizes = [.. Enumerable.Range(0, columns).Select(i => i == 0 ? BoardText.Get("common.win") : BoardText.Get("ladder_draw.pass"))];
         s.Prizes = [.. ctx.Rng.Shuffled(s.Prizes)];
         var rungs = new List<int[]>();
         for (var level = 0; level < Levels; level++)
@@ -93,13 +93,13 @@ public sealed class LadderDraw : LuckyDraw<LadderDrawState>
         if (a.Type != "go" || s.StartedAt == 0) return base.Play(s, seat, a, ctx);
         if (a.Int("entry") is not { } entry)
         {
-            if (seat != Leader(s)) return "모두 출발은 준비한 사람만 할 수 있습니다.";
+            if (seat != Leader(s)) return BoardText.Get("ladder_draw.only_leader");
             RideAll(s, ctx);
             return null;
         }
 
-        if (entry < 0 || entry >= s.Entries.Length) return "이름을 고르세요.";
-        if (!CanRide(s, seat, entry)) return "지금은 출발시킬 수 없습니다.";
+        if (entry < 0 || entry >= s.Entries.Length) return BoardText.Get("ladder_draw.choose_name");
+        if (!CanRide(s, seat, entry)) return BoardText.Get("ladder_draw.cannot_ride");
         s.Rides.Add(new LadderRide { Entry = entry, At = ctx.Now });
         return null;
     }
@@ -132,8 +132,11 @@ public sealed class LadderDraw : LuckyDraw<LadderDrawState>
         if (s.Result is null && s.StartedAt != 0 && !AllGone(s)) s.Deadline = ctx.Now + Rules.PickSeconds * 1000L;
     }
 
+    /// <summary>걸리지 않은 것으로 치는 결과 (문구 파일의 이 두 낱말과 똑같이 적었을 때).</summary>
+    private static bool IsMiss(string prize) => prize == BoardText.Get("ladder_draw.pass") || prize == BoardText.Get("ladder_draw.miss");
+
     protected override IReadOnlyList<DrawOutcome> Outcome(LadderDrawState s)
-        => [.. s.Entries.Select((name, e) => (e, name, prize: s.Prizes[Path(s.Rungs, e)[^1][0]])).Select(o => new DrawOutcome(o.e, o.name, o.prize, o.prize is not ("통과" or "꽝")))
+        => [.. s.Entries.Select((name, e) => (e, name, prize: s.Prizes[Path(s.Rungs, e)[^1][0]])).Select(o => new DrawOutcome(o.e, o.name, o.prize, !IsMiss(o.prize)))
             .OrderByDescending(o => o.Hit)];
 
     protected override object Show(LadderDrawState s, int seat) => new

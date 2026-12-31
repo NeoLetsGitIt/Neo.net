@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { t as say } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, Btn, Die, Modal, press, seatColor } from "../ui";
 
 interface Card {
   kind: string;
   name: string;
+  about: string;
   count: number;
   playable: boolean;
 }
@@ -53,12 +55,18 @@ interface View {
   offer: Offer | null;
 }
 
-const goods = ["나무", "벽돌", "양털", "밀", "돌"];
+const goods = [
+  say("island_village.wood"),
+  say("island_village.brick"),
+  say("island_village.wool"),
+  say("island_village.wheat"),
+  say("island_village.stone"),
+];
 const none = [0, 0, 0, 0, 0];
 const builds: [mode: Mode, name: string][] = [
-  ["road", "길"],
-  ["village", "마을"],
-  ["town", "읍내"],
+  ["road", say("island_village.road")],
+  ["village", say("island_village.village")],
+  ["town", say("island_village.town")],
 ];
 type Mode = "road" | "village" | "town";
 type Dialog = "trade" | "cards" | "harvest" | "gather" | null;
@@ -88,7 +96,7 @@ function Pick(props: { value: number[]; most: number[]; onChange: (value: number
             type="button"
             disabled={(props.value[g] ?? 0) >= (props.most[g] ?? 0)}
             onClick={() => change(g, 1)}
-            aria-label={`${name} 하나 더`}
+            aria-label={say("island_village.one_more", name)}
           >
             <Art id={`good-${g}`} size={36} />
             <b>{props.value[g]}</b>
@@ -98,7 +106,7 @@ function Pick(props: { value: number[]; most: number[]; onChange: (value: number
             className="less"
             disabled={!props.value[g]}
             onClick={() => change(g, -1)}
-            aria-label={`${name} 하나 빼기`}
+            aria-label={say("island_village.one_less", name)}
           >
             －
           </button>
@@ -160,30 +168,30 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
   const guide = over
     ? ""
     : dropping
-      ? `자원이 너무 많습니다. ${view.discard}개를 버리세요`
+      ? say("island_village.hint_discard", view.discard)
       : answering
         ? ""
         : !mine
           ? view.phase === "discard"
-            ? "자원을 버리는 사람을 기다립니다"
-            : `${players[view.turn]?.name}님 차례`
+            ? say("island_village.hint_discarding")
+            : say("common.turn_of", players[view.turn]?.name)
           : view.offer
-            ? "답을 기다립니다"
+            ? say("island_village.hint_answers")
             : view.phase === "village"
-              ? "마을을 놓을 자리를 누르세요"
+              ? say("island_village.hint_village")
               : view.phase === "path"
-                ? "마을에 이어 길을 놓으세요"
+                ? say("island_village.hint_road")
                 : view.phase === "roll"
-                  ? "주사위를 굴리세요"
+                  ? say("island_village.hint_roll")
                   : view.phase === "discard"
-                    ? "자원을 버리는 사람을 기다립니다"
+                    ? say("island_village.hint_discarding")
                     : raiding
-                      ? "너구리를 보낼 땅을 누르세요"
+                      ? say("island_village.hint_raccoon")
                       : view.freeRoads > 0
-                        ? `공짜 길 ${view.freeRoads}개를 놓으세요`
+                        ? say("island_village.hint_free_roads", view.freeRoads)
                         : mode
-                          ? "반짝이는 자리를 누르세요"
-                          : "짓거나 바꾸고, 다 했으면 차례를 마치세요";
+                          ? say("island_village.hint_build")
+                          : say("island_village.hint_main");
 
   return (
     <div className="game island">
@@ -191,18 +199,27 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
         {players.map((p, i) => (
           <span key={p.userId} className={view.turn === i && !over ? "now" : ""}>
             <Avatar seat={i} />
-            <b>{view.scores[i]}점</b>
+            <b>{say("common.points", view.scores[i])}</b>
             <small>
-              자원 {view.counts[i]} · 카드 {view.cardCounts[i]}
-              {view.longest === i && " · 긴 길"}
-              {view.largest === i && " · 파수대"}
+              {say(
+                "island_village.hand_line",
+                view.counts[i],
+                view.cardCounts[i],
+                view.longest === i && say("island_village.tag_longest"),
+                view.largest === i && say("island_village.tag_largest"),
+              )}
             </small>
           </span>
         ))}
-        <span className="plain-chip">목표 {view.goal}점</span>
+        <span className="plain-chip">{say("island_village.goal", view.goal)}</span>
       </div>
 
-      <svg viewBox="-500 -470 1000 940" className="island-board" role="img" aria-label="섬">
+      <svg
+        viewBox="-500 -470 1000 940"
+        className="island-board"
+        role="img"
+        aria-label={say("island_village.island")}
+      >
         {view.ports.map(([edge, good]) => {
           const [ax, ay, bx, by] = ends(edge);
           const [x, y] = [((ax + bx) / 2) * 1.14, ((ay + by) / 2) * 1.14];
@@ -232,7 +249,7 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
             key={land}
             {...press(
               raiding && land !== view.raccoon ? () => move(land) : null,
-              `${good < 0 ? "모래밭" : goods[good]} ${number || ""}`,
+              `${good < 0 ? say("island_village.desert") : goods[good]} ${number || ""}`,
             )}
           >
             <svg x={x - 87} y={y - 100} width="174" height="200" aria-hidden="true">
@@ -280,7 +297,13 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
           spots("road").map((e) => {
             const [ax, ay, bx, by] = ends(e);
             return (
-              <g key={e} {...press(() => void send({ type: "road", at: e }), "길 놓기")}>
+              <g
+                key={e}
+                {...press(
+                  () => void send({ type: "road", at: e }),
+                  say("island_village.build_road"),
+                )}
+              >
                 <line
                   x1={ax}
                   y1={ay}
@@ -309,7 +332,9 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
                 key={c}
                 {...press(
                   () => void send({ type: building, at: c }),
-                  building === "town" ? "읍내로 키우기" : "마을 놓기",
+                  building === "town"
+                    ? say("island_village.build_town")
+                    : say("island_village.build_village"),
                 )}
               >
                 <circle cx={x} cy={y} r="42" fill="transparent" />
@@ -366,7 +391,7 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
               disabled={total !== view.discard}
               onClick={() => void act({ type: "discard", cards: drop })}
             >
-              {total} / {view.discard} 버리기
+              {say("island_village.discard_progress", total, view.discard)}
             </Btn>
           </div>
         </>
@@ -375,15 +400,19 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
       {answering && view.offer && (
         <div className="island-offer">
           <p>
-            <b>{players[view.turn]?.name}</b>님의 교환: <Goods list={view.offer.give} size={30} />{" "}
-            받고 <Goods list={view.offer.get} size={30} /> 주기
+            <b>{players[view.turn]?.name}</b>
+            {say("island_village.offer_from")}
+            <Goods list={view.offer.give} size={30} />
+            {say("island_village.offer_receive")}
+            <Goods list={view.offer.get} size={30} />
+            {say("island_village.offer_give")}
           </p>
           <div className="actions">
             <Btn disabled={!enough} onClick={() => void act({ type: "answer", yes: true })}>
-              {enough ? "바꾸기" : "자원이 모자랍니다"}
+              {enough ? say("island_village.trade") : say("island_village.trade_too_few")}
             </Btn>
             <Btn kind="plain" onClick={() => void act({ type: "answer", yes: false })}>
-              싫어요
+              {say("island_village.refuse")}
             </Btn>
           </div>
         </div>
@@ -393,11 +422,11 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
         <div className="actions">
           {view.offer && (
             <Btn kind="plain" onClick={() => void act({ type: "cancel" })}>
-              교환 거두기
+              {say("island_village.withdraw")}
             </Btn>
           )}
           {view.phase === "roll" && (
-            <Btn onClick={() => void send({ type: "roll" })}>주사위 굴리기</Btn>
+            <Btn onClick={() => void send({ type: "roll" })}>{say("island_village.roll")}</Btn>
           )}
           {main &&
             view.freeRoads === 0 &&
@@ -420,16 +449,18 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
               disabled={!view.canCard}
               onClick={() => void send({ type: "card" })}
             >
-              카드 사기
+              {say("island_village.buy_card")}
               <Goods list={view.costs.card} size={17} />
             </Btn>
           )}
           {main && (
             <Btn kind="plain" onClick={() => setDialog("trade")}>
-              바꾸기
+              {say("island_village.trade")}
             </Btn>
           )}
-          {main && <Btn onClick={() => void send({ type: "end" })}>차례 마치기</Btn>}
+          {main && (
+            <Btn onClick={() => void send({ type: "end" })}>{say("island_village.end_turn")}</Btn>
+          )}
         </div>
       )}
       {view.cards.length > 0 && !over && (
@@ -449,7 +480,7 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
       )}
 
       {raid !== null && raiding && (
-        <Modal title="누구에게서 가져올까요?" onClose={() => setRaid(null)}>
+        <Modal title={say("island_village.victim_title")} onClose={() => setRaid(null)}>
           <div className="actions">
             {victims(raid).map((seat) => (
               <Btn
@@ -457,14 +488,15 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
                 kind="plain"
                 onClick={() => void send({ type: "raccoon", land: raid, from: seat })}
               >
-                <Avatar seat={seat} /> {players[seat]?.name} (자원 {view.counts[seat]})
+                <Avatar seat={seat} />
+                {say("island_village.victim_goods", players[seat]?.name, view.counts[seat])}
               </Btn>
             ))}
           </div>
         </Modal>
       )}
       {dialog === "cards" && (
-        <Modal title="내 카드" onClose={() => setDialog(null)}>
+        <Modal title={say("island_village.my_cards")} onClose={() => setDialog(null)}>
           <ul className="island-cards">
             {view.cards.map((card) => (
               <li key={card.kind}>
@@ -473,7 +505,7 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
                     {card.name}
                     {card.count > 1 ? ` ×${card.count}` : ""}
                   </b>
-                  <small>{about[card.kind]}</small>
+                  <small>{card.about}</small>
                 </div>
                 {card.kind !== "treasure" && (
                   <Btn
@@ -484,13 +516,13 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
                         : void send({ type: "play", card: card.kind })
                     }
                   >
-                    쓰기
+                    {say("island_village.use")}
                   </Btn>
                 )}
               </li>
             ))}
           </ul>
-          <small>카드는 산 다음 차례부터, 한 차례에 한 장만 쓸 수 있습니다.</small>
+          <small>{say("island_village.card_rule")}</small>
         </Modal>
       )}
       {dialog === "harvest" && (
@@ -501,7 +533,7 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
         />
       )}
       {dialog === "gather" && (
-        <Modal title="모두에게서 모을 자원" onClose={() => setDialog(null)}>
+        <Modal title={say("island_village.gather_title")} onClose={() => setDialog(null)}>
           <div className="good-choice">
             {goods.map((name, g) => (
               <Btn
@@ -522,22 +554,14 @@ export function IslandVillage({ view, you, players, act, over }: GameProps<View>
   );
 }
 
-const about: Record<string, string> = {
-  guard: "너구리를 옮기고 하나 가져옵니다. 세 번 이상 가장 많이 쓰면 2점.",
-  treasure: "가지고만 있어도 1점. 남에게는 보이지 않습니다.",
-  roads: "길 두 개를 공짜로 놓습니다.",
-  harvest: "은행에서 원하는 자원 두 개를 받습니다.",
-  gather: "자원 하나를 골라 모두에게서 전부 모읍니다.",
-};
-
 function Harvest(props: { bank: number[]; onPick: (get: number[]) => void; onClose: () => void }) {
   const [get, setGet] = useState(none);
   const list = get.flatMap((n, g) => Array<number>(n).fill(g));
   return (
-    <Modal title="받을 자원 두 개" onClose={props.onClose}>
+    <Modal title={say("island_village.harvest_title")} onClose={props.onClose}>
       <Pick value={get} most={list.length >= 2 ? get : props.bank} onChange={setGet} />
       <Btn disabled={list.length !== 2} onClick={() => props.onPick(list)}>
-        받기
+        {say("island_village.take")}
       </Btn>
     </Modal>
   );
@@ -564,26 +588,28 @@ function Trade(props: {
     (view.bank[t] ?? 0) > 0;
   const ready = gives > 0 && gets > 0;
   return (
-    <Modal title="자원 바꾸기" onClose={props.onClose}>
-      <b>내가 줄 것</b>
+    <Modal title={say("island_village.trade_title")} onClose={props.onClose}>
+      <b>{say("island_village.i_give")}</b>
       <Pick value={give} most={view.hand.map((n, i) => (get[i] ? 0 : n))} onChange={setGive} />
-      <b>내가 받을 것</b>
+      <b>{say("island_village.i_get")}</b>
       <Pick value={get} most={give.map((n) => (n ? 0 : 9))} onChange={setGet} />
       <div className="actions">
         <Btn disabled={!ready} onClick={() => void send({ type: "offer", give, get })}>
-          모두에게 묻기
+          {say("island_village.ask_all")}
         </Btn>
         <Btn
           kind="plain"
           disabled={!bank}
           onClick={() => void send({ type: "bank", give: g, get: t })}
         >
-          은행과 바꾸기
+          {say("island_village.bank_trade")}
         </Btn>
       </div>
       <small>
-        은행은 하나를 받으려면 {goods.map((name, i) => `${name} ${view.rates[i]}개`).join(", ")}가
-        필요합니다.
+        {say(
+          "island_village.bank_rate",
+          goods.map((name, i) => say("island_village.goods_count", name, view.rates[i])).join(", "),
+        )}
       </small>
     </Modal>
   );

@@ -40,13 +40,13 @@ public abstract class Duel<TState> : BoardGame<TState> where TState : DuelState,
         switch (a.Type)
         {
             case "resign":
-                Win(s, 1 - seat, $"{s.Names[seat]} 기권");
+                Win(s, 1 - seat, BoardText.Get("duel.resigned", s.Names[seat]));
                 return null;
             case "draw" when CanDraw:
-                if (s.Offer == seat) return "이미 무승부를 제안했습니다.";
-                if (s.Offer == 1 - seat) { Draw(s, "서로 비기기로 했습니다"); return null; }
+                if (s.Offer == seat) return BoardText.Get("duel.draw_already_offered");
+                if (s.Offer == 1 - seat) { Draw(s, BoardText.Get("duel.draw_agreed")); return null; }
                 s.Offer = seat;
-                s.Say($"{s.Names[seat]} — 무승부를 제안했습니다.");
+                s.Say(BoardText.Get("duel.draw_offered", s.Names[seat]));
                 return null;
         }
 
@@ -68,7 +68,7 @@ public abstract class Duel<TState> : BoardGame<TState> where TState : DuelState,
     {
         s.Ending = why;
         s.Result = new GameResult([1, 1], [0, 1]);
-        s.Say($"무승부 — {why}");
+        s.Say(BoardText.Get("duel.draw_because", why));
     }
 
     /// <summary>가장 높은 값의 수를 고른다. 값이 비슷하면 아무거나 (빈자리를 대신 두는 데 쓴다).</summary>

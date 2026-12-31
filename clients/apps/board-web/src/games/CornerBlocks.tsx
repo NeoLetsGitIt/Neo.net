@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, Btn, press, seatColor } from "../ui";
 import { type Cell, snap, turned } from "./blocks";
@@ -48,13 +49,17 @@ export function CornerBlocks({ view, you, players, act, over }: GameProps<View>)
         {players.map((p, i) => (
           <span key={p.userId} className={view.turn === i && !over ? "now" : ""}>
             <Avatar seat={i} mood={view.done[i] && !over ? "sleep" : "idle"} />
-            <b>{view.scores[i]}칸</b>
-            <small>{view.done[i] ? "끝" : `조각 ${view.left[i]?.length}`}</small>
+            <b>{t("corner_blocks.cells", view.scores[i])}</b>
+            <small>
+              {view.done[i]
+                ? t("corner_blocks.end")
+                : t("corner_blocks.piece", view.left[i]?.length)}
+            </small>
           </span>
         ))}
       </div>
       <svg viewBox={`-6 -6 ${size * 40 + 12} ${size * 40 + 12}`} className="block-board">
-        <title>놓인 조각</title>
+        <title>{t("corner_blocks.placed_pieces")}</title>
         <rect x="-6" y="-6" width={size * 40 + 12} height={size * 40 + 12} rx="14" fill="#b9a6cf" />
         {view.board.map((owner, cell) => {
           const [x, y] = xy(cell);
@@ -62,7 +67,7 @@ export function CornerBlocks({ view, you, players, act, over }: GameProps<View>)
           return (
             <g
               key={cell}
-              {...(mine && shape ? press(() => setAt(cell), `${cell} 칸`) : {})}
+              {...(mine && shape ? press(() => setAt(cell), t("corner_blocks.square", cell)) : {})}
               tabIndex={-1}
             >
               {owner > 0 ? (
@@ -113,29 +118,29 @@ export function CornerBlocks({ view, you, players, act, over }: GameProps<View>)
         {over
           ? ""
           : view.done[you]
-            ? "더 놓을 곳이 없습니다. 끝까지 지켜보세요"
+            ? t("corner_blocks.hint_stuck")
             : !mine
-              ? `${players[view.turn]?.name}님 차례`
+              ? t("common.turn_of", players[view.turn]?.name)
               : piece === null
-                ? "놓을 조각을 고르세요"
+                ? t("corner_blocks.hint_choose")
                 : at === null
                   ? view.first
-                    ? "색칠된 시작 칸을 덮게 놓으세요"
-                    : "점이 찍힌 모퉁이 칸을 눌러 보세요"
+                    ? t("corner_blocks.hint_start")
+                    : t("corner_blocks.hint_corner")
                   : ready
-                    ? "좋아요! 놓기를 누르세요"
-                    : "여기에는 놓을 수 없습니다. 돌리거나 옮겨 보세요"}
+                    ? t("corner_blocks.hint_ok")
+                    : t("corner_blocks.hint_bad")}
       </p>
       {mine && (
         <div className="actions">
           <Btn kind="plain" disabled={!shape} onClick={() => setTurns((turns + 1) % 4)}>
-            돌리기
+            {t("corner_blocks.rotate")}
           </Btn>
           <Btn kind="plain" disabled={!shape} onClick={() => setFlip(!flip)}>
-            뒤집기
+            {t("corner_blocks.flip")}
           </Btn>
           <Btn disabled={!ready} onClick={place}>
-            놓기
+            {t("corner_blocks.place")}
           </Btn>
         </div>
       )}
@@ -155,7 +160,7 @@ export function CornerBlocks({ view, you, players, act, over }: GameProps<View>)
                 key={id}
                 className={id === piece ? "picked" : ""}
                 disabled={mine && !view.playable.includes(id)}
-                aria-label={`${cells.length}칸 조각 ${id}`}
+                aria-label={t("corner_blocks.piece_label", cells.length, id)}
                 onClick={() => {
                   setPicked(id);
                   if (id !== piece) {

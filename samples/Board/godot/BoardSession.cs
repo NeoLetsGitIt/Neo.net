@@ -61,6 +61,9 @@ public sealed class BoardSession : IAsyncDisposable
 
     public List<GameInfo> Games { get; private set; } = new();
 
+    /// <summary>게임마다의 규칙 설명.</summary>
+    public Dictionary<string, List<string>> Rules { get; private set; } = new();
+
     public List<RoomSummary> Rooms { get; private set; } = new();
 
     public Room? Room { get; private set; }
@@ -105,6 +108,9 @@ public sealed class BoardSession : IAsyncDisposable
         if (me.IsFailure) return me.Error!.Message;
         var games = await _neo.GetAsync<List<GameInfo>>("api/board/games");
         if (games.IsFailure) return games.Error!.Message;
+        var rules = await _neo.GetAsync<Dictionary<string, List<string>>>("api/board/rules");
+        if (rules.IsFailure) return rules.Error!.Message;
+        Rules = rules.Value;
         Handle = me.Value.Handle;
         Games = games.Value.Where(g => GameView.Has(g.Id)).ToList();
         return null;
@@ -181,8 +187,8 @@ public sealed class BoardSession : IAsyncDisposable
         }
         catch (Exception e)
         {
-            Godot.GD.Print($"행동을 보내지 못했습니다: {e.Message}");
-            Notice?.Invoke("서버와 연결이 끊겼습니다. 다시 연결하는 중입니다.");
+            Godot.GD.Print(Texts.Get("connect.send_failed", e.Message));
+            Notice?.Invoke(Texts.Get("connect.lost"));
             return false;
         }
     }
@@ -245,7 +251,7 @@ public sealed class BoardSession : IAsyncDisposable
         }
         catch (Exception e)
         {
-            Godot.GD.Print($"다시 잇는 중: {e.Message}"); // 끊겼다 — 다시 연결되면 또 부른다
+            Godot.GD.Print(Texts.Get("connect.retrying", e.Message)); // 끊겼다 — 다시 연결되면 또 부른다
         }
 
         await RefreshAsync();

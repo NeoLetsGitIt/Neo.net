@@ -120,12 +120,14 @@ public static class IslandMap
 public sealed class IslandVillage : BoardGame<IslandVillageState>
 {
     private static readonly IslandVillageRules Rules = BoardRules.Current.IslandVillage;
-    private static readonly string[] Names = ["나무", "벽돌", "양털", "밀", "돌"];
+    private static readonly string[] Names = [BoardText.Get("island_village.wood"), BoardText.Get("island_village.brick"), BoardText.Get("island_village.wool"), BoardText.Get("island_village.wheat"), BoardText.Get("island_village.stone")];
 
     /// <summary>카드: guard 파수꾼 · treasure 보물 · roads 길 닦기 · harvest 풍년 · gather 몽땅 모으기.</summary>
+    private static string About(string card) => BoardText.Get("island_village.about_" + card, card == "guard" ? [Rules.GuardsFrom, Rules.AwardPoints] : []);
+
     private static readonly Dictionary<string, string> CardNames = new()
     {
-        ["guard"] = "파수꾼", ["treasure"] = "보물", ["roads"] = "길 닦기", ["harvest"] = "풍년", ["gather"] = "몽땅 모으기",
+        ["guard"] = BoardText.Get("island_village.guard"), ["treasure"] = BoardText.Get("island_village.treasure"), ["roads"] = BoardText.Get("island_village.roads"), ["harvest"] = BoardText.Get("island_village.harvest"), ["gather"] = BoardText.Get("island_village.gather"),
     };
 
     private static readonly int[] RoadCost = Rules.RoadCost;
@@ -134,7 +136,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
     private static readonly int[] CardCost = Rules.CardCost;
     private static readonly object Costs = new { road = RoadCost, village = VillageCost, town = TownCost, card = CardCost };
 
-    public override GameInfo Info { get; } = new("island-village", "섬마을 만들기", $"땅에서 자원을 얻고 서로 바꿔 길과 마을을 넓히세요. {BoardRules.Current.IslandVillage.Goal}점이면 승리!", 2, 4, false);
+    public override GameInfo Info { get; } = new("island-village", BoardText.Get("island_village.name"), BoardText.Get("island_village.summary", BoardRules.Current.IslandVillage.Goal), 2, 4, false);
 
     protected override void Setup(IslandVillageState s, GameContext ctx)
     {
@@ -218,49 +220,49 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
 
     protected override string? Play(IslandVillageState s, int seat, GameAction a, GameContext ctx)
     {
-        if (s.Phase == "discard") return a.Type == "discard" ? Drop(s, seat, a.Ints("cards")) : "버릴 자원을 고르는 중입니다.";
+        if (s.Phase == "discard") return a.Type == "discard" ? Drop(s, seat, a.Ints("cards")) : BoardText.Get("island_village.discarding");
         if (a.Type == "answer")
         {
-            if (!s.Asked.Contains(seat)) return "답할 교환이 없습니다.";
-            if (a.Flag("yes") && !Has(s.Hands[seat], s.Get!)) return "줄 자원이 모자랍니다.";
+            if (!s.Asked.Contains(seat)) return BoardText.Get("island_village.no_offer");
+            if (a.Flag("yes") && !Has(s.Hands[seat], s.Get!)) return BoardText.Get("island_village.cannot_give");
             Answer(s, seat, a.Flag("yes"));
             return null;
         }
 
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
         if (a.Type == "cancel")
         {
-            if (s.Give is null) return "내건 교환이 없습니다.";
+            if (s.Give is null) return BoardText.Get("island_village.no_own_offer");
             Withdraw(s);
             return null;
         }
 
-        if (s.Give is not null) return "먼저 내건 교환을 거두세요.";
+        if (s.Give is not null) return BoardText.Get("island_village.withdraw_first");
         switch (s.Phase, a.Type)
         {
             case ("village" or "main", "village"):
                 var corner = a.Need("at");
-                if (s.Phase == "main" && !CanVillage(s, seat)) return "마을을 지을 수 없습니다.";
-                if (!VillageSpots(s, seat).Contains(corner)) return "마을은 두 칸 넘게 떨어져야 합니다.";
+                if (s.Phase == "main" && !CanVillage(s, seat)) return BoardText.Get("island_village.cannot_village");
+                if (!VillageSpots(s, seat).Contains(corner)) return BoardText.Get("island_village.village_distance");
                 BuildVillage(s, seat, corner);
                 return null;
             case ("path" or "main", "road"):
                 var edge = a.Need("at");
-                if (s.Phase == "main" && !CanRoad(s, seat)) return "길을 놓을 수 없습니다.";
-                if (!RoadSpots(s, seat).Contains(edge)) return "내 길이나 마을에 이어 놓으세요.";
+                if (s.Phase == "main" && !CanRoad(s, seat)) return BoardText.Get("island_village.cannot_road");
+                if (!RoadSpots(s, seat).Contains(edge)) return BoardText.Get("island_village.road_connect");
                 BuildRoad(s, seat, edge);
                 return null;
             case ("main", "town"):
-                if (!CanTown(s, seat)) return "읍내로 키울 수 없습니다.";
+                if (!CanTown(s, seat)) return BoardText.Get("island_village.cannot_town");
                 var village = a.Need("at");
-                if (!TownSpots(s, seat).Contains(village)) return "내 마을을 고르세요.";
+                if (!TownSpots(s, seat).Contains(village)) return BoardText.Get("island_village.choose_village");
                 Pay(s, seat, TownCost);
                 s.Size[village] = 2;
-                s.Say($"{s.Names[seat]} — 마을을 읍내로!");
+                s.Say(BoardText.Get("island_village.became_town", s.Names[seat]));
                 Check(s);
                 return null;
             case ("main", "card"):
-                if (!CanCard(s, seat)) return "카드를 살 수 없습니다.";
+                if (!CanCard(s, seat)) return BoardText.Get("island_village.cannot_card");
                 BuyCard(s, seat);
                 return null;
             case ("roll" or "main", "play"):
@@ -270,35 +272,35 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
                 return null;
             case ("raccoon", "raccoon"):
                 var land = a.Need("land");
-                if (land < 0 || land >= s.Land.Length || land == s.Raccoon) return "너구리를 보낼 다른 땅을 고르세요.";
+                if (land < 0 || land >= s.Land.Length || land == s.Raccoon) return BoardText.Get("island_village.choose_other_land");
                 var victims = Victims(s, seat, land);
                 var from = a.Int("from") ?? (victims.Count == 1 ? victims[0] : -1);
-                if (victims.Count > 0 && !victims.Contains(from)) return "누구에게서 가져올지 고르세요.";
+                if (victims.Count > 0 && !victims.Contains(from)) return BoardText.Get("island_village.choose_victim");
                 Raid(s, seat, land, victims.Count > 0 ? from : -1, ctx);
                 return null;
             case ("main", "bank"):
                 var (give, get) = (a.Need("give"), a.Need("get"));
-                if (give is < 0 or > 4 || get is < 0 or > 4 || give == get) return "바꿀 자원을 고르세요.";
+                if (give is < 0 or > 4 || get is < 0 or > 4 || give == get) return BoardText.Get("island_village.choose_trade");
                 var rate = Rates(s, seat)[give];
-                if (s.Hands[seat][give] < rate) return $"{Names[give]} {rate}개가 필요합니다.";
-                if (s.Bank[get] == 0) return "은행에 남은 것이 없습니다.";
+                if (s.Hands[seat][give] < rate) return BoardText.Get("island_village.needs_goods", Names[give], rate);
+                if (s.Bank[get] == 0) return BoardText.Get("island_village.bank_empty");
                 Move(s, seat, give, -rate);
                 Move(s, seat, get, 1);
-                s.Say($"{s.Names[seat]} — {Names[give]} {rate}개를 {Names[get]} 하나로");
+                s.Say(BoardText.Get("island_village.bank_traded", s.Names[seat], Names[give], rate, Names[get]));
                 return null;
             case ("main", "offer"):
                 var (offered, wanted) = (a.Ints("give"), a.Ints("get"));
-                if (offered.Length != 5 || wanted.Length != 5 || offered.Concat(wanted).Any(n => n < 0 || n > Rules.Bank)) return "바꿀 자원을 고르세요.";
-                if (offered.Sum() == 0 || wanted.Sum() == 0 || offered.Zip(wanted).Any(p => p.First > 0 && p.Second > 0)) return "줄 것과 받을 것을 하나씩은 고르세요.";
-                if (!Has(s.Hands[seat], offered)) return "가진 자원이 모자랍니다.";
+                if (offered.Length != 5 || wanted.Length != 5 || offered.Concat(wanted).Any(n => n < 0 || n > Rules.Bank)) return BoardText.Get("island_village.choose_trade");
+                if (offered.Sum() == 0 || wanted.Sum() == 0 || offered.Zip(wanted).Any(p => p.First > 0 && p.Second > 0)) return BoardText.Get("island_village.choose_both");
+                if (!Has(s.Hands[seat], offered)) return BoardText.Get("island_village.too_few_goods");
                 (s.Give, s.Get) = (offered, wanted);
                 s.Asked = [.. Enumerable.Range(0, s.Players).Where(i => i != seat)];
-                s.Say($"{s.Names[seat]} — {List(offered)} 줄게, {List(wanted)} 다오");
+                s.Say(BoardText.Get("island_village.offered", s.Names[seat], List(offered), List(wanted)));
                 return null;
             case ("main", "end"):
                 Next(s);
                 return null;
-            default: return "지금은 할 수 없습니다.";
+            default: return BoardText.Get("island_village.not_now");
         }
     }
 
@@ -322,7 +324,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
         if (s.Phase == "main")
         {
             Pay(s, seat, VillageCost);
-            s.Say($"{s.Names[seat]} — 새 마을!");
+            s.Say(BoardText.Get("island_village.new_village", s.Names[seat]));
             Check(s);
             return;
         }
@@ -350,7 +352,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
         if (s.Placed == 2 * s.Players)
         {
             s.Phase = "roll";
-            s.Say("준비 끝! 주사위를 굴리세요.");
+            s.Say(BoardText.Get("island_village.ready"));
             return;
         }
 
@@ -365,7 +367,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
         var card = s.Deck.Pop();
         s.Cards[seat].Add(card);
         s.Bought.Add(card);
-        s.Say($"{s.Names[seat]} — 카드 한 장 사기");
+        s.Say(BoardText.Get("island_village.bought_card", s.Names[seat]));
         Check(s);
     }
 
@@ -376,7 +378,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
 
     private string? PlayCard(IslandVillageState s, int seat, string card, GameAction a)
     {
-        if (!CanPlay(s, seat, card)) return "지금은 쓸 수 없는 카드입니다.";
+        if (!CanPlay(s, seat, card)) return BoardText.Get("island_village.card_blocked");
         var said = "";
         switch (card)
         {
@@ -389,14 +391,14 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
                 break;
             case "harvest":
                 var picks = a.Ints("get");
-                if (picks.Length != 2 || picks.Any(p => p is < 0 or > 4)) return "받을 자원 두 개를 고르세요.";
-                if (picks.GroupBy(p => p).Any(g => s.Bank[g.Key] < g.Count())) return "은행에 남은 것이 모자랍니다.";
+                if (picks.Length != 2 || picks.Any(p => p is < 0 or > 4)) return BoardText.Get("island_village.choose_two");
+                if (picks.GroupBy(p => p).Any(g => s.Bank[g.Key] < g.Count())) return BoardText.Get("island_village.bank_too_few");
                 foreach (var pick in picks) Move(s, seat, pick, 1);
                 said = $": {Names[picks[0]]}, {Names[picks[1]]}";
                 break;
             default:
                 var kind = a.Need("kind");
-                if (kind is < 0 or > 4) return "모을 자원을 고르세요.";
+                if (kind is < 0 or > 4) return BoardText.Get("island_village.choose_gather");
                 var taken = 0;
                 for (var other = 0; other < s.Players; other++)
                 {
@@ -406,7 +408,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
                 }
 
                 s.Hands[seat][kind] += taken;
-                said = $": {Names[kind]} {taken}개";
+                said = BoardText.Get("island_village.gather_result", Names[kind], taken);
                 break;
         }
 
@@ -426,7 +428,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
         var sum = s.Dice.Sum();
         if (sum == 7)
         {
-            s.Say($"{s.Names[s.Turn]} — 7! 너구리가 움직입니다.");
+            s.Say(BoardText.Get("island_village.seven", s.Names[s.Turn]));
             for (var i = 0; i < s.Players; i++) s.Discard[i] = s.Hands[i].Sum() > Rules.MostHand ? s.Hands[i].Sum() / 2 : 0;
             s.Phase = s.Discard.Any(d => d > 0) ? "discard" : "raccoon";
             return;
@@ -452,18 +454,18 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
             }
         }
 
-        s.Say($"{s.Names[s.Turn]} — {sum}{(s.Gains.Count == 0 ? ": 아무도 받지 못했습니다" : "")}");
+        s.Say($"{s.Names[s.Turn]} — {sum}{(s.Gains.Count == 0 ? BoardText.Get("island_village.gather_none") : "")}");
         s.Phase = "main";
     }
 
     private static string? Drop(IslandVillageState s, int seat, int[] cards)
     {
-        if (s.Discard[seat] == 0) return "버릴 것이 없습니다.";
-        if (cards.Length != 5 || cards.Any(c => c < 0) || cards.Sum() != s.Discard[seat]) return $"{s.Discard[seat]}개를 고르세요.";
-        if (!Has(s.Hands[seat], cards)) return "가진 자원이 모자랍니다.";
+        if (s.Discard[seat] == 0) return BoardText.Get("island_village.nothing_to_discard");
+        if (cards.Length != 5 || cards.Any(c => c < 0) || cards.Sum() != s.Discard[seat]) return BoardText.Get("island_village.choose_count", s.Discard[seat]);
+        if (!Has(s.Hands[seat], cards)) return BoardText.Get("island_village.too_few_goods");
         Pay(s, seat, cards);
         s.Discard[seat] = 0;
-        s.Say($"{s.Names[seat]} — {cards.Sum()}개 버리기");
+        s.Say(BoardText.Get("island_village.discarded", s.Names[seat], cards.Sum()));
         if (s.Discard.All(d => d == 0)) s.Phase = "raccoon";
         return null;
     }
@@ -479,7 +481,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
             s.Hands[seat][kind]++;
         }
 
-        s.Say($"{s.Names[seat]} — 너구리를 옮겼습니다{(from >= 0 ? $" ({s.Names[from]}에게서 하나)" : "")}");
+        s.Say(BoardText.Get("island_village.raccoon_moved", s.Names[seat], from >= 0 ? BoardText.Get("island_village.stole", s.Names[from]) : ""));
         Check(s);
     }
 
@@ -500,12 +502,12 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
                 s.Hands[seat][r] += s.Give[r] - s.Get[r];
             }
 
-            s.Say($"{s.Names[s.Turn]} ↔ {s.Names[seat]} — 교환했습니다.");
+            s.Say(BoardText.Get("island_village.traded", s.Names[s.Turn], s.Names[seat]));
             Withdraw(s);
         }
         else if (s.Asked.Count == 0)
         {
-            s.Say("아무도 바꾸지 않았습니다.");
+            s.Say(BoardText.Get("island_village.nobody_traded"));
             Withdraw(s);
         }
     }
@@ -519,7 +521,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
         if (s.Turn == 0 && ++s.Round > Rules.MostRounds)
         {
             s.Round = Rules.MostRounds;
-            s.Say("섬에 겨울이 와서 점수를 셉니다.");
+            s.Say(BoardText.Get("island_village.winter"));
             s.FinishByScore([.. Enumerable.Range(0, s.Players).Select(i => Points(s, i, true))]);
             return;
         }
@@ -562,8 +564,8 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
     /// <summary>가장 긴 길 · 가장 많은 파수꾼을 다시 가리고, 차례인 사람이 목표에 닿았으면 끝낸다.</summary>
     private static void Check(IslandVillageState s)
     {
-        s.Longest = Award(s, s.Longest, [.. Enumerable.Range(0, s.Players).Select(i => RoadLength(s, i))], Rules.LongestFrom, "가장 긴 길");
-        s.Largest = Award(s, s.Largest, s.Guards, Rules.GuardsFrom, "으뜸 파수대");
+        s.Longest = Award(s, s.Longest, [.. Enumerable.Range(0, s.Players).Select(i => RoadLength(s, i))], Rules.LongestFrom, BoardText.Get("island_village.longest_road"));
+        s.Largest = Award(s, s.Largest, s.Guards, Rules.GuardsFrom, BoardText.Get("island_village.largest_guard"));
         if (Points(s, s.Turn, true) >= Rules.Goal) s.Finish([.. Enumerable.Range(0, s.Players).Select(i => Points(s, i, true))], [s.Turn]);
     }
 
@@ -574,7 +576,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
         if (now >= 0 && counts[now] == most) return now;   // 같으면 가진 사람이 지킨다
         if (counts.Count(c => c == most) > 1) return -1;
         var winner = Array.IndexOf(counts, most);
-        s.Say($"{s.Names[winner]} — {name} (+{Rules.AwardPoints}점)");
+        s.Say(BoardText.Get("island_village.award", s.Names[winner], name, Rules.AwardPoints));
         return winner;
     }
 
@@ -621,7 +623,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
         {
             Pay(s, seat, TownCost);
             s.Size[TownSpots(s, seat).MaxBy(c => Worth(s, c))] = 2;
-            s.Say($"{s.Names[seat]} — 마을을 읍내로!");
+            s.Say(BoardText.Get("island_village.became_town", s.Names[seat]));
             Check(s);
             return;
         }
@@ -686,7 +688,7 @@ public sealed class IslandVillage : BoardGame<IslandVillageState>
             houses = Enumerable.Range(0, s.Owner.Length).Where(c => s.Owner[c] >= 0).Select(c => new[] { c, s.Owner[c], s.Size[c] }),
             roads = Enumerable.Range(0, s.Roads.Length).Where(e => s.Roads[e] >= 0).Select(e => new[] { e, s.Roads[e] }),
             hand = seat < 0 ? new int[5] : s.Hands[seat],
-            cards = seat < 0 ? [] : s.Cards[seat].GroupBy(c => c).OrderBy(g => g.Key).Select(g => new { kind = g.Key, name = CardNames[g.Key], count = g.Count(), playable = s.Result is null && CanPlay(s, seat, g.Key) }).ToArray(),
+            cards = seat < 0 ? [] : s.Cards[seat].GroupBy(c => c).OrderBy(g => g.Key).Select(g => new { kind = g.Key, name = CardNames[g.Key], about = About(g.Key), count = g.Count(), playable = s.Result is null && CanPlay(s, seat, g.Key) }).ToArray(),
             counts = s.Hands.Select(h => h.Sum()),
             cardCounts = s.Cards.Select(c => c.Count),
             guards = s.Guards,

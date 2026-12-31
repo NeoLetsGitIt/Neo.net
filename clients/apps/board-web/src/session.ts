@@ -1,4 +1,5 @@
 /** 서버 접속과 화면 상태. SDK(@neo/game-client)로 게스트 로그인 · REST · 허브를 다루고, 화면은 useSession 으로 읽는다. */
+
 import {
   type ApiResult,
   createWebLogin,
@@ -11,12 +12,15 @@ import {
 import { NeoRealtimeConnection } from "@neo/game-client/realtime";
 import { useSyncExternalStore } from "react";
 import { APP_RETURN, isApp, launchUrl, onAppReturn, openBrowser, serverUrl } from "./server";
+import { t } from "./text";
 import type { GameInfo, Invite, Room, RoomMode, RoomSummary } from "./types";
 
 export interface SessionState {
   phase: "loading" | "server" | "handle" | "ready" | "kicked" | "failed";
   handle: string | null;
   games: GameInfo[];
+  /** 게임마다의 규칙 설명. */
+  rules: Record<string, string[]>;
   rooms: RoomSummary[];
   room: Room | null;
   invites: Invite[];
@@ -49,6 +53,7 @@ let state: SessionState = {
   phase: "loading",
   handle: null,
   games: [],
+  rules: {},
   rooms: [],
   room: null,
   invites: [],
@@ -146,13 +151,13 @@ async function finishAppSignIn(url: string | undefined): Promise<boolean> {
 /** 소셜 로그인에서 돌아왔으면 마친다. */
 async function finishSignIn() {
   if (isApp) {
-    if (await finishAppSignIn(await launchUrl())) toast("로그인했습니다.");
+    if (await finishAppSignIn(await launchUrl())) toast(t("connect.logged_in"));
     // 켜져 있던 앱: 바뀐 계정으로 처음부터 다시 연다
     onAppReturn((url) => void finishAppSignIn(url).then((ok) => ok && window.location.reload()));
     return;
   }
   const result = await webLogin.finish();
-  if (result && unwrap(result)) toast("로그인했습니다.");
+  if (result && unwrap(result)) toast(t("connect.logged_in"));
 }
 
 /** 로그아웃하면 이 브라우저는 새 손님으로 시작한다. */
@@ -179,7 +184,8 @@ export async function start() {
     me = await neo.get<{ handle: string | null }>("api/board/me");
   }
   const games = await neo.get<GameInfo[]>("api/board/games");
-  if (!me.isSuccess || !games.isSuccess) {
+  const rules = await neo.get<Record<string, string[]>>("api/board/rules");
+  if (!me.isSuccess || !games.isSuccess || !rules.isSuccess) {
     set({ phase: "failed" });
     return;
   }
@@ -187,6 +193,7 @@ export async function start() {
   const providers = await neo.auth.externalProviders();
   set({
     games: games.value,
+    rules: rules.value,
     handle: me.value.handle,
     providers: providers.isSuccess ? providers.value : [],
     member: neo.auth.user?.isGuest === false,
@@ -295,7 +302,7 @@ export async function act(action: Record<string, unknown>): Promise<boolean> {
     if (error) toast(error);
     return !error;
   } catch {
-    toast("서버와 연결이 끊겼습니다. 다시 연결하는 중입니다.");
+    toast(t("connect.lost"));
     return false;
   }
 }

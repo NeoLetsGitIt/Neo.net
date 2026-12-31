@@ -1,5 +1,6 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { sound } from "../sound";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, Avatar, Btn, seatColor } from "../ui";
 import { type Car, readCars } from "./cars";
@@ -20,7 +21,11 @@ interface View {
   ending: string | null;
 }
 
-const about = ["5~9번이면 나갑니다", "12번 넘게 움직입니다", "18번 넘게 움직입니다"];
+const about = [
+  t("parking_escape.level_easy"),
+  t("parking_escape.level_normal"),
+  t("parking_escape.level_hard"),
+];
 
 export function ParkingEscape({ view, you, players, act, over }: GameProps<View>) {
   const [drag, setDrag] = useState<{ car: number; by: number } | null>(null);
@@ -93,8 +98,10 @@ export function ParkingEscape({ view, you, players, act, over }: GameProps<View>
       </div>
       {!over && (
         <p className="parking-count">
-          {stage + 1}번 문제 · <b>{view.moves}</b>번 움직임{" "}
-          <small>(가장 짧은 길 {view.best}번)</small>
+          {t("parking_escape.stage_prefix", stage + 1)}
+          <b>{view.moves}</b>
+          {t("parking_escape.moves_prefix")}
+          <small>{t("parking_escape.best", view.best)}</small>
         </p>
       )}
       <svg
@@ -102,7 +109,7 @@ export function ParkingEscape({ view, you, players, act, over }: GameProps<View>
         viewBox="-20 -20 680 640"
         className="parking-lot"
         role="img"
-        aria-label="주차장"
+        aria-label={t("parking_escape.lot")}
       >
         <rect x="-20" y="-20" width="640" height="640" rx="30" fill="#5d6b8c" />
         <rect x="-4" y="-4" width="608" height="608" rx="16" fill="#8b9abd" />
@@ -137,7 +144,12 @@ export function ParkingEscape({ view, you, players, act, over }: GameProps<View>
               key={`${stage}-${i}`}
               role="button"
               tabIndex={playing ? 0 : -1}
-              aria-label={`${i === 0 ? "내 차" : `${i}번 차`} ${car.across ? "가로" : "세로"} ${car.length}칸`}
+              aria-label={t(
+                "parking_escape.car_label",
+                i === 0 ? t("parking_escape.my_car") : t("parking_escape.nth_car", i),
+                car.across ? t("parking_escape.across") : t("parking_escape.down"),
+                car.length,
+              )}
               className={`car ${drag?.car === i ? "held" : ""}`}
               style={{ transform: `translate(${x}px, ${y}px)` }}
               onPointerDown={(e) => down(e, i, car)}
@@ -165,20 +177,18 @@ export function ParkingEscape({ view, you, players, act, over }: GameProps<View>
           );
         })}
       </svg>
-      <p className="hint">
-        {over ? (view.ending ?? "") : "차를 앞뒤로 밀어 빨간 차를 오른쪽 문으로 내보내세요"}
-      </p>
+      <p className="hint">{over ? (view.ending ?? "") : t("parking_escape.hint_goal")}</p>
       {!over && (
         <div className="actions">
           <Btn kind="plain" disabled={!view.undo} onClick={() => void act({ type: "undo" })}>
-            되돌리기
+            {t("parking_escape.undo")}
           </Btn>
           <Btn kind="plain" disabled={view.moves === 0} onClick={() => void act({ type: "reset" })}>
-            처음으로
+            {t("parking_escape.reset")}
           </Btn>
           {players.length === 1 && (
             <Btn kind="plain" onClick={() => void act({ type: "hint" })}>
-              힌트{view.hints > 0 ? ` ${view.hints}` : ""}
+              {t("parking_escape.hint_with", view.hints > 0 ? ` ${view.hints}` : "")}
             </Btn>
           )}
         </div>

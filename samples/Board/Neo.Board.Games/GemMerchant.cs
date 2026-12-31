@@ -44,9 +44,9 @@ public sealed class GemMerchant : BoardGame<GemMerchantState>
     /// <summary>귀족(각 3점)이 찾아오는 조건: 색별 카드 수.</summary>
     public static IReadOnlyList<int[]> AllNobles { get; } = Rules.Nobles;
 
-    private static readonly string[] GemNames = ["다이아", "사파이어", "에메랄드", "루비", "오닉스", "황금"];
+    private static readonly string[] GemNames = [BoardText.Get("gem_merchant.diamond"), BoardText.Get("gem_merchant.sapphire"), BoardText.Get("gem_merchant.emerald"), BoardText.Get("gem_merchant.ruby"), BoardText.Get("gem_merchant.onyx"), BoardText.Get("gem_merchant.gold")];
 
-    public override GameInfo Info { get; } = new("gem-merchant", "보석 상인", "보석으로 카드를 사고, 카드로 더 비싼 카드를 사는 엔진을 키우세요.", 2, 4, false);
+    public override GameInfo Info { get; } = new("gem-merchant", BoardText.Get("gem_merchant.name"), BoardText.Get("gem_merchant.summary"), 2, 4, false);
 
     private static List<GemCard> Build()
     {
@@ -109,13 +109,13 @@ public sealed class GemMerchant : BoardGame<GemMerchantState>
 
     protected override string? Play(GemMerchantState s, int seat, GameAction a, GameContext ctx)
     {
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
         if (s.Returning)
         {
-            if (a.Type != "return") return $"토큰을 {Rules.MostTokens}개까지 돌려놓으세요.";
+            if (a.Type != "return") return BoardText.Get("gem_merchant.return_down_to", Rules.MostTokens);
             var back = a.Ints("gems");
-            if (back.Length != 6 || back.Any(n => n < 0) || back.Where((n, i) => n > s.Gems[seat][i]).Any()) return "가진 토큰만 돌려놓을 수 있습니다.";
-            if (s.Gems[seat].Sum() - back.Sum() != Rules.MostTokens) return $"정확히 {Rules.MostTokens}개가 남아야 합니다.";
+            if (back.Length != 6 || back.Any(n => n < 0) || back.Where((n, i) => n > s.Gems[seat][i]).Any()) return BoardText.Get("gem_merchant.only_own_tokens");
+            if (s.Gems[seat].Sum() - back.Sum() != Rules.MostTokens) return BoardText.Get("gem_merchant.must_remain", Rules.MostTokens);
             Move(s.Gems[seat], s.Bank, back);
             s.Returning = false;
             EndTurn(s, seat);
@@ -130,32 +130,32 @@ public sealed class GemMerchant : BoardGame<GemMerchantState>
                 Take(s, seat, colors);
                 return null;
             case "reserve":
-                if (s.Reserved[seat].Count >= Rules.MostReserved) return $"예약은 {Rules.MostReserved}장까지입니다.";
+                if (s.Reserved[seat].Count >= Rules.MostReserved) return BoardText.Get("gem_merchant.most_reserved", Rules.MostReserved);
                 if (a.Int("card") is { } wanted)
                 {
-                    if (!s.Market.Any(row => row.Contains(wanted)) || wanted < 0) return "펼쳐진 카드가 아닙니다.";
+                    if (!s.Market.Any(row => row.Contains(wanted)) || wanted < 0) return BoardText.Get("gem_merchant.not_open");
                     Reserve(s, seat, wanted);
                     return null;
                 }
 
                 var tier = a.Need("tier");
-                if (tier is < 0 or > 2 || s.Decks[tier].Count == 0) return "그 더미는 비었습니다.";
+                if (tier is < 0 or > 2 || s.Decks[tier].Count == 0) return BoardText.Get("gem_merchant.pile_empty");
                 var drawn = s.Decks[tier].Pop();
                 s.Secret.Add(drawn);
                 Reserve(s, seat, drawn);
                 return null;
             case "buy":
                 var id = a.Need("card");
-                if (id < 0 || (!s.Reserved[seat].Contains(id) && !s.Market.Any(row => row.Contains(id)))) return "살 수 있는 카드가 아닙니다.";
-                if (Payment(s, seat, id) is not { } pay) return "보석이 모자랍니다.";
+                if (id < 0 || (!s.Reserved[seat].Contains(id) && !s.Market.Any(row => row.Contains(id)))) return BoardText.Get("gem_merchant.cannot_buy");
+                if (Payment(s, seat, id) is not { } pay) return BoardText.Get("gem_merchant.too_few_gems");
                 Buy(s, seat, id, pay);
                 return null;
             case "pass":
-                if (CanAct(s, seat)) return "할 수 있는 행동이 있으면 넘길 수 없습니다.";
-                s.Say($"{s.Names[seat]} — 넘기기");
+                if (CanAct(s, seat)) return BoardText.Get("gem_merchant.cannot_pass");
+                s.Say(BoardText.Get("gem_merchant.passed", s.Names[seat]));
                 EndTurn(s, seat);
                 return null;
-            default: return "알 수 없는 행동입니다.";
+            default: return BoardText.Get("common.unknown_action");
         }
     }
 
@@ -165,11 +165,11 @@ public sealed class GemMerchant : BoardGame<GemMerchantState>
 
     private static string? TakeError(GemMerchantState s, int[] colors)
     {
-        if (colors.Any(c => c is < 0 or > 4)) return "황금은 예약할 때만 받습니다.";
-        if (colors.Length == 2 && colors[0] == colors[1]) return s.Bank[colors[0]] >= Rules.PairNeeds ? null : $"같은 색 두 개는 {Rules.PairNeeds}개 이상 남았을 때만 가져갈 수 있습니다.";
-        if (colors.Length is < 1 or > 3 || colors.Distinct().Count() != colors.Length) return "서로 다른 색 세 개, 또는 같은 색 두 개를 고르세요.";
-        if (colors.Any(c => s.Bank[c] == 0)) return "은행에 없는 보석입니다.";
-        return colors.Length < Math.Min(3, s.Bank.Take(5).Count(n => n > 0)) ? "서로 다른 색 세 개를 고르세요." : null;
+        if (colors.Any(c => c is < 0 or > 4)) return BoardText.Get("gem_merchant.gold_only_reserve");
+        if (colors.Length == 2 && colors[0] == colors[1]) return s.Bank[colors[0]] >= Rules.PairNeeds ? null : BoardText.Get("gem_merchant.pair_needs", Rules.PairNeeds);
+        if (colors.Length is < 1 or > 3 || colors.Distinct().Count() != colors.Length) return BoardText.Get("gem_merchant.choose_three_or_pair");
+        if (colors.Any(c => s.Bank[c] == 0)) return BoardText.Get("gem_merchant.not_in_bank");
+        return colors.Length < Math.Min(3, s.Bank.Take(5).Count(n => n > 0)) ? BoardText.Get("gem_merchant.choose_three") : null;
     }
 
     private static void Move(int[] from, int[] to, int[] amount)
@@ -182,7 +182,7 @@ public sealed class GemMerchant : BoardGame<GemMerchantState>
         var amount = new int[6];
         foreach (var c in colors) amount[c]++;
         Move(s.Bank, s.Gems[seat], amount);
-        s.Say($"{s.Names[seat]} — {string.Join(" · ", colors.Select(c => GemNames[c]))} 가져가기");
+        s.Say(BoardText.Get("gem_merchant.took", s.Names[seat], string.Join(" · ", colors.Select(c => GemNames[c]))));
         AfterTokens(s, seat);
     }
 
@@ -191,7 +191,7 @@ public sealed class GemMerchant : BoardGame<GemMerchantState>
         Refill(s, card);
         s.Reserved[seat].Add(card);
         if (s.Bank[Gold] > 0) { s.Bank[Gold]--; s.Gems[seat][Gold]++; }
-        s.Say($"{s.Names[seat]} — {AllCards[card].Tier + 1}단계 카드 예약");
+        s.Say(BoardText.Get("gem_merchant.reserved_card", s.Names[seat], AllCards[card].Tier + 1));
         AfterTokens(s, seat);
     }
 
@@ -215,7 +215,7 @@ public sealed class GemMerchant : BoardGame<GemMerchantState>
         Move(s.Gems[seat], s.Bank, pay);
         if (!s.Reserved[seat].Remove(id)) Refill(s, id);
         s.Cards[seat].Add(id);
-        s.Say($"{s.Names[seat]} — {GemNames[AllCards[id].Bonus]} 카드 구입{(AllCards[id].Points > 0 ? $" (+{AllCards[id].Points}점)" : "")}");
+        s.Say(BoardText.Get("gem_merchant.bought", s.Names[seat], GemNames[AllCards[id].Bonus], AllCards[id].Points > 0 ? BoardText.Get("gem_merchant.bonus_points", AllCards[id].Points) : ""));
         EndTurn(s, seat);
     }
 
@@ -227,13 +227,13 @@ public sealed class GemMerchant : BoardGame<GemMerchantState>
         {
             s.Visits[seat].Add(s.Nobles[noble]);
             s.Nobles.RemoveAt(noble);
-            s.Say($"{s.Names[seat]} — 귀족 방문! +{Rules.NoblePoints}점");
+            s.Say(BoardText.Get("gem_merchant.noble_visit", s.Names[seat], Rules.NoblePoints));
         }
 
         if (!s.LastRound && Score(s, seat) >= Rules.GoalPoints)
         {
             s.LastRound = true;
-            s.Say($"{s.Names[seat]} {Score(s, seat)}점 — 이번 라운드가 마지막입니다.");
+            s.Say(BoardText.Get("gem_merchant.last_round_starts", s.Names[seat], Score(s, seat)));
         }
 
         s.Turn = (s.Turn + 1) % s.Players;
@@ -270,7 +270,7 @@ public sealed class GemMerchant : BoardGame<GemMerchantState>
         if (available.Count > 0 && s.Gems[seat].Sum() < Rules.MostTokens) { Take(s, seat, [.. available.Take(3)]); return; }
         if (s.Reserved[seat].Count < Rules.MostReserved && s.Market.SelectMany(r => r).Any(c => c >= 0)) { Reserve(s, seat, ctx.Rng.Pick(s.Market.SelectMany(r => r).Where(c => c >= 0).ToList())); return; }
         if (available.Count > 0) { Take(s, seat, [.. available.Take(3)]); return; }
-        s.Say($"{s.Names[seat]} — 넘기기");
+        s.Say(BoardText.Get("gem_merchant.passed", s.Names[seat]));
         EndTurn(s, seat);
     }
 

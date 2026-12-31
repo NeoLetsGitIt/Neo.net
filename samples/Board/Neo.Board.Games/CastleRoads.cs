@@ -74,7 +74,7 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
         new("X", 1, [], [[0], [1], [2], [3]], [[1, 2], [3, 4], [5, 6], [7, 0]], [[], [], [], []]),
     ];
 
-    public override GameInfo Info { get; } = new("castle-roads", "성과 길", "타일을 이어 붙여 도시와 길, 수도원을 키우고 말을 놓아 점수를 얻으세요.", 2, 5, false);
+    public override GameInfo Info { get; } = new("castle-roads", BoardText.Get("castle_roads.name"), BoardText.Get("castle_roads.summary"), 2, 5, false);
 
     protected override IReadOnlyList<int> Turn(CastleRoadsState s) => [s.Turn];
 
@@ -116,7 +116,7 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
         {
             s.Current = s.Deck.Pop();
             if (Placements(s, s.Current).Count > 0) return;
-            s.Say("놓을 곳이 없는 타일을 버리고 다시 뽑습니다.");
+            s.Say(BoardText.Get("castle_roads.tile_skipped"));
         }
 
         s.Current = -1;
@@ -125,27 +125,27 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
 
     protected override string? Play(CastleRoadsState s, int seat, GameAction a, GameContext ctx)
     {
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
         switch (a.Type)
         {
             case "place":
-                if (s.Current < 0) return "이미 타일을 놓았습니다.";
+                if (s.Current < 0) return BoardText.Get("castle_roads.already_placed");
                 var tile = new PlacedTile { Kind = s.Current, X = a.Need("x"), Y = a.Need("y"), Rot = a.Need("rot") };
-                if (tile.Rot is < 0 or > 3 || !Fits(s, tile)) return "그 자리에는 맞지 않습니다.";
+                if (tile.Rot is < 0 or > 3 || !Fits(s, tile)) return BoardText.Get("castle_roads.not_fit");
                 Place(s, seat, tile);
                 return null;
             case "follower":
-                if (s.Current >= 0) return "먼저 타일을 놓으세요.";
+                if (s.Current >= 0) return BoardText.Get("castle_roads.place_first");
                 var feature = a.Need("feature");
-                if (!FollowerSpots(s, seat).Contains(feature)) return "그곳에는 말을 놓을 수 없습니다.";
+                if (!FollowerSpots(s, seat).Contains(feature)) return BoardText.Get("castle_roads.no_follower_here");
                 s.Followers.Add(new Follower { Seat = seat, Tile = s.Board.Count - 1, Feature = feature });
                 EndTurn(s);
                 return null;
             case "skip":
-                if (s.Current >= 0) return "먼저 타일을 놓으세요.";
+                if (s.Current >= 0) return BoardText.Get("castle_roads.place_first");
                 EndTurn(s);
                 return null;
-            default: return "알 수 없는 행동입니다.";
+            default: return BoardText.Get("common.unknown_action");
         }
     }
 
@@ -178,7 +178,7 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
                 'C' => (region.Tiles.Count + region.Shields) * Rules.CityTile,
                 'R' => region.Tiles.Count,
                 _ => Rules.Monastery,
-            }, region.Kind switch { 'C' => "도시 완성", 'R' => "길 완성", _ => "수도원 완성" });
+            }, region.Kind switch { 'C' => BoardText.Get("castle_roads.city_done"), 'R' => BoardText.Get("castle_roads.road_done"), _ => BoardText.Get("castle_roads.monastery_done") });
         }
 
         s.Turn = (s.Turn + 1) % s.Players;
@@ -198,7 +198,7 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
             foreach (var seat in counts.Where(c => c.Value == counts.Values.Max()).Select(c => c.Key))
             {
                 s.Scores[seat] += points;
-                s.Say($"{s.Names[seat]} — {reason} +{points}점");
+                s.Say(BoardText.Get("castle_roads.scored", s.Names[seat], reason, points));
             }
         }
 
@@ -217,7 +217,7 @@ public sealed class CastleRoads : BoardGame<CastleRoadsState>
                 'M' => s.Board.Count(t => Near(t, s.Board[region.Tiles.First()])),
                 _ => region.Cities.Count(c => map.Regions[c].Closed) * Rules.FieldCity,
             };
-            Award(s, region, points, region.Kind switch { 'C' => "미완성 도시", 'R' => "미완성 길", 'M' => "미완성 수도원", _ => "들판" });
+            Award(s, region, points, region.Kind switch { 'C' => BoardText.Get("castle_roads.city_open"), 'R' => BoardText.Get("castle_roads.road_open"), 'M' => BoardText.Get("castle_roads.monastery_open"), _ => BoardText.Get("castle_roads.field") });
         }
 
         s.FinishByScore([.. s.Scores]);

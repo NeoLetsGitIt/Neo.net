@@ -41,9 +41,9 @@ public partial class FruitBellView : GameView
         _message.CustomMinimumSize = new Vector2(0, 84);
 
         var row = this.Add(new HBoxContainer());
-        _flip = row.Add(Ui.Button("카드 뒤집기", () => Ui.Run(() => Session.ActAsync("flip")), size: 32));
+        _flip = row.Add(Ui.Button(Texts.Get("fruit_bell.flip"), () => Ui.Run(() => Session.ActAsync("flip")), size: 32));
         _flip.CustomMinimumSize = new Vector2(250, 250);
-        _bell = row.Add(new Button { SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 250), TooltipText = "종" });
+        _bell = row.Add(new Button { SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 250), TooltipText = Texts.Get("fruit_bell.bell") });
         Ui.Style(_bell, new Color("ffecc4"), 120, 20, new Color("ffdc9c"), 6, gray: false);
         _bellPicture = _bell.Add(Ui.Picture(GameArt.Get("bell-happy", pixels: 420), 0, 0));
         _bellPicture.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, LayoutPresetMode.Minsize, 14);
@@ -68,7 +68,7 @@ public partial class FruitBellView : GameView
             panel.AddThemeStyleboxOverride("panel", Ui.Box(now ? Ui.Sun : Ui.Lilac, 30, 12, now ? Ui.Gold : Ui.Lilac, 4));
             panel.Modulate = new Color(1, 1, 1, next.Out[i] ? 0.45f : 1);
             face.Texture = Ui.Animal(i, next.Out[i] ? "sleep" : next.LastRinger == i ? next.LastRight ? "happy" : "sad" : "idle");
-            count.Text = (next.Out[i] ? "탈락" : $"더미 {next.Decks[i]}장") + $" · 앞 {next.Piles[i]}장";
+            count.Text = Texts.Get("fruit_bell.player_line", next.Out[i] ? Texts.Get("fruit_bell.out") : Texts.Get("common.pile", next.Decks[i]), next.Piles[i]);
             if (before is not null && before.Tops[i] == next.Tops[i] && before.Piles[i] == next.Piles[i]) continue;
             Card(card, next.Tops[i]);
             if (next.Tops[i] is null || before is null) continue;
@@ -83,12 +83,12 @@ public partial class FruitBellView : GameView
             Sfx.Bell(next.LastRight, next.LastRinger == room.You);
             Shake();
             _bellPicture.Texture = GameArt.Get(next.LastRight ? "bell-happy" : "bell-idle", pixels: 420);
-            _message.Text = $"{room.Players[next.LastRinger].Name}: " + (next.LastRight ? $"정답! {next.LastCards}장 획득" : $"땡! 벌칙 {next.LastCards}장");
+            _message.Text = $"{room.Players[next.LastRinger].Name}: " + (next.LastRight ? Texts.Get("fruit_bell.right_mark", next.LastCards) : Texts.Get("fruit_bell.wrong_mark", next.LastCards));
             _message.AddThemeColorOverride("font_color", next.LastRight ? Ui.Good : Ui.Bad);
         }
         else if (before is null || before.Turn != next.Turn)
         {
-            _message.Text = play.Result is not null ? "" : mine ? "내 차례: 카드를 뒤집으세요" : "같은 과일이 정확히 5개면 종을 치세요";
+            _message.Text = play.Result is not null ? "" : mine ? Texts.Get("fruit_bell.hint_flip") : Texts.Get("fruit_bell.hint_ring_native");
             _message.AddThemeColorOverride("font_color", Ui.Soft);
         }
     }
@@ -143,7 +143,7 @@ public partial class FruitBellView : GameView
             var head = box.Add(new HBoxContainer());
             head.AddThemeConstantOverride("separation", 8);
             var avatar = head.Add(Ui.Avatar(i, size: 46));
-            var name = head.Add(Ui.Text(i == room.You ? "나" : room.Players[i].Name, 24, wrap: false));
+            var name = head.Add(Ui.Text(i == room.You ? Texts.Get("common.me") : room.Players[i].Name, 24, wrap: false));
             name.ClipText = true;
             name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             var picture = box.Add(new Control { CustomMinimumSize = card, SizeFlagsHorizontal = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore });

@@ -26,7 +26,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
 {
     private static readonly DiceCasinoRules Rules = BoardRules.Current.DiceCasino;
 
-    public override GameInfo Info { get; } = new("dice-casino", "주사위 카지노", "주사위를 카지노에 걸어 큰 지폐를 노리세요. 동수가 되면 둘 다 빈손!", 2, 5, false);
+    public override GameInfo Info { get; } = new("dice-casino", BoardText.Get("dice_casino.name"), BoardText.Get("dice_casino.summary"), 2, 5, false);
 
     protected override IReadOnlyList<int> Turn(DiceCasinoState s) => [s.Turn];
 
@@ -53,20 +53,20 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
 
     protected override string? Play(DiceCasinoState s, int seat, GameAction a, GameContext ctx)
     {
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
         switch (a.Type)
         {
             case "roll":
-                if (s.Rolled is not null) return "이미 굴렸습니다. 눈을 고르세요.";
+                if (s.Rolled is not null) return BoardText.Get("dice_casino.already_rolled");
                 s.Rolled = [.. Enumerable.Range(0, s.Left[seat]).Select(_ => ctx.Rng.Next(1, 7)).Order()];
                 return null;
             case "place":
                 var value = a.Need("value");
-                if (s.Rolled is null) return "먼저 주사위를 굴리세요.";
-                if (!s.Rolled.Contains(value)) return "나오지 않은 눈입니다.";
+                if (s.Rolled is null) return BoardText.Get("dice_casino.roll_first");
+                if (!s.Rolled.Contains(value)) return BoardText.Get("dice_casino.not_rolled");
                 Place(s, seat, value);
                 return null;
-            default: return "알 수 없는 행동입니다.";
+            default: return BoardText.Get("common.unknown_action");
         }
     }
 
@@ -76,7 +76,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
         s.Dice[value - 1][seat] += count;
         s.Left[seat] -= count;
         s.Rolled = null;
-        s.Say($"{s.Names[seat]} → {value}번 카지노에 {count}개");
+        s.Say(BoardText.Get("dice_casino.placed", s.Names[seat], value, count));
 
         if (s.Left.Any(n => n > 0))
         {
@@ -96,7 +96,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
         s.Round++;
         s.First = s.Turn = (s.First + 1) % s.Players;
         Deal(s);
-        s.Say($"{s.Round}라운드 시작");
+        s.Say(BoardText.Get("dice_casino.round_start", s.Round));
     }
 
     private static void PayOut(DiceCasinoState s)
@@ -109,7 +109,7 @@ public sealed class DiceCasino : BoardGame<DiceCasinoState>
             {
                 s.Money[winners[i]].Add(s.Casinos[c][i]);
                 s.Paid.Add([c + 1, winners[i], s.Casinos[c][i]]);
-                s.Say($"{c + 1}번 카지노: {s.Names[winners[i]]} +{s.Casinos[c][i]}만");
+                s.Say(BoardText.Get("dice_casino.payout", c + 1, s.Names[winners[i]], s.Casinos[c][i]));
             }
         }
     }

@@ -11,7 +11,7 @@ public partial class GemMerchantView : TableView
 {
     private static readonly Color[] Hues = { new("e3f5ff"), new("b9d6ff"), new("b3efc7"), new("ffc0ca"), new("c9c3de") };
     private static readonly string[] Guests = { "rabbit", "bear", "cat", "panda", "fox", "koala", "penguin", "pig", "frog", "chick" };
-    private static readonly string[] Names = { "다이아", "사파이어", "에메랄드", "루비", "오닉스", "황금" };
+    private static readonly string[] Names = { Texts.Get("gem_merchant.diamond"), Texts.Get("gem_merchant.sapphire"), Texts.Get("gem_merchant.emerald"), Texts.Get("gem_merchant.ruby"), Texts.Get("gem_merchant.onyx"), Texts.Get("gem_merchant.gold") };
     private static readonly Color[] Tiers = { new("3fae6b"), new("ef9a1f"), new("8a5fe0") };
 
     private readonly List<int> _picked = new();
@@ -47,11 +47,11 @@ public partial class GemMerchantView : TableView
             var row = nobles.Add(Panel(new Color("e9d8ff"), 26, 8)).Add(new HBoxContainer());
             row.AddThemeConstantOverride("separation", 6);
             row.Add(Ui.Picture(GameArt.Get(Guests[noble.Id % Guests.Length] + "-happy"), 46, 46));
-            row.Add(Ui.Text("3점", 23, new Color("7a4fc4"), wrap: false));
+            row.Add(Ui.Text(Texts.Get("common.points", _s.Limits.Noble), 23, new Color("7a4fc4"), wrap: false));
             for (var c = 0; c < noble.Need.Count; c++) if (noble.Need[c] > 0) row.Add(Count(c, noble.Need[c], 22));
         }
 
-        if (_s.LastRound) Top.Add(Ui.Text("마지막 라운드", 24, Ui.Bad, center: true));
+        if (_s.LastRound) Top.Add(Ui.Text(Texts.Get("gem_merchant.last_round"), 24, Ui.Bad, center: true));
 
         for (var tier = 2; tier >= 0; tier--)
         {
@@ -60,7 +60,7 @@ public partial class GemMerchantView : TableView
             row.AddThemeConstantOverride("separation", 8);
             var can = MyTurn && _s.Reserved[You].Count < _s.Limits.Reserved && _s.Decks[tier] > 0;
             var deck = row.Add(Face($"deck-{tier}", new Vector2(72, 158), Tiers[tier], can ? () => ReserveDeck(level) : null, new Color(Colors.White, 0.6f), 22, 4));
-            Fill(deck, Ui.Text($"{tier + 1}단계\n{_s.Decks[tier]}장", 20, Colors.White, center: true, wrap: false));
+            Fill(deck, Ui.Text(Texts.Get("gem_merchant.pile_label", tier + 1, _s.Decks[tier]), 20, Colors.White, center: true, wrap: false));
             foreach (var card in _s.Market[tier])
             {
                 if (card is null)
@@ -78,21 +78,21 @@ public partial class GemMerchantView : TableView
         foreach (var seat in Enumerable.Range(0, Room.Players.Count).OrderBy(i => (i - You + Room.Players.Count) % Room.Players.Count)) Merchant(seat);
 
         Tokens(Bottom, "gem", _s.Bank, c => _picked.Count(p => p == c), c => MyTurn && c < 5 && _s.Bank[c] > 0, Pick, "+");
-        if (MyTurn && _picked.Count > 0) Bottom.Add(Ui.Button("보석 가져가기", () => Send("take", ("colors", Array(_picked))))).Disabled = !Complete;
-        if (_s.CanPass && Mine) Bottom.Add(Ui.Button("넘기기", () => Send("pass")));
+        if (MyTurn && _picked.Count > 0) Bottom.Add(Ui.Button(Texts.Get("gem_merchant.take_gems"), () => Send("take", ("colors", Array(_picked))))).Disabled = !Complete;
+        if (_s.CanPass && Mine) Bottom.Add(Ui.Button(Texts.Get("common.pass"), () => Send("pass")));
         if (Mine && _s.Returning) Return();
-        Hint(!Mine ? WaitingFor() : _s.Returning ? $"토큰을 {_s.Limits.Tokens}개까지 돌려놓으세요" : _picked.Count > 0 ? "같은 보석을 두 번 누르면 2개입니다" : "보석을 고르거나 카드를 누르세요", Mine && _s.Returning);
+        Hint(!Mine ? WaitingFor() : _s.Returning ? Texts.Get("gem_merchant.hint_return", _s.Limits.Tokens) : _picked.Count > 0 ? Texts.Get("gem_merchant.hint_pair") : Texts.Get("gem_merchant.hint_choose_native"), Mine && _s.Returning);
     }
 
     protected override void Auto()
     {
         if (_s.Returning)
         {
-            if (!Press("돌려놓기")) Press("back-");
+            if (!Press(Texts.Get("gem_merchant.return"))) Press("back-");
             return;
         }
 
-        if (Press("사기") || Press("보석 가져가기") || Press("넘기기")) return;
+        if (Press(Texts.Get("gem_merchant.buy")) || Press(Texts.Get("gem_merchant.take_gems")) || Press(Texts.Get("common.pass"))) return;
         if (_s.Buyable.Count > 0) Detail(Seen().First(c => c.Id == _s.Buyable[0]));
         else if (_picked.Count == 0 && _s.Bank.Take(5).All(n => n == 0)) Press("deck-");
         else
@@ -149,9 +149,9 @@ public partial class GemMerchantView : TableView
         var head = box.Add(new HBoxContainer());
         var avatar = head.Add(Ui.Avatar(seat, size: 48));
         if (now) Hop(avatar);
-        head.Add(Ui.Text(seat == You ? "나" : Who(seat), 25));
-        head.Add(Ui.Text($"카드 {_s.CardCounts[seat]}" + (_s.NobleCounts[seat] > 0 ? $" · 귀족 {_s.NobleCounts[seat]}" : ""), 21, Ui.Soft, wrap: false));
-        head.Add(Ui.Text($"{_s.Scores[seat]}점", 30, Ui.Bad, wrap: false));
+        head.Add(Ui.Text(seat == You ? Texts.Get("common.me") : Who(seat), 25));
+        head.Add(Ui.Text(Texts.Get("gem_merchant.card_label", _s.CardCounts[seat], _s.NobleCounts[seat] > 0 ? Texts.Get("gem_merchant.nobles_mark", _s.NobleCounts[seat]) : ""), 21, Ui.Soft, wrap: false));
+        head.Add(Ui.Text(Texts.Get("common.points", _s.Scores[seat]), 30, Ui.Bad, wrap: false));
         var gems = box.Add(new HBoxContainer());
         for (var c = 0; c < 6; c++)
         {
@@ -163,7 +163,7 @@ public partial class GemMerchantView : TableView
 
         if (_s.Reserved[seat].Count == 0) return;
         var reserved = box.Add(new HBoxContainer());
-        reserved.Add(Ui.Text("예약", 20, Ui.Soft, wrap: false));
+        reserved.Add(Ui.Text(Texts.Get("gem_merchant.reserve"), 20, Ui.Soft, wrap: false));
         foreach (var card in _s.Reserved[seat])
         {
             if (card.Hidden) Fill(reserved.Add(Face("hidden", new Vector2(140, 130), Tiers[card.Tier], null, new Color(Colors.White, 0.6f), 22, 4)), Ui.Text("?", 44, Colors.White, center: true));
@@ -173,37 +173,37 @@ public partial class GemMerchantView : TableView
 
     private void ReserveDeck(int tier)
     {
-        var box = Ask($"{tier + 1}단계 더미에서 예약");
-        box.Add(Ui.Text("맨 위 한 장을 나만 보고 예약합니다." + (_s.Bank[5] > 0 ? " 황금 1개를 받습니다." : ""), 26, Ui.Ink));
-        box.Add(Ui.Button("예약하기", () => Answer("reserve", ("tier", tier))));
+        var box = Ask(Texts.Get("gem_merchant.reserve_pile", tier + 1));
+        box.Add(Ui.Text(Texts.Get("gem_merchant.reserve_hidden", _s.Bank[5] > 0 ? Texts.Get("gem_merchant.gets_gold") : ""), 26, Ui.Ink));
+        box.Add(Ui.Button(Texts.Get("gem_merchant.reserve_do"), () => Answer("reserve", ("tier", tier))));
     }
 
     private void Detail(GemCard card)
     {
-        var box = Ask($"{Names[card.Bonus]} 카드");
+        var box = Ask(Texts.Get("gem_merchant.card_title", Names[card.Bonus]));
         var row = box.Add(new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center });
         row.Add(Card(card, new Vector2(230, 280), null));
         var side = row.Add(new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center });
-        side.Add(Ui.Text((card.Points > 0 ? $"{card.Points}점. " : "") + $"사면 {Names[card.Bonus]}를 영원히 1개 깎아 줍니다.", 24, Ui.Ink));
-        side.Add(Ui.Button("사기", () => Answer("buy", ("card", card.Id)))).Disabled = !MyTurn || !_s.Buyable.Contains(card.Id);
+        side.Add(Ui.Text(Texts.Get("gem_merchant.bonus_explained", card.Points > 0 ? Texts.Get("gem_merchant.points_prefix", card.Points) : "", Names[card.Bonus]), 24, Ui.Ink));
+        side.Add(Ui.Button(Texts.Get("gem_merchant.buy"), () => Answer("buy", ("card", card.Id)))).Disabled = !MyTurn || !_s.Buyable.Contains(card.Id);
         if (Open(_s).Contains(card.Id))
         {
-            side.Add(Ui.Button("예약하기" + (_s.Bank[5] > 0 ? " (+황금 1)" : ""), () => Answer("reserve", ("card", card.Id)), plain: true, size: 25)).Disabled = !MyTurn || _s.Reserved[You].Count >= _s.Limits.Reserved;
+            side.Add(Ui.Button(Texts.Get("gem_merchant.reserve_with", _s.Bank[5] > 0 ? Texts.Get("gem_merchant.plus_gold") : ""), () => Answer("reserve", ("card", card.Id)), plain: true, size: 25)).Disabled = !MyTurn || _s.Reserved[You].Count >= _s.Limits.Reserved;
         }
 
-        if (!MyTurn) side.Add(Ui.Text("내 차례에 할 수 있습니다.", 21, Ui.Ink));
+        if (!MyTurn) side.Add(Ui.Text(Texts.Get("gem_merchant.on_my_turn"), 21, Ui.Ink));
     }
 
     private void Return()
     {
         var over = _s.Gems[You].Sum() - _s.Limits.Tokens;
-        Bottom.Add(Ui.Text($"내 토큰 {over}개를 돌려놓으세요", 27, Ui.Bad, center: true));
+        Bottom.Add(Ui.Text(Texts.Get("gem_merchant.return_mine", over), 27, Ui.Bad, center: true));
         Tokens(Bottom, "back", _s.Gems[You], c => _back[c], c => _s.Gems[You][c] > 0, c =>
         {
             _back[c] = _back[c] < _s.Gems[You][c] && _back.Sum() < over ? _back[c] + 1 : 0;
             Redraw();
         }, "-");
-        Bottom.Add(Ui.Button("돌려놓기", () => Send("return", ("gems", Array(_back))))).Disabled = _back.Sum() != over;
+        Bottom.Add(Ui.Button(Texts.Get("gem_merchant.return"), () => Send("return", ("gems", Array(_back))))).Disabled = _back.Sum() != over;
     }
 
     private Button Card(GemCard card, Vector2 size, Action? pressed)

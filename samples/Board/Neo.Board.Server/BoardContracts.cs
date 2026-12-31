@@ -64,6 +64,9 @@ public static class BoardRoutes
     public const string Me = "api/board/me";
     public const string Records = "api/board/records/{game}";
     public const string Games = "api/board/games";
+
+    /// <summary>게임 id 마다 규칙 설명의 줄들.</summary>
+    public const string Rules = "api/board/rules";
     public const string Rooms = "api/board/rooms";
     public const string Current = "api/board/rooms/current";
 

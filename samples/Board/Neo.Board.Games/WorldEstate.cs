@@ -45,7 +45,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
 
     private static readonly WorldEstateRules Rules = BoardRules.Current.WorldEstate;
     private static readonly WorldEstateRules.CardAmounts Amount = Rules.Cards;
-    private static readonly string[] Buildings = ["땅", "별장", "빌딩", "호텔"];
+    private static readonly string[] Buildings = [BoardText.Get("world_estate.land"), BoardText.Get("world_estate.villa"), BoardText.Get("world_estate.building"), BoardText.Get("world_estate.hotel")];
 
     public static readonly Tile[] Tiles = [.. Rules.Tiles.Select(t => new Tile(BoardText.Get("world_estate.tile." + t.Id), t.Kind, t.Group, t.Price))];
 
@@ -55,10 +55,10 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
 
     private static readonly (string Text, Action<WorldEstate, WorldEstateState, int> Do)[] Cards =
     [
-        ($"여행 사진이 상을 받았습니다. {Amount.PhotoPrize}만을 받습니다.", (_, s, i) => s.Money[i] += Amount.PhotoPrize),
-        ($"잃어버린 가방을 찾았습니다. {Amount.FoundBag}만을 받습니다.", (_, s, i) => s.Money[i] += Amount.FoundBag),
-        ($"길거리 공연이 대성공! {Amount.StreetShow}만을 받습니다.", (_, s, i) => s.Money[i] += Amount.StreetShow),
-        ($"생일입니다! 모두에게 {Amount.BirthdayGift}만씩 받습니다.", (_, s, i) =>
+        (BoardText.Get("world_estate.card_photo", Amount.PhotoPrize), (_, s, i) => s.Money[i] += Amount.PhotoPrize),
+        (BoardText.Get("world_estate.card_bag", Amount.FoundBag), (_, s, i) => s.Money[i] += Amount.FoundBag),
+        (BoardText.Get("world_estate.card_show", Amount.StreetShow), (_, s, i) => s.Money[i] += Amount.StreetShow),
+        (BoardText.Get("world_estate.card_birthday", Amount.BirthdayGift), (_, s, i) =>
         {
             for (var other = 0; other < s.Players; other++)
             {
@@ -68,17 +68,17 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
                 s.Money[i] += gift;
             }
         }),
-        ($"기념품을 너무 많이 샀습니다. {Amount.Souvenirs}만을 냅니다.", (g, s, i) => g.Pay(s, i, Amount.Souvenirs, -1)),
-        ($"여권을 잃어버렸습니다. {Amount.LostPassport}만을 냅니다.", (g, s, i) => g.Pay(s, i, Amount.LostPassport, -1)),
-        ($"태풍이 지나갔습니다. 건물 하나에 {Amount.Typhoon}만씩 고칩니다.", (g, s, i) => g.Pay(s, i, Amount.Typhoon * Lands(s, i).Sum(t => s.Level[t]), -1)),
-        ("비행기가 안개에 묶였습니다. 안개 공항으로 갑니다.", (_, s, i) => Fog(s, i)),
-        ("고향에서 부릅니다. 출발로 갑니다.", (g, s, i) => g.Go(s, i, 0)),
-        ("축제에 초대받았습니다. 세계 축제로 갑니다.", (g, s, i) => g.Go(s, i, Find("festival"))),
-        ("공짜 비행기표! 전세기로 갑니다.", (g, s, i) => g.Go(s, i, Find("fly"))),
-        ($"친구가 {Tiles[^1].Name}로 초대했습니다.", (g, s, i) => g.Go(s, i, Tiles.Length - 1)),
+        (BoardText.Get("world_estate.card_souvenirs", Amount.Souvenirs), (g, s, i) => g.Pay(s, i, Amount.Souvenirs, -1)),
+        (BoardText.Get("world_estate.card_passport", Amount.LostPassport), (g, s, i) => g.Pay(s, i, Amount.LostPassport, -1)),
+        (BoardText.Get("world_estate.card_typhoon", Amount.Typhoon), (g, s, i) => g.Pay(s, i, Amount.Typhoon * Lands(s, i).Sum(t => s.Level[t]), -1)),
+        (BoardText.Get("world_estate.card_fog"), (_, s, i) => Fog(s, i)),
+        (BoardText.Get("world_estate.card_home"), (g, s, i) => g.Go(s, i, 0)),
+        (BoardText.Get("world_estate.card_festival"), (g, s, i) => g.Go(s, i, Find("festival"))),
+        (BoardText.Get("world_estate.card_flight"), (g, s, i) => g.Go(s, i, Find("fly"))),
+        (BoardText.Get("world_estate.card_friend", Tiles[^1].Name), (g, s, i) => g.Go(s, i, Tiles.Length - 1)),
     ];
 
-    public override GameInfo Info { get; } = new("world-estate", "세계 땅부자", "세계를 돌며 도시를 사고 건물을 올려 통행료를 받으세요.", 2, 4, false);
+    public override GameInfo Info { get; } = new("world-estate", BoardText.Get("world_estate.name"), BoardText.Get("world_estate.summary"), 2, 4, false);
 
     protected override void Setup(WorldEstateState s, GameContext ctx)
     {
@@ -120,25 +120,25 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
 
     protected override string? Play(WorldEstateState s, int seat, GameAction a, GameContext ctx)
     {
-        if (s.Turn != seat) return "내 차례가 아닙니다.";
+        if (s.Turn != seat) return BoardText.Get("common.not_your_turn");
         switch (s.Phase, a.Type)
         {
             case ("roll", "roll"):
                 Roll(s, seat, ctx);
                 return null;
             case ("roll", "fee"):
-                if (s.Stuck[seat] == 0) return "안개에 묶여 있지 않습니다.";
-                if (s.Money[seat] < Rules.FogFee) return "돈이 모자랍니다.";
+                if (s.Stuck[seat] == 0) return BoardText.Get("world_estate.not_in_fog");
+                if (s.Money[seat] < Rules.FogFee) return BoardText.Get("world_estate.too_little_money");
                 s.Money[seat] -= Rules.FogFee;
                 s.Stuck[seat] = 0;
-                s.Say($"{s.Names[seat]} — {Rules.FogFee}만을 내고 안개 공항을 나섭니다.");
+                s.Say(BoardText.Get("world_estate.left_fog", s.Names[seat], Rules.FogFee));
                 return null;
             case ("buy", "buy"):
-                if (s.Money[seat] < Tiles[s.At[seat]].Price) return "돈이 모자랍니다.";
+                if (s.Money[seat] < Tiles[s.At[seat]].Price) return BoardText.Get("world_estate.too_little_money");
                 Buy(s, seat);
                 return null;
             case ("build", "build"):
-                if (s.Money[seat] < BuildCost(s.At[seat])) return "돈이 모자랍니다.";
+                if (s.Money[seat] < BuildCost(s.At[seat])) return BoardText.Get("world_estate.too_little_money");
                 Build(s, seat);
                 return null;
             case ("buy" or "build", "skip"):
@@ -146,20 +146,20 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
                 return null;
             case ("sell", "sell"):
                 var sold = a.Need("tile");
-                if (sold < 0 || sold >= Tiles.Length || s.Owner[sold] != seat) return "내 땅을 고르세요.";
+                if (sold < 0 || sold >= Tiles.Length || s.Owner[sold] != seat) return BoardText.Get("world_estate.choose_own");
                 Sell(s, seat, sold);
                 return null;
             case ("festival", "festival"):
                 var held = a.Need("tile");
-                if (held < 0 || held >= Tiles.Length || s.Owner[held] != seat) return "내 땅을 고르세요.";
+                if (held < 0 || held >= Tiles.Length || s.Owner[held] != seat) return BoardText.Get("world_estate.choose_own");
                 Hold(s, seat, held);
                 return null;
             case ("fly", "fly"):
                 var to = a.Need("tile");
-                if (to < 0 || to >= Tiles.Length || to == s.At[seat]) return "갈 곳을 고르세요.";
+                if (to < 0 || to >= Tiles.Length || to == s.At[seat]) return BoardText.Get("world_estate.choose_place");
                 Fly(s, seat, to);
                 return null;
-            default: return "지금은 할 수 없습니다.";
+            default: return BoardText.Get("world_estate.not_now");
         }
     }
 
@@ -173,12 +173,12 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         {
             if (!twin && --s.Stuck[seat] > 0)
             {
-                s.Say($"{s.Names[seat]} — 안개가 걷히지 않습니다.");
+                s.Say(BoardText.Get("world_estate.fog_stays", s.Names[seat]));
                 Next(s);
                 return;
             }
 
-            s.Say($"{s.Names[seat]} — 안개가 걷혀 출발합니다.");
+            s.Say(BoardText.Get("world_estate.fog_clears", s.Names[seat]));
             s.Stuck[seat] = 0;
             twin = false;   // 풀려난 눈으로는 한 번 더 굴리지 않는다
         }
@@ -186,13 +186,13 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         s.Again = twin;
         if (twin && ++s.Doubles == 3)
         {
-            s.Say($"{s.Names[seat]} — 같은 눈이 세 번! 안개 공항으로 갑니다.");
+            s.Say(BoardText.Get("world_estate.third_double", s.Names[seat]));
             Fog(s, seat);
             Next(s);
             return;
         }
 
-        s.Say($"{s.Names[seat]} — {s.Dice[0]} + {s.Dice[1]}{(twin ? " (같은 눈, 한 번 더)" : "")}");
+        s.Say($"{s.Names[seat]} — {s.Dice[0]} + {s.Dice[1]}{(twin ? BoardText.Get("world_estate.double_again") : "")}");
         Go(s, seat, (s.At[seat] + s.Dice.Sum()) % Tiles.Length);
         if (s.Phase == "roll") Next(s);
     }
@@ -210,7 +210,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         if (to <= s.At[seat])
         {
             s.Money[seat] += Rules.Salary;
-            s.Say($"{s.Names[seat]} — 출발을 지나 {Rules.Salary}만을 받습니다.");
+            s.Say(BoardText.Get("world_estate.salary", s.Names[seat], Rules.Salary));
         }
 
         s.At[seat] = to;
@@ -219,7 +219,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         {
             case "fog":
                 Fog(s, seat);
-                s.Say($"{s.Names[seat]} — 안개 공항에 묶였습니다.");
+                s.Say(BoardText.Get("world_estate.fogged", s.Names[seat]));
                 break;
             case "card":
                 var drawn = s.Deck.Pop();
@@ -233,7 +233,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
                 if (Lands(s, seat).Any()) s.Phase = "festival";
                 break;
             case "fly":
-                s.Say($"{s.Names[seat]} — 다음 차례에 전세기로 어디든 갑니다.");
+                s.Say(BoardText.Get("world_estate.will_fly", s.Names[seat]));
                 s.Again = false;
                 break;
             case "city" or "resort":
@@ -255,14 +255,14 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         {
             s.Money[seat] -= amount;
             if (to >= 0) s.Money[to] += amount;
-            s.Say($"{s.Names[seat]} → {(to < 0 ? "은행" : s.Names[to])} {amount}만");
+            s.Say(BoardText.Get("world_estate.paid", s.Names[seat], to < 0 ? BoardText.Get("world_estate.bank") : s.Names[to], amount));
             return;
         }
 
         if (s.Money[seat] + Lands(s, seat).Sum(t => SaleValue(s, t)) >= amount)
         {
             (s.Phase, s.Owed, s.OwedTo) = ("sell", amount, to);
-            s.Say($"{s.Names[seat]} — {amount}만을 내려면 땅을 팔아야 합니다.");
+            s.Say(BoardText.Get("world_estate.must_sell", s.Names[seat], amount));
             return;
         }
 
@@ -271,7 +271,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         s.Money[seat] = 0;
         s.Out[seat] = true;
         s.Again = false;
-        s.Say($"{s.Names[seat]} — 파산했습니다.");
+        s.Say(BoardText.Get("world_estate.bankrupt", s.Names[seat]));
     }
 
     /// <summary>은행에 판다.</summary>
@@ -287,7 +287,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         var tile = s.At[seat];
         s.Money[seat] -= Tiles[tile].Price;
         s.Owner[tile] = seat;
-        s.Say($"{s.Names[seat]} — {Tiles[tile].Name} 구입{(Whole(s, tile) ? "! 같은 색을 모두 모았습니다." : "")}");
+        s.Say(BoardText.Get("world_estate.bought", s.Names[seat], Tiles[tile].Name, Whole(s, tile) ? BoardText.Get("world_estate.whole_color") : ""));
         Next(s);
     }
 
@@ -296,13 +296,13 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         var tile = s.At[seat];
         s.Money[seat] -= BuildCost(tile);
         s.Level[tile]++;
-        s.Say($"{s.Names[seat]} — {Tiles[tile].Name}에 {Buildings[s.Level[tile]]}");
+        s.Say(BoardText.Get("world_estate.built", s.Names[seat], Tiles[tile].Name, Buildings[s.Level[tile]]));
         Next(s);
     }
 
     private void Sell(WorldEstateState s, int seat, int tile)
     {
-        s.Say($"{s.Names[seat]} — {Tiles[tile].Name} 팔기 (+{SaleValue(s, tile)}만)");
+        s.Say(BoardText.Get("world_estate.sold", s.Names[seat], Tiles[tile].Name, SaleValue(s, tile)));
         Release(s, tile, seat);
         if (s.Money[seat] < s.Owed) return;
         var (owed, to) = (s.Owed, s.OwedTo);
@@ -314,7 +314,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
     private void Hold(WorldEstateState s, int seat, int tile)
     {
         s.Festival = tile;
-        s.Say($"{s.Names[seat]} — {Tiles[tile].Name}에서 축제! 통행료가 두 배입니다.");
+        s.Say(BoardText.Get("world_estate.festival", s.Names[seat], Tiles[tile].Name));
         Next(s);
     }
 
@@ -322,7 +322,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
     {
         s.Card = null;
         s.Phase = "roll";
-        s.Say($"{s.Names[seat]} — 전세기로 {Tiles[to].Name}에 갑니다.");
+        s.Say(BoardText.Get("world_estate.flew", s.Names[seat], Tiles[to].Name));
         Go(s, seat, to);
         if (s.Phase == "roll") Next(s);
     }
@@ -353,7 +353,7 @@ public sealed class WorldEstate : BoardGame<WorldEstateState>
         if (s.Round > Rules.Rounds)
         {
             s.Round = Rules.Rounds;
-            s.Say("정한 바퀴가 끝나 재산을 셉니다.");
+            s.Say(BoardText.Get("world_estate.rounds_over"));
             s.FinishByScore([.. Enumerable.Range(0, s.Players).Select(i => Wealth(s, i))]);
             return;
         }

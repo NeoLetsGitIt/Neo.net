@@ -12,7 +12,7 @@ public partial class WorldEstateView : DuelView
 
     /// <summary>도시 여섯 색과 바다.</summary>
     private static readonly Color[] Groups = { new("c07a3a"), new("4fb6e8"), new("e56bb0"), new("f0a000"), new("46bf72"), new("7a5ad1"), new("1ea3a8") };
-    private static readonly string[] Buildings = { "빈 땅", "별장", "빌딩", "호텔" };
+    private static readonly string[] Buildings = { Texts.Get("world_estate.empty_land"), Texts.Get("world_estate.villa"), Texts.Get("world_estate.building"), Texts.Get("world_estate.hotel") };
 
     private readonly List<double> _stepAt = new();
     private WorldEstateState _s = null!;
@@ -48,26 +48,26 @@ public partial class WorldEstateView : DuelView
     protected override void Build()
     {
         Board.QueueRedraw();
-        Top.Add(Ui.Text($"{_s.Round} / {_s.Rounds} 바퀴", 24, Ui.Bad, center: true));
-        People(i => _s.Out[i] ? "파산" : $"{_s.Money[i]}만 · 재산 {_s.Wealth[i]}");
+        Top.Add(Ui.Text(Texts.Get("world_estate.round", _s.Round, _s.Rounds), 24, Ui.Bad, center: true));
+        People(i => _s.Out[i] ? Texts.Get("world_estate.bankrupt_mark") : Texts.Get("world_estate.money_wealth", _s.Money[i], _s.Wealth[i]));
         if (Mine)
         {
             var row = Row();
             switch (_s.Phase)
             {
                 case "roll":
-                    Wide(row, Ui.Button("주사위 굴리기", () => Send("roll"), size: 32));
-                    if (_s.Stuck[You] > 0) Wide(row, Ui.Button($"{_s.Fee}만 내고 나가기", () => Send("fee"), plain: true, size: 26)).Disabled = _s.Money[You] < _s.Fee;
+                    Wide(row, Ui.Button(Texts.Get("world_estate.roll"), () => Send("roll"), size: 32));
+                    if (_s.Stuck[You] > 0) Wide(row, Ui.Button(Texts.Get("world_estate.pay_fog", _s.Fee), () => Send("fee"), plain: true, size: 26)).Disabled = _s.Money[You] < _s.Fee;
                     break;
                 case "buy" or "build":
                     var phase = _s.Phase;
-                    Wide(row, Ui.Button($"{(phase == "buy" ? "사기" : "짓기")} {_s.Cost}만", () => Send(phase), size: 32)).SetMeta("id", "yes");
-                    Wide(row, Ui.Button("넘기기", () => Send("skip"), plain: true, size: 28));
+                    Wide(row, Ui.Button(Texts.Get("world_estate.cost_with", phase == "buy" ? Texts.Get("world_estate.buy") : Texts.Get("world_estate.build"), _s.Cost), () => Send(phase), size: 32)).SetMeta("id", "yes");
+                    Wide(row, Ui.Button(Texts.Get("common.pass"), () => Send("skip"), plain: true, size: 28));
                     break;
                 default:
                     var what = _s.Phase;
                     var ready = _look >= 0 && Pickable(_look);
-                    var text = what == "sell" ? ready ? $"팔기 +{_s.Sale[_look]}만" : "팔기" : what == "festival" ? "축제 열기" : "날아가기";
+                    var text = what == "sell" ? ready ? Texts.Get("world_estate.sell_for", _s.Sale[_look]) : Texts.Get("world_estate.sell") : what == "festival" ? Texts.Get("world_estate.hold_festival") : Texts.Get("world_estate.fly");
                     var go = Wide(row, Ui.Button(text, () => Send(what, ("tile", _look)), size: 32));
                     go.SetMeta("id", "yes");
                     go.Disabled = !ready;
@@ -78,12 +78,12 @@ public partial class WorldEstateView : DuelView
         var name = _s.Tiles[Here].Name;
         Hint(!Mine ? WaitingFor() : _s.Phase switch
         {
-            "roll" => _s.Stuck[You] > 0 ? "안개에 묶였습니다. 같은 눈이 나오면 풀립니다" : "주사위를 굴리세요",
-            "buy" => $"{name}을(를) 살까요?",
-            "build" => $"{name}에 건물을 올릴까요?",
-            "sell" => $"{_s.Cost}만이 필요합니다. 팔 땅을 누르세요",
-            "festival" => "축제를 열 내 땅을 누르세요 (통행료 두 배)",
-            _ => "전세기가 기다립니다. 갈 곳을 누르세요",
+            "roll" => _s.Stuck[You] > 0 ? Texts.Get("world_estate.hint_fog") : Texts.Get("world_estate.hint_roll"),
+            "buy" => Texts.Get("world_estate.ask_buy", name),
+            "build" => Texts.Get("world_estate.ask_build", name),
+            "sell" => Texts.Get("world_estate.hint_sell", _s.Cost),
+            "festival" => Texts.Get("world_estate.hint_festival"),
+            _ => Texts.Get("world_estate.hint_fly"),
         });
     }
 
@@ -107,8 +107,8 @@ public partial class WorldEstateView : DuelView
 
     protected override void Auto()
     {
-        if (_s.Phase == "roll") Press("주사위");
-        else if (_s.Phase is "buy" or "build") Press(Random.Shared.Next(5) == 0 ? "넘기기" : "yes");
+        if (_s.Phase == "roll") Press(Texts.Get("common.die"));
+        else if (_s.Phase is "buy" or "build") Press(Random.Shared.Next(5) == 0 ? Texts.Get("common.pass") : "yes");
         else if (_look >= 0 && Pickable(_look)) Press("yes");
         else
         {
@@ -167,7 +167,7 @@ public partial class WorldEstateView : DuelView
             if (_s.Level[tile] > 0 && owner >= 0) Picture(GameArt.Get($"house-{_s.Level[tile]}", Ui.Seat(owner)), center + new Vector2(0, -12), 46);
         }
         else Picture(GameArt.Get("world-" + (land.Kind == "resort" ? "sea" : land.Kind)), center + new Vector2(0, -12), 50);
-        Write(land.Name.Replace(" 바다", ""), center + new Vector2(0, land.Price > 0 ? 20 : 34), 20, Ui.Ink);
+        Write(land.Name.Replace(Texts.Get("world_estate.sea_mark"), ""), center + new Vector2(0, land.Price > 0 ? 20 : 34), 20, Ui.Ink);
         if (land.Price > 0) Write((owner >= 0 ? _s.Rent[tile] : land.Price).ToString(), center + new Vector2(0, 39), 19, Ui.Soft);
         if (_s.Festival == tile) Picture(GameArt.Get("world-festival"), box.Position + new Vector2(80, 22), 38);
     }
@@ -182,8 +182,8 @@ public partial class WorldEstateView : DuelView
             Board.DrawStyleBox(Ui.Box(Colors.White, 18), new Rect2(204, 352, 392, 214));
             var owner = _s.Owner[focus];
             Line(land.Name, 395, 44, Ui.Ink);
-            Line(owner >= 0 ? Who(owner) + (land.Kind == "city" ? $" · {Buildings[_s.Level[focus]]}" : "") : $"땅값 {land.Price}만", 455, 32, Ui.Soft);
-            Line($"통행료 {_s.Rent[focus]}만", 515, 32, Ui.Accent);
+            Line(owner >= 0 ? Who(owner) + (land.Kind == "city" ? $" · {Buildings[_s.Level[focus]]}" : "") : Texts.Get("world_estate.land_price", land.Price), 455, 32, Ui.Soft);
+            Line(Texts.Get("world_estate.rent", _s.Rent[focus]), 515, 32, Ui.Accent);
         }
         else if (_s.Card is { } card)
         {

@@ -52,7 +52,7 @@ public sealed class WildShootoutState : GameState
 /// </summary>
 public sealed class WildShootout : BoardGame<WildShootoutState>
 {
-    public override GameInfo Info { get; } = new("wild-shootout", "황야의 결투", "정체를 숨긴 채 총격전! 보안관·무법자·배신자가 서로를 노립니다.", 4, 7, false);
+    public override GameInfo Info { get; } = new("wild-shootout", BoardText.Get("wild_shootout.name"), BoardText.Get("wild_shootout.summary"), 4, 7, false);
 
     private static readonly WildShootoutRules Rules = BoardRules.Current.WildShootout;
 
@@ -62,22 +62,22 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
 
     public static IReadOnlyList<ShootoutCharacter> Characters { get; } =
     [
-        new("tough", "흉터 사나이", Rules.Lives["tough"], "피해 1마다 카드 한 장을 뽑습니다."),
-        new("gambler", "카드 도박사", Rules.Lives["gambler"], "차례에 두 번째로 뽑은 카드가 빨간색이면 한 장 더 뽑습니다."),
-        new("juggler", "양손잡이 곡예사", Rules.Lives["juggler"], "총격과 회피를 서로 바꿔 쓸 수 있습니다."),
-        new("avenger", "앙갚음하는 목동", Rules.Lives["avenger"], "나를 다치게 한 사람의 손에서 카드를 가져옵니다."),
-        new("pickpocket", "기차역 소매치기", Rules.Lives["pickpocket"], "첫 카드를 다른 사람의 손에서 뽑을 수 있습니다."),
-        new("shadow", "술집 그림자", Rules.Lives["shadow"], "언제나 술통이 있는 것으로 칩니다."),
-        new("scout", "언덕 위 정찰병", Rules.Lives["scout"], "세 장을 보고 두 장을 고릅니다."),
-        new("lucky", "네잎클로버 행운아", Rules.Lives["lucky"], "판정할 때 두 장을 뒤집어 좋은 쪽을 씁니다."),
-        new("rider", "모래바람 기수", Rules.Lives["rider"], "다른 사람에게는 거리가 1 더 멀어 보입니다."),
-        new("scavenger", "고물 수집가", Rules.Lives["scavenger"], "첫 카드를 버린 더미에서 뽑을 수 있습니다."),
-        new("hawkeye", "매의 눈 사냥꾼", Rules.Lives["hawkeye"], "다른 사람이 거리 1만큼 가깝게 보입니다."),
-        new("medic", "마을 약초꾼", Rules.Lives["medic"], "카드 두 장을 버리고 생명 1을 회복합니다."),
-        new("marksman", "꿰뚫는 명사수", Rules.Lives["marksman"], "내 총격은 회피 두 장이 있어야 피합니다."),
-        new("quickhand", "빈손의 마술사", Rules.Lives["quickhand"], "손이 비면 곧바로 한 장을 뽑습니다."),
-        new("undertaker", "말 없는 장의사", Rules.Lives["undertaker"], "쓰러진 사람의 카드를 모두 가져갑니다."),
-        new("wildfire", "불꽃 난사꾼", Rules.Lives["wildfire"], "한 차례에 총격을 몇 번이든 쓸 수 있습니다."),
+        new("tough", BoardText.Get("wild_shootout.tough"), Rules.Lives["tough"], BoardText.Get("wild_shootout.tough_about")),
+        new("gambler", BoardText.Get("wild_shootout.gambler"), Rules.Lives["gambler"], BoardText.Get("wild_shootout.gambler_about")),
+        new("juggler", BoardText.Get("wild_shootout.juggler"), Rules.Lives["juggler"], BoardText.Get("wild_shootout.juggler_about")),
+        new("avenger", BoardText.Get("wild_shootout.avenger"), Rules.Lives["avenger"], BoardText.Get("wild_shootout.avenger_about")),
+        new("pickpocket", BoardText.Get("wild_shootout.pickpocket"), Rules.Lives["pickpocket"], BoardText.Get("wild_shootout.pickpocket_about")),
+        new("shadow", BoardText.Get("wild_shootout.shadow"), Rules.Lives["shadow"], BoardText.Get("wild_shootout.shadow_about")),
+        new("scout", BoardText.Get("wild_shootout.scout"), Rules.Lives["scout"], BoardText.Get("wild_shootout.scout_about")),
+        new("lucky", BoardText.Get("wild_shootout.lucky"), Rules.Lives["lucky"], BoardText.Get("wild_shootout.lucky_about")),
+        new("rider", BoardText.Get("wild_shootout.rider"), Rules.Lives["rider"], BoardText.Get("wild_shootout.rider_about")),
+        new("scavenger", BoardText.Get("wild_shootout.scavenger"), Rules.Lives["scavenger"], BoardText.Get("wild_shootout.scavenger_about")),
+        new("hawkeye", BoardText.Get("wild_shootout.hawkeye"), Rules.Lives["hawkeye"], BoardText.Get("wild_shootout.hawkeye_about")),
+        new("medic", BoardText.Get("wild_shootout.medic"), Rules.Lives["medic"], BoardText.Get("wild_shootout.medic_about")),
+        new("marksman", BoardText.Get("wild_shootout.marksman"), Rules.Lives["marksman"], BoardText.Get("wild_shootout.marksman_about")),
+        new("quickhand", BoardText.Get("wild_shootout.quickhand"), Rules.Lives["quickhand"], BoardText.Get("wild_shootout.quickhand_about")),
+        new("undertaker", BoardText.Get("wild_shootout.undertaker"), Rules.Lives["undertaker"], BoardText.Get("wild_shootout.undertaker_about")),
+        new("wildfire", BoardText.Get("wild_shootout.wildfire"), Rules.Lives["wildfire"], BoardText.Get("wild_shootout.wildfire_about")),
     ];
 
     private static Gunman G(WildShootoutState s, int seat) => s.Gunmen[seat];
@@ -102,7 +102,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
             return new Gunman { Role = role, Character = characters[i].Id, Hp = hp, MaxHp = hp, Hand = [.. Enumerable.Range(0, hp).Select(_ => s.Deck.Pop())] };
         })];
         s.Turn = dealt.IndexOf(Role.Sheriff);
-        s.Say($"보안관은 {s.Names[s.Turn]}!");
+        s.Say(BoardText.Get("wild_shootout.sheriff_is", s.Names[s.Turn]));
     }
 
     private static List<int> Alive(WildShootoutState s) => [.. Enumerable.Range(0, s.Players).Where(i => G(s, i).Alive)];
@@ -158,13 +158,13 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
             ok |= good(Cards[card]);
         }
 
-        s.Say($"{s.Names[seat]} — {what} 판정: {(ok ? "성공" : "실패")}");
+        s.Say(BoardText.Get("wild_shootout.flipped", s.Names[seat], what, ok ? BoardText.Get("wild_shootout.flip_success") : BoardText.Get("wild_shootout.flip_fail")));
         return ok;
     }
 
     protected override string? Play(WildShootoutState s, int seat, GameAction a, GameContext ctx)
     {
-        if (Turn(s)[0] != seat) return "내 차례가 아닙니다.";
+        if (Turn(s)[0] != seat) return BoardText.Get("common.not_your_turn");
         var error = s.Asks.Count > 0 ? Answer(s, seat, a, ctx) : Act(s, seat, a, ctx);
         if (error is null) Settle(s, ctx);
         return error;
@@ -176,7 +176,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         if (ask.Kind is "store" or "peek")
         {
             var pick = a.Need("card");
-            if (a.Type != "pick" || !s.Open.Contains(pick)) return "펼쳐진 카드에서 고르세요.";
+            if (a.Type != "pick" || !s.Open.Contains(pick)) return BoardText.Get("wild_shootout.choose_open");
             Pick(s, ask, pick);
             return null;
         }
@@ -189,8 +189,8 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         }
 
         var card = a.Need("card");
-        if (a.Type != "respond" || !G(s, seat).Hand.Contains(card)) return "손에 있는 카드로 대응하거나 피해를 받으세요.";
-        if (!ActsAs(s, seat, card, Wanted(ask))) return ask.Kind == "shot" ? "회피 카드가 필요합니다." : "총격 카드가 필요합니다.";
+        if (a.Type != "respond" || !G(s, seat).Hand.Contains(card)) return BoardText.Get("wild_shootout.respond");
+        if (!ActsAs(s, seat, card, Wanted(ask))) return ask.Kind == "shot" ? BoardText.Get("wild_shootout.need_missed") : BoardText.Get("wild_shootout.need_fire");
         Respond(s, ask, card);
         return null;
     }
@@ -201,7 +201,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
     {
         G(s, ask.Seat).Hand.Remove(card);
         s.Discard.Add(card);
-        s.Say($"{s.Names[ask.Seat]} — {(ask.Kind == "shot" ? "회피!" : "총격으로 맞대응")}");
+        s.Say($"{s.Names[ask.Seat]} — {(ask.Kind == "shot" ? BoardText.Get("wild_shootout.dodged") : BoardText.Get("wild_shootout.fired_back"))}");
         if (ask.Kind == "duel") (ask.Seat, ask.Source) = (ask.Source, ask.Seat);
         else if (--ask.Need <= 0) s.Asks.RemoveAt(0);
     }
@@ -219,7 +219,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         }
 
         G(s, ask.Seat).Hand.Add(card);
-        s.Say($"{s.Names[ask.Seat]} — 잡화점에서 {CardName(card)}");
+        s.Say(BoardText.Get("wild_shootout.store_took", s.Names[ask.Seat], CardName(card)));
         if (s.Asks.Count > 0 || s.Open.Count == 0) return;
         s.Discard.AddRange(s.Open);
         s.Open.Clear();
@@ -231,35 +231,35 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         switch (a.Type)
         {
             case "draw":
-                if (s.Phase != "draw") return "이미 뽑았습니다.";
+                if (s.Phase != "draw") return BoardText.Get("wild_shootout.already_drew");
                 return DrawPhase(s, seat, a.Text("from"), a.Int("target"), ctx);
             case "play":
-                if (s.Phase != "play") return "먼저 카드를 뽑으세요.";
+                if (s.Phase != "play") return BoardText.Get("wild_shootout.draw_first");
                 var card = a.Need("card");
-                return me.Hand.Contains(card) ? PlayCard(s, seat, card, a.Int("target"), a.Int("pick"), ctx) : "손에 없는 카드입니다.";
+                return me.Hand.Contains(card) ? PlayCard(s, seat, card, a.Int("target"), a.Int("pick"), ctx) : BoardText.Get("wild_shootout.not_in_hand");
             case "heal":
-                if (s.Phase != "play" || !Is(s, seat, "medic")) return "지금은 쓸 수 없는 능력입니다.";
+                if (s.Phase != "play" || !Is(s, seat, "medic")) return BoardText.Get("wild_shootout.ability_not_now");
                 var pair = a.Ints("cards");
-                if (pair.Length != 2 || pair[0] == pair[1] || pair.Any(c => !me.Hand.Contains(c))) return "버릴 카드 두 장을 고르세요.";
-                if (me.Hp >= me.MaxHp) return "이미 생명이 가득합니다.";
+                if (pair.Length != 2 || pair[0] == pair[1] || pair.Any(c => !me.Hand.Contains(c))) return BoardText.Get("wild_shootout.choose_two_discard");
+                if (me.Hp >= me.MaxHp) return BoardText.Get("wild_shootout.life_full");
                 me.Hand.RemoveAll(pair.Contains);
                 s.Discard.AddRange(pair);
                 me.Hp++;
-                s.Say($"{s.Names[seat]} — 카드 두 장으로 생명 회복");
+                s.Say(BoardText.Get("wild_shootout.medic_healed", s.Names[seat]));
                 return null;
             case "end":
-                if (s.Phase == "draw") return "먼저 카드를 뽑으세요.";
+                if (s.Phase == "draw") return BoardText.Get("wild_shootout.draw_first");
                 if (me.Hand.Count > me.Hp) { s.Phase = "discard"; return null; }
                 NextTurn(s, ctx);
                 return null;
             case "discard":
                 var cards = a.Ints("cards");
-                if (s.Phase != "discard") return "지금은 버리지 않습니다.";
+                if (s.Phase != "discard") return BoardText.Get("wild_shootout.no_discard_now");
                 if (cards.Distinct().Count() != cards.Length || cards.Any(c => !me.Hand.Contains(c)) || me.Hand.Count - cards.Length != Math.Max(0, me.Hp))
-                    return $"생명만큼({me.Hp}장) 남기고 버리세요.";
+                    return BoardText.Get("wild_shootout.discard_down_to", me.Hp);
                 DiscardAndEnd(s, seat, cards, ctx);
                 return null;
-            default: return "알 수 없는 행동입니다.";
+            default: return BoardText.Get("common.unknown_action");
         }
     }
 
@@ -275,14 +275,14 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         var me = G(s, seat);
         if (from == "player")
         {
-            if (!Is(s, seat, "pickpocket")) return "그 능력이 없습니다.";
-            if (target is not { } t || t < 0 || t >= s.Players || t == seat || !G(s, t).Alive || G(s, t).Hand.Count == 0) return "카드가 있는 사람을 고르세요.";
+            if (!Is(s, seat, "pickpocket")) return BoardText.Get("wild_shootout.no_ability");
+            if (target is not { } t || t < 0 || t >= s.Players || t == seat || !G(s, t).Alive || G(s, t).Hand.Count == 0) return BoardText.Get("wild_shootout.choose_with_cards");
             StealRandom(s, t, seat, ctx);
             Give(s, seat, 1, ctx);
         }
         else if (from == "discard")
         {
-            if (!Is(s, seat, "scavenger") || s.Discard.Count == 0) return "버린 더미에서 뽑을 수 없습니다.";
+            if (!Is(s, seat, "scavenger") || s.Discard.Count == 0) return BoardText.Get("wild_shootout.discard_empty");
             me.Hand.Add(s.Discard.Pop());
             Give(s, seat, 1, ctx);
         }
@@ -316,24 +316,24 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
     {
         var me = G(s, seat);
         var kind = KindOf(card);
-        if (kind == "missed") { if (!Is(s, seat, "juggler")) return "회피는 총격을 받았을 때 씁니다."; kind = "fire"; }
+        if (kind == "missed") { if (!Is(s, seat, "juggler")) return BoardText.Get("wild_shootout.missed_only_reply"); kind = "fire"; }
         if (NeedsTarget(kind))
         {
-            if (target is not { } t || t < 0 || t >= s.Players || t == seat || !G(s, t).Alive) return "대상을 고르세요.";
+            if (target is not { } t || t < 0 || t >= s.Players || t == seat || !G(s, t).Alive) return BoardText.Get("wild_shootout.choose_target");
             var distance = Distance(s, seat, t);
             switch (kind)
             {
-                case "fire" when s.Shots > 0 && !Unlimited(s, seat): return "총격은 한 차례에 한 번입니다.";
-                case "fire" when distance > Range(s, seat): return $"너무 멉니다 (거리 {distance}, 사거리 {Range(s, seat)}).";
-                case "steal" when distance > 1: return "거리 1인 사람에게만 쓸 수 있습니다.";
-                case "steal" or "drop" when G(s, t).Hand.Count + G(s, t).Table.Count == 0: return "가져올 카드가 없습니다.";
-                case "jail" when G(s, t).Role == Role.Sheriff: return "보안관은 가둘 수 없습니다.";
-                case "jail" when Has(s, t, "jail"): return "이미 감옥에 있습니다.";
+                case "fire" when s.Shots > 0 && !Unlimited(s, seat): return BoardText.Get("wild_shootout.fire_once");
+                case "fire" when distance > Range(s, seat): return BoardText.Get("wild_shootout.too_far", distance, Range(s, seat));
+                case "steal" when distance > 1: return BoardText.Get("wild_shootout.only_near");
+                case "steal" or "drop" when G(s, t).Hand.Count + G(s, t).Table.Count == 0: return BoardText.Get("wild_shootout.nothing_to_take");
+                case "jail" when G(s, t).Role == Role.Sheriff: return BoardText.Get("wild_shootout.no_jail_sheriff");
+                case "jail" when Has(s, t, "jail"): return BoardText.Get("wild_shootout.already_jailed");
             }
         }
 
-        if (kind == "beer" && (me.Hp >= me.MaxHp || Alive(s).Count == 2)) return me.Hp >= me.MaxHp ? "이미 생명이 가득합니다." : "둘만 남으면 맥주는 효과가 없습니다.";
-        return (kind is "barrel" or "mustang" or "scope" or "dynamite") && Has(s, seat, kind) ? "이미 놓여 있습니다." : null;
+        if (kind == "beer" && (me.Hp >= me.MaxHp || Alive(s).Count == 2)) return me.Hp >= me.MaxHp ? BoardText.Get("wild_shootout.life_full") : BoardText.Get("wild_shootout.beer_two_left");
+        return (kind is "barrel" or "mustang" or "scope" or "dynamite") && Has(s, seat, kind) ? BoardText.Get("wild_shootout.already_placed") : null;
     }
 
     private static string? PlayCard(WildShootoutState s, int seat, int card, int? target, int? pick, GameContext ctx)
@@ -342,7 +342,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         var me = G(s, seat);
         var kind = KindOf(card) == "missed" ? "fire" : KindOf(card);
         var to = target ?? -1;
-        if ((kind is "steal" or "drop") && pick is { } wanted && !G(s, to).Table.Contains(wanted)) return "그 카드는 거기 없습니다.";
+        if ((kind is "steal" or "drop") && pick is { } wanted && !G(s, to).Table.Contains(wanted)) return BoardText.Get("wild_shootout.card_not_there");
 
         me.Hand.Remove(card);
         s.Say($"{s.Names[seat]} — {CardName(card)}{(NeedsTarget(kind) ? $" → {s.Names[to]}" : "")}");
@@ -384,7 +384,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
                 G(s, to).Hand.Remove(taken);
                 G(s, to).Table.Remove(taken);
                 if (kind == "steal") me.Hand.Add(taken);
-                else { s.Discard.Add(taken); s.Say($"{s.Names[to]} — {CardName(taken)} 버림"); }
+                else { s.Discard.Add(taken); s.Say(BoardText.Get("wild_shootout.discarded", s.Names[to], CardName(taken))); }
                 break;
         }
 
@@ -394,7 +394,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
     private static void Shoot(WildShootoutState s, int source, int target, int need, GameContext ctx)
     {
         var barrels = (Is(s, target, "shadow") ? 1 : 0) + (Has(s, target, "barrel") ? 1 : 0);
-        for (var i = 0; i < barrels && need > 0; i++) if (Flip(s, target, c => c.Suit == 'H', "술통", ctx)) need--;
+        for (var i = 0; i < barrels && need > 0; i++) if (Flip(s, target, c => c.Suit == 'H', BoardText.Get("wild_shootout.barrel"), ctx)) need--;
         if (need > 0) s.Asks.Add(new Ask { Kind = "shot", Seat = target, Source = source, Need = need });
     }
 
@@ -403,13 +403,13 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
     {
         var me = G(s, seat);
         me.Hp -= amount;
-        s.Say($"{s.Names[seat]} — 피해 {amount} (생명 {Math.Max(0, me.Hp)})");
+        s.Say(BoardText.Get("wild_shootout.hurt", s.Names[seat], amount, Math.Max(0, me.Hp)));
         while (me.Hp <= 0 && Alive(s).Count > 2 && me.Hand.Cast<int?>().FirstOrDefault(c => KindOf(c!.Value) == "beer") is { } beer)
         {
             me.Hand.Remove(beer);
             s.Discard.Add(beer);
             me.Hp++;
-            s.Say($"{s.Names[seat]} — 맥주로 버팁니다!");
+            s.Say(BoardText.Get("wild_shootout.beer_saved", s.Names[seat]));
         }
 
         if (me.Hp <= 0) { Die(s, seat, source, ctx); return; }
@@ -423,7 +423,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         me.Alive = false;
         me.Hp = 0;
         s.Asks.RemoveAll(q => q.Seat == seat);
-        s.Say($"{s.Names[seat]} 쓰러짐 — 정체는 {RoleName(me.Role)}!");
+        s.Say(BoardText.Get("wild_shootout.fell", s.Names[seat], RoleName(me.Role)));
         var heir = Alive(s).Where(i => Is(s, i, "undertaker")).Select(i => (int?)i).FirstOrDefault();
         (heir is { } h ? G(s, h).Hand : s.Discard).AddRange(me.Hand.Concat(me.Table));
         me.Hand.Clear();
@@ -433,7 +433,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
         if (me.Role == Role.Outlaw) Give(s, killer, Rules.OutlawReward, ctx);
         else if (me.Role == Role.Deputy && G(s, killer).Role == Role.Sheriff)
         {
-            s.Say($"{s.Names[killer]} — 부관을 쏘아 카드를 모두 버립니다.");
+            s.Say(BoardText.Get("wild_shootout.shot_deputy", s.Names[killer]));
             s.Discard.AddRange(G(s, killer).Hand.Concat(G(s, killer).Table));
             G(s, killer).Hand.Clear();
             G(s, killer).Table.Clear();
@@ -472,7 +472,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
             if (me.Table.Cast<int?>().FirstOrDefault(c => KindOf(c!.Value) == "dynamite") is { } dynamite)
             {
                 me.Table.Remove(dynamite);
-                if (Flip(s, s.Turn, c => !(c.Suit == 'S' && c.Rank <= 9), "다이너마이트", ctx))
+                if (Flip(s, s.Turn, c => !(c.Suit == 'S' && c.Rank <= 9), BoardText.Get("wild_shootout.dynamite"), ctx))
                 {
                     var next = Others(s, s.Turn).Select(i => (int?)i).FirstOrDefault(i => !Has(s, i!.Value, "dynamite")) ?? s.Turn;
                     G(s, next).Table.Add(dynamite);
@@ -480,7 +480,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
                 else
                 {
                     s.Discard.Add(dynamite);
-                    s.Say("쾅! 다이너마이트가 터졌습니다.");
+                    s.Say(BoardText.Get("wild_shootout.exploded"));
                     Hurt(s, s.Turn, Rules.DynamiteDamage, -1, ctx);
                     if (s.Result is not null) return;
                     if (!me.Alive) continue;
@@ -490,7 +490,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
             if (me.Table.Cast<int?>().FirstOrDefault(c => KindOf(c!.Value) == "jail") is not { } jail) return;
             me.Table.Remove(jail);
             s.Discard.Add(jail);
-            if (Flip(s, s.Turn, c => c.Suit == 'H', "감옥 탈출", ctx)) return;
+            if (Flip(s, s.Turn, c => c.Suit == 'H', BoardText.Get("wild_shootout.jail_escape"), ctx)) return;
         }
     }
 
@@ -538,16 +538,18 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
             .OrderByDescending(i => role == Role.Outlaw && G(s, i).Role == Role.Sheriff);
     }
 
-    public static string RoleName(Role role) => role switch { Role.Sheriff => "보안관", Role.Deputy => "부관", Role.Outlaw => "무법자", _ => "배신자" };
+    public static string RoleName(Role role) => role switch { Role.Sheriff => BoardText.Get("wild_shootout.sheriff"), Role.Deputy => BoardText.Get("wild_shootout.deputy"), Role.Outlaw => BoardText.Get("wild_shootout.outlaw"), _ => BoardText.Get("wild_shootout.renegade") };
 
     public static string CardName(int card) => KindOf(card) switch
     {
-        "fire" => "총격", "missed" => "회피", "beer" => "맥주", "saloon" => "술집 한턱", "stage" => "역마차", "bank" => "은행 마차", "store" => "잡화점",
-        "steal" => "강탈", "drop" => "떨구기", "duel" => "결투", "raid" => "습격", "gatling" => "기관총", "barrel" => "술통", "mustang" => "야생마",
-        "scope" => "조준경", "jail" => "감옥", "dynamite" => "다이너마이트", "gun1" => "연발 권총", "gun2" => "긴 권총", "gun3" => "소총", "gun4" => "기병총", _ => "저격총",
+        "fire" => BoardText.Get("wild_shootout.fire"), "missed" => BoardText.Get("wild_shootout.missed"), "beer" => BoardText.Get("wild_shootout.beer"), "saloon" => BoardText.Get("wild_shootout.saloon"), "stage" => BoardText.Get("wild_shootout.stage"), "bank" => BoardText.Get("wild_shootout.bank"), "store" => BoardText.Get("wild_shootout.store"),
+        "steal" => BoardText.Get("wild_shootout.steal"), "drop" => BoardText.Get("wild_shootout.drop"), "duel" => BoardText.Get("wild_shootout.duel"), "raid" => BoardText.Get("wild_shootout.raid"), "gatling" => BoardText.Get("wild_shootout.gatling"), "barrel" => BoardText.Get("wild_shootout.barrel"), "mustang" => BoardText.Get("wild_shootout.mustang"),
+        "scope" => BoardText.Get("wild_shootout.scope"), "jail" => BoardText.Get("wild_shootout.jail"), "dynamite" => BoardText.Get("wild_shootout.dynamite"), "gun1" => BoardText.Get("wild_shootout.gun1"), "gun2" => BoardText.Get("wild_shootout.gun2"), "gun3" => BoardText.Get("wild_shootout.gun3"), "gun4" => BoardText.Get("wild_shootout.gun4"), _ => BoardText.Get("wild_shootout.gun5"),
     };
 
-    private static object View(int card) => new { id = card, kind = KindOf(card), name = CardName(card), suit = Cards[card].Suit.ToString(), rank = Cards[card].Rank };
+    private static string Effect(string kind) => BoardText.Get($"wild_shootout.{kind}_use", kind switch { "stage" => [Rules.StageCards], "bank" => [Rules.BankCards], "dynamite" => [Rules.DynamiteDamage], _ => [] });
+
+    private static object View(int card) => new { id = card, kind = KindOf(card), name = CardName(card), effect = Effect(KindOf(card)), suit = Cards[card].Suit.ToString(), rank = Cards[card].Rank };
 
     protected override object Show(WildShootoutState s, int seat)
     {
@@ -572,6 +574,7 @@ public sealed class WildShootout : BoardGame<WildShootoutState>
                 id = c,
                 kind = KindOf(c),
                 name = CardName(c),
+                effect = Effect(KindOf(c)),
                 suit = Cards[c].Suit.ToString(),
                 rank = Cards[c].Rank,
                 needsTarget = NeedsTarget(KindOf(c)) || KindOf(c) == "missed",

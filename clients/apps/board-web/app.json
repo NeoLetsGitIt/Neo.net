@@ -1,0 +1,8 @@
+{
+  // 이름과 소개는 문구 코드만 적는다. 글은 언어마다 localization/board-web.<언어>.json 에 있다
+  "name": "app.name",
+  "shortName": "app.short_name", // 홈 화면의 아이콘 아래
+  "description": "app.description",
+  // 폰 브라우저 위쪽과 앱을 열 때의 색
+  "themeColor": "#8fdcff"
+}

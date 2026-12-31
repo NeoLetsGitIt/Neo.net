@@ -133,7 +133,7 @@ public sealed class Sudoku : RaceGame<SudokuState>
 {
     private static readonly int PenaltyMs = BoardRules.Current.Sudoku.PenaltySeconds * 1000;
 
-    public override GameInfo Info { get; } = new("sudoku", "스도쿠", "가로 · 세로 · 상자마다 1~9를 한 번씩. 혼자 풀거나 같은 문제로 겨루세요.", 1, 6, false);
+    public override GameInfo Info { get; } = new("sudoku", BoardText.Get("sudoku.name"), BoardText.Get("sudoku.summary"), 1, 6, false);
 
     protected override void Setup(SudokuState s, GameContext ctx)
     {
@@ -146,11 +146,11 @@ public sealed class Sudoku : RaceGame<SudokuState>
 
     protected override string? Solve(SudokuState s, int seat, GameAction a, GameContext ctx)
     {
-        if (a.Type is not ("place" or "note" or "clear" or "hint")) return "알 수 없는 행동입니다.";
+        if (a.Type is not ("place" or "note" or "clear" or "hint")) return BoardText.Get("common.unknown_action");
         var cell = a.Need("cell");
-        if (cell is < 0 or > 80) return "칸을 고르세요.";
+        if (cell is < 0 or > 80) return BoardText.Get("sudoku.choose_cell");
         var cells = s.Cells[seat];
-        if (Right(s, seat, cell)) return "이미 맞힌 칸입니다.";
+        if (Right(s, seat, cell)) return BoardText.Get("sudoku.already_right");
         if (a.Type == "clear")
         {
             (cells[cell], s.Notes[seat][cell]) = (0, 0);
@@ -159,14 +159,14 @@ public sealed class Sudoku : RaceGame<SudokuState>
 
         if (a.Type == "hint")
         {
-            if (s.Players > 1) return "겨룰 때는 힌트를 쓸 수 없습니다.";
+            if (s.Players > 1) return BoardText.Get("sudoku.no_hint_in_race");
             s.Hints[seat]++;
             Fill(s, seat, cell, s.Solution[cell] - '0', ctx);
             return null;
         }
 
         var value = a.Need("value");
-        if (value is < 1 or > 9) return "1부터 9까지 적으세요.";
+        if (value is < 1 or > 9) return BoardText.Get("sudoku.choose_digit");
         if (a.Type == "note")
         {
             cells[cell] = 0;
@@ -174,8 +174,8 @@ public sealed class Sudoku : RaceGame<SudokuState>
             return null;
         }
 
-        if (ctx.Now < s.LockedUntil[seat]) return "틀려서 잠깐 쉬는 중입니다.";
-        if (cells[cell] == value) return "이미 적은 숫자입니다.";
+        if (ctx.Now < s.LockedUntil[seat]) return BoardText.Get("sudoku.resting");
+        if (cells[cell] == value) return BoardText.Get("sudoku.already_written");
         Fill(s, seat, cell, value, ctx);
         return null;
     }
@@ -188,7 +188,7 @@ public sealed class Sudoku : RaceGame<SudokuState>
     {
         (s.Puzzle, s.Solution) = SudokuMaker.Make(s.Level, ctx.Rng);
         s.Cells = [.. s.Names.Select(_ => s.Puzzle.Select(c => c - '0').ToArray())];
-        s.Say($"난이도 {LevelNames[s.Level]} — 빈칸 {s.Puzzle.Count(c => c == '0')}개");
+        s.Say(BoardText.Get("sudoku.level_and_blanks", LevelNames[s.Level], s.Puzzle.Count(c => c == '0')));
     }
 
     private void Fill(SudokuState s, int seat, int cell, int value, GameContext ctx)

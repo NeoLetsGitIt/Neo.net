@@ -62,7 +62,7 @@ public partial class CastleRoadsView : TableView
         var zoom = _board.Add(new HBoxContainer());
         zoom.AddChild(Ui.Button("+", () => Zoom(1.3f), plain: true, size: 26));
         zoom.AddChild(Ui.Button("-", () => Zoom(1 / 1.3f), plain: true, size: 26));
-        zoom.AddChild(Ui.Button("전체", () =>
+        zoom.AddChild(Ui.Button(Texts.Get("castle_roads.fit"), () =>
         {
             _zoom = 1;
             _pan = Vector2.Zero;
@@ -95,8 +95,8 @@ public partial class CastleRoadsView : TableView
 
     protected override void Build()
     {
-        People(i => $"{_s!.Scores[i]}점 · 말 {_s.Left[i]}");
-        Top.Add(Ui.Text($"남은 타일 {_s!.Deck}장", 21, Ui.Soft, center: true));
+        People(i => Texts.Get("castle_roads.score_line", _s!.Scores[i], _s.Left[i]));
+        Top.Add(Ui.Text(Texts.Get("castle_roads.tiles_left_count", _s!.Deck), 21, Ui.Soft, center: true));
         var row = Bottom.Add(new HBoxContainer { CustomMinimumSize = new Vector2(0, 132) });
         if (_s.Current is { } id)
         {
@@ -111,13 +111,13 @@ public partial class CastleRoadsView : TableView
         {
             var placing = _s.Current is not null;
             var button = row.Add(placing
-                ? Ui.Button("여기에 놓기", () => Send("place", ("x", _ghost!.Value.X), ("y", _ghost.Value.Y), ("rot", _ghost.Value.Rot)), size: 34)
-                : Ui.Button("말 놓지 않기", () => Send("skip"), plain: true, size: 32));
+                ? Ui.Button(Texts.Get("castle_roads.place_here"), () => Send("place", ("x", _ghost!.Value.X), ("y", _ghost.Value.Y), ("rot", _ghost.Value.Rot)), size: 34)
+                : Ui.Button(Texts.Get("castle_roads.skip_follower"), () => Send("skip"), plain: true, size: 32));
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             button.Disabled = placing && _ghost is null;
         }
 
-        Hint(!Mine ? WaitingFor() : _s.Current is null ? "말을 놓을 곳을 고르세요" : _ghost is null ? "하얀 빈칸을 누르세요" : "다시 누르면 돌아갑니다");
+        Hint(!Mine ? WaitingFor() : _s.Current is null ? Texts.Get("castle_roads.hint_follower") : _ghost is null ? Texts.Get("castle_roads.hint_blank") : Texts.Get("castle_roads.hint_rotate"));
         _board.QueueRedraw();
     }
 
@@ -132,7 +132,7 @@ public partial class CastleRoadsView : TableView
         var (scale, origin) = Layout();
         if (_s!.Current is not null)
         {
-            if (Press("여기에 놓기")) return;
+            if (Press(Texts.Get("castle_roads.place_here"))) return;
             var spot = _s.Placements[Random.Shared.Next(_s.Placements.Count)];
             Tap(_board, origin + new Vector2(spot[0] + 0.5f, spot[1] + 0.5f) * 100 * scale);
         }
@@ -140,7 +140,7 @@ public partial class CastleRoadsView : TableView
         {
             Tap(_board, origin + Place(_tiles.Count - 1, _s.Spots[Random.Shared.Next(_s.Spots.Count)]) * scale);
         }
-        else Press("말 놓지 않기");
+        else Press(Texts.Get("castle_roads.skip_follower"));
     }
 
     // ───────── 판 ─────────

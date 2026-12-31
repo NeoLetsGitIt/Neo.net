@@ -17,7 +17,7 @@ public abstract class RaceState : GameState
 public abstract class RaceGame<TState> : BoardGame<TState> where TState : RaceState, new()
 {
     private static readonly RaceRules Race = BoardRules.Current.Race;
-    protected static readonly string[] LevelNames = ["쉬움", "보통", "어려움"];
+    protected static readonly string[] LevelNames = [BoardText.Get("race.easy"), BoardText.Get("race.normal"), BoardText.Get("race.hard")];
 
     /// <summary>문제를 만들어 모두의 판에 놓는다 (난이도는 이미 정해졌다).</summary>
     protected abstract void Begin(TState s, GameContext ctx);
@@ -34,11 +34,11 @@ public abstract class RaceGame<TState> : BoardGame<TState> where TState : RaceSt
 
     protected override string? Play(TState s, int seat, GameAction a, GameContext ctx)
     {
-        if (a.Type != "level") return s.Level < 0 ? "먼저 난이도를 고르세요." : Solve(s, seat, a, ctx);
-        if (s.Level >= 0) return "이미 시작했습니다.";
-        if (seat != Leader(s)) return $"{s.Names[Leader(s)]}님이 난이도를 고르고 있습니다.";
+        if (a.Type != "level") return s.Level < 0 ? BoardText.Get("race.level_first") : Solve(s, seat, a, ctx);
+        if (s.Level >= 0) return BoardText.Get("common.already_started");
+        if (seat != Leader(s)) return BoardText.Get("race.choosing_level", s.Names[Leader(s)]);
         var level = a.Need("level");
-        if (level is < 0 or > 2) return "난이도를 고르세요.";
+        if (level is < 0 or > 2) return BoardText.Get("race.choose_level");
         Start(s, level, ctx);
         return null;
     }
@@ -54,7 +54,7 @@ public abstract class RaceGame<TState> : BoardGame<TState> where TState : RaceSt
     protected void Solved(TState s, int seat, GameContext ctx, string more = "")
     {
         var seconds = (ctx.Now - s.StartedAt) / 1000;
-        s.Ending = $"{s.Names[seat]} — {seconds / 60}분 {seconds % 60}초 만에 완성{more}";
+        s.Ending = BoardText.Get("race.solved", s.Names[seat], seconds / 60, seconds % 60, more);
         s.Say(s.Ending);
         s.Finish(Scores(s), [seat]);
     }
@@ -63,7 +63,7 @@ public abstract class RaceGame<TState> : BoardGame<TState> where TState : RaceSt
     protected override void Auto(TState s, int seat, GameContext ctx)
     {
         if (s.Level < 0) { Start(s, 1, ctx); return; }
-        s.Ending = Race.LimitMinutes == 60 ? "한 시간이 지났습니다" : $"{Race.LimitMinutes}분이 지났습니다";
+        s.Ending = Race.LimitMinutes == 60 ? BoardText.Get("race.hour_over") : BoardText.Get("race.minutes_over", Race.LimitMinutes);
         s.Say(s.Ending);
         if (s.Players > 1) s.FinishByScore(Scores(s));
         else s.Result = new GameResult(Scores(s), []);

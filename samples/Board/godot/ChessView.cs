@@ -8,7 +8,7 @@ namespace NeoBoard;
 /// <summary>체스: 말을 누르면 갈 수 있는 칸이 보인다. 내 말이 늘 아래쪽이다.</summary>
 public partial class ChessView : DuelView
 {
-    private static readonly (string Id, string Name, int Number)[] Promotions = { ("q", "퀸", 5), ("r", "룩", 4), ("b", "비숍", 3), ("n", "나이트", 2) };
+    private static readonly (string Id, string Name, int Number)[] Promotions = { ("q", Texts.Get("chess.queen"), 5), ("r", Texts.Get("chess.rook"), 4), ("b", Texts.Get("chess.bishop"), 3), ("n", Texts.Get("chess.knight"), 2) };
 
     private ChessState _s = null!;
     private int _from = -1;
@@ -29,10 +29,10 @@ public partial class ChessView : DuelView
 
     protected override void Build()
     {
-        People(i => i == _s.White ? "백" : "흑");
+        People(i => i == _s.White ? Texts.Get("chess.white") : Texts.Get("chess.black"));
         if (!Over) Quit(Bottom.Add(new HBoxContainer()), _s.Offer);
         var check = Mine && _s.Check >= 0;
-        Hint(Over ? _s.Ending ?? "" : !Mine ? WaitingFor() : check ? "체크! 킹을 지키세요" : _from < 0 ? "움직일 말을 고르세요" : "갈 칸을 고르세요", check);
+        Hint(Over ? _s.Ending ?? "" : !Mine ? WaitingFor() : check ? Texts.Get("chess.hint_check") : _from < 0 ? Texts.Get("chess.hint_choose") : Texts.Get("chess.hint_target"), check);
         Board.QueueRedraw();
     }
 
@@ -68,7 +68,7 @@ public partial class ChessView : DuelView
     private void Promote(int from, int to)
     {
         _promoting = true;
-        var row = Ask("폰을 무엇으로 바꿀까요?").Add(new HBoxContainer());
+        var row = Ask(Texts.Get("chess.promote_title")).Add(new HBoxContainer());
         foreach (var (id, name, number) in Promotions)
         {
             var pick = Wide(row, Face("promote-" + id, new Vector2(0, 150), Colors.White, () => Ui.Run(() => Answer("move", ("from", from), ("to", to), ("promotion", number))), radius: 26));

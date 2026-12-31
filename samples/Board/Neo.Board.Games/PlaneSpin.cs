@@ -36,7 +36,7 @@ public sealed class PlaneSpin : BoardGame<PlaneSpinState>
     public const double CoinOffset = 18;
     private static readonly PlaneSpinRules Rules = BoardRules.Current.PlaneSpin;
 
-    public override GameInfo Info { get; } = new("plane-spin", "빙글 비행기", "돌아오는 비행기를 딱 맞춰 튕겨 내 코인을 지키세요!", 2, 4, true);
+    public override GameInfo Info { get; } = new("plane-spin", BoardText.Get("plane_spin.name"), BoardText.Get("plane_spin.summary"), 2, 4, true);
 
     protected override void Setup(PlaneSpinState s, GameContext ctx)
     {
@@ -61,10 +61,10 @@ public sealed class PlaneSpin : BoardGame<PlaneSpinState>
 
     protected override string? Play(PlaneSpinState s, int seat, GameAction a, GameContext ctx)
     {
-        if (a.Type != "tap") return "알 수 없는 행동입니다.";
-        if (s.Coins[seat] <= 0) return "이미 탈락했습니다.";
+        if (a.Type != "tap") return BoardText.Get("common.unknown_action");
+        if (s.Coins[seat] <= 0) return BoardText.Get("plane_spin.out_already");
         var at = Math.Clamp(a.Long("at") ?? ctx.Now, Math.Max(s.Done + 1, ctx.Now - Rules.GraceMs), Math.Max(s.Done + 1, ctx.Now));
-        if (at < s.TapAt[seat] + Rules.CooldownMs) return "채가 아직 돌아오지 않았습니다.";
+        if (at < s.TapAt[seat] + Rules.CooldownMs) return BoardText.Get("plane_spin.paddle_not_ready");
         s.TapAt[seat] = at;
         var off = Wrap(AngleAt(s, at) - SeatAngle(s, seat) + 180) - 180;
         if (!Flying(s, at) && Math.Abs(off) <= Rules.Reach) Hit(s, seat, at, 1 - Math.Abs(off) / Rules.Reach, ctx.Rng);
@@ -124,7 +124,7 @@ public sealed class PlaneSpin : BoardGame<PlaneSpinState>
         s.Speed = Math.Max(Rules.MinSpeed, s.Speed * Rules.LossSlowDown);
         s.AirFrom = at;
         s.AirTo = at + (long)(40 / s.Speed);
-        s.Say($"{s.Names[seat]} — 코인을 잃었습니다 (남은 코인 {s.Coins[seat]})");
+        s.Say(BoardText.Get("plane_spin.lost_coin", s.Names[seat], s.Coins[seat]));
         if (s.Coins[seat] > 0) return;
         s.OutOrder.Add(seat);
         var alive = Enumerable.Range(0, s.Players).Where(i => s.Coins[i] > 0).ToList();

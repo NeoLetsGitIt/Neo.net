@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { sound } from "../sound";
+import { t } from "../text";
 import type { GameProps } from "../types";
 import { Art, Btn, press } from "../ui";
 import { Quit, Sides } from "./duel";
@@ -21,9 +22,22 @@ interface View {
 }
 
 const isCho = (piece: string) => piece < "a";
-const letters: Record<string, string> = { G: "사", R: "차", C: "포", H: "마", E: "상" };
+const letters: Record<string, string> = {
+  G: t("janggi.guard"),
+  R: t("janggi.chariot"),
+  C: t("janggi.cannon"),
+  H: t("janggi.horse"),
+  E: t("janggi.elephant"),
+};
 const label = (piece: string) =>
-  ({ K: "초", k: "한", P: "졸", p: "병" })[piece] ?? letters[piece.toUpperCase()] ?? "";
+  ({
+    K: t("janggi.cho"),
+    k: t("janggi.han"),
+    P: t("janggi.soldier_cho"),
+    p: t("janggi.soldier_han"),
+  })[piece] ??
+  letters[piece.toUpperCase()] ??
+  "";
 const colors = { cho: "#14795d", han: "#cf2f48" };
 /** 궁과 차 · 포 · 마 · 상, 사 · 졸은 크기가 다르다. */
 const sizeOf = (piece: string) =>
@@ -60,16 +74,20 @@ export function Janggi({ view, you, players, waiting, act, over }: GameProps<Vie
   const hint = over
     ? (view.ending ?? "")
     : !mine
-      ? `${players[view.turn]?.name}님이 ${choosing ? "상차림을 고르는" : "두는"} 중`
+      ? t(
+          "janggi.waiting",
+          players[view.turn]?.name,
+          choosing ? t("janggi.doing_setup") : t("janggi.doing_move"),
+        )
       : choosing
-        ? "내 쪽에서 보아 왼쪽부터 놓을 순서를 고르세요"
+        ? t("janggi.hint_setup")
         : view.check >= 0
-          ? "장군! 궁을 지키세요"
+          ? t("janggi.hint_check")
           : view.facing
-            ? "빅장입니다. 피하지 않고 쉬면 점수로 가립니다"
+            ? t("janggi.hint_facing")
             : from === null
-              ? "움직일 말을 고르세요"
-              : "갈 자리를 고르세요";
+              ? t("janggi.hint_choose")
+              : t("janggi.hint_target");
 
   return (
     <div className="game janggi">
@@ -77,9 +95,18 @@ export function Janggi({ view, you, players, waiting, act, over }: GameProps<Vie
         players={players}
         you={you}
         now={over ? [] : waiting}
-        side={(i) => (i === view.cho ? `초 ${view.points[0]}점` : `한 ${view.points[1]}점`)}
+        side={(i) =>
+          i === view.cho
+            ? t("janggi.cho_points", view.points[0])
+            : t("janggi.han_points", view.points[1])
+        }
       />
-      <svg viewBox="-60 -60 920 1028" className="duel-board" role="img" aria-label="장기판">
+      <svg
+        viewBox="-60 -60 920 1028"
+        className="duel-board"
+        role="img"
+        aria-label={t("janggi.board")}
+      >
         <rect x="-60" y="-60" width="920" height="1028" rx="30" fill="#c98344" />
         <rect x="-60" y="-60" width="920" height="1018" rx="30" fill="#f3c582" />
         <g stroke="#9a6430" strokeWidth="3.5" fill="none" strokeLinecap="round">
@@ -101,7 +128,13 @@ export function Janggi({ view, you, players, waiting, act, over }: GameProps<Vie
               transform={`translate(${x} ${y})`}
               {...press(
                 touch(at),
-                `${(at % 9) + 1}열 ${Math.floor(at / 9) + 1}행 ${label(piece) || "빈자리"}${targets.has(at) ? "으로 가기" : ""}`,
+                t(
+                  "janggi.cell",
+                  (at % 9) + 1,
+                  Math.floor(at / 9) + 1,
+                  label(piece) || t("janggi.empty"),
+                  targets.has(at) ? t("janggi.go_here") : "",
+                ),
               )}
             >
               <rect x="-50" y="-50" width="100" height="100" fill="transparent" />
@@ -152,7 +185,7 @@ export function Janggi({ view, you, players, waiting, act, over }: GameProps<Vie
               disabled={!mine || !view.canPass}
               onClick={() => void act({ type: "pass" })}
             >
-              한 수 쉬기
+              {t("janggi.pass")}
             </Btn>
           )}
         </Quit>

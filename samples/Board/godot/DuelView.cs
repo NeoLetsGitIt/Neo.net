@@ -96,15 +96,15 @@ public abstract partial class DuelView : TableView
         if (offer is { } from)
         {
             var asked = from == 1 - You;
-            Wide(row, Ui.Button(asked ? "무승부 받기" : from == You ? "제안함" : "무승부 제안", () => Send("draw"), plain: !asked, size: 26)).Disabled = from == You;
+            Wide(row, Ui.Button(asked ? Texts.Get("duel.accept_draw_short") : from == You ? Texts.Get("duel.offered_short") : Texts.Get("duel.offer_draw"), () => Send("draw"), plain: !asked, size: 26)).Disabled = from == You;
         }
 
-        Wide(row, Ui.Button("기권", () =>
+        Wide(row, Ui.Button(Texts.Get("duel.resign"), () =>
         {
-            var box = Ask("기권할까요?");
-            box.Add(Ui.Text("이 판은 상대가 이긴 것으로 끝납니다.", 25, center: true));
-            box.Add(Ui.Button("기권하기", () => Answer("resign")));
-            box.Add(Ui.Button("계속 두기", () => CloseDialog(), plain: true));
+            var box = Ask(Texts.Get("duel.resign_title"));
+            box.Add(Ui.Text(Texts.Get("duel.resign_body"), 25, center: true));
+            box.Add(Ui.Button(Texts.Get("duel.resign_yes"), () => Answer("resign")));
+            box.Add(Ui.Button(Texts.Get("duel.resign_no"), () => CloseDialog(), plain: true));
         }, plain: true, size: 26));
     }
 

@@ -39,11 +39,11 @@ public partial class SudokuView : RaceView
         Board.QueueRedraw();
         if (_s.Level < 0)
         {
-            PickLevel(_s.Leader, "처음이라면", "차근차근 풀립니다", "메모가 필요합니다");
+            PickLevel(_s.Leader, Texts.Get("sudoku.level_easy"), Texts.Get("sudoku.level_normal"), Texts.Get("sudoku.level_hard"));
             return;
         }
 
-        People(i => $"{_s.Filled[i]}/{_s.Blanks} · 틀림 {_s.Mistakes[i]}");
+        People(i => Texts.Get("sudoku.progress", _s.Filled[i], _s.Blanks, _s.Mistakes[i]));
         Clock(_s.Level, _s.StartedAt, _s.Hints);
         _lock = Locked;
         if (!Over)
@@ -67,18 +67,18 @@ public partial class SudokuView : RaceView
             }
 
             var row = Bottom.Add(new HBoxContainer());
-            Wide(row, Ui.Button(_memo ? "메모 켜짐" : "메모 꺼짐", () =>
+            Wide(row, Ui.Button(_memo ? Texts.Get("sudoku.memo_on") : Texts.Get("sudoku.memo_off"), () =>
             {
                 _memo = !_memo;
                 Redraw();
             }, plain: !_memo, size: 26));
-            Wide(row, Ui.Button("지우기", () => Send("clear", ("cell", _cell)), plain: true, size: 26)).Disabled = !can;
-            if (Solo) Wide(row, Ui.Button("힌트", () => Send("hint", ("cell", _cell)), plain: true, size: 26)).Disabled = !can;
+            Wide(row, Ui.Button(Texts.Get("sudoku.erase"), () => Send("clear", ("cell", _cell)), plain: true, size: 26)).Disabled = !can;
+            if (Solo) Wide(row, Ui.Button(Texts.Get("sudoku.hint"), () => Send("hint", ("cell", _cell)), plain: true, size: 26)).Disabled = !can;
         }
 
         Hint(Over ? _s.Ending ?? ""
-            : _lock > 0 ? $"틀렸습니다. {_lock}초 뒤에 적을 수 있습니다"
-            : _cell < 0 ? "칸을 고르세요" : _memo ? "메모: 후보 숫자를 작게 적습니다" : "숫자를 고르세요", _lock > 0);
+            : _lock > 0 ? Texts.Get("sudoku.hint_resting", _lock)
+            : _cell < 0 ? Texts.Get("sudoku.hint_choose_cell") : _memo ? Texts.Get("sudoku.hint_memo") : Texts.Get("sudoku.hint_choose_digit"), _lock > 0);
     }
 
     private int Left(int number) => 9 - Enumerable.Range(0, 81).Count(i => _s.Cells[i] == number && !_s.Wrong.Contains(i));
@@ -102,7 +102,7 @@ public partial class SudokuView : RaceView
         if (_cell >= 0 && Open(_cell))
         {
             var fits = Fits(_cell);
-            Press(Solo && fits.Count != 1 ? "힌트" : $"digit-{(fits.Count > 0 ? fits[Random.Shared.Next(fits.Count)] : 1)}");
+            Press(Solo && fits.Count != 1 ? Texts.Get("sudoku.hint") : $"digit-{(fits.Count > 0 ? fits[Random.Shared.Next(fits.Count)] : 1)}");
             return;
         }
 

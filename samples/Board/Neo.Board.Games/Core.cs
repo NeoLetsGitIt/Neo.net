@@ -40,7 +40,7 @@ public abstract class GameState
     public void Finish(int[] scores, int[] winners)
     {
         Result = new GameResult(scores, winners);
-        Say($"게임 끝 — {string.Join(", ", winners.Select(w => Names[w]))} 승리!");
+        Say(BoardText.Get("game.over_winner", string.Join(", ", winners.Select(w => Names[w]))));
     }
 }
 
@@ -75,7 +75,7 @@ public readonly struct GameAction(JsonElement json)
     private JsonElement? Find(string name) => json.ValueKind == JsonValueKind.Object && json.TryGetProperty(name, out var v) ? v : null;
 }
 
-public sealed class BadActionException(string field) : Exception("잘못된 요청입니다: " + field);
+public sealed class BadActionException(string field) : Exception(BoardText.Get("game.bad_request", field));
 
 /// <summary>서버가 게임 종류를 모른 채 다루는 모양.</summary>
 public interface IBoardGame
@@ -143,7 +143,7 @@ public abstract class BoardGame<TState> : IBoardGame where TState : GameState, n
     public string? Act(GameState state, int seat, GameAction action, GameContext ctx)
     {
         var s = (TState)state;
-        if (s.Result is not null) return "이미 끝난 판입니다.";
+        if (s.Result is not null) return BoardText.Get("game.already_over");
         string? error;
         try { error = Play(s, seat, action, ctx); }
         catch (BadActionException e) { return e.Message; }
@@ -160,7 +160,7 @@ public abstract class BoardGame<TState> : IBoardGame where TState : GameState, n
     public virtual void Leave(GameState state, int seat, GameContext ctx)
     {
         state.Away[seat] = true;
-        state.Say($"{state.Names[seat]} 퇴장 — 컴퓨터가 대신 둡니다.");
+        state.Say(BoardText.Get("game.left_auto", state.Names[seat]));
     }
 
     public long? NextTick(GameState state) => state.Result is null ? NextTickCore((TState)state) : null;
@@ -179,7 +179,7 @@ public abstract class BoardGame<TState> : IBoardGame where TState : GameState, n
         foreach (var seat in Turn(s).Where(i => late || (s.Away[i] && ctx.Now >= s.ChangedAt + Common.AwayDelayMs)).ToList())
         {
             if (s.Result is not null || !Turn(s).Contains(seat)) break;
-            if (late && !s.Away[seat]) s.Say($"{s.Names[seat]} — 시간이 지나 자동으로 진행합니다.");
+            if (late && !s.Away[seat]) s.Say(BoardText.Get("game.timed_out", s.Names[seat]));
             Auto(s, seat, ctx);
             Changed(s, ctx);
         }

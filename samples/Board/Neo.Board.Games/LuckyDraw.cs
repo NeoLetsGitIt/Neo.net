@@ -26,7 +26,7 @@ public abstract class LuckyDraw<TState> : BoardGame<TState> where TState : Lucky
     protected static object Limits { get; } = new { entries = Draw.MostEntries, name = Draw.NameLength, text = Draw.TextLength };
 
     protected override void Setup(TState s, GameContext ctx)
-        => s.Entries = s.Players > 1 ? [.. s.Names] : [s.Names[0], "친구 1", "친구 2", "친구 3"];
+        => s.Entries = s.Players > 1 ? [.. s.Names] : [s.Names[0], BoardText.Get("draw.friend_1"), BoardText.Get("draw.friend_2"), BoardText.Get("draw.friend_3")];
 
     /// <summary>준비하는 자리: 자리를 비우지 않은 맨 앞 사람.</summary>
     protected static int Leader(TState s) => Math.Max(0, Array.IndexOf(s.Away, false));
@@ -44,13 +44,13 @@ public abstract class LuckyDraw<TState> : BoardGame<TState> where TState : Lucky
 
     protected override string? Play(TState s, int seat, GameAction a, GameContext ctx)
     {
-        if (a.Type != "start") return "알 수 없는 행동입니다.";
-        if (s.StartedAt != 0) return "이미 시작했습니다.";
-        if (seat != Leader(s)) return $"{s.Names[Leader(s)]}님이 준비하고 있습니다.";
+        if (a.Type != "start") return BoardText.Get("common.unknown_action");
+        if (s.StartedAt != 0) return BoardText.Get("common.already_started");
+        if (seat != Leader(s)) return BoardText.Get("draw.preparing", s.Names[Leader(s)]);
         var names = a.Texts("names").Select(n => n.Trim()).ToArray();
-        if (names.Length < 2 || names.Length > MostEntries) return $"이름을 2~{MostEntries}개 적으세요.";
-        if (names.Any(n => n.Length == 0 || n.Length > Draw.NameLength)) return $"이름은 1~{Draw.NameLength}자로 적으세요.";
-        if (names.Distinct().Count() != names.Length) return "같은 이름이 두 번 있습니다.";
+        if (names.Length < 2 || names.Length > MostEntries) return BoardText.Get("draw.names_count", MostEntries);
+        if (names.Any(n => n.Length == 0 || n.Length > Draw.NameLength)) return BoardText.Get("draw.name_length", Draw.NameLength);
+        if (names.Distinct().Count() != names.Length) return BoardText.Get("draw.same_name");
         if (Configure(s, a) is { } error) return error;
         s.Entries = names;
         Start(s, ctx);
@@ -72,7 +72,7 @@ public abstract class LuckyDraw<TState> : BoardGame<TState> where TState : Lucky
     {
         s.Result = new GameResult(scores, winners);
         var hits = Outcome(s).Where(o => o.Hit).Select(o => $"{o.Name}: {o.Text}").ToList();
-        s.Say("결과 — " + (hits.Count > 0 ? string.Join(", ", hits) : "모두 확인하세요"));
+        s.Say(BoardText.Get("draw.result", hits.Count > 0 ? string.Join(", ", hits) : BoardText.Get("draw.see_all")));
     }
 
     // 폰에서 잠깐 다른 앱을 보고 와도 저절로 시작하지 않게, 빈자리 대신 두기는 하지 않고 제한 시간만 본다
